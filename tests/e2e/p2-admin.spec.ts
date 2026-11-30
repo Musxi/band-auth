@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 const IDP_URL = `http://127.0.0.1:${process.env.E2E_IDP_PORT || 8787}`;
 const P2_SUPER_EMAIL = process.env.E2E_P2_SUPER_EMAIL || "p2-super@example.com";
 const P2_AUDITOR_EMAIL = process.env.E2E_P2_AUDITOR_EMAIL || "auditor@example.com";
+const P2_TENANT_ADMIN_EMAIL = process.env.E2E_P2_TENANT_ADMIN_EMAIL || "tenant-admin@example.com";
 const P2_SITE_ADMIN_EMAIL = process.env.E2E_P2_SITE_ADMIN_EMAIL || "site-admin@example.com";
 const PASSWORD = process.env.E2E_USER_PASSWORD || "AdminPass#2026!";
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "test-results/ui-review";
@@ -260,6 +261,50 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await page.getByRole("button", { name: "查询" }).click();
     await expect(page.getByText("matched: true")).toBeVisible();
 
+    expect(errors).toEqual([]);
+  });
+
+  test("TC-P2-tenant-admin: tenant_admin 独立角色视角（仅见本租户三模块、隐藏新建租户/平台策略、允许管理本租户策略与 6 步接入向导）", async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setExtraHTTPHeaders({ "cf-connecting-ip": "198.51.100.118" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.goto(`${IDP_URL}/admin/`);
+    await page.waitForURL((url) => url.pathname === "/login");
+    await signIn(page, P2_TENANT_ADMIN_EMAIL);
+    await page.waitForURL((url) => url.pathname.startsWith("/admin"));
+
+    // 侧栏仅见总览、租户与站点、审计日志；绝不暴露平台级「用户管理」「会话与回执」「平台策略与通道」「管理员与角色」
+    const desktopNav = page.locator("aside nav");
+    await expect(desktopNav.getByRole("button", { name: "总览" })).toBeVisible();
+    await expect(desktopNav.getByRole("button", { name: "租户与站点" })).toBeVisible();
+    await expect(desktopNav.getByRole("button", { name: "审计日志" })).toBeVisible();
+    await expect(desktopNav.getByRole("button", { name: "用户管理" })).toHaveCount(0);
+    await expect(desktopNav.getByRole("button", { name: "平台策略与通道" })).toHaveCount(0);
+    await expect(desktopNav.getByRole("button", { name: "管理员与角色" })).toHaveCount(0);
+    await expect(page.getByText("租户管理员").first()).toBeVisible();
+
+    // 经弹窗绑定 2FA，确保租户管理员写操作不锁死
+    await page.getByRole("button", { name: "立即绑定 TOTP 2FA" }).click();
+    await page.getByRole("button", { name: "生成 TOTP 密钥与备份码" }).click();
+    const secretText = ((await page.getByTestId("dialog-totp-secret").textContent()) ?? "").trim();
+    expect(secretText.length).toBeGreaterThanOrEqual(16);
+    await page.getByLabel(/输入 6 位 TOTP 验证码激活/).fill(computeTotp(secretText));
+    await page.getByRole("button", { name: "确认激活 2FA" }).click();
+    await expect(page.getByText("已完成 TOTP 2FA 绑定")).toBeVisible();
+    await page.getByRole("button", { name: "关闭" }).last().click();
+
+    // 切到「租户与站点」：隐藏「新建租户」，但保留本租户「6 步接入向导」与「保存租户策略」
+    await desktopNav.getByRole("button", { name: "租户与站点" }).click();
+    await expect(page.getByRole("button", { name: "新建租户" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "6 步接入向导" })).toBeVisible();
+    await expect(page.getByText("平台示范租户").first()).toBeVisible();
+    await page.getByText("平台示范租户").first().click();
+    await expect(page.getByRole("button", { name: "保存租户策略" })).toBeVisible();
+
+    await assertNoHorizontalOverflow(page, "P2 tenant_admin 桌面端");
     expect(errors).toEqual([]);
   });
 

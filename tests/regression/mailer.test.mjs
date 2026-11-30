@@ -3,11 +3,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  MAIL_TEMPLATES,
   createFailClosedMailer,
   createOutboxSinkMailer,
   createResendMailer,
   isSyntheticEmail,
   renderMailTemplate,
+  withMailAudit,
 } from "../../packages/mailer/src/index.ts";
 import { buildAuthOptions } from "../../packages/auth/src/index.ts";
 
@@ -170,4 +172,58 @@ test("TC-FR-B57-hooks: buildAuthOptions 验证与重置钩子接线且合成邮�
   assert.equal(bobMails[0].template, "verify_email");
   assert.match(String(bobMails[0].data.url), /callbackURL=https%3A%2F%2Fauth\.api\.band%2Fverify-email%3Fverified%3D1/);
   assert.equal(bobMails[1].template, "reset_password");
+});
+
+test("TC-P3-21: 10 类中英双语模板全覆盖、HTML/纯文本、XSS 转义与发信失败 fail closed 审计", async () => {
+  assert.equal(MAIL_TEMPLATES.length, 10);
+
+  const sampleData = {
+    url: "https://auth.api.band/action?token=tok_123",
+    cancelUrl: "https://auth.api.band/account#deletion",
+    code: "847291",
+    userName: '<img src=x onerror="alert(1)">',
+    tenantName: '<b>Acme & Co</b>',
+    newEmail: "new@example.com",
+    oldEmail: "old@example.com",
+    scheduledDeleteAt: "2026-12-07T00:00:00.000Z",
+    expiresMinutes: 15,
+  };
+
+  for (const template of MAIL_TEMPLATES) {
+    for (const locale of ["zh-CN", "en-US"]) {
+      const rendered = renderMailTemplate(template, sampleData, locale);
+      assert.equal(rendered.locale, locale);
+      assert.ok(rendered.subject.length > 0, `${template}/${locale} subject empty`);
+      assert.ok(rendered.text.length > 0, `${template}/${locale} text empty`);
+      assert.ok(rendered.html.includes(`lang="${locale}"`), `${template}/${locale} html lang mismatch`);
+      assert.equal(rendered.html.includes("<img src=x"), false, `${template}/${locale} XSS unescaped`);
+      assert.equal(rendered.html.includes("&lt;img"), true, `${template}/${locale} escaped userName missing`);
+    }
+  }
+
+  // 非法 URL 注入拦截
+  assert.throws(
+    () => renderMailTemplate("email_change_verify", { url: "javascript:alert(1)" }),
+    /合法链接/,
+  );
+
+  // withMailAudit: 发信失败先记审计再严格 fail closed
+  const auditEvents = [];
+  const audited = withMailAudit(createFailClosedMailer(), {
+    onSendFailure: (info) => {
+      auditEvents.push(info);
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      audited.send({
+        to: "user@example.com",
+        template: "password_changed_notice",
+        data: { userName: "Alice" },
+      }),
+    /发信服务未配置/,
+  );
+  assert.equal(auditEvents.length, 1);
+  assert.equal(auditEvents[0].template, "password_changed_notice");
 });

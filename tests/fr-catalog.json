@@ -15,8 +15,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -27,8 +27,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -39,8 +39,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/mailer.test.mjs`",
       "blocker": "—"
     },
     {
@@ -63,8 +63,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`",
       "blocker": "—"
     },
     {
@@ -75,9 +75,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "unit",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`packages/auth/src/index.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "blocker": "D1 限流规则与盲匹配原子配额已实测；全端点压测回归待 P6"
     },
     {
       "case": "TC-FR-B07",
@@ -87,8 +87,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -111,9 +111,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "ops",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "blocker": "冷静期申请/撤销、Cron 到期删号与 365 天多标识符 HMAC 墓碑防复活及过期清理已通过；D1 备份恢复墓碑重放演练待 P6"
     },
     {
       "case": "TC-FR-B10",
@@ -160,8 +160,8 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
-      "blocker": "真 workerd TC-P1-07/10/11 已通过；站点自定义 claim 策略待 P2"
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`",
+      "blocker": "真 workerd TC-P1-07/10/11 与合成邮箱省略 email/email_verified（TC-P3-05）已通过；Conformance 待 P6"
     },
     {
       "case": "TC-FR-B14",
@@ -195,8 +195,8 @@
       "owner": "平台",
       "wave": 1,
       "level": "manual",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -267,9 +267,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`",
-      "blocker": "停用禁签、introspection inactive、写入 outbox 与恢复已通过；Cron 自动投递 back-channel 待 P3"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B23",
@@ -327,9 +327,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "manual",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
-      "blocker": "总览实时用户/租户/站点/会话/outbox/审计指标已接入；M1 P95 与 M2 回执指标待 P3 Outbox 投递"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p2-admin.spec.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B28",
@@ -339,8 +339,8 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -351,9 +351,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p2-admin.spec.ts`",
-      "blocker": "cidAuditLog 全量写审计、自动脱敏、只读游标分页已通过；180–400 天定时清理 Cron 待 P3"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p2-admin.spec.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B30",
@@ -447,8 +447,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -520,8 +520,8 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过（子集）",
-      "evidence": "`tests/regression/contracts.test.mjs`",
-      "blocker": "—"
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`",
+      "blocker": "真 workerd JWKS 验签 logout+jwt（无 nonce、单会话带 sid、全局省略 sid）已通过；Conformance 待 P6"
     },
     {
       "case": "TC-FR-B43",
@@ -531,8 +531,8 @@
       "owner": "平台",
       "wave": 1,
       "level": "ops",
-      "status": "已通过（子集）",
-      "evidence": "`tests/regression/contracts.test.mjs`",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -555,8 +555,8 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -579,8 +579,8 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -627,8 +627,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "unit",
-      "status": "已通过（子集）",
-      "evidence": "`tests/regression/contracts.test.mjs`",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`",
       "blocker": "—"
     },
     {
@@ -699,9 +699,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "已通过（子集）",
-      "evidence": "`tests/regression/mailer.test.mjs`",
-      "blocker": "验证/找回密码发信钩子与合成邮箱零发信已完成；2FA OTP 与邀请流程待 Wave 3–4 端到端联调"
+      "status": "已通过",
+      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B58",
@@ -759,8 +759,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
       "blocker": "B37a 别名，执行并入 B37a"
     },
     {

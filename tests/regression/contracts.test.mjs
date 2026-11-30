@@ -8,7 +8,17 @@ import {
   assertPreviewRequestedBy,
   resolveActorUserId,
 } from "../../packages/contracts/src/index.ts";
-import { nextRetryDelay, logoutTokenPolicy } from "../../packages/events/src/index.ts";
+import {
+  BACKCHANNEL_LOGOUT_EVENT_URI,
+  LOGOUT_TOKEN_TYP,
+  buildLogoutTokenPayload,
+  computeOutboxMetrics,
+  computeRetryTransition,
+  deliverBackchannelLogout,
+  logoutTokenPolicy,
+  nextRetryDelay,
+  validateLogoutTokenClaims,
+} from "../../packages/events/src/index.ts";
 import {
   DEFAULT_PLATFORM_POLICY,
   isPrivateOrReservedHost,
@@ -217,4 +227,115 @@ test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据
   assert.equal(json.includes("dXNlcjpzZWNyZXQ="), false);
   assert.equal(json.includes("13800138000"), false);
   assert.equal(json.includes("Acme Portal"), true);
+});
+
+// ---------------------------------------------------------------------------
+// P3 Outbox 重试节奏、Logout Token 规范与 SSRF 302 拦截回归（TC-P3-17/18/20）
+// ---------------------------------------------------------------------------
+test("TC-P3-17-unit: logout_token 严格不含 nonce，仅 session_revoked 带 sid", () => {
+  const single = buildLogoutTokenPayload({
+    issuer: "https://auth.api.band/",
+    audience: "client_a",
+    subject: "sub_pairwise_1",
+    eventType: "session_revoked",
+    sid: "sess_123",
+    nowSec: 1_700_000_000,
+  });
+  assert.equal(single.iss, "https://auth.api.band");
+  assert.equal(single.aud, "client_a");
+  assert.equal(single.sub, "sub_pairwise_1");
+  assert.equal(single.sid, "sess_123");
+  assert.equal("nonce" in single, false);
+  assert.ok(BACKCHANNEL_LOGOUT_EVENT_URI in single.events);
+  assert.deepEqual(validateLogoutTokenClaims({ typ: LOGOUT_TOKEN_TYP }, single), { ok: true });
+
+  for (const globalEvt of ["account_banned", "account_deleted", "password_changed", "tenant_blocked"]) {
+    const p = buildLogoutTokenPayload({
+      issuer: "https://auth.api.band",
+      audience: "client_a",
+      subject: "sub_pairwise_1",
+      eventType: globalEvt,
+      sid: "sess_should_be_omitted",
+    });
+    assert.equal("sid" in p, false, `${globalEvt} must omit sid`);
+    assert.equal("nonce" in p, false);
+  }
+
+  assert.equal(
+    validateLogoutTokenClaims({ typ: LOGOUT_TOKEN_TYP }, { ...single, nonce: "bad" }).ok,
+    false,
+  );
+  assert.equal(validateLogoutTokenClaims({ typ: "JWT" }, single).ok, false);
+});
+
+test("TC-P3-18-unit: 退避重试严格按 0 → 1m → 5m → 25m → dead_letter 推进", () => {
+  const base = 1_700_000_000_000;
+  const t1 = computeRetryTransition(0, base);
+  assert.equal(t1.attempts, 1);
+  assert.equal(t1.status, "pending");
+  assert.equal(t1.delayMs, 60_000);
+  assert.equal(t1.nextAttemptAt.getTime(), base + 60_000);
+
+  const t2 = computeRetryTransition(1, base);
+  assert.equal(t2.attempts, 2);
+  assert.equal(t2.status, "pending");
+  assert.equal(t2.delayMs, 300_000);
+
+  const t3 = computeRetryTransition(2, base);
+  assert.equal(t3.attempts, 3);
+  assert.equal(t3.status, "pending");
+  assert.equal(t3.delayMs, 1_500_000);
+
+  const t4 = computeRetryTransition(3, base);
+  assert.equal(t4.attempts, 4);
+  assert.equal(t4.status, "dead_letter");
+  assert.equal(t4.delayMs, null);
+});
+
+test("TC-P3-20-unit: Outbox 出站强制 url-guard 与 redirect: manual 拦截 302 跳转私网 SSRF", async () => {
+  let fetchCalled = 0;
+  // 1. 直接指向私网/元数据 IP：不发起任何 fetch
+  for (const unsafeUrl of [
+    "http://rp.example.com/logout",
+    "https://127.0.0.1/logout",
+    "https://169.254.169.254/latest/meta-data",
+    "https://[::ffff:10.0.0.1]/logout",
+  ]) {
+    const res = await deliverBackchannelLogout(unsafeUrl, "jwt.token.value", {
+      fetchImpl: async () => {
+        fetchCalled++;
+        return new Response("ok", { status: 200 });
+      },
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.status, "blocked_ssrf");
+  }
+  assert.equal(fetchCalled, 0);
+
+  // 2. 合法公网 HTTPS 但上游返回 302 到私网：强制 redirect: "manual" 且绝不跟随
+  let capturedRedirect = "";
+  const redirectRes = await deliverBackchannelLogout("https://rp.example.com/backchannel-logout", "jwt.tok", {
+    fetchImpl: async (_url, init) => {
+      capturedRedirect = String(init?.redirect ?? "");
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "http://169.254.169.254/latest/meta-data" },
+      });
+    },
+  });
+  assert.equal(capturedRedirect, "manual");
+  assert.equal(redirectRes.ok, false);
+  assert.equal(redirectRes.status, "blocked_ssrf_redirect");
+
+  // 3. M1/M2 指标计算
+  const metrics = computeOutboxMetrics([
+    { status: "delivered", latencyMs: 20 },
+    { status: "delivered", latencyMs: 120 },
+    { status: "http_500", latencyMs: 500 },
+    { status: "delivered", latencyMs: 80 },
+  ]);
+  assert.equal(metrics.deliveredCount, 3);
+  assert.equal(metrics.totalCount, 4);
+  assert.equal(metrics.successRate, 0.75);
+  assert.equal(metrics.p95LatencyMs, 120);
 });

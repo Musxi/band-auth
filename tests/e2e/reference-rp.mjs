@@ -12,6 +12,14 @@ const CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "zeph-reference-rp-secret-
 
 const pendingFlows = new Map();
 let lastSession = null;
+const backchannelEvents = [];
+const mockMails = [];
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 function b64url(buf) {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -43,6 +51,57 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, service: "reference-rp" }));
+    return;
+  }
+
+  // E2E 本地 Back-Channel Logout 接收端（TC-P3-26 手动重投实测）
+  if (url.pathname === "/backchannel-logout" && req.method === "POST") {
+    const raw = await readBody(req);
+    const params = new URLSearchParams(raw);
+    const logoutToken = params.get("logout_token") || "";
+    backchannelEvents.push({
+      receivedAt: new Date().toISOString(),
+      logoutToken,
+    });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, count: backchannelEvents.length }));
+    return;
+  }
+
+  if (url.pathname === "/backchannel-events" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ events: backchannelEvents }));
+    return;
+  }
+
+  // E2E 本地 Mock Resend 邮件接收端（TC-P3-24/25 真发信闭环，零外部依赖）
+  if (url.pathname === "/mock-mail/emails" && req.method === "POST") {
+    const raw = await readBody(req);
+    let parsed = {};
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = {};
+    }
+    const id = `mock-mail-${mockMails.length + 1}`;
+    mockMails.push({
+      id,
+      to: Array.isArray(parsed.to) ? parsed.to[0] : parsed.to,
+      subject: parsed.subject || "",
+      text: parsed.text || "",
+      html: parsed.html || "",
+      receivedAt: new Date().toISOString(),
+    });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ id }));
+    return;
+  }
+
+  if (url.pathname === "/mock-mail/messages" && req.method === "GET") {
+    const to = url.searchParams.get("to");
+    const list = to ? mockMails.filter((m) => m.to === to) : mockMails;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ messages: list }));
     return;
   }
 

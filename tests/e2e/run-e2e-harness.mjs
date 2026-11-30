@@ -4,7 +4,7 @@
 // 3. 写入种子管理员用户（真 scrypt 密码哈希）与 Reference RP OAuth Client（SHA-256 base64url secret hash）
 // 4. 启动真实 wrangler dev (workerd + D1 + Static Assets) 与 Reference RP HTTP 服务
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -34,8 +34,19 @@ const P2_AUDITOR_ID = "e2e_p2_auditor_001";
 const P2_AUDITOR_EMAIL = process.env.E2E_P2_AUDITOR_EMAIL || "auditor@example.com";
 const P2_OPERATOR_ID = "e2e_p2_operator_001";
 const P2_OPERATOR_EMAIL = process.env.E2E_P2_OPERATOR_EMAIL || "operator@example.com";
+const P2_TENANT_ADMIN_ID = "e2e_p2_tenant_admin_001";
+const P2_TENANT_ADMIN_EMAIL = process.env.E2E_P2_TENANT_ADMIN_EMAIL || "tenant-admin@example.com";
 const P2_SITE_ADMIN_ID = "e2e_p2_site_admin_001";
 const P2_SITE_ADMIN_EMAIL = process.env.E2E_P2_SITE_ADMIN_EMAIL || "site-admin@example.com";
+const P3_SUPER_ID = "e2e_p3_super_001";
+const P3_SUPER_EMAIL = process.env.E2E_P3_SUPER_EMAIL || "p3-super@example.com";
+const P3_USER_ID = "e2e_p3_end_user_001";
+const P3_USER_EMAIL = process.env.E2E_P3_USER_EMAIL || "alice-p3@example.com";
+const P3_BAN_TARGET_ID = "e2e_p3_ban_target_001";
+const P3_BAN_TARGET_EMAIL = process.env.E2E_P3_BAN_TARGET_EMAIL || "target-p3@example.com";
+
+const E2E_SECRET = "e2e-workerd-high-entropy-secret-92837465!";
+const E2E_PAIRWISE_SECRET = "e2e-workerd-pairwise-hmac-secret-19283746!";
 
 const RP_CLIENT_ID = process.env.RP_CLIENT_ID || "zeph-reference-rp";
 const RP_CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "zeph-reference-rp-secret-for-e2e-only";
@@ -61,6 +72,8 @@ const wranglerConfig = {
     run_worker_first: [
       "/*",
       "!/login",
+      "!/sign-up",
+      "!/account",
       "!/consent",
       "!/select-account",
       "!/forgot-password",
@@ -77,8 +90,11 @@ const wranglerConfig = {
   vars: {
     ENVIRONMENT: "dev",
     BETTER_AUTH_URL: IDP_URL,
-    BETTER_AUTH_SECRET: "e2e-workerd-high-entropy-secret-92837465!",
-    PAIRWISE_SECRET: "e2e-workerd-pairwise-hmac-secret-19283746!",
+    BETTER_AUTH_SECRET: E2E_SECRET,
+    PAIRWISE_SECRET: E2E_PAIRWISE_SECRET,
+    RESEND_API_KEY: "e2e-mock-resend-key",
+    MAIL_API_URL: `${RP_URL}/mock-mail/emails`,
+    MAIL_FROM: "Zeph Auth <no-reply@auth.api.band>",
   },
 };
 
@@ -153,7 +169,11 @@ const seedUsers = [
   { id: P2_SUPER_ID, name: "P2 超级管理员", email: P2_SUPER_EMAIL, role: "super_admin" },
   { id: P2_AUDITOR_ID, name: "P2 只读审计员", email: P2_AUDITOR_EMAIL, role: "auditor" },
   { id: P2_OPERATOR_ID, name: "P2 运维专员", email: P2_OPERATOR_EMAIL, role: "operator" },
+  { id: P2_TENANT_ADMIN_ID, name: "P2 租户管理员", email: P2_TENANT_ADMIN_EMAIL, role: "user" },
   { id: P2_SITE_ADMIN_ID, name: "P2 站点管理员", email: P2_SITE_ADMIN_EMAIL, role: "user" },
+  { id: P3_SUPER_ID, name: "P3 超级管理员", email: P3_SUPER_EMAIL, role: "super_admin" },
+  { id: P3_USER_ID, name: "Alice P3 用户", email: P3_USER_EMAIL, role: "user" },
+  { id: P3_BAN_TARGET_ID, name: "待治理用户 Target", email: P3_BAN_TARGET_EMAIL, role: "user" },
 ];
 
 for (const u of seedUsers) {
@@ -172,9 +192,9 @@ db.prepare(
   `INSERT INTO "oauthClient" (
      "id", "clientId", "clientSecret", "disabled", "skipConsent", "enableEndSession",
      "subjectType", "scopes", "userId", "createdAt", "updatedAt", "name",
-     "redirectUris", "postLogoutRedirectUris", "tokenEndpointAuthMethod",
+     "redirectUris", "postLogoutRedirectUris", "backchannelLogoutUri", "tokenEndpointAuthMethod",
      "applicationType", "grantTypes", "responseTypes", "requirePKCE"
-   ) VALUES (?, ?, ?, 0, 1, 1, 'pairwise', ?, ?, ?, ?, ?, ?, ?, 'client_secret_basic', 'native', ?, ?, 1)`,
+   ) VALUES (?, ?, ?, 0, 1, 1, 'pairwise', ?, ?, ?, ?, ?, ?, ?, ?, 'client_secret_basic', 'native', ?, ?, 1)`,
 ).run(
   randomUUID(),
   RP_CLIENT_ID,
@@ -186,6 +206,7 @@ db.prepare(
   "Reference RP",
   JSON.stringify([`${RP_URL}/callback`]),
   JSON.stringify([`${RP_URL}/logged-out`]),
+  `${RP_URL}/backchannel-logout`,
   JSON.stringify(["authorization_code"]),
   JSON.stringify(["code"]),
 );
@@ -234,6 +255,12 @@ db.prepare(
    VALUES (?, ?, ?, 'active', ?)`,
 ).run(randomUUID(), demoSiteId, SEED_USER_ID, nowIso);
 
+// 授予 P2_TENANT_ADMIN_ID 对示范租户的 tenant_admin 权限（P2 尾项收口：tenant_admin 独立浏览器视角验收）
+db.prepare(
+  `INSERT INTO "cidTenantAdmin" ("id", "tenantId", "siteId", "userId", "role", "grantedBy", "revokedAt", "createdAt")
+   VALUES (?, ?, NULL, ?, 'tenant_admin', ?, NULL, ?)`,
+).run(randomUUID(), demoTenantId, P2_TENANT_ADMIN_ID, SEED_USER_ID, nowIso);
+
 // 授予 P2_SITE_ADMIN_ID 对示范站点的 site_admin 权限（用于浏览器端非平台管理员视角验收）
 db.prepare(
   `INSERT INTO "cidTenantAdmin" ("id", "tenantId", "siteId", "userId", "role", "grantedBy", "revokedAt", "createdAt")
@@ -244,6 +271,42 @@ db.prepare(
   `INSERT INTO "cidClientAdminGrant" ("id", "clientId", "userId", "grantedBy", "visibleFieldsJson", "revokedAt")
    VALUES (?, ?, ?, ?, NULL, NULL)`,
 ).run(randomUUID(), RP_CLIENT_ID, P2_SITE_ADMIN_ID, SEED_USER_ID);
+
+// P3 种子数据：为 Alice P3 预置示范租户成员关系与 Reference RP 授权，为后台预置 1 条死信 outbox 与 1 条真实墓碑
+db.prepare(
+  `INSERT INTO "cidTenantMembership" ("id", "tenantId", "userId", "status", "joinedAt", "removedAt")
+   VALUES (?, ?, ?, 'active', ?, NULL), (?, ?, ?, 'active', ?, NULL)`,
+).run(randomUUID(), demoTenantId, P3_USER_ID, nowIso, randomUUID(), demoTenantId, P3_BAN_TARGET_ID, nowIso);
+
+db.prepare(
+  `INSERT INTO "cidSiteGrant" ("id", "siteId", "userId", "status", "grantedAt")
+   VALUES (?, ?, ?, 'active', ?), (?, ?, ?, 'active', ?)`,
+).run(randomUUID(), demoSiteId, P3_USER_ID, nowIso, randomUUID(), demoSiteId, P3_BAN_TARGET_ID, nowIso);
+
+db.prepare(
+  `INSERT INTO "cidEventOutbox" ("id", "eventType", "clientId", "payloadJson", "attempts", "nextAttemptAt", "status", "createdAt")
+   VALUES ('evt_e2e_dead_letter_001', 'account_banned', ?, ?, 4, ?, 'dead_letter', ?)`,
+).run(
+  RP_CLIENT_ID,
+  JSON.stringify({ userId: P3_BAN_TARGET_ID, reason: "e2e_dead_letter_seed" }),
+  nowIso,
+  nowIso,
+);
+
+db.prepare(
+  `INSERT INTO "cidEventReceipt" ("id", "outboxId", "clientId", "status", "latencyMs", "receivedAt")
+   VALUES ('rcp_e2e_dead_001', 'evt_e2e_dead_letter_001', ?, 'http_503', 320, ?)`,
+).run(RP_CLIENT_ID, nowIso);
+
+const seededTombstoneEmail = "deleted-seed@example.com";
+const seededTombstoneHmac = createHmac("sha256", `zeph-tombstone:${E2E_SECRET}`)
+  .update(`email:${seededTombstoneEmail}`)
+  .digest("hex");
+const expires365Iso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+db.prepare(
+  `INSERT INTO "cidDeletedIdentityTombstone" ("id", "identifierType", "identifierHmac", "createdAt", "expiresAt")
+   VALUES ('tmb_e2e_seed_001', 'email', ?, ?, ?)`,
+).run(seededTombstoneHmac, nowIso, expires365Iso);
 db.close();
 
 // 3. 启动 wrangler dev（真 workerd + D1 + Static Assets）和 Reference RP

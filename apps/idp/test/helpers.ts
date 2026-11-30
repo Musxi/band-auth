@@ -1,16 +1,19 @@
-import { createAuth } from "@zeph/auth";
+import { createAuth, isSyntheticEmail } from "@zeph/auth";
 import type { MailMessage, Mailer } from "@zeph/mailer";
 import worker, { type Env } from "../src/index";
 
 export const IDP_ORIGIN = "https://auth.api.band";
 
-/** 轻量内存邮件 Sink：用于 workerd 集成测试捕获验证/重置链接 */
+/** 轻量内存邮件 Sink：用于 workerd 集成测试捕获验证/重置链接，严格模拟合成邮箱零发信 */
 export function createTestMailSink() {
   const sent: MailMessage[] = [];
   const mailer: Mailer = {
     async send(message: MailMessage) {
+      if (isSyntheticEmail(message.to)) {
+        return { ok: false as const, skipped: "synthetic" as const };
+      }
       sent.push(message);
-      return { id: `test-mail-${sent.length}` };
+      return { ok: true as const, id: `test-mail-${sent.length}` };
     },
   };
   return {

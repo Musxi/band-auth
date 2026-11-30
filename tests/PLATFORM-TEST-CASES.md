@@ -68,11 +68,36 @@
 
 ---
 
-## P3：账号生命周期、自助中心与事件回执（待实施）
+## P3：账号生命周期、自助中心与事件回执（已完成）
 
-| 编号 | 场景 | 层级 | 对应 FR | 预期 |
-|---|---|---|---|---|
-| TC-P3-01 ~ TC-P3-26 | 邮箱注册/保留域拦截/跨租户 membership、未验证 pending、合成邮箱隔离、改密改邮箱、注销冷静期与 365 天多标识符墓碑、全局封禁/租户阻断/单会话撤销、Outbox 退避重试与死信重投、SSRF 防护、10 类双语模板、`/sign-up` 与 `/account` 浏览器 E2E | 单元/集成/E2E/浏览器 | FR-B01~B09, FR-B37a, FR-B42, FR-B43, FR-B45, FR-B47, FR-B51, FR-B57 | 详见 `docs/PLAN-平台化完善-v1.6.md` P3 |
+| 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
+|---|---|---|---|---|---|
+| TC-P3-01 | 真实邮箱注册与保留域拦截 | 集成 | FR-B01, FR-B05, FR-B37a | 禁止注册 `@no-reply.zeph-auth.internal`（含大小写/空白变体），返回 400 `RESERVED_EMAIL_DOMAIN` 并写审计 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-02 | 邮箱验证闭环与重发验证邮件 | 集成 | FR-B02, FR-B57 | 未验证邮箱禁止登录与授权；支持 `/send-verification-email` 重发；点击验证链接后解锁登录 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-03 | 跨租户复用全局 `user` 与 `cidTenantMembership` | 集成 | FR-B02, FR-B51 | 注册关联租户时未验证前 `membership=pending`，验证后自动转 `active`；访问新租户自动复用同一 `user` 并写新租户 `membership` | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-04 | 站点邮箱域白名单两层策略 | 集成 | FR-B05 | 非 `allowedEmailDomains` 白名单邮箱在注册与授权时均被拒绝（403 `EMAIL_DOMAIN_NOT_ALLOWED`） | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-05 | 合成邮箱全链路隔离 | 集成 | FR-B13, FR-B37a, FR-B57, FR-B62 | ID token 与 `/oauth2/userinfo` 严格省略 `email` 与 `email_verified`（绝不返 `null`）；找回密码拒绝且零发信；`requireRealEmail=true` 站点拦截授权 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-06 | 改密联动（踢他端 + Outbox + 通知邮件） | 集成 | FR-B07, FR-B42, FR-B43, FR-B57 | 改密后其他设备会话 D1 立即失效、当前设备保留，写 `password_changed` outbox（省略 `sid`）并发送改密通知 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-07 | 改邮箱正常验证流程 | 集成 | FR-B37a, FR-B45, FR-B57 | 向新邮箱发送验证令牌，确认后更新并标记 `emailVerified=true`，向旧邮箱发送安全通知 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-08 | 改邮箱撞库保护与本人确认合并 | 集成 | FR-B37a, FR-B62 | 目标邮箱已存在时绝不静默覆盖，返回 409 `email_conflict_requires_confirmation`，需凭本人合并令牌与 `confirmMerge=true` 合并 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-09 | 解绑登录方式防锁死 | 集成 | FR-B37a, FR-B45, FR-B62 | 仅剩最后一种可用登录方式时拒绝解绑并返回 409 `last_login_method_cannot_unlink`；多方式时允许解绑 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-10 | 注销冷静期申请与冷静期内撤销 | 集成 | FR-B09, FR-B45, FR-B57 | 申请注销进入 7 天冷静期并发通知邮件；冷静期内可撤销并发撤销通知与审计 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-11 | 冷静期到期 Cron 永久删号与 365 天多标识符墓碑 | 集成 | FR-B09, FR-B43 | Cron 到期删除用户、踢全部会话、写 `account_deleted` outbox，并写入 `email`/`phone`/`unionid` 365 天单向 HMAC 墓碑 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-12 | 墓碑期阻止复活与过期墓碑自动清理 | 集成 | FR-B09 | 墓碑期内同邮箱注册返回 403 `IDENTITY_TOMBSTONED`；超过 365 天经 Cron 清理后允许重新注册 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-13 | 管理员全局封禁 vs 租户阻断 | 集成 | FR-B28, FR-B31, FR-B47 | 全局封禁需高危 step-up + 原因，踢全部会话并写 `account_banned`；租户阻断仅阻断目标租户站点，不影响其他租户授权 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-14 | 后台强制下线单会话与全会话 | 集成 | FR-B07, FR-B28, FR-B42 | 单会话强制下线在 D1 立即失效并写带 `sid` 的 `session_revoked` outbox；全会话撤销省略 `sid` | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-15 | 自助中心资料更新、设备踢下线与站点授权撤销 | 集成 | FR-B45, FR-B43 | 用户可更新显示名、查看并踢出其他活跃设备、撤销已授权站点并同步撤销 token 与入队 `authorization_revoked` | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-16 | Cron Outbox 投递与真 JWKS 验签 `logout+jwt` | 集成 | FR-B16, FR-B42, FR-B43 | `scheduled()` 签发 `typ="logout+jwt"`、`iss`/`aud`/`sub`/`events`/`jti` 且无 `nonce` 的令牌（`/jwks` 验签通过），写 `cidEventReceipt`（状态 `delivered` + 时延） | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-17 | Logout Token `sid` 语义严格区分 | 单元/集成 | FR-B42 | 单会话撤销携带 `sid`；全局封禁、删号、改密、租户阻断严格省略 `sid` | `apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs` |
+| TC-P3-18 | Outbox 指数退避重试与死信队列 | 单元/集成 | FR-B43 | 连续投递失败严格按 `0 → 1m → 5m → 25m → dead_letter` 推进 `attempts` 与 `nextAttemptAt` 并留存每次回执 | `apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs` |
+| TC-P3-19 | Outbox 一键手动重投 API | 集成 | FR-B43, FR-B29 | `POST /zeph/events/outbox/:id/redeliver` 可重投 `dead_letter`/`failed` 事件，成功后更新状态与回执并记审计 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-20 | Outbox 出站 SSRF 防护与 302 跳转私网拦截 | 单元/集成 | FR-B43, FR-B48 | 经 `lib/url-guard.mjs` 阻断私网/非 HTTPS 目标，且强制 `redirect: "manual"` 拦截 302 跳转至内网/元数据地址 | `apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs` |
+| TC-P3-21 | 10 类中英双语事务邮件模板与 fail closed 审计 | 单元/集成 | FR-B57 | 全部 10 类模板支持 `zh-CN`/`en-US` + HTML/纯文本 + XSS 转义 + 非法 URL 拦截；发信失败 fail closed 并写 `cidAuditLog` | `tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-22 | Cron 定时清理超留存期审计日志与过期墓碑 | 集成 | FR-B09, FR-B29 | 清理超 180–400 天留存期的审计记录与过期墓碑，保留区间内记录完整不受影响 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-23 | D1 SQL 原子盲匹配配额并发防超额与 `scheduled()` 入口 | 集成 | FR-B06, FR-B07, FR-B24 | `cidBlindMatchQuota` 原子 `INSERT ... ON CONFLICT DO UPDATE` 并发 6 次配额 3 精确放行 3 次拒绝 3 次 429；`worker.scheduled()` 正常运行 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-24 | `/sign-up` 与 `/verify-email` 浏览器 E2E | 浏览器 | FR-B01, FR-B02, FR-B57 | 保留域前端+服务端拦截、真实注册、重发验证邮件、邮件链接激活后成功登录；桌面与 375×812 移动端零溢出 | `tests/e2e/p3-lifecycle.spec.ts` |
+| TC-P3-25 | `/account` 终端用户自助中心浏览器 E2E | 浏览器 | FR-B09, FR-B37a, FR-B45 | 资料修改、改密、登录方式防锁死、活跃设备、已授权站点撤销、2FA 启用、注销冷静期申请与撤销；移动端零溢出 | `tests/e2e/p3-lifecycle.spec.ts` |
+| TC-P3-26 | 后台「用户管理」与「会话与事件回执」浏览器 E2E（含 `tenant_admin` 独立视角收口） | 浏览器 | FR-B28, FR-B43, FR-B47 | 租户阻断/全局封禁二次确认、墓碑核验、Outbox 状态筛选与一键重投真实送达 Reference RP、活跃会话列表与移动端零溢出 | `tests/e2e/p3-lifecycle.spec.ts`、`tests/e2e/p2-admin.spec.ts` |
 
 ---
 

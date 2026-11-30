@@ -40,6 +40,8 @@ test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async ()
   for (const path of [
     "/",
     "/login",
+    "/sign-up",
+    "/account",
     "/consent",
     "/select-account",
     "/forgot-password",
