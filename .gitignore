@@ -1,0 +1,30 @@
+node_modules/
+dist/
+dist*/
+.wrangler/
+wrangler.deploy.jsonc
+.pnpm-store/
+*.tsbuildinfo
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.env.example
+!.dev.vars.example
+.DS_Store
+coverage/
+
+# WorkBuddy 本地会话/记忆数据：含本机路径与凭证用法，禁止提交
+.workbuddy/
+**/.workbuddy/
+
+# CI / 本地生成的临时产物
+.review/
+*.log
+
+# 上游参考仓库是独立 clone，不作为本仓库内容提交
+reference/*/
+
+# 本仓库统一 pnpm workspace；禁止 npm 锁文件混入
+package-lock.json
+npm-shrinkwrap.json

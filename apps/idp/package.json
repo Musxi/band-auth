@@ -1,0 +1,22 @@
+{
+  "name": "@zeph/idp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cf:config": "node ../../scripts/render-wrangler.mjs",
+    "dev": "node ../../scripts/render-wrangler.mjs && wrangler dev -c wrangler.deploy.jsonc",
+    "deploy": "node ../../scripts/render-wrangler.mjs && wrangler deploy -c wrangler.deploy.jsonc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@zeph/auth": "workspace:*",
+    "@zeph/events": "workspace:*",
+    "@zeph/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251118.0",
+    "typescript": "^5.7.3",
+    "wrangler": "4.50.0"
+  }
+}

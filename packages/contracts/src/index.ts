@@ -1,0 +1,247 @@
+/**
+ * @zeph/contracts — 平台自有领域类型与 DTO
+ * 业务代码只依赖本包，不直接 import Better Auth 类型（§5.8 防腐层）。
+ */
+
+export type LoginMethod =
+  | "email_password"
+  | "username_password"
+  | "phone_otp"
+  | "wechat_qr";
+
+export type SubStrategy = "pairwise" | "global";
+
+/** pairwise `sub` 的作用域（FR-B54）：tenant = 同租户各站一致；site = 每 client 独立 */
+export type SubScope = "tenant" | "site";
+
+/** 静默登录三档（FR-B52），默认 off */
+export type SilentSso = "off" | "on" | "ask";
+
+export type TenantStatus = "active" | "suspended" | "deleted";
+export type MembershipStatus = "pending" | "active" | "suspended" | "removed";
+export type SiteStatus = "active" | "disabled";
+
+export type PlatformRole = "super_admin" | "operator" | "auditor" | "site_admin";
+export type TenantRole = "tenant_admin" | "site_admin";
+
+/** UserInfo 输出契约（FR-B13 P0-3 决策）：合成邮箱省略 email 字段，不返回 null */
+export interface UserInfo {
+  sub: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
+  picture?: string;
+  [key: string]: unknown;
+}
+
+/** 盲匹配响应（FR-B24）：只回命中与 sub，不回 PII */
+export interface BlindMatchResult {
+  matched: boolean;
+  sub?: string;
+  authorizedAt?: string;
+}
+
+/**
+ * P0-1 决策：pairwise sub 反查 user_id。
+ *
+ * pairwise sub = HMAC-SHA256(pairwiseSecret, client_id + ":" + user_id)，不可逆。
+ * 站点管理员传 actor_sub 调管理 API 时，平台需还原 user_id 做授权校验。
+ * 采用「候选集派生比对」方案（不新增 client_subject 映射表）：
+ *   1. 由 client_admin_grant 得到该 client 的管理员候选集（user_id 列表，上限 10 人）
+ *   2. 逐个用 client_id + 候选 user_id 派生 sub，与 actor_sub 常量时间比对
+ *   3. 命中即得 user_id；均未命中则拒绝
+ * 优点：无映射表、sub 策略切换不产生陈旧映射；代价：候选集上限约束。
+ */
+export interface SubLookupCandidate {
+  userId: string;
+  clientId: string;
+}
+
+export interface SubDeriver {
+  derive(userId: string, clientId: string): string;
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/** 从候选集中反查 actor_sub 对应的 user_id；未命中或超上限返回 null */
+export function resolveActorUserId(
+  actorSub: string,
+  candidates: readonly SubLookupCandidate[],
+  deriver: SubDeriver,
+): string | null {
+  const MAX_CANDIDATES = 10;
+  if (candidates.length === 0 || candidates.length > MAX_CANDIDATES) return null;
+  for (const candidate of candidates) {
+    const derived = deriver.derive(candidate.userId, candidate.clientId);
+    if (constantTimeEqual(derived, actorSub)) return candidate.userId;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// 租户 / 网站接入契约（D3，PRD §7.8 / FR-B20 / FR-C10~C13 / FR-B55）
+// ---------------------------------------------------------------------------
+
+/** 机构（租户）：业务由租户自己实现，平台只管身份与策略 */
+export interface Tenant {
+  id: string;
+  name: string;
+  slug: string;
+  status: TenantStatus;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 机构下的网站：一个 site 对应一个 OIDC client */
+export interface TenantSite {
+  id: string;
+  tenantId: string;
+  clientId: string;
+  displayName: string;
+  status: SiteStatus;
+  createdAt: string;
+}
+
+/** 租户成员关系：不含租户业务 profile（ADR-001） */
+export interface TenantMembership {
+  tenantId: string;
+  userId: string;
+  status: MembershipStatus;
+  joinedAt?: string;
+  removedAt?: string;
+}
+
+/** 站点授权：oauthConsent 的只读投影，不含 roles/claims */
+export interface SiteGrant {
+  siteId: string;
+  userId: string;
+  status: "active" | "revoked";
+  grantedAt: string;
+  revokedAt?: string;
+}
+
+/** 分层策略：网站可空字段表示继承租户 */
+export interface TenantPolicy {
+  tenantId: string;
+  loginMethods: readonly LoginMethod[];
+  requireRealEmail: boolean;
+  sessionTtl?: number;
+  claimPolicy?: Record<string, unknown>;
+  silentSso: SilentSso;
+  subScope: SubScope;
+}
+
+export interface SitePolicy {
+  siteId: string;
+  loginMethods?: readonly LoginMethod[];
+  redirectUris?: readonly string[];
+  branding?: Record<string, unknown>;
+  silentSso?: SilentSso;
+  subScope?: SubScope;
+}
+
+/** 创建 client 时由平台单一服务函数强制写入的默认值（FR-B20 / A-S3） */
+export interface ClientDefaults {
+  subjectType: "pairwise";
+  subScope: SubScope;
+  enableEndSession: true;
+  skipConsent: true;
+  redirectUris: readonly string[];
+  requirePkce: true;
+}
+
+/** 预演 ticket：绑定 env 合并后的实际生效配置（FR-C11 配置一致性守卫） */
+export interface PreviewTicket {
+  id: string;
+  issuer: string;
+  clientId: string;
+  redirectUri: string;
+  requestedBy?: string;
+  status: "pending" | "verified" | "failed";
+  createdAt: string;
+}
+
+export interface PreviewVerificationInput {
+  ticketId: string;
+  actualConfig: {
+    issuer: string;
+    clientId: string;
+    redirectUri: string;
+  };
+}
+
+/** 租户后台一键接入向导的一次性短 TTL 链接（FR-C11 / M4） */
+export interface ConnectLink {
+  url: string;
+  expiresAt: string;
+  actorSub: string;
+}
+
+export interface ConnectLinkRequest {
+  tenantId: string;
+  siteId?: string;
+  role: TenantRole;
+}
+
+/** 用户端 client 管理端点一律禁用（FR-B55）；本类型只用于返回 403/404 的统一结构 */
+export interface ClientManagementDenied {
+  error: "client_management_forbidden";
+}
+
+// ---------------------------------------------------------------------------
+// 统一错误码（D3）
+// ---------------------------------------------------------------------------
+
+export type ZephErrorCode =
+  | "invalid_request"
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "conflict"
+  | "rate_limited"
+  | "invalid_origin"
+  | "invalid_redirect_uri"
+  | "preview_config_mismatch"
+  | "preview_not_verified"
+  | "client_management_forbidden"
+  | "tenant_mismatch"
+  | "site_mismatch"
+  | "email_conflict_requires_confirmation"
+  | "last_login_method_cannot_unlink"
+  | "sub_scope_not_allowed"
+  | "internal_error";
+
+export interface ZephErrorBody {
+  error: ZephErrorCode;
+  errorDescription: string;
+  /** 固定文案，不回显调用方传入的 error_description（租户端审核轻微项） */
+  requestId?: string;
+}
+
+export class ZephError extends Error {
+  readonly code: ZephErrorCode;
+  readonly requestId?: string;
+
+  constructor(code: ZephErrorCode, description: string, requestId?: string) {
+    super(description);
+    this.name = "ZephError";
+    this.code = code;
+    this.requestId = requestId;
+  }
+
+  toBody(): ZephErrorBody {
+    return {
+      error: this.code,
+      errorDescription: this.message,
+      requestId: this.requestId,
+    };
+  }
+}

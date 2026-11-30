@@ -1,0 +1,43 @@
+// Cloudflare Workers 配置模板（方案 A）
+//
+// 仓库不保存真实 D1 ID；构建时由 scripts/render-wrangler.mjs 读取
+// Dashboard 的 DEPLOY_D1_DATABASE_ID，渲染出 apps/idp/wrangler.deploy.jsonc。
+// 生成文件已被 .gitignore 忽略。
+//
+// Dashboard 负责：
+// - Runtime 变量：BETTER_AUTH_URL / AUTH_UI_ORIGIN / ENVIRONMENT
+// - Secrets：BETTER_AUTH_SECRET / PAIRWISE_SECRET
+// - D1 绑定名：DB（与下方 binding 一致）
+// - 自定义域：auth.api.band（由 DEPLOY_CUSTOM_DOMAIN 控制是否写入配置）
+{
+  "name": "zeph-auth-idp",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-18",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 保留 Dashboard 上配置的普通变量；Secrets 本身不会被部署覆盖
+  "keep_vars": true,
+
+  "observability": {
+    "enabled": true
+  },
+
+  // #region custom-domain
+  "routes": [
+    {
+      "pattern": "__DEPLOY_CUSTOM_DOMAIN__",
+      "custom_domain": true
+    }
+  ],
+  // #endregion custom-domain
+
+  // D1 是会话唯一真相源。database_id 由构建变量注入，不提交仓库。
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "__DEPLOY_D1_DATABASE_NAME__",
+      "database_id": "__DEPLOY_D1_DATABASE_ID__",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

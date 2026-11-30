@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "paths": {
+      "@zeph/contracts": ["./packages/contracts/src/index.ts"],
+      "@zeph/auth": ["./packages/auth/src/index.ts"],
+      "@zeph/zeph-auth-plugin": ["./packages/zeph-auth-plugin/src/index.ts"],
+      "@zeph/events": ["./packages/events/src/index.ts"]
+    }
+  }
+}

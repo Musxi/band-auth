@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard", ":semanticCommits"],
+  "timezone": "Asia/Shanghai",
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "schedule": ["after 10pm every weekday", "before 5am every weekday", "every weekend"],
+  "packageRules": [
+    {
+      "description": "Better Auth 上游升级必须人工审阅：schema diff + 插件类型 + 行为回归",
+      "matchPackageNames": ["better-auth", "@better-auth/core", "@better-auth/oauth-provider"],
+      "groupName": "better-auth-upstream",
+      "automerge": false,
+      "labels": ["dependencies", "upstream-review"],
+      "schedule": ["before 5am on monday"]
+    },
+    {
+      "description": "Cloudflare 工具链单独分组，避免与身份内核升级混在一起",
+      "matchPackageNames": ["wrangler", "@cloudflare/workers-types"],
+      "groupName": "cloudflare-tooling",
+      "automerge": false
+    },
+    {
+      "description": "开发依赖可自动合并（CI 全绿前提下）",
+      "matchDepTypes": ["devDependencies"],
+      "excludePackageNames": ["wrangler", "@cloudflare/workers-types", "typescript"],
+      "automerge": true,
+      "automergeType": "pr"
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 5am on monday"]
+  }
+}

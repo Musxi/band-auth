@@ -1,0 +1,25 @@
+{
+  "name": "zeph-auth",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.15.0",
+  "description": "Zeph Auth — central identity platform, base service",
+  "scripts": {
+    "build": "corepack pnpm@10.15.0 -r --filter './packages/*' build",
+    "typecheck": "corepack pnpm@10.15.0 -r typecheck",
+    "check": "corepack pnpm@10.15.0 -r typecheck",
+    "test": "node --test tests/regression/*.test.mjs",
+    "db:sql": "corepack pnpm@10.15.0 --filter @zeph/auth db:sql",
+    "cf:config": "node scripts/render-wrangler.mjs",
+    "deploy:idp": "node scripts/render-wrangler.mjs && corepack pnpm@10.15.0 --filter @zeph/idp exec wrangler deploy -c wrangler.deploy.jsonc",
+    "dev:idp": "corepack pnpm@10.15.0 --filter @zeph/idp dev",
+    "dev:admin": "corepack pnpm@10.15.0 --filter @zeph/admin dev",
+    "dev:auth-ui": "corepack pnpm@10.15.0 --filter @zeph/auth-ui dev"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

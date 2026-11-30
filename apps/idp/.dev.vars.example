@@ -1,0 +1,9 @@
+# 本地 wrangler dev 用；生产走 Dashboard Variables & Secrets
+BETTER_AUTH_SECRET=replace-with-at-least-32-random-chars
+# pairwise sub 密钥，至少 32 字符；一旦投产不得更换
+PAIRWISE_SECRET=replace-with-at-least-32-random-chars
+
+# 本地先生成 wrangler.deploy.jsonc：
+#   DEPLOY_D1_DATABASE_ID=local-dev pnpm --filter @zeph/idp cf:config
+# 再启动：
+#   pnpm --filter @zeph/idp dev
