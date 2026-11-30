@@ -13,22 +13,29 @@ import { nextRetryDelay, logoutTokenPolicy } from "../../packages/events/src/ind
 // ---------------------------------------------------------------------------
 // pairwise 反查（P0-1）
 // ---------------------------------------------------------------------------
-const deriver = { derive: (userId, clientId) => `sub:${clientId}:${userId}` };
+const deriver = { derive: (userId, sector) => `sub:${sector}.${userId}` };
 
-test("TC-CONTRACT-sub-lookup: 命中返回 user_id", () => {
+test("TC-CONTRACT-sub-lookup: 命中返回 user_id（支持 tenant 与 site sector）", () => {
   assert.equal(
-    resolveActorUserId("sub:site-a:u1", [
-      { userId: "u0", clientId: "site-a" },
-      { userId: "u1", clientId: "site-a" },
+    resolveActorUserId("sub:site-a.example.u1", [
+      { userId: "u0", sector: "site-a.example" },
+      { userId: "u1", sector: "site-a.example" },
     ], deriver),
     "u1",
+  );
+  assert.equal(
+    resolveActorUserId("sub:tenant-tlpu.u2", [
+      { userId: "u1", sector: "tenant-tlpu" },
+      { userId: "u2", sector: "tenant-tlpu" },
+    ], deriver),
+    "u2",
   );
 });
 
 test("TC-CONTRACT-sub-lookup: 未命中 / 超上限返回 null", () => {
-  assert.equal(resolveActorUserId("sub:site-a:missing", [{ userId: "u1", clientId: "site-a" }], deriver), null);
-  const tooMany = Array.from({ length: 11 }, (_, i) => ({ userId: `u${i}`, clientId: "site-a" }));
-  assert.equal(resolveActorUserId("sub:site-a:u0", tooMany, deriver), null);
+  assert.equal(resolveActorUserId("sub:site-a.example.missing", [{ userId: "u1", sector: "site-a.example" }], deriver), null);
+  const tooMany = Array.from({ length: 11 }, (_, i) => ({ userId: `u${i}`, sector: "site-a.example" }));
+  assert.equal(resolveActorUserId("sub:site-a.example.u0", tooMany, deriver), null);
 });
 
 // ---------------------------------------------------------------------------

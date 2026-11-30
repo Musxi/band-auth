@@ -509,7 +509,7 @@
       "level": "conformance",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "guardrails 已校验 scopes/grantTypes；OIDC conformance 待运行"
     },
     {
       "case": "TC-FR-B42",
@@ -592,7 +592,7 @@
       "wave": 1,
       "level": "unit",
       "status": "已通过（子集）",
-      "evidence": "`tests/regression/security.test.mjs`",
+      "evidence": "`tests/regression/security.test.mjs`、`tests/regression/idp-worker.test.mjs`",
       "blocker": "—"
     },
     {
@@ -723,9 +723,9 @@
       "owner": "平台",
       "wave": 0,
       "level": "ops",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "Wave 0 矩阵一致性门禁已上线；零 fork/schema diff/恢复演练待 Wave 1"
+      "status": "已通过（子集）",
+      "evidence": "`scripts/check-guardrails.mjs`、`scripts/check-migration.mjs`",
+      "blocker": "零 fork / 版本一致 / schema diff 门禁已上线；备份恢复演练待实施"
     },
     {
       "case": "TC-FR-B60",
@@ -1230,8 +1230,9 @@
     }
   ],
   "statusNotes": [
-    "现有可执行回归共 **21** 个：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个；全部通过。",
-    "B48 是“Web 安全基线”总条目，当前只覆盖开放重定向与 SSRF 子集，因此标 `已通过（子集）`，不能标 `已通过`。",
+    "现有可执行回归共 **28** 个（加 `tests/infra.test.mjs` 11 个共 **39** 个）：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个、`tests/regression/idp-worker.test.mjs` 7 个；全部通过。",
+    "B48 是“Web 安全基线”总条目，当前覆盖开放重定向、SSRF、A-1 同域托管、安全响应头与前端安全跳转子集，因此标 `已通过（子集）`，不能标 `已通过`。",
+    "B59 无损升级契约当前已覆盖零 fork、Better Auth 版本一致与 schema diff 门禁（`check-guardrails` / `check-migration`），标 `已通过（子集）`，D1 备份恢复演练待实施。",
     "B42/B43/B51/B54 仅被 contracts 测试覆盖部分行为（back-channel sid、outbox 退避、sub lookup），标 `已通过（子集）`，不等于完整 FR 已验收。",
     "B39/B40/B61 的代码接入不受 SP-13 阻塞；受阻塞的是生产启用，故状态为 `待写`，阻塞写在备注列。",
     "验收准则正文以 PRD 为准；本表不再复制 GWT，避免再次出现截断和列错位。"

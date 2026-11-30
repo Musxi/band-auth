@@ -136,8 +136,16 @@ export const zephSchema = {
   },
   cidClientAdminGrant: {
     fields: {
-      clientId: { type: "string", required: true },
-      userId: { type: "string", required: true },
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
       grantedBy: { type: "string", required: true },
       revokedAt: { type: "date", required: false },
     },
@@ -145,8 +153,16 @@ export const zephSchema = {
   },
   cidClientUserBlock: {
     fields: {
-      clientId: { type: "string", required: true },
-      userId: { type: "string", required: true },
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
       blockedBy: { type: "string", required: true },
       reason: { type: "string", required: false },
       createdAt: { type: "date", required: true, defaultValue: now },
@@ -156,7 +172,11 @@ export const zephSchema = {
   },
   cidLoginMethod: {
     fields: {
-      clientId: { type: "string", required: true },
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
       method: { type: "string", required: true },
       enabled: { type: "boolean", required: true, defaultValue: false },
       configJson: { type: "string", required: false },
@@ -165,6 +185,10 @@ export const zephSchema = {
     },
     indexes: [{ fields: ["clientId", "method"], unique: true }],
   },
+  /**
+   * 安全事件 outbox：有意不对 clientId 声明 on delete cascade 外键，
+   * 确保站点注销或删除后仍完整保留事件投递审计记录。
+   */
   cidEventOutbox: {
     fields: {
       eventType: { type: "string", required: true },
@@ -179,7 +203,11 @@ export const zephSchema = {
   },
   cidEventReceipt: {
     fields: {
-      outboxId: { type: "string", required: true },
+      outboxId: {
+        type: "string",
+        required: true,
+        references: { model: "cidEventOutbox", field: "id" },
+      },
       clientId: { type: "string", required: true },
       status: { type: "string", required: true },
       latencyMs: { type: "number", required: false },

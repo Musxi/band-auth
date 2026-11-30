@@ -32,6 +32,21 @@ const databaseId = required("DEPLOY_D1_DATABASE_ID");
 const databaseName = process.env.DEPLOY_D1_DATABASE_NAME?.trim() || "zeph-auth";
 const customDomain = process.env.DEPLOY_CUSTOM_DOMAIN?.trim() || "";
 
+if (!/^[a-zA-Z0-9_-]{1,64}$/.test(databaseName)) {
+  console.error("[render-wrangler] DEPLOY_D1_DATABASE_NAME 只能包含字母、数字、下划线或连字符（1-64位）");
+  process.exit(1);
+}
+
+if (
+  customDomain &&
+  (!/^[a-zA-Z0-9.-]{1,253}$/.test(customDomain) ||
+    customDomain.includes("..") ||
+    /^[.-]|[.-]$/.test(customDomain))
+) {
+  console.error("[render-wrangler] DEPLOY_CUSTOM_DOMAIN 格式非法");
+  process.exit(1);
+}
+
 if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(databaseId)) {
   console.warn("[render-wrangler] DEPLOY_D1_DATABASE_ID 不是标准 UUID，本地开发可用占位值，生产请填真实 D1 ID。");
 }

@@ -1,13 +1,12 @@
-// 复发门禁：专门拦截 2026-11-30 审核中的 P0/P1 问题。
+// 复发门禁：拦截审计与威胁模型中的 P0/P1 红线问题。
 //
-// 1. schema 外键：Better Auth 只认 `references`（复数）；写错成 `reference` 时
-//    migration diff 仍然“通过”，因为生成结果同样缺外键。这里从运行时 schema
-//    反查已提交 DDL，逐条校验外键真实存在。
-// 2. select_account：未配置 selectAccount.page 时授权端点直接报
-//    unsupported_prompt_select_account；同时必须有可访问的账号选择页。
-// 3. build 不能空转、安全守卫不能藏在测试目录、出站必须 https + IPv6 判定正确。
-//
-// CI：.github/workflows/ci.yml 的 "Guardrails" 步骤。退出码 0 = 全部通过。
+// 1. schema 外键：Better Auth 只认 `references`（复数）；从运行时 schema 反查已提交 DDL。
+// 2. select_account：配置 selectAccount.page、shouldRedirect 与 multiSession。
+// 3. 协议与会话红线（运行时断言）：禁用 offline_access、禁用 refresh_token、cookieCache 关闭、禁动态注册。
+// 4. 同域托管（威胁 A-1）：wrangler 模板含 assets、Worker 不无条件 302、_headers 含防点击劫持。
+// 5. 零 fork（FR-B59）：无 patches/、无 patch-package、三个 Better Auth 包版本严格一致。
+// 6. CI / build / URL guard（P1）。
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -49,7 +48,7 @@ for (const [table, definition] of Object.entries(schema)) {
     }
   }
 }
-ok("zephSchema 声明了外键", expectedRefs.length > 0, `count=${expectedRefs.length}`);
+ok("zephSchema 声明了外键", expectedRefs.length >= 14, `count=${expectedRefs.length}`);
 
 for (const ref of expectedRefs) {
   const line = ddl
@@ -67,22 +66,86 @@ ok("cidSiteRegistry 已移除", !/^\s*cidSiteRegistry\s*:/m.test(pluginSource));
 ok("cidTenantSite 承载 subStrategy", /subStrategy:\s*\{\s*type:\s*"string"/.test(pluginSource));
 ok("迁移不含 cidSiteRegistry 表", !ddl.includes('create table "cidSiteRegistry"'));
 
-// ---------- 2. select_account 闭环（P0） ----------
+// ---------- 2. 协议、会话与 select_account 运行时配置断言 ----------
+const authModule = await import(
+  pathToFileURL(join(repoRoot, "packages/auth/src/index.ts")).href
+);
+const dummyDb = {
+  batch: async () => [],
+  exec: async () => ({ success: true }),
+  prepare: () => ({ bind: () => ({}), all: async () => ({ results: [] }), first: async () => null, run: async () => ({ success: true }) }),
+};
+const authOptions = authModule.buildAuthOptions({
+  DB: dummyDb,
+  BETTER_AUTH_SECRET: "guardrails-test-secret-at-least-32-chars",
+  BETTER_AUTH_URL: "https://auth.api.band",
+  PAIRWISE_SECRET: "guardrails-pairwise-secret-at-least-32",
+});
+
+ok(
+  "OAUTH_SCOPES 不含 offline_access",
+  Array.isArray(authModule.OAUTH_SCOPES) && !authModule.OAUTH_SCOPES.includes("offline_access"),
+  `scopes=${JSON.stringify(authModule.OAUTH_SCOPES)}`,
+);
+ok(
+  "OAUTH_GRANT_TYPES 仅允许 authorization_code",
+  Array.isArray(authModule.OAUTH_GRANT_TYPES) &&
+    authModule.OAUTH_GRANT_TYPES.length === 1 &&
+    authModule.OAUTH_GRANT_TYPES[0] === "authorization_code",
+  `grantTypes=${JSON.stringify(authModule.OAUTH_GRANT_TYPES)}`,
+);
+ok(
+  "D1 为会话唯一真相源（cookieCache=false 且无 secondaryStorage）",
+  authOptions.session?.cookieCache?.enabled === false &&
+    authOptions.session?.storeSessionInDatabase === true &&
+    authOptions.secondaryStorage == null,
+);
+
 const authSource = await read("packages/auth/src/index.ts");
 ok("oauthProvider 配置 selectAccount.page", /selectAccount:\s*\{[\s\S]*?page:\s*`\$\{ui\}\/select-account`/.test(authSource));
 ok("selectAccount 提供 shouldRedirect", /shouldRedirect:\s*async/.test(authSource));
 ok("启用 multiSession 插件", /multiSession\(\)/.test(authSource));
+ok("禁止匿名动态客户端注册", /allowDynamicClientRegistration:\s*false/.test(authSource));
+ok("oauthProvider 传入 grantTypes", /grantTypes:\s*\[\.\.\.OAUTH_GRANT_TYPES\]/.test(authSource));
 
+// ---------- 3. 同域托管与页面闭环（A-1 / select_account） ----------
 const uiSource = await read("apps/auth-ui/src/main.tsx");
 const pageSource = await read("apps/auth-ui/src/SelectAccountPage.tsx");
 const workerSource = await read("apps/idp/src/index.ts");
+const wranglerTemplate = await read("apps/idp/wrangler.template.jsonc");
+const headersFile = await read("apps/auth-ui/public/_headers");
+
 ok("auth-ui 有账号选择页路由", /select-account/.test(uiSource));
 ok("账号选择页调用 oauth2/continue", /oauth2\/continue/.test(pageSource));
 ok("账号选择页切换会话", /multi-session\/set-active/.test(pageSource));
-ok("Worker 转发 /select-account", /\/select-account/.test(workerSource));
+ok("Worker 处理 /select-account 页面路径", /\/select-account/.test(workerSource));
+ok("wrangler 模板配置 Static Assets 托管 auth-ui", /"assets":\s*\{[\s\S]*?"\.\.\/auth-ui\/dist"/.test(wranglerTemplate));
+ok("Worker 不存在无条件跳转 uiBase 的 302 环", !/function\s+uiBase\s*\(/.test(workerSource) && /ASSETS\.fetch/.test(workerSource));
+ok("静态资源 _headers 配置防点击劫持", /frame-ancestors\s+'none'/.test(headersFile) && /X-Frame-Options:\s*DENY/.test(headersFile));
 
-// ---------- 3. CI / build / URL guard（P1） ----------
+// ---------- 4. 零 fork 与版本一致（FR-B59） ----------
 const rootPkg = JSON.parse(await read("package.json"));
+const authPkg = JSON.parse(await read("packages/auth/package.json"));
+const pluginPkg = JSON.parse(await read("packages/zeph-auth-plugin/package.json"));
+
+ok("不存在 patches 目录", !existsSync(join(repoRoot, "patches")));
+ok(
+  "根 package.json 无 patch-package 与 patchedDependencies",
+  !("patch-package" in (rootPkg.dependencies ?? {})) &&
+    !("patch-package" in (rootPkg.devDependencies ?? {})) &&
+    Object.keys(rootPkg.pnpm?.patchedDependencies ?? {}).length === 0,
+);
+const baVersion = authPkg.dependencies["better-auth"];
+ok(
+  "Better Auth 三个核心包版本严格一致",
+  Boolean(baVersion) &&
+    authPkg.dependencies["@better-auth/core"] === baVersion &&
+    authPkg.dependencies["@better-auth/oauth-provider"] === baVersion &&
+    pluginPkg.dependencies["@better-auth/core"] === baVersion,
+  `version=${baVersion}`,
+);
+
+// ---------- 5. CI / build / URL guard（P1） ----------
 ok(
   "根 build 递归构建而非空转",
   /-r|--filter/.test(rootPkg.scripts.build) && /build/.test(rootPkg.scripts.build),
@@ -91,6 +154,7 @@ ok(
 const ci = await read(".github/workflows/ci.yml");
 for (const step of [
   "pnpm build",
+  "check-idp-bundle.mjs",
   "check-migration.mjs",
   "check-guardrails.mjs",
   "node --test tests/regression/*.test.mjs",
@@ -104,6 +168,10 @@ ok("安全守卫位于 lib/ 而非 tests/", securityTest.includes("../../lib/url
 const guard = await import(pathToFileURL(join(repoRoot, "lib/url-guard.mjs")).href);
 ok("出站拒绝 http", guard.isSafePublicUrl("http://example.com/") === false);
 ok("出站拒绝 IPv6 documentation 写法", guard.isSafePublicUrl("https://[2001:0db8::1]/") === false);
+ok("出站统一拒绝 IPv4-mapped IPv6（点分与十六进制）",
+  guard.isSafePublicUrl("https://[::ffff:1.1.1.1]/") === false &&
+  guard.isSafePublicUrl("https://[::ffff:0101:0101]/") === false,
+);
 ok("出站放行 IPv6 全域单播 3fff::/3", guard.isSafePublicUrl("https://[3fff::1]/") === true);
 
 // ---------- 输出 ----------

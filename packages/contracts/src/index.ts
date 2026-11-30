@@ -7,7 +7,19 @@ export type LoginMethod =
   | "email_password"
   | "username_password"
   | "phone_otp"
-  | "wechat_qr";
+  | "wechat_qr"
+  | "email_otp"
+  | "magic_link"
+  | "passkey"
+  | "social_google"
+  | "social_github"
+  | "social_microsoft"
+  | "social_discord"
+  | "social_facebook"
+  | "social_twitch"
+  | "social_twitter"
+  | "social_paypal"
+  | "social_vercel";
 
 export type SubStrategy = "pairwise" | "global";
 
@@ -44,21 +56,23 @@ export interface BlindMatchResult {
 /**
  * P0-1 决策：pairwise sub 反查 user_id。
  *
- * pairwise sub = HMAC-SHA256(pairwiseSecret, client_id + ":" + user_id)，不可逆。
+ * Better Auth oauth-provider 1.7.29 原生 pairwise sub 算法：
+ *   HMAC-SHA256(pairwiseSecret, `${sector}.${user_id}`)
+ * 其中 sector 在 subScope=site 时为站点 redirect_uri host，在 subScope=tenant 时为租户共享 sector。
  * 站点管理员传 actor_sub 调管理 API 时，平台需还原 user_id 做授权校验。
  * 采用「候选集派生比对」方案（不新增 client_subject 映射表）：
  *   1. 由 client_admin_grant 得到该 client 的管理员候选集（user_id 列表，上限 10 人）
- *   2. 逐个用 client_id + 候选 user_id 派生 sub，与 actor_sub 常量时间比对
+ *   2. 逐个用 sector + 候选 user_id 派生 sub，与 actor_sub 常量时间比对（遍历全量候选不早退）
  *   3. 命中即得 user_id；均未命中则拒绝
  * 优点：无映射表、sub 策略切换不产生陈旧映射；代价：候选集上限约束。
  */
 export interface SubLookupCandidate {
   userId: string;
-  clientId: string;
+  sector: string;
 }
 
 export interface SubDeriver {
-  derive(userId: string, clientId: string): string;
+  derive(userId: string, sector: string): string;
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -70,7 +84,7 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** 从候选集中反查 actor_sub 对应的 user_id；未命中或超上限返回 null */
+/** 从候选集中反查 actor_sub 对应的 user_id；遍历全部候选防时序泄露，未命中或超上限返回 null */
 export function resolveActorUserId(
   actorSub: string,
   candidates: readonly SubLookupCandidate[],
@@ -78,11 +92,14 @@ export function resolveActorUserId(
 ): string | null {
   const MAX_CANDIDATES = 10;
   if (candidates.length === 0 || candidates.length > MAX_CANDIDATES) return null;
+  let matchedUserId: string | null = null;
   for (const candidate of candidates) {
-    const derived = deriver.derive(candidate.userId, candidate.clientId);
-    if (constantTimeEqual(derived, actorSub)) return candidate.userId;
+    const derived = deriver.derive(candidate.userId, candidate.sector);
+    if (constantTimeEqual(derived, actorSub) && matchedUserId === null) {
+      matchedUserId = candidate.userId;
+    }
   }
-  return null;
+  return matchedUserId;
 }
 
 // ---------------------------------------------------------------------------

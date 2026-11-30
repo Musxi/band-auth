@@ -38,15 +38,15 @@ create table "cidTenantPolicy" ("id" text not null primary key, "tenantId" text 
 
 create table "cidSitePolicy" ("id" text not null primary key, "siteId" text not null unique references "cidTenantSite" ("id") on delete cascade, "loginMethodsJson" text, "redirectUris" text, "brandingJson" text, "silentSso" text, "subScope" text, "updatedBy" text, "updatedAt" date not null);
 
-create table "cidClientAdminGrant" ("id" text not null primary key, "clientId" text not null, "userId" text not null, "grantedBy" text not null, "revokedAt" date);
+create table "cidClientAdminGrant" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "grantedBy" text not null, "revokedAt" date);
 
-create table "cidClientUserBlock" ("id" text not null primary key, "clientId" text not null, "userId" text not null, "blockedBy" text not null, "reason" text, "createdAt" date not null, "revokedAt" date);
+create table "cidClientUserBlock" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "blockedBy" text not null, "reason" text, "createdAt" date not null, "revokedAt" date);
 
-create table "cidLoginMethod" ("id" text not null primary key, "clientId" text not null, "method" text not null, "enabled" integer not null, "configJson" text, "updatedBy" text, "updatedAt" date not null);
+create table "cidLoginMethod" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "method" text not null, "enabled" integer not null, "configJson" text, "updatedBy" text, "updatedAt" date not null);
 
 create table "cidEventOutbox" ("id" text not null primary key, "eventType" text not null, "clientId" text not null, "payloadJson" text not null, "attempts" integer not null, "nextAttemptAt" date not null, "status" text not null, "createdAt" date not null);
 
-create table "cidEventReceipt" ("id" text not null primary key, "outboxId" text not null, "clientId" text not null, "status" text not null, "latencyMs" integer, "receivedAt" date not null);
+create table "cidEventReceipt" ("id" text not null primary key, "outboxId" text not null references "cidEventOutbox" ("id") on delete cascade, "clientId" text not null, "status" text not null, "latencyMs" integer, "receivedAt" date not null);
 
 create table "cidDeletedIdentityTombstone" ("id" text not null primary key, "identifierType" text not null, "identifierHmac" text not null unique, "createdAt" date not null, "expiresAt" date not null);
 

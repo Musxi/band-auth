@@ -12,7 +12,7 @@
     "check:migration": "node scripts/check-migration.mjs",
     "check:fr": "node scripts/check-fr-catalog.mjs && node scripts/generate-fr-matrix.mjs --check",
     "gen:fr": "node scripts/generate-fr-matrix.mjs",
-    "verify": "corepack pnpm@10.15.0 -r typecheck && node scripts/check-guardrails.mjs && node scripts/check-migration.mjs && node scripts/check-fr-catalog.mjs && node scripts/generate-fr-matrix.mjs --check && node --test tests/regression/*.test.mjs tests/infra.test.mjs && node scripts/smoke.mjs --offline",
+    "verify": "corepack pnpm@10.15.0 -r typecheck && corepack pnpm@10.15.0 -r --if-present build && node scripts/check-idp-bundle.mjs && node scripts/check-guardrails.mjs && node scripts/check-migration.mjs && node scripts/check-fr-catalog.mjs && node scripts/generate-fr-matrix.mjs --check && node --test tests/regression/*.test.mjs tests/infra.test.mjs && node scripts/smoke.mjs --offline",
     "test": "node --test tests/regression/*.test.mjs tests/infra.test.mjs",
     "db:sql": "corepack pnpm@10.15.0 --filter @zeph/auth db:sql",
     "cf:config": "node scripts/render-wrangler.mjs",

@@ -8,7 +8,7 @@
 >
 > 状态模型：`待写` → `已实现` → `已通过`；部分完成标 `已实现（子集）` / `已通过（子集）`；被外部条件阻塞时状态仍可写 `待写`，在“阻塞/备注”列说明。
 
-统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **87** / 已通过（子集） **5**。
+统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **86** / 已通过（子集） **6**。
 
 ## 一、矩阵
 
@@ -55,14 +55,14 @@
 | TC-FR-B38 | FR-B38 | 必须支持用户名登录（v2.4.0：P0 代码接入，租户可开） | A | 平台 | 3 | e2e | 待写 | — | — |
 | TC-FR-B39 | FR-B39 | 必须支持手机号 OTP 登录（v2.4.0：P0 代码接入，资质未决前生产不启用） | A | 平台 | 3 | e2e | 待写 | — | SP-13 短信资质 |
 | TC-FR-B40 | FR-B40 | 必须支持微信扫码登录（v2.4.0：P0 代码接入，TLPU 默认关；unionid 严格拒登） | A | 平台 | 3 | e2e | 待写 | — | SP-13 微信开放平台；TLPU 默认关 |
-| TC-FR-B41 | FR-B41 | 协议基线参数必须固化 | A | 平台 | 1 | conformance | 待写 | — | — |
+| TC-FR-B41 | FR-B41 | 协议基线参数必须固化 | A | 平台 | 1 | conformance | 待写 | — | guardrails 已校验 scopes/grantTypes；OIDC conformance 待运行 |
 | TC-FR-B42 | FR-B42 | back-channel logout token 规范 | A | 平台 | 1 | conformance | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B43 | FR-B43 | 事件 outbox、投递与回执 | A | 平台 | 1 | ops | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B44 | FR-B44 | 必须提供 claim 管理接口 | B | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-B45 | FR-B45 | 必须提供终端用户自助中心 | B | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-B46 | FR-B46 | 必须禁用危险的内置端点 | A | 平台 | 1 | integration | 待写 | — | — |
 | TC-FR-B47 | FR-B47 | 必须支持租户级阻断 | B | 平台 | 4 | integration | 待写 | — | — |
-| TC-FR-B48 | FR-B48 | 必须满足 Web 安全基线 | A | 平台 | 1 | unit | 已通过（子集） | `tests/regression/security.test.mjs` | — |
+| TC-FR-B48 | FR-B48 | 必须满足 Web 安全基线 | A | 平台 | 1 | unit | 已通过（子集） | `tests/regression/security.test.mjs`、`tests/regression/idp-worker.test.mjs` | — |
 | TC-FR-B49 | FR-B49 | 必须有备份恢复与降级预案 | A | 平台 | 1 | ops | 待写 | — | SP-12 D1 保留期 |
 | TC-FR-B50 | FR-B50 | 登录方式必须可配置且服务端强制生效（v2.4.0：覆盖全部社交/官方 provider） | A | 平台 | 4 | e2e | 待写 | — | — |
 | TC-FR-B51 | FR-B51 | 全局用户池与跨租户身份识别 | A | 平台 | 2 | unit | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
@@ -73,7 +73,7 @@
 | TC-FR-B56 | FR-B56 | 社交登录必做：官方 9 provider + One Tap + OAuth Proxy + 微信 | A | 平台 | 3 | e2e | 待写 | — | 各 provider 密钥 |
 | TC-FR-B57 | FR-B57 | 邮件验证、找回密码、OTP、邀请邮件闭环 | A | 平台 | 2 | e2e | 待写 | — | 发信服务与模板 |
 | TC-FR-B58 | FR-B58 | 原项目功能代码级全量接入与 feature registry | A | 平台 | 0 | integration | 待写 | — | Wave 0 单一真相源与 CI 门禁已上线；能力接入待 Wave 1–4 |
-| TC-FR-B59 | FR-B59 | 无损升级契约：零 fork、schema diff、回归、备份恢复 | A | 平台 | 0 | ops | 待写 | — | Wave 0 矩阵一致性门禁已上线；零 fork/schema diff/恢复演练待 Wave 1 |
+| TC-FR-B59 | FR-B59 | 无损升级契约：零 fork、schema diff、回归、备份恢复 | A | 平台 | 0 | ops | 已通过（子集） | `scripts/check-guardrails.mjs`、`scripts/check-migration.mjs` | 零 fork / 版本一致 / schema diff 门禁已上线；备份恢复演练待实施 |
 | TC-FR-B60 | FR-B60 | 官方插件全量注册：2FA/passkey/admin/organization 等 | A | 平台 | 3 | integration | 待写 | — | B58 子交付 |
 | TC-FR-B61 | FR-B61 | 微信 provider 代码接入与 unionid 严格拒登 | A | 平台 | 3 | e2e | 待写 | — | SP-13；TLPU 默认关；并入 B40/B56 |
 | TC-FR-B62 | FR-B62 | 账号关联、合成邮箱与解绑防锁死 | A | 平台 | 2 | integration | 待写 | — | B37a 别名，执行并入 B37a |
@@ -145,8 +145,9 @@
 
 ## 五、当前状态说明
 
-- 现有可执行回归共 **21** 个：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个；全部通过。
-- B48 是“Web 安全基线”总条目，当前只覆盖开放重定向与 SSRF 子集，因此标 `已通过（子集）`，不能标 `已通过`。
+- 现有可执行回归共 **28** 个（加 `tests/infra.test.mjs` 11 个共 **39** 个）：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个、`tests/regression/idp-worker.test.mjs` 7 个；全部通过。
+- B48 是“Web 安全基线”总条目，当前覆盖开放重定向、SSRF、A-1 同域托管、安全响应头与前端安全跳转子集，因此标 `已通过（子集）`，不能标 `已通过`。
+- B59 无损升级契约当前已覆盖零 fork、Better Auth 版本一致与 schema diff 门禁（`check-guardrails` / `check-migration`），标 `已通过（子集）`，D1 备份恢复演练待实施。
 - B42/B43/B51/B54 仅被 contracts 测试覆盖部分行为（back-channel sid、outbox 退避、sub lookup），标 `已通过（子集）`，不等于完整 FR 已验收。
 - B39/B40/B61 的代码接入不受 SP-13 阻塞；受阻塞的是生产启用，故状态为 `待写`，阻塞写在备注列。
 - 验收准则正文以 PRD 为准；本表不再复制 GWT，避免再次出现截断和列错位。

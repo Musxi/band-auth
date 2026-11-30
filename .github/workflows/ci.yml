@@ -53,6 +53,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: IdP Worker dry-run bundle
+        run: node scripts/check-idp-bundle.mjs
+
       - name: FR catalog gate (92 FR / matrix sync)
         run: |
           node scripts/check-fr-catalog.mjs
