@@ -133,17 +133,47 @@ ok("Worker 处理 /select-account 页面路径", /\/select-account/.test(workerS
 ok("Worker 分流处理 /forgot-password /reset-password /verify-email",
   /\/forgot-password/.test(workerSource) && /\/reset-password/.test(workerSource) && /\/verify-email/.test(workerSource),
 );
-ok("wrangler 模板配置 Static Assets 托管 auth-ui", /"assets":\s*\{[\s\S]*?"\.\.\/auth-ui\/dist"/.test(wranglerTemplate));
+ok("wrangler 模板配置 Static Assets 托管合并资源 .assets", /"assets":\s*\{[\s\S]*?"\.assets"/.test(wranglerTemplate));
 ok("wrangler 不把 /reset-password 与 /verify-email 排除出 Worker",
   !/!\/reset-password/.test(wranglerTemplate) && !/!\/verify-email/.test(wranglerTemplate),
 );
 ok("Worker 不存在无条件跳转 uiBase 的 302 环", !/function\s+uiBase\s*\(/.test(workerSource) && /ASSETS\.fetch/.test(workerSource));
-ok("静态资源 _headers 配置防点击劫持（含密码重置与验证页）",
+ok("Worker 接入端点网关与 /admin/* 路由", /evaluateEndpointGuard/.test(workerSource) && /isAdminPath/.test(workerSource));
+ok("静态资源 _headers 配置防点击劫持（含密码重置、验证页与管理台）",
   /frame-ancestors\s+'none'/.test(headersFile) &&
   /X-Frame-Options:\s*DENY/.test(headersFile) &&
   /\/forgot-password/.test(headersFile) &&
   /\/reset-password/.test(headersFile) &&
-  /\/verify-email/.test(headersFile),
+  /\/verify-email/.test(headersFile) &&
+  /\/admin\/\*/.test(headersFile),
+);
+
+// ---------- 3.5 端点 Allowlist（FR-B46）与用户端 Client 管理禁用（FR-B55 / A-2） ----------
+const defaultCaps = authModule.resolveCapabilities();
+for (const forbidden of [
+  ["POST", "/oauth2/create-client"],
+  ["POST", "/oauth2/register"],
+  ["POST", "/oauth2/update-client"],
+  ["POST", "/oauth2/delete-client"],
+  ["GET", "/oauth2/get-clients"],
+  ["POST", "/admin/oauth2/create-client"],
+]) {
+  const decision = authModule.evaluateEndpointGuard(forbidden[0], forbidden[1], defaultCaps);
+  ok(`网关禁用 ${forbidden[0]} ${forbidden[1]}`, decision.allowed === false && decision.status === 403);
+}
+for (const notAllowed of [
+  ["GET", "/ok"],
+  ["GET", "/token"],
+  ["POST", "/delete-user"],
+  ["GET", "/does-not-exist"],
+]) {
+  const decision = authModule.evaluateEndpointGuard(notAllowed[0], notAllowed[1], defaultCaps);
+  ok(`网关拦截 allowlist 外路径 ${notAllowed[0]} ${notAllowed[1]}`, decision.allowed === false && decision.status === 404);
+}
+const disabledMultiCaps = authModule.resolveCapabilities({ ZEPH_DISABLED_CAPABILITIES: "multiSession" });
+ok(
+  "能力开关关闭 multiSession 后网关拒绝其端点",
+  authModule.evaluateEndpointGuard("GET", "/multi-session/list-device-sessions", disabledMultiCaps).allowed === false,
 );
 
 // ---------- 4. 零 fork 与版本一致（FR-B59） ----------
@@ -208,6 +238,7 @@ ok(
 const ci = await read(".github/workflows/ci.yml");
 for (const step of [
   "pnpm build",
+  "assemble-assets.mjs",
   "check-idp-bundle.mjs",
   "check-migration.mjs",
   "check-guardrails.mjs",

@@ -53,6 +53,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Assemble Static Assets (auth-ui + /admin/)
+        run: node scripts/assemble-assets.mjs
+
       - name: IdP Worker dry-run bundle
         run: node scripts/check-idp-bundle.mjs
 

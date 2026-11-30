@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist*/
+.assets/
 .wrangler/
 wrangler.deploy.jsonc
 .pnpm-store/

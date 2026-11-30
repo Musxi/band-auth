@@ -15,13 +15,14 @@
   "compatibility_date": "2025-11-18",
   "compatibility_flags": ["nodejs_compat"],
 
-  // 同域托管 apps/auth-ui 构建产物，关闭威胁 A-1（third-party cookie 与 302 死循环）
-  // /reset-password/:token 与 /verify-email?token= 需先由 Worker 处理，因此保持走 Worker
+  // 同域托管合并后的静态资源（根目录 auth-ui + /admin/ 后台，由 scripts/assemble-assets.mjs 生成），
+  // 关闭威胁 A-1（third-party cookie 与 302 死循环）。
+  // /reset-password/:token、/verify-email?token= 与 /admin/* 页面（含 /admin/oauth2/* 拦截）保持先走 Worker。
   "assets": {
-    "directory": "../auth-ui/dist",
+    "directory": ".assets",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/login", "!/consent", "!/select-account", "!/forgot-password", "!/assets/*"]
+    "run_worker_first": ["/*", "!/login", "!/consent", "!/select-account", "!/forgot-password", "!/assets/*", "!/admin/assets/*"]
   },
 
   // 保留 Dashboard 上配置的普通变量；Secrets 本身不会被部署覆盖

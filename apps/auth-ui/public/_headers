@@ -26,3 +26,11 @@
 /verify-email
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'
+
+/admin
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+
+/admin/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'

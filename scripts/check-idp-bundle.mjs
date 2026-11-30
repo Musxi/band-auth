@@ -1,24 +1,28 @@
-// 验证 apps/idp Workers 代码与 Workers Static Assets 配置可被 wrangler 正常打包。
+// 验证 apps/idp Workers 代码与合并后的 Workers Static Assets 配置可被 wrangler 正常打包，
+// 并统计原始体积与 gzip 压缩体积（对照 Workers Paid 10MB 压缩上限）。
 // 使用临时目录执行 wrangler deploy --dry-run，不污染仓库目录，也不需要 Cloudflare 登录凭据。
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const templatePath = join(repoRoot, "apps/idp/wrangler.template.jsonc");
 const mainEntry = join(repoRoot, "apps/idp/src/index.ts");
-const assetsDir = join(repoRoot, "apps/auth-ui/dist");
+const assetsDir = join(repoRoot, "apps/idp/.assets");
+
+const WORKERS_PAID_GZIP_LIMIT_BYTES = 10 * 1024 * 1024;
 
 function fail(message) {
   console.error(`[check-idp-bundle] FAIL: ${message}`);
   process.exit(1);
 }
 
-if (!existsSync(assetsDir)) {
-  fail("apps/auth-ui/dist 不存在，请先执行 pnpm build");
+if (!existsSync(join(assetsDir, "index.html")) || !existsSync(join(assetsDir, "admin/index.html"))) {
+  fail("apps/idp/.assets 缺失或不完整，请先执行 pnpm build && node scripts/assemble-assets.mjs");
 }
 
 let template = await readFile(templatePath, "utf8");
@@ -29,7 +33,7 @@ template = template
   .replaceAll("__DEPLOY_D1_DATABASE_ID__", "00000000-0000-0000-0000-000000000000")
   .replaceAll("__DEPLOY_D1_DATABASE_NAME__", "zeph-auth-dry-run")
   .replace('"main": "src/index.ts"', `"main": ${JSON.stringify(mainEntry)}`)
-  .replace('"directory": "../auth-ui/dist"', `"directory": ${JSON.stringify(assetsDir)}`);
+  .replace('"directory": ".assets"', `"directory": ${JSON.stringify(assetsDir)}`);
 
 if (template.includes("__DEPLOY_")) {
   fail("模板存在未替换占位符");
@@ -51,7 +55,7 @@ try {
     XDG_CONFIG_HOME: workDir,
   };
 
-  let result = existsSync(wranglerBin)
+  const result = existsSync(wranglerBin)
     ? spawnSync(wranglerBin, args, { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 })
     : spawnSync("pnpm", ["--filter", "@zeph/idp", "exec", "wrangler", ...args], {
         cwd: repoRoot,
@@ -67,7 +71,29 @@ try {
     fail(`wrangler deploy --dry-run 退出码 ${result.status}`);
   }
 
-  console.log("[check-idp-bundle] OK — IdP Worker & Static Assets dry-run bundle passed.");
+  // 统计输出目录中 JS/WASM Worker 产物的原始与 gzip 体积
+  let totalRaw = 0;
+  let totalGzip = 0;
+  if (existsSync(outDir)) {
+    const entries = await readdir(outDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      if (!/\.(?:m?js|wasm)$/.test(entry.name)) continue;
+      const buf = await readFile(join(outDir, entry.name));
+      totalRaw += buf.length;
+      totalGzip += gzipSync(buf, { level: 9 }).length;
+    }
+  }
+
+  const rawKb = (totalRaw / 1024).toFixed(1);
+  const gzipKb = (totalGzip / 1024).toFixed(1);
+  if (totalGzip > WORKERS_PAID_GZIP_LIMIT_BYTES) {
+    fail(`Worker gzip 体积 (${gzipKb} KiB) 超出 Workers Paid 10 MiB 上限`);
+  }
+
+  console.log(
+    `[check-idp-bundle] OK — IdP Worker & Static Assets dry-run bundle passed (raw=${rawKb} KiB, gzip=${gzipKb} KiB / 10240 KiB limit).`,
+  );
 } finally {
   await rm(workDir, { recursive: true, force: true });
 }

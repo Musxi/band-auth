@@ -4,6 +4,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../../apps/idp/src/index.ts";
 import { isSafeNavigateUrl } from "../../apps/auth-ui/src/lib/safe-navigate.ts";
+import {
+  ALL_CAPABILITIES_ENABLED,
+  buildAuthOptions,
+  resolveCapabilities,
+} from "../../packages/auth/src/index.ts";
 
 function makeAssets(html = "<!doctype html><html><body>ok</body></html>") {
   const calls = [];
@@ -158,4 +163,78 @@ test("TC-FR-B48-safe-navigate: 校验前端跳转目标协议与路径", () => {
   ]) {
     assert.equal(isSafeNavigateUrl(bad, "https://auth.api.band"), false, `should reject ${String(bad)}`);
   }
+});
+
+test("TC-P1-16: 用户端与内置 OAuth Client 管理端点被网关返回 403", async () => {
+  const paths = [
+    ["POST", "/oauth2/create-client"],
+    ["POST", "/oauth2/create-client/"],
+    ["POST", "/oauth2/register"],
+    ["POST", "/oauth2/update-client"],
+    ["POST", "/oauth2/delete-client"],
+    ["GET", "/oauth2/get-client"],
+    ["GET", "/oauth2/get-clients"],
+    ["POST", "/oauth2/client/rotate-secret"],
+    ["POST", "/admin/oauth2/create-client"],
+    ["GET", "/admin/oauth2/resources"],
+  ];
+  for (const [method, path] of paths) {
+    const assets = makeAssets();
+    const res = await worker.fetch(
+      new Request(`https://auth.api.band${path}`, { method }),
+      baseEnv({ ASSETS: assets }),
+    );
+    assert.equal(res.status, 403, `expected 403 for ${method} ${path}`);
+    assert.deepEqual(assets.calls, [], `${path} must never hit ASSETS`);
+  }
+});
+
+test("TC-P1-17: 危险端点 allowlist 外的路径返回 404", async () => {
+  for (const [method, path] of [
+    ["GET", "/ok"],
+    ["GET", "/error"],
+    ["GET", "/token"],
+    ["POST", "/delete-user"],
+    ["POST", "/refresh-token"],
+    ["GET", "/unknown-path"],
+    ["POST", "/admin/tenants"],
+  ]) {
+    const res = await worker.fetch(
+      new Request(`https://auth.api.band${path}`, { method }),
+      baseEnv({ ASSETS: makeAssets() }),
+    );
+    assert.equal(res.status, 404, `expected 404 for ${method} ${path}`);
+  }
+});
+
+test("TC-P1-18: /admin/ 与子路径返回 200 HTML 并携带防点击劫持安全头", async () => {
+  for (const path of ["/admin", "/admin/", "/admin/tenants", "/admin/audit"]) {
+    const assets = makeAssets("<!doctype html><html><body>admin</body></html>");
+    const res = await worker.fetch(
+      new Request(`https://auth.api.band${path}`),
+      baseEnv({ ASSETS: assets }),
+    );
+    assert.equal(res.status, 200, `expected 200 for ${path}`);
+    assert.equal(assets.calls[0], "/admin/");
+    assert.equal(res.headers.get("X-Frame-Options"), "DENY");
+    assert.equal(res.headers.get("Content-Security-Policy"), "frame-ancestors 'none'");
+    assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(res.headers.get("Referrer-Policy"), "no-referrer");
+  }
+});
+
+test("TC-P1-20: 能力开关关闭 multiSession 后端点返回 404 且全开模式保持完整插件", async () => {
+  const res = await worker.fetch(
+    new Request("https://auth.api.band/multi-session/list-device-sessions"),
+    baseEnv({ ZEPH_DISABLED_CAPABILITIES: "multiSession" }),
+  );
+  assert.equal(res.status, 404);
+
+  const disabledCaps = resolveCapabilities({ ZEPH_DISABLED_CAPABILITIES: "multiSession" });
+  assert.equal(disabledCaps.multiSession, false);
+  const partialOpts = buildAuthOptions(baseEnv({ ZEPH_DISABLED_CAPABILITIES: "multiSession" }));
+  const fullOpts = buildAuthOptions(baseEnv({ ZEPH_DISABLED_CAPABILITIES: "multiSession" }), {
+    capabilities: ALL_CAPABILITIES_ENABLED,
+  });
+  assert.equal(partialOpts.plugins.length + 1, fullOpts.plugins.length);
 });
