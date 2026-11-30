@@ -242,7 +242,65 @@ export interface OverviewMetrics {
   todaySessions: number;
   pendingOutboxEvents: number;
   failedOutboxEvents: number;
+  deadLetterOutboxEvents?: number;
+  deliveredOutboxEvents?: number;
+  outboxP95LatencyMs?: number | null;
+  outboxSuccessRate?: number | null;
   recentAuditCount: number;
+}
+
+export type TombstoneIdentifierType = "email" | "phone" | "unionid";
+
+export interface TombstoneRecord {
+  id: string;
+  identifierType: TombstoneIdentifierType;
+  identifierHmacPrefix: string;
+  createdAt: string;
+  expiresAt: string;
+  expired: boolean;
+}
+
+export interface AccountDeletionStatus {
+  id: string;
+  userId: string;
+  status: "cooling_down" | "cancelled" | "completed";
+  reason?: string | null;
+  requestedAt: string;
+  scheduledDeleteAt: string;
+  cancelledAt?: string | null;
+  completedAt?: string | null;
+}
+
+export interface EmailChangeStatus {
+  id: string;
+  currentEmail: string;
+  newEmail: string;
+  status: "pending" | "conflict_pending" | "confirmed" | "cancelled" | "expired";
+  requiresMergeConfirmation: boolean;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface EventReceiptItem {
+  id: string;
+  outboxId: string;
+  clientId: string;
+  status: string;
+  latencyMs: number | null;
+  receivedAt: string;
+}
+
+export interface EventOutboxItem {
+  id: string;
+  eventType: string;
+  clientId: string;
+  siteName?: string | null;
+  attempts: number;
+  nextAttemptAt: string;
+  status: "pending" | "delivered" | "failed" | "dead_letter";
+  createdAt: string;
+  latestReceipt?: EventReceiptItem | null;
+  receipts?: EventReceiptItem[];
 }
 
 /** 创建 client 时由平台单一服务函数强制写入的默认值（FR-B20 / A-S3） */
@@ -311,6 +369,11 @@ export type ZephErrorCode =
   | "client_management_forbidden"
   | "tenant_mismatch"
   | "site_mismatch"
+  | "reserved_email_domain"
+  | "email_domain_not_allowed"
+  | "identity_tombstoned"
+  | "account_deleting"
+  | "tenant_blocked"
   | "email_conflict_requires_confirmation"
   | "last_login_method_cannot_unlink"
   | "sub_scope_not_allowed"
