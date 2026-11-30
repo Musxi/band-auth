@@ -28,3 +28,4 @@ reference/*/
 # 本仓库统一 pnpm workspace；禁止 npm 锁文件混入
 package-lock.json
 npm-shrinkwrap.json
+_tmp_*
