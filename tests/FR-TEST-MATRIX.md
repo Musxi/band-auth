@@ -8,7 +8,7 @@
 >
 > 状态模型：`待写` → `已实现` → `已通过`；部分完成标 `已实现（子集）` / `已通过（子集）`；被外部条件阻塞时状态仍可写 `待写`，在“阻塞/备注”列说明。
 
-统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **86** / 已通过（子集） **6**。
+统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **84** / 已通过（子集） **8**。
 
 ## 一、矩阵
 
@@ -71,8 +71,8 @@
 | TC-FR-B54 | FR-B54 | `sub` 作用域必须租户级可配 | A | 平台 | 1 | unit | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B55 | FR-B55 | 用户端 client 管理端点必须禁用 | A | 平台 | 1 | unit | 待写 | — | — |
 | TC-FR-B56 | FR-B56 | 社交登录必做：官方 9 provider + One Tap + OAuth Proxy + 微信 | A | 平台 | 3 | e2e | 待写 | — | 各 provider 密钥 |
-| TC-FR-B57 | FR-B57 | 邮件验证、找回密码、OTP、邀请邮件闭环 | A | 平台 | 2 | e2e | 待写 | — | 发信服务与模板 |
-| TC-FR-B58 | FR-B58 | 原项目功能代码级全量接入与 feature registry | A | 平台 | 0 | integration | 待写 | — | Wave 0 单一真相源与 CI 门禁已上线；能力接入待 Wave 1–4 |
+| TC-FR-B57 | FR-B57 | 邮件验证、找回密码、OTP、邀请邮件闭环 | A | 平台 | 2 | e2e | 已通过（子集） | `tests/regression/mailer.test.mjs` | 验证/找回密码发信钩子与合成邮箱零发信已完成；2FA OTP 与邀请流程待 Wave 3–4 端到端联调 |
+| TC-FR-B58 | FR-B58 | 原项目功能代码级全量接入与 feature registry | A | 平台 | 0 | integration | 已通过（子集） | `scripts/check-guardrails.mjs` | Feature Registry 与依赖一致性门禁已上线；其余能力按 Wave 3–4 接入 |
 | TC-FR-B59 | FR-B59 | 无损升级契约：零 fork、schema diff、回归、备份恢复 | A | 平台 | 0 | ops | 已通过（子集） | `scripts/check-guardrails.mjs`、`scripts/check-migration.mjs` | 零 fork / 版本一致 / schema diff 门禁已上线；备份恢复演练待实施 |
 | TC-FR-B60 | FR-B60 | 官方插件全量注册：2FA/passkey/admin/organization 等 | A | 平台 | 3 | integration | 待写 | — | B58 子交付 |
 | TC-FR-B61 | FR-B61 | 微信 provider 代码接入与 unionid 严格拒登 | A | 平台 | 3 | e2e | 待写 | — | SP-13；TLPU 默认关；并入 B40/B56 |
@@ -145,7 +145,7 @@
 
 ## 五、当前状态说明
 
-- 现有可执行回归共 **28** 个（加 `tests/infra.test.mjs` 11 个共 **39** 个）：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个、`tests/regression/idp-worker.test.mjs` 7 个；全部通过。
+- 现有可执行回归共 **33** 个（加 `tests/infra.test.mjs` 11 个共 **44** 个）：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个、`tests/regression/idp-worker.test.mjs` 8 个、`tests/regression/mailer.test.mjs` 4 个；全部通过。
 - B48 是“Web 安全基线”总条目，当前覆盖开放重定向、SSRF、A-1 同域托管、安全响应头与前端安全跳转子集，因此标 `已通过（子集）`，不能标 `已通过`。
 - B59 无损升级契约当前已覆盖零 fork、Better Auth 版本一致与 schema diff 门禁（`check-guardrails` / `check-migration`），标 `已通过（子集）`，D1 备份恢复演练待实施。
 - B42/B43/B51/B54 仅被 contracts 测试覆盖部分行为（back-channel sid、outbox 退避、sub lookup），标 `已通过（子集）`，不等于完整 FR 已验收。

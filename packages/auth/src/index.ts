@@ -184,3 +184,4 @@ export function createAuth(env: ZephAuthEnv) {
 }
 
 export type AuthInstance = ReturnType<typeof createAuth>;
+export { FEATURE_REGISTRY, type FeatureRegistryEntry } from "./feature-registry.ts";

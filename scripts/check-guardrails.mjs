@@ -100,6 +100,14 @@ ok(
     authOptions.session?.storeSessionInDatabase === true &&
     authOptions.secondaryStorage == null,
 );
+ok(
+  "已接线邮箱验证发信钩子（FR-B57）",
+  typeof authOptions.emailVerification?.sendVerificationEmail === "function",
+);
+ok(
+  "已接线找回密码发信钩子（FR-B57）",
+  typeof authOptions.emailAndPassword?.sendResetPassword === "function",
+);
 
 const authSource = await read("packages/auth/src/index.ts");
 ok("oauthProvider 配置 selectAccount.page", /selectAccount:\s*\{[\s\S]*?page:\s*`\$\{ui\}\/select-account`/.test(authSource));
@@ -108,7 +116,7 @@ ok("启用 multiSession 插件", /multiSession\(\)/.test(authSource));
 ok("禁止匿名动态客户端注册", /allowDynamicClientRegistration:\s*false/.test(authSource));
 ok("oauthProvider 传入 grantTypes", /grantTypes:\s*\[\.\.\.OAUTH_GRANT_TYPES\]/.test(authSource));
 
-// ---------- 3. 同域托管与页面闭环（A-1 / select_account） ----------
+// ---------- 3. 同域托管与页面闭环（A-1 / select_account / 密码重置验证） ----------
 const uiSource = await read("apps/auth-ui/src/main.tsx");
 const pageSource = await read("apps/auth-ui/src/SelectAccountPage.tsx");
 const workerSource = await read("apps/idp/src/index.ts");
@@ -116,12 +124,27 @@ const wranglerTemplate = await read("apps/idp/wrangler.template.jsonc");
 const headersFile = await read("apps/auth-ui/public/_headers");
 
 ok("auth-ui 有账号选择页路由", /select-account/.test(uiSource));
+ok("auth-ui 有找回密码/重置/验证页路由",
+  /forgot-password/.test(uiSource) && /reset-password/.test(uiSource) && /verify-email/.test(uiSource),
+);
 ok("账号选择页调用 oauth2/continue", /oauth2\/continue/.test(pageSource));
 ok("账号选择页切换会话", /multi-session\/set-active/.test(pageSource));
 ok("Worker 处理 /select-account 页面路径", /\/select-account/.test(workerSource));
+ok("Worker 分流处理 /forgot-password /reset-password /verify-email",
+  /\/forgot-password/.test(workerSource) && /\/reset-password/.test(workerSource) && /\/verify-email/.test(workerSource),
+);
 ok("wrangler 模板配置 Static Assets 托管 auth-ui", /"assets":\s*\{[\s\S]*?"\.\.\/auth-ui\/dist"/.test(wranglerTemplate));
+ok("wrangler 不把 /reset-password 与 /verify-email 排除出 Worker",
+  !/!\/reset-password/.test(wranglerTemplate) && !/!\/verify-email/.test(wranglerTemplate),
+);
 ok("Worker 不存在无条件跳转 uiBase 的 302 环", !/function\s+uiBase\s*\(/.test(workerSource) && /ASSETS\.fetch/.test(workerSource));
-ok("静态资源 _headers 配置防点击劫持", /frame-ancestors\s+'none'/.test(headersFile) && /X-Frame-Options:\s*DENY/.test(headersFile));
+ok("静态资源 _headers 配置防点击劫持（含密码重置与验证页）",
+  /frame-ancestors\s+'none'/.test(headersFile) &&
+  /X-Frame-Options:\s*DENY/.test(headersFile) &&
+  /\/forgot-password/.test(headersFile) &&
+  /\/reset-password/.test(headersFile) &&
+  /\/verify-email/.test(headersFile),
+);
 
 // ---------- 4. 零 fork 与版本一致（FR-B59） ----------
 const rootPkg = JSON.parse(await read("package.json"));
@@ -144,6 +167,37 @@ ok(
     pluginPkg.dependencies["@better-auth/core"] === baVersion,
   `version=${baVersion}`,
 );
+
+// ---------- 4.5 Feature Registry 一致性（FR-B58） ----------
+const registry = authModule.FEATURE_REGISTRY;
+ok("FEATURE_REGISTRY 导出且覆盖 PRD 能力清单", Array.isArray(registry) && registry.length >= 20, `count=${registry?.length ?? 0}`);
+const capabilitySet = new Set();
+let duplicateCap = false;
+let missingField = false;
+let missingIntegratedDep = false;
+for (const entry of registry ?? []) {
+  if (capabilitySet.has(entry.capability)) duplicateCap = true;
+  capabilitySet.add(entry.capability);
+  for (const field of [
+    "capability",
+    "officialPackage",
+    "pluginFactory",
+    "platformDefault",
+    "tenantOverride",
+    "userEligibility",
+    "stage",
+    "migrationPolicy",
+    "testSuite",
+    "status",
+  ]) {
+    if (typeof entry[field] !== "string" || !entry[field].trim()) missingField = true;
+  }
+  if (entry.status === "integrated" && !(entry.officialPackage in (authPkg.dependencies ?? {}))) {
+    missingIntegratedDep = true;
+  }
+}
+ok("FEATURE_REGISTRY 无重复 capability 且字段完整", !duplicateCap && !missingField);
+ok("FEATURE_REGISTRY 所有 integrated 项依赖真实存在", !missingIntegratedDep);
 
 // ---------- 5. CI / build / URL guard（P1） ----------
 ok(

@@ -699,9 +699,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "发信服务与模板"
+      "status": "已通过（子集）",
+      "evidence": "`tests/regression/mailer.test.mjs`",
+      "blocker": "验证/找回密码发信钩子与合成邮箱零发信已完成；2FA OTP 与邀请流程待 Wave 3–4 端到端联调"
     },
     {
       "case": "TC-FR-B58",
@@ -711,9 +711,9 @@
       "owner": "平台",
       "wave": 0,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "Wave 0 单一真相源与 CI 门禁已上线；能力接入待 Wave 1–4"
+      "status": "已通过（子集）",
+      "evidence": "`scripts/check-guardrails.mjs`",
+      "blocker": "Feature Registry 与依赖一致性门禁已上线；其余能力按 Wave 3–4 接入"
     },
     {
       "case": "TC-FR-B59",
@@ -1230,7 +1230,7 @@
     }
   ],
   "statusNotes": [
-    "现有可执行回归共 **28** 个（加 `tests/infra.test.mjs` 11 个共 **39** 个）：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个、`tests/regression/idp-worker.test.mjs` 7 个；全部通过。",
+    "现有可执行回归共 **33** 个（加 `tests/infra.test.mjs` 11 个共 **44** 个）：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个、`tests/regression/idp-worker.test.mjs` 8 个、`tests/regression/mailer.test.mjs` 4 个；全部通过。",
     "B48 是“Web 安全基线”总条目，当前覆盖开放重定向、SSRF、A-1 同域托管、安全响应头与前端安全跳转子集，因此标 `已通过（子集）`，不能标 `已通过`。",
     "B59 无损升级契约当前已覆盖零 fork、Better Auth 版本一致与 schema diff 门禁（`check-guardrails` / `check-migration`），标 `已通过（子集）`，D1 备份恢复演练待实施。",
     "B42/B43/B51/B54 仅被 contracts 测试覆盖部分行为（back-channel sid、outbox 退避、sub lookup），标 `已通过（子集）`，不等于完整 FR 已验收。",
