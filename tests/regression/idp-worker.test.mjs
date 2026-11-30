@@ -263,6 +263,40 @@ test("TC-P1-18: /admin/ 与带点号子路径均返回 200 管理台 HTML 并携
   }
 });
 
+test("TC-P2-24: 缺失的 /admin/assets/* 与 /assets/* 遇到 SPA 假 200 HTML 回落时返回精确 404", async () => {
+  // 模拟 Wrangler Static Assets single-page-application 对不存在资源回落 200 text/html
+  const spaFallbackAssets = makeAssets("<!doctype html><html><body>fallback</body></html>");
+  for (const missingPath of [
+    "/admin/assets/missing-chunk.js",
+    "/admin/assets/missing.css",
+    "/assets/missing.js",
+  ]) {
+    const res = await worker.fetch(
+      new Request(`https://auth.api.band${missingPath}`),
+      baseEnv({ ASSETS: spaFallbackAssets }),
+    );
+    assert.equal(res.status, 404, `expected 404 for ${missingPath}`);
+    const body = await res.json();
+    assert.equal(body.error, "not_found");
+  }
+
+  // 真实存在的 JS 资源（返回 application/javascript）仍正常 200 放行
+  const validJsAssets = {
+    async fetch() {
+      return new Response("console.log('ok');", {
+        status: 200,
+        headers: { "Content-Type": "application/javascript; charset=utf-8" },
+      });
+    },
+  };
+  const okRes = await worker.fetch(
+    new Request("https://auth.api.band/admin/assets/index-real.js"),
+    baseEnv({ ASSETS: validJsAssets }),
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get("X-Content-Type-Options"), "nosniff");
+});
+
 test("TC-P1-trustedOrigins: buildAuthOptions 包含 BETTER_AUTH_URL、AUTH_UI_ORIGIN 与 ADMIN_UI_ORIGIN", () => {
   const opts = buildAuthOptions(
     baseEnv({

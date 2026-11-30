@@ -9,6 +9,12 @@ import {
   resolveActorUserId,
 } from "../../packages/contracts/src/index.ts";
 import { nextRetryDelay, logoutTokenPolicy } from "../../packages/events/src/index.ts";
+import {
+  DEFAULT_PLATFORM_POLICY,
+  resolveEffectivePolicy,
+  sanitizeAuditSnapshot,
+  validateRedirectUris,
+} from "../../packages/zeph-auth-plugin/src/index.ts";
 
 // ---------------------------------------------------------------------------
 // pairwise 反查（P0-1）
@@ -89,4 +95,71 @@ test("TC-CONTRACT-preview: requestedBy 与 actorSub 必须一致", () => {
   assert.throws(() => assertPreviewRequestedBy(ticket, ""), ZephError);
   const legacy = { ...ticket, requestedBy: undefined };
   assert.doesNotThrow(() => assertPreviewRequestedBy(legacy, "admin-2"));
+});
+
+// ---------------------------------------------------------------------------
+// P2 三层策略合并、Redirect URI 校验与审计脱敏纯函数回归
+// ---------------------------------------------------------------------------
+test("TC-P2-09-unit: 三层策略合并按 site > tenant > platform 优先级并标注来源", () => {
+  const effective = resolveEffectivePolicy({
+    platform: {
+      ...DEFAULT_PLATFORM_POLICY,
+      loginMethods: ["email_password", "username_password"],
+      sessionTtl: 900,
+      silentSso: "off",
+      subScope: "tenant",
+    },
+    tenant: {
+      silentSso: "on",
+      subScope: "site",
+      sessionTtl: 600,
+    },
+    site: {
+      silentSso: "ask",
+      loginMethods: ["email_password"],
+    },
+  });
+  assert.deepEqual(effective.loginMethods, ["email_password"]);
+  assert.equal(effective.silentSso, "ask");
+  assert.equal(effective.subScope, "site");
+  assert.equal(effective.sessionTtl, 600);
+  assert.equal(effective.sources.loginMethods, "site");
+  assert.equal(effective.sources.silentSso, "site");
+  assert.equal(effective.sources.subScope, "tenant");
+  assert.equal(effective.sources.sessionTtl, "tenant");
+  assert.equal(effective.sources.requireRealEmail, "platform");
+});
+
+test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment 与 pairwise 跨 host", () => {
+  const ok = validateRedirectUris(
+    ["https://app.example.com/cb1", "https://app.example.com/cb2"],
+    { allowHttpLocalhost: false, requireSameHost: true },
+  );
+  assert.deepEqual(ok.hosts, ["app.example.com"]);
+
+  for (const bad of [
+    ["http://app.example.com/cb"],
+    ["https://*.example.com/cb"],
+    ["https://app.example.com/cb#hash"],
+    ["https://a.example.com/cb", "https://b.example.com/cb"],
+  ]) {
+    assert.throws(
+      () => validateRedirectUris(bad, { allowHttpLocalhost: false, requireSameHost: true }),
+      ZephError,
+    );
+  }
+});
+
+test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret 与明文邮箱/手机号", async () => {
+  const json = await sanitizeAuditSnapshot({
+    clientSecret: "zcs_plain_secret_value",
+    email: "alice@example.com",
+    phone: "+8613800138000",
+    displayName: "Acme Portal",
+  });
+  assert.ok(json);
+  assert.equal(json.includes("zcs_plain_secret_value"), false);
+  assert.equal(json.includes("alice@example.com"), false);
+  assert.equal(json.includes("13800138000"), false);
+  assert.equal(json.includes("Acme Portal"), true);
 });

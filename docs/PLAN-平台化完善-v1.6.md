@@ -54,7 +54,7 @@
 | 阶段 | 核心内容 | 状态 |
 |---|---|---|
 | **P1** | Cloudflare 运行态与测试栈（`vitest` + `@cloudflare/vitest-pool-workers` + Playwright + 参考 RP）、能力开关框架、危险端点 allowlist 与用户端 client 禁用、合并 `/admin/*` 静态资源、`reference/shadcn-admin` 7 模块后台外壳、`scrypt` 基准 | 已完成 |
-| **P2** | `/zeph/*` 平台治理 API（租户/站点/三层策略/接入向导预演/RBAC/审计/盲匹配）、管理员安全中间件、后台 7 模块接入真实 API | 待实施 |
+| **P2** | `/zeph/*` 平台治理 API（租户/站点/三层策略/接入向导预演/RBAC/审计/盲匹配）、管理员安全中间件、后台 7 模块接入真实 API | 已完成 |
 | **P3** | 账号生命周期（注册/跨租户复用/冷静期/多标识符墓碑）、合成邮箱隔离、`scheduled()` Cron Outbox 投递与回执、`/sign-up` 与 `/account` 自助中心、10 类双语事务邮件模板 | 待实施 |
 | **P4** | 全量登录能力（9 社交 + One Tap + OAuth Proxy + 微信 unionid 严格拒登 + 用户名 + 手机 OTP + Email OTP/Magic Link + 2FA + Passkey + Turnstile + HIBP）与三层策略服务端强制 | 待实施 |
 | **P5** | 管理（admin + 冒充受控）、组织（organization 与 cidTenant 边界 ADR-003）、联邦（SSO/SCIM）、扩展（api-key/stripe/electron/device/bearer/openAPI/oneTimeToken/customSession）、Feature Registry 全量门禁 | 待实施 |

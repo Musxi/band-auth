@@ -34,11 +34,37 @@
 
 ---
 
-## P2：平台治理 API 与后台主体（待实施）
+## P2：平台治理 API 与后台主体（已完成）
 
-| 编号 | 场景 | 层级 | 对应 FR | 预期 |
-|---|---|---|---|---|
-| TC-P2-01 ~ TC-P2-27 | 租户/站点 CRUD、四字段直写、一次性 secret 与轮换、redirect URI 校验、三层策略合并、预演 ticket 绑定、四层角色越权 403、2FA step-up、Origin 校验、审计日志、盲匹配、`subScope` 派生、6 步接入向导 E2E | 单元/集成/浏览器 | FR-B19~B31, FR-B44, FR-B50, FR-B54, FR-C01, FR-C10 | 详见 `docs/PLAN-平台化完善-v1.6.md` P2 |
+| 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
+|---|---|---|---|---|---|
+| TC-P2-01 | Super Admin 创建租户与默认策略初始化 | 集成 | FR-B20, FR-C10 | 创建成功返回 `active` 与默认 `subScope=tenant`/`silentSso=off`；重复 `slug` 返回 409 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-02 | 租户停用与恢复生命周期 | 集成 | FR-B22 | 停用需 step-up；同步禁用 OAuth Client、拒签新 token、introspection inactive、写 `cidEventOutbox`；恢复后免重注恢复签发 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-03 | 创建站点（confidential client）与一次性 `client_secret` | 集成 | FR-B19, FR-C01 | 禁止 public client；仅本次返回明文 secret，D1 只存哈希，后续 GET 永不回传明文 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-04 | 创建站点强制四字段直写 D1 | 集成 | FR-B20, FR-B23, FR-B25 | `oauthClient` 强制写入 `subjectType='pairwise'`、`enableEndSession=1`、`skipConsent=1`、`requirePKCE=1` 并同步 `cidTenantSite`/`cidSitePolicy` | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-05 | 租户/站点全字段读写一致 | 集成 | FR-B20, FR-B26 | `displayName`/`domain`/`redirectUris`/`postLogoutRedirectUris`/`backchannelLogoutUri`/`logoUrl`/`contactEmail`/`verified`/`allowedEmailDomains`/`introspectionMode` 读回一致 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-06 | Redirect URI 严格校验 | 单元/集成 | FR-B14, FR-B20, FR-B23 | 拒绝生产非 https、通配符 `*`、`#fragment`、`javascript:` 与 pairwise 跨 host/port | `apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs` |
+| TC-P2-07 | `client_secret` 非破坏性轮换与重叠窗口 | 集成 | FR-B21 | 轮换返回一次性新密钥；重叠窗口内新旧 secret 均可 `/oauth2/token` 换 token；到期后旧 secret 401，新 secret 有效 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-08 | 轮换 `client_secret` 权限与 step-up 守卫 | 集成 | FR-B21, FR-B30, FR-B31 | 未做 5 分钟 step-up 返回 403 `step_up_required`；Operator/Auditor/`site_admin` 返回 403 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-09 | 三层策略合并与继承来源标注 | 单元/集成 | FR-B50, FR-C13 | 按 `site > tenant > platform` 合并并输出逐字段来源 `platform`/`tenant`/`site` | `apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs` |
+| TC-P2-10 | 三层策略护栏（至少 1 种 & 平台上限） | 集成 | FR-B50 | 关闭全部登录方式返回 400；租户/站点尝试开启平台未开放方式返回 403 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-11 | 接入向导预演 ticket 落 D1 与一致校验 | 集成 | FR-C11 | 预演 ticket 落 `cidPreviewTicket` 绑定 `{issuer, clientId, redirectUri, requestedBy}`；一致校验置 `verified` | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-12 | 预演 ticket 配置篡改与他人核验拒绝 | 集成 | FR-C11 | 配置不一致返回 400 `preview_config_mismatch` 标 `failed`；其他管理员核验返回 403 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-13 | 盲匹配脱敏与审计 | 集成 | FR-B24 | 命中返回 `{matched:true, sub, authorizedAt}`（不含 email/phone/name/userId）；未命中 `{matched:false}`；强制记审计 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-14 | 盲匹配每日配额限流 | 集成 | FR-B24 | 超出站点当日配额返回 429 `rate_limited` 并记审计 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-15 | pairwise 站点用户视图脱敏 | 集成 | FR-B24 | `site_admin` 查看本站用户仅见 `sub`/`authorizedAt`/`claims`，不含 `email`/`userId` | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-16 | `subScope` 租户/站点派生与候选集反查 | 单元/集成 | FR-B23, FR-B54 | `tenant` 同租户多站相同、跨租户不同；`site` 各站独立；`resolveActorUserId` 常量时间反查准确 | `apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs` |
+| TC-P2-17 | Claim 定义与机对机 HTTP Basic 读写 | 集成 | FR-B44 | 本站 Basic 可读写 `tenantWritable=true` claim 并校验类型/大小；不可写或跨 client 返回 403 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-18 | 四层 RBAC 矩阵（Super Admin / Operator / Auditor） | 集成 | FR-B30 | Operator 禁止建租户/轮换 secret/改平台角色；Auditor 全部写操作 403 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-19 | 租户/站点复合键越权隔离 | 集成 | FR-B24, FR-B30, FR-C10 | `tenant_admin` 跨租户 403；`site_admin` 同租户跨站/改租户策略/轮换 secret 403 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-20 | 写请求 `Origin` / `Sec-Fetch-Site` 校验 | 集成 | FR-B25, FR-B48 | 跨源 `Origin` 或 `Sec-Fetch-Site: cross-site` 写请求返回 403 `invalid_origin` 并记审计 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-21 | 管理员写操作强制 2FA 校验 | 集成 | FR-B31, FR-B33 | 未绑 2FA 写接口返回 403 `two_factor_required`；经 `/zeph/admin/2fa/setup` + `verify` 绑定后放行 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-22 | 审计日志落库、脱敏与只读游标分页 | 单元/集成 | FR-B29, FR-B63 | 全量写审计落 `cidAuditLog`；快照不含明文 secret/PII；游标分页无重漏且无删除入口 | `apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs` |
+| TC-P2-23 | 官方 `admin` + `access` 集成与危险端点隔离 | 集成 | FR-B30, FR-B46, FR-B63 | 角色经 `createAccessControl` 定义；`/admin/impersonate-user`、`/admin/remove-user` 等仍被网关拦为 404 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-24 | `/admin/assets/*` 与 `/assets/*` 缺失资源精确 404 | 单元/集成 | FR-B48 | 缺失静态资源不回落 200 HTML，精确返回 404；有效资源返回 200 + 正确 MIME + 安全头 | `apps/idp/test/p2-governance.test.ts`、`tests/regression/idp-worker.test.mjs` |
+| TC-P2-25 | 后台总览实时指标、租户→站点两级详情与三层策略持久化 | 浏览器 | FR-B20, FR-B27, FR-C13 | 总览显示实时指标；站点抽屉展示继承来源标注，保存策略覆盖刷新后持久 | `tests/e2e/p2-admin.spec.ts` |
+| TC-P2-26 | 6 步接入向导 E2E + 高危 TOTP step-up 轮换 secret | 浏览器 | FR-B19, FR-B21, FR-B31, FR-C11 | 管理员绑定 2FA 后走完 6 步向导展示一次性 secret 并预演核验通过；高危弹窗带 TOTP 轮换成功 | `tests/e2e/p2-admin.spec.ts` |
+| TC-P2-27 | Auditor 只读角色视角 + 审计游标分页 + 移动端零溢出 | 浏览器 | FR-B29, FR-B30 | Auditor 显示只读横幅并隐藏全部写入口；审计抽屉脱敏无明文 secret；375×812 零横向溢出 | `tests/e2e/p2-admin.spec.ts` |
 
 ---
 

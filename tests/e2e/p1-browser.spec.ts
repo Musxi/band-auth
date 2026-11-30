@@ -103,16 +103,16 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     await page.reload();
     await expect(page.getByRole("heading", { name: "管理员与角色", exact: true })).toBeVisible();
 
-    // 测试租户与站点模块的 DataTable + Sheet 详情抽屉 + ConfirmDialog
+    // 测试租户与站点模块的 DataTable + Sheet 详情抽屉 + 6 步接入向导弹窗
     await desktopNav.getByRole("button", { name: "租户与站点" }).click();
     await page.getByRole("button", { name: "查看详情" }).first().click();
-    await expect(page.getByText("登录方式预览（本地外壳）")).toBeVisible();
+    await expect(page.getByText("当前生效策略与继承来源")).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/admin-desktop-tenants-sheet.png` });
     await page.getByRole("button", { name: "关闭" }).last().click();
 
-    await page.getByRole("button", { name: "6 步接入向导（P2）" }).click();
-    await expect(page.getByText("高危操作确认交互示例")).toBeVisible();
-    await page.getByRole("button", { name: "知道了" }).click();
+    await page.getByRole("button", { name: "6 步接入向导" }).click();
+    await expect(page.getByText("6 步站点接入向导")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // 测试 CommandMenu 快捷跳转
     await page.getByRole("button", { name: "打开快捷命令面板" }).click();

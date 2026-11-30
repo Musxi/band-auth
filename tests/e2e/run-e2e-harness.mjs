@@ -28,6 +28,13 @@ const SEED_EMAIL = process.env.E2E_USER_EMAIL || "admin@example.com";
 const SEED_PASSWORD = process.env.E2E_USER_PASSWORD || "AdminPass#2026!";
 const SEED_NAME = "E2E 平台管理员";
 
+const P2_SUPER_ID = "e2e_p2_super_001";
+const P2_SUPER_EMAIL = process.env.E2E_P2_SUPER_EMAIL || "p2-super@example.com";
+const P2_AUDITOR_ID = "e2e_p2_auditor_001";
+const P2_AUDITOR_EMAIL = process.env.E2E_P2_AUDITOR_EMAIL || "auditor@example.com";
+const P2_OPERATOR_ID = "e2e_p2_operator_001";
+const P2_OPERATOR_EMAIL = process.env.E2E_P2_OPERATOR_EMAIL || "operator@example.com";
+
 const RP_CLIENT_ID = process.env.RP_CLIENT_ID || "zeph-reference-rp";
 const RP_CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "zeph-reference-rp-secret-for-e2e-only";
 
@@ -55,8 +62,6 @@ const wranglerConfig = {
       "!/consent",
       "!/select-account",
       "!/forgot-password",
-      "!/assets/*",
-      "!/admin/assets/*",
     ],
   },
   d1_databases: [
@@ -141,15 +146,24 @@ const hashedClientSecret = createHash("sha256").update(RP_CLIENT_SECRET).digest(
 const nowIso = new Date().toISOString();
 
 const db = new DatabaseSync(sqlitePath);
-db.prepare(
-  `INSERT INTO "user" ("id", "name", "email", "emailVerified", "image", "createdAt", "updatedAt")
-   VALUES (?, ?, ?, 1, NULL, ?, ?)`,
-).run(SEED_USER_ID, SEED_NAME, SEED_EMAIL, nowIso, nowIso);
+const seedUsers = [
+  { id: SEED_USER_ID, name: SEED_NAME, email: SEED_EMAIL, role: "super_admin" },
+  { id: P2_SUPER_ID, name: "P2 超级管理员", email: P2_SUPER_EMAIL, role: "super_admin" },
+  { id: P2_AUDITOR_ID, name: "P2 只读审计员", email: P2_AUDITOR_EMAIL, role: "auditor" },
+  { id: P2_OPERATOR_ID, name: "P2 运维专员", email: P2_OPERATOR_EMAIL, role: "operator" },
+];
 
-db.prepare(
-  `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt")
-   VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
-).run(randomUUID(), SEED_USER_ID, SEED_USER_ID, passwordHash, nowIso, nowIso);
+for (const u of seedUsers) {
+  db.prepare(
+    `INSERT INTO "user" ("id", "name", "email", "emailVerified", "image", "createdAt", "updatedAt", "role", "banned", "twoFactorEnabled")
+     VALUES (?, ?, ?, 1, NULL, ?, ?, ?, 0, 0)`,
+  ).run(u.id, u.name, u.email, nowIso, nowIso, u.role);
+
+  db.prepare(
+    `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt")
+     VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
+  ).run(randomUUID(), u.id, u.id, passwordHash, nowIso, nowIso);
+}
 
 db.prepare(
   `INSERT INTO "oauthClient" (
@@ -172,6 +186,50 @@ db.prepare(
   JSON.stringify(["authorization_code"]),
   JSON.stringify(["code"]),
 );
+
+// 预置默认示范租户与 Reference RP 站点元数据（供管理后台 P1/P2 开箱展示）
+const demoTenantId = "ten_e2e_demo_001";
+const demoSiteId = "site_e2e_ref_rp_001";
+db.prepare(
+  `INSERT INTO "cidTenant" ("id", "name", "slug", "status", "createdBy", "createdAt", "updatedAt")
+   VALUES (?, '平台示范租户', 'demo-tenant', 'active', ?, ?, ?)`,
+).run(demoTenantId, SEED_USER_ID, nowIso, nowIso);
+
+db.prepare(
+  `INSERT INTO "cidTenantPolicy" ("id", "tenantId", "loginMethodsJson", "requireRealEmail", "sessionTtl", "claimPolicyJson", "silentSso", "subScope", "updatedBy", "updatedAt")
+   VALUES (?, ?, NULL, 0, 900, NULL, 'off', 'tenant', ?, ?)`,
+).run(randomUUID(), demoTenantId, SEED_USER_ID, nowIso);
+
+db.prepare(
+  `INSERT INTO "cidTenantSite" (
+     "id", "tenantId", "clientId", "displayName", "status", "subStrategy",
+     "allowlistedRedirectHosts", "domain", "verified", "requireRealEmail",
+     "introspectionMode", "createdAt", "updatedAt"
+   ) VALUES (?, ?, ?, '参考 RP（协议验收站点）', 'active', 'pairwise', ?, '127.0.0.1:8788', 1, 0, 'off', ?, ?)`,
+).run(
+  demoSiteId,
+  demoTenantId,
+  RP_CLIENT_ID,
+  JSON.stringify([`127.0.0.1:${RP_PORT}`]),
+  nowIso,
+  nowIso,
+);
+
+db.prepare(
+  `INSERT INTO "cidSitePolicy" ("id", "siteId", "loginMethodsJson", "redirectUris", "silentSso", "subScope", "updatedBy", "updatedAt")
+   VALUES (?, ?, NULL, ?, NULL, NULL, ?, ?)`,
+).run(
+  randomUUID(),
+  demoSiteId,
+  JSON.stringify([`${RP_URL}/callback`]),
+  SEED_USER_ID,
+  nowIso,
+);
+
+db.prepare(
+  `INSERT INTO "cidSiteGrant" ("id", "siteId", "userId", "status", "grantedAt")
+   VALUES (?, ?, ?, 'active', ?)`,
+).run(randomUUID(), demoSiteId, SEED_USER_ID, nowIso);
 db.close();
 
 // 3. 启动 wrangler dev（真 workerd + D1 + Static Assets）和 Reference RP
