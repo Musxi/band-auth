@@ -1,6 +1,8 @@
-# FR 测试用例矩阵（84 条）
+# FR 测试用例矩阵（92 条）
 
-> 关联：PRD v2.3.1c §7.11、PLAN v1.4.3 D5、docs/CHECKLIST-生产验收-v1.md
+> 关联：PRD v2.4.0 §六/§八、PLAN v1.4.3 D5（待升级到 v1.5.0）、docs/CHECKLIST-生产验收-v1.md（待同步）
+>
+> v2.4.0 冲突裁决：社交登录改为 P0 必做；原项目功能必须代码级全量接入；邮件验证/找回密码必须闭环；保留不 fork Better Auth 核心的无损升级红线。
 
 > 编号规则：`TC-<FR 编号>`。状态：`待写`（骨架）→ `已实现` → `已通过`。
 > 优先级 P0 的 B-1 开放重定向与 B-10 SSRF 已先落地为可执行用例（见 `tests/regression/`）。
@@ -8,8 +10,8 @@
 | 用例 ID | FR | 需求摘要 | 优先级 | 阶段 | 状态 |
 |---|---|---|---|---|---|
 | TC-FR-B01 | FR-B01 | 必须支持邮箱 + 密码注册 | Must | 1 | 待写 |
-| TC-FR-B02 | FR-B02 | 必须支持邮箱验证，未验证邮箱不得登录、不得授权 | Must | 1 | 待写 |
-| TC-FR-B03 | FR-B03 | 必须支持找回密码 | Must | 1 | 待写 |
+| TC-FR-B02 | FR-B02 | 必须支持邮箱验证，未验证邮箱不得登录、不得授权（发信闭环见 B57） | Must | 1 | 待写 |
+| TC-FR-B03 | FR-B03 | 必须支持找回密码（发信闭环见 B57） | Must | 1 | 待写 |
 | TC-FR-B04 | FR-B04 | 密码必须用 scrypt 哈希 | Must | 1 | 待写 |
 | TC-FR-B05 | FR-B05 | 邮箱域策略必须分两层 | Must | 1 | 待写 |
 | TC-FR-B06 | FR-B06 | 登录与验证类端点必须限流 | Must | 1 | 待写 |
@@ -45,9 +47,9 @@
 | TC-FR-B36 | FR-B36 | 必须交付沙箱与接入规范 | Must | 1 | 待写 |
 | TC-FR-B37a | FR-B37a | 模型与规则：身份主键是 `user_id`；绑定规则、合成邮箱规则、解绑防锁死生效 | Must | 1 | 待写 |
 | TC-FR-B37b | FR-B37b | 多标识符联调 | Must | 2 | 待写 |
-| TC-FR-B38 | FR-B38 | 必须支持用户名登录 | Must | 2 | 待写 |
-| TC-FR-B39 | FR-B39 | 必须支持手机号 OTP 登录 | Must（受 SP-13 阻塞） | 2 | 待写 |
-| TC-FR-B40 | FR-B40 | 必须支持微信扫码登录（仅网站应用） | Should（受 SP-13 阻塞） | 2 | 待写 |
+| TC-FR-B38 | FR-B38 | 必须支持用户名登录（v2.4.0：P0 代码接入，租户可开） | Must | 1（P0 接入）/ 2（启用） | 待写 |
+| TC-FR-B39 | FR-B39 | 必须支持手机号 OTP 登录（v2.4.0：P0 代码接入，资质未决前生产不启用） | Must | 1（P0 接入）/ 2（启用） | 待写 |
+| TC-FR-B40 | FR-B40 | 必须支持微信扫码登录（v2.4.0：P0 代码接入，TLPU 默认关；unionid 严格拒登） | Must（代码接入）/ Should（TLPU 启用受 SP-13 阻塞） | 1（P0 接入）/ 2（启用） | 待写 |
 | TC-FR-B41 | FR-B41 | 协议基线参数必须固化 | Must | 1 | 待写 |
 | TC-FR-B42 | FR-B42 | back-channel logout token 规范 | Must | 1 | 待写 |
 | TC-FR-B43 | FR-B43 | 事件 outbox、投递与回执 | Must | 1 | 待写 |
@@ -57,7 +59,7 @@
 | TC-FR-B47 | FR-B47 | 必须支持租户级阻断 | Must | 1 | 待写 |
 | TC-FR-B48 | FR-B48 | 必须满足 Web 安全基线 | Must | 1 | 已实现 |
 | TC-FR-B49 | FR-B49 | 必须有备份恢复与降级预案 | Must | 1 | 待写 |
-| TC-FR-B50 | FR-B50 | 登录方式必须可配置且服务端强制生效 | Must | 1（配置模型）/ 2（具体方式） | 待写 |
+| TC-FR-B50 | FR-B50 | 登录方式必须可配置且服务端强制生效（v2.4.0：覆盖全部社交/官方 provider） | Must | 1（P0） | 待写 |
 | TC-FR-B51 | FR-B51 | 全局用户池与跨租户身份识别 | Must | 1（模型 + S/R 验证）/ 2（TLPU 实接入） | 待写 |
 | TC-FR-B52 | FR-B52 | 静默登录必须是网站级选项 | Must | 1（配置模型 + 多站行为，S/R 验证） | 待写 |
 | TC-FR-B53 | FR-B53 | 租户侧 SDK 必须作为 P0 交付物 | Must | 1 | 待写 |
@@ -91,3 +93,11 @@
 | TC-FR-U02 | FR-U02 | 页面必须可品牌化且不泄露内部错误 | Must | Given 租户/网站品牌配置，When 渲染登录页，The | 待写 |
 | TC-FR-U03 | FR-U03 | 必须提供完整事务邮件模板 | Must | 覆盖：验证邮箱、重发验证、重置密码、改邮箱（旧/新）、密码已 | 待写 |
 | TC-FR-U04 | FR-U04 | 邮件必须安全可送达 | Must | 链接只指向 `auth.api.band`；token 单次 | 待写 |
+| TC-FR-B56 | FR-B56 | 社交登录必做：官方 9 provider + One Tap + OAuth Proxy + 微信 | Must | 1（P0） | 待写 |
+| TC-FR-B57 | FR-B57 | 邮件验证、找回密码、OTP、邀请邮件闭环 | Must | 1（P0） | 待写 |
+| TC-FR-B58 | FR-B58 | 原项目功能代码级全量接入与 feature registry | Must | 1（P0） | 待写 |
+| TC-FR-B59 | FR-B59 | 无损升级契约：零 fork、schema diff、回归、备份恢复 | Must | 1（P0） | 待写 |
+| TC-FR-B60 | FR-B60 | 官方插件全量注册：2FA/passkey/admin/organization 等 | Must | 1（P0 接线，P1/P2 启用） | 待写 |
+| TC-FR-B61 | FR-B61 | 微信 provider 代码接入与 unionid 严格拒登 | Must | 1（P0 接入，TLPU 默认关） | 待写 |
+| TC-FR-B62 | FR-B62 | 账号关联、合成邮箱与解绑防锁死 | Must | 1（P0） | 待写 |
+| TC-FR-B63 | FR-B63 | 危险端点 allowlist 与 Super Admin 专属审计 | Must | 1（P0） | 待写 |
