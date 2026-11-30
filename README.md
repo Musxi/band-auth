@@ -2,9 +2,11 @@
 
 中央身份平台（Central Identity Platform）：为多个网站/租户提供统一 OIDC 身份认证。平台回答「你是谁」，租户回答「你能做什么」。
 
+**第一次接触本项目？先读 [docs/PRODUCT-OVERVIEW.md](docs/PRODUCT-OVERVIEW.md)** —— 项目定位、职责边界、能力地图、需求追踪与当前进度一览。
+
 - 技术栈：Cloudflare Workers + D1，Better Auth 1.7.29（跟随上游，不 fork 核心）
 - 当前阶段：Phase 0 工程基线 + Wave 0 测试基础设施已完成，基础服务开发中
-- 文档：`docs/PRD-中央身份平台-v2.4.0.md`（需求）、`docs/PLAN-生产可用与租户一键部署-v1.5.md`（排期）、`tests/FR-TEST-MATRIX.md`（92 条 FR 追踪矩阵）
+- 文档：`docs/PRD-中央身份平台-v2.4.0.md`（需求基线）、`docs/PLAN-生产可用与租户一键部署-v1.5.md`（排期）、`tests/FR-TEST-MATRIX.md`（92 条 FR 追踪矩阵）、`docs/PRODUCT-OVERVIEW.md`（项目概览）
 - 升级手册：`UPGRADING.md`
 
 ## 本地开发
