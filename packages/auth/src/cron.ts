@@ -110,8 +110,27 @@ export interface SingleDeliveryOutcome {
   errorReason?: string;
 }
 
+function hasD1Database(env: ZephAuthEnv): boolean {
+  return Boolean(env.DB && typeof env.DB.prepare === "function");
+}
+
+async function claimOutboxRowAtomically(
+  env: ZephAuthEnv,
+  outboxId: string,
+  force: boolean,
+): Promise<boolean> {
+  if (!hasD1Database(env)) return true;
+  const sql = force
+    ? `UPDATE "cidEventOutbox" SET "status" = 'delivering' WHERE "id" = ? AND "status" != 'delivering'`
+    : `UPDATE "cidEventOutbox" SET "status" = 'delivering' WHERE "id" = ? AND "status" = 'pending'`;
+  const res = await env.DB.prepare(sql).bind(outboxId).run();
+  const changes = typeof res.meta?.changes === "number" ? res.meta.changes : 1;
+  return changes > 0;
+}
+
 /**
  * 投递单条 cidEventOutbox 记录：
+ * - 通过 D1 条件更新原子认领（pending → delivering），防 Cron 与手动重投并发重复投递；
  * - 使用 Better Auth 官方 signJWT 与 D1 JWKS 私钥签发 typ="logout+jwt" 的标准 logout_token（无 nonce）；
  * - 出站严格经过 lib/url-guard.mjs 与 redirect: "manual"；
  * - 写入 cidEventReceipt（含 latencyMs 与 status）；
@@ -144,138 +163,161 @@ export async function deliverSingleOutboxEvent(
     throw new Error(`Outbox event ${outboxId} not found`);
   }
 
-  const client = await adapter.findOne<{
-    clientId: string;
-    backchannelLogoutUri?: string | null;
-  }>({
-    model: "oauthClient",
-    where: [{ field: "clientId", value: row.clientId }],
-  });
-
-  const targetUri = client?.backchannelLogoutUri?.trim() || "";
-  if (!targetUri) {
-    await adapter.create({
-      model: "cidEventReceipt",
-      data: {
-        outboxId: row.id,
-        clientId: row.clientId,
-        status: "skipped_no_uri",
-        latencyMs: 0,
-        receivedAt: new Date(nowMs),
-      },
-    });
-    await adapter.update({
-      model: "cidEventOutbox",
-      where: [{ field: "id", value: row.id }],
-      update: { status: "delivered" },
-    });
+  const claimed = await claimOutboxRowAtomically(env, row.id, Boolean(opts.force));
+  if (!claimed) {
     return {
       outboxId: row.id,
-      status: "delivered",
-      receiptStatus: "skipped_no_uri",
+      status: row.status,
+      receiptStatus: "skipped_concurrent",
       latencyMs: 0,
       attempts: row.attempts,
     };
   }
 
-  const payloadData = parseJsonRecord(row.payloadJson);
-  const eventType: OutboxEventType = VALID_EVENT_TYPES.has(row.eventType as OutboxEventType)
-    ? (row.eventType as OutboxEventType)
-    : "tenant_blocked";
-
-  let subject = typeof payloadData.sub === "string" ? payloadData.sub.trim() : "";
-  if (!subject && typeof payloadData.userId === "string" && payloadData.userId.trim()) {
-    subject = await computeSubjectForClient(adapter, {
-      userId: payloadData.userId.trim(),
-      clientId: row.clientId,
-      pairwiseSecret: env.PAIRWISE_SECRET,
+  try {
+    const client = await adapter.findOne<{
+      clientId: string;
+      backchannelLogoutUri?: string | null;
+    }>({
+      model: "oauthClient",
+      where: [{ field: "clientId", value: row.clientId }],
     });
-  }
-  if (!subject) {
-    const tenantRef =
-      typeof payloadData.tenantId === "string" && payloadData.tenantId.trim()
-        ? payloadData.tenantId.trim()
-        : row.clientId;
-    subject = `tenant:${tenantRef}`;
-  }
 
-  const sid = typeof payloadData.sid === "string" && payloadData.sid.trim() ? payloadData.sid.trim() : null;
-  const logoutPayload = buildLogoutTokenPayload({
-    issuer: env.BETTER_AUTH_URL,
-    audience: row.clientId,
-    subject,
-    eventType,
-    sid,
-    nowSec: Math.floor(nowMs / 1000),
-  });
+    const targetUri = client?.backchannelLogoutUri?.trim() || "";
+    if (!targetUri) {
+      await adapter.create({
+        model: "cidEventReceipt",
+        data: {
+          outboxId: row.id,
+          clientId: row.clientId,
+          status: "skipped_no_uri",
+          latencyMs: 0,
+          receivedAt: new Date(nowMs),
+        },
+      });
+      await adapter.update({
+        model: "cidEventOutbox",
+        where: [{ field: "id", value: row.id }],
+        update: { status: "delivered" },
+      });
+      return {
+        outboxId: row.id,
+        status: "delivered",
+        receiptStatus: "skipped_no_uri",
+        latencyMs: 0,
+        attempts: row.attempts,
+      };
+    }
 
-  // 使用 Better Auth 官方 signJWT（与 /jwks 同一密钥对），头部显式声明 typ="logout+jwt"
-  const signedLogoutToken = await signJWT(
-    { context: authCtx } as never,
-    {
-      options: {},
-      header: { typ: LOGOUT_TOKEN_TYP },
-      payload: logoutPayload as unknown as Record<string, unknown>,
-    },
-  );
+    const payloadData = parseJsonRecord(row.payloadJson);
+    const eventType: OutboxEventType = VALID_EVENT_TYPES.has(row.eventType as OutboxEventType)
+      ? (row.eventType as OutboxEventType)
+      : "tenant_blocked";
 
-  const delivery = await deliverBackchannelLogout(targetUri, signedLogoutToken, {
-    fetchImpl: opts.fetchImpl ?? env.OUTBOX_FETCH,
-    timeoutMs: opts.timeoutMs,
-    dnsResolver: opts.dnsResolver,
-    allowDevLocalhost: opts.allowDevLocalhost ?? (env.ENVIRONMENT === "dev"),
-  });
+    let subject = typeof payloadData.sub === "string" ? payloadData.sub.trim() : "";
+    if (!subject && typeof payloadData.userId === "string" && payloadData.userId.trim()) {
+      subject = await computeSubjectForClient(adapter, {
+        userId: payloadData.userId.trim(),
+        clientId: row.clientId,
+        pairwiseSecret: env.PAIRWISE_SECRET,
+      });
+    }
+    if (!subject) {
+      const tenantRef =
+        typeof payloadData.tenantId === "string" && payloadData.tenantId.trim()
+          ? payloadData.tenantId.trim()
+          : row.clientId;
+      subject = `tenant:${tenantRef}`;
+    }
 
-  await adapter.create({
-    model: "cidEventReceipt",
-    data: {
-      outboxId: row.id,
-      clientId: row.clientId,
-      status: delivery.status,
-      latencyMs: delivery.latencyMs,
-      receivedAt: new Date(nowMs),
-    },
-  });
+    const sid = typeof payloadData.sid === "string" && payloadData.sid.trim() ? payloadData.sid.trim() : null;
+    const logoutPayload = buildLogoutTokenPayload({
+      issuer: env.BETTER_AUTH_URL,
+      audience: row.clientId,
+      subject,
+      eventType,
+      sid,
+      nowSec: Math.floor(nowMs / 1000),
+    });
 
-  if (delivery.ok) {
-    const nextAttempts = row.attempts + 1;
+    // 使用 Better Auth 官方 signJWT（与 /jwks 同一密钥对），头部显式声明 typ="logout+jwt"
+    const signedLogoutToken = await signJWT(
+      { context: authCtx } as never,
+      {
+        options: {},
+        header: { typ: LOGOUT_TOKEN_TYP },
+        payload: logoutPayload as unknown as Record<string, unknown>,
+      },
+    );
+
+    const delivery = await deliverBackchannelLogout(targetUri, signedLogoutToken, {
+      fetchImpl: opts.fetchImpl ?? env.OUTBOX_FETCH,
+      timeoutMs: opts.timeoutMs,
+      dnsResolver: opts.dnsResolver,
+      allowDevLocalhost: opts.allowDevLocalhost ?? (env.ENVIRONMENT === "dev"),
+    });
+
+    await adapter.create({
+      model: "cidEventReceipt",
+      data: {
+        outboxId: row.id,
+        clientId: row.clientId,
+        status: delivery.status,
+        latencyMs: delivery.latencyMs,
+        receivedAt: new Date(nowMs),
+      },
+    });
+
+    if (delivery.ok) {
+      const nextAttempts = row.attempts + 1;
+      await adapter.update({
+        model: "cidEventOutbox",
+        where: [{ field: "id", value: row.id }],
+        update: {
+          status: "delivered",
+          attempts: nextAttempts,
+        },
+      });
+      return {
+        outboxId: row.id,
+        status: "delivered",
+        receiptStatus: delivery.status,
+        latencyMs: delivery.latencyMs,
+        attempts: nextAttempts,
+      };
+    }
+
+    const currentAttemptsForRetry = opts.force && row.status === "dead_letter" ? 0 : row.attempts;
+    const transition = computeRetryTransition(currentAttemptsForRetry, nowMs);
     await adapter.update({
       model: "cidEventOutbox",
       where: [{ field: "id", value: row.id }],
       update: {
-        status: "delivered",
-        attempts: nextAttempts,
+        attempts: transition.attempts,
+        status: transition.status,
+        nextAttemptAt: transition.nextAttemptAt,
       },
     });
+
     return {
       outboxId: row.id,
-      status: "delivered",
+      status: transition.status,
       receiptStatus: delivery.status,
       latencyMs: delivery.latencyMs,
-      attempts: nextAttempts,
-    };
-  }
-
-  const currentAttemptsForRetry = opts.force && row.status === "dead_letter" ? 0 : row.attempts;
-  const transition = computeRetryTransition(currentAttemptsForRetry, nowMs);
-  await adapter.update({
-    model: "cidEventOutbox",
-    where: [{ field: "id", value: row.id }],
-    update: {
       attempts: transition.attempts,
-      status: transition.status,
-      nextAttemptAt: transition.nextAttemptAt,
-    },
-  });
-
-  return {
-    outboxId: row.id,
-    status: transition.status,
-    receiptStatus: delivery.status,
-    latencyMs: delivery.latencyMs,
-    attempts: transition.attempts,
-    errorReason: delivery.errorReason,
-  };
+      errorReason: delivery.errorReason,
+    };
+  } catch (err) {
+    // 投递前异常回滚状态，防止记录永久卡死在 delivering
+    await adapter
+      .update({
+        model: "cidEventOutbox",
+        where: [{ field: "id", value: row.id }],
+        update: { status: row.status === "delivering" ? "pending" : row.status },
+      })
+      .catch(() => {});
+    throw err;
+  }
 }
 
 export interface ScheduledMaintenanceResult {
@@ -306,22 +348,54 @@ export async function runScheduledMaintenance(
   };
   const tombstoneSecret = getTombstoneSecret(pluginOpts, env.BETTER_AUTH_SECRET);
 
-  // 1. 执行到期冷静期的永久注销 + 写 365 天多标识符 HMAC 墓碑 + 入队 account_deleted outbox
+  const nowIso = new Date(nowMs).toISOString();
+  const useSql = hasD1Database(env);
+
+  // 1. 执行到期冷静期的永久注销 + 写 365 天多标识符 HMAC 墓碑 + 入队 account_deleted outbox（SQL 下推防饿死）
   let processedDeletions = 0;
-  const coolingRequests = await adapter.findMany<{
+  let dueDeletions: Array<{
     id: string;
     userId: string;
     status: string;
     reason?: string | null;
     scheduledDeleteAt: Date | string;
-  }>({
-    model: "cidAccountDeletionRequest",
-    where: [{ field: "status", value: "cooling_down" }],
-    limit: 100,
-  });
+  }>;
 
-  for (const req of coolingRequests) {
-    if (toEpochMs(req.scheduledDeleteAt) > nowMs) continue;
+  if (useSql) {
+    const q = await env.DB.prepare(
+      `SELECT "id", "userId", "status", "reason", "scheduledDeleteAt"
+       FROM "cidAccountDeletionRequest"
+       WHERE "status" = 'cooling_down'
+         AND ((typeof("scheduledDeleteAt") = 'text' AND "scheduledDeleteAt" <= ?)
+           OR (typeof("scheduledDeleteAt") IN ('integer', 'real') AND "scheduledDeleteAt" <= ?))
+       ORDER BY "scheduledDeleteAt" ASC
+       LIMIT 100`,
+    )
+      .bind(nowIso, nowMs)
+      .all<{
+        id: string;
+        userId: string;
+        status: string;
+        reason?: string | null;
+        scheduledDeleteAt: string;
+      }>();
+    dueDeletions = q.results ?? [];
+  } else {
+    const coolingRequests = await adapter.findMany<{
+      id: string;
+      userId: string;
+      status: string;
+      reason?: string | null;
+      scheduledDeleteAt: Date | string;
+    }>({
+      model: "cidAccountDeletionRequest",
+      where: [{ field: "status", value: "cooling_down" }],
+      limit: 100,
+    });
+    dueDeletions = coolingRequests.filter((req) => toEpochMs(req.scheduledDeleteAt) <= nowMs);
+  }
+
+  for (const req of dueDeletions) {
     const outcome = await executePermanentUserDeletion(adapter, {
       userId: req.userId,
       tombstoneSecret,
@@ -342,67 +416,109 @@ export async function runScheduledMaintenance(
     if (outcome.deleted) processedDeletions++;
   }
 
-  // 2. 扫描到期 pending Outbox 并可靠投递
+  // 2. 扫描到期 pending Outbox 并可靠投递（SQL 下推 nextAttemptAt <= now + ASC 排序，彻底防止未来退避事件饿死新事件）
   let deliveredEvents = 0;
   let retriedEvents = 0;
   let deadLetteredEvents = 0;
 
-  const pendingOutbox = await adapter.findMany<{
-    id: string;
-    status: string;
-    nextAttemptAt: Date | string;
-  }>({
-    model: "cidEventOutbox",
-    where: [{ field: "status", value: "pending" }],
-    limit: 100,
-  });
+  let dueOutboxIds: string[];
+  if (useSql) {
+    const q = await env.DB.prepare(
+      `SELECT "id"
+       FROM "cidEventOutbox"
+       WHERE "status" = 'pending'
+         AND ((typeof("nextAttemptAt") = 'text' AND "nextAttemptAt" <= ?)
+           OR (typeof("nextAttemptAt") IN ('integer', 'real') AND "nextAttemptAt" <= ?))
+       ORDER BY "nextAttemptAt" ASC
+       LIMIT 100`,
+    )
+      .bind(nowIso, nowMs)
+      .all<{ id: string }>();
+    dueOutboxIds = (q.results ?? []).map((r) => r.id);
+  } else {
+    const pendingOutbox = await adapter.findMany<{
+      id: string;
+      status: string;
+      nextAttemptAt: Date | string;
+    }>({
+      model: "cidEventOutbox",
+      where: [{ field: "status", value: "pending" }],
+      limit: 100,
+    });
+    dueOutboxIds = pendingOutbox
+      .filter((event) => toEpochMs(event.nextAttemptAt) <= nowMs)
+      .map((event) => event.id);
+  }
 
-  for (const event of pendingOutbox) {
-    if (toEpochMs(event.nextAttemptAt) > nowMs) continue;
-    const outcome = await deliverSingleOutboxEvent(env, event.id, {
+  for (const eventId of dueOutboxIds) {
+    const outcome = await deliverSingleOutboxEvent(env, eventId, {
       ...opts,
       nowMs,
     });
+    if (outcome.receiptStatus === "skipped_concurrent") continue;
     if (outcome.status === "delivered") deliveredEvents++;
     else if (outcome.status === "dead_letter") deadLetteredEvents++;
     else retriedEvents++;
   }
 
-  // 3. 清理已过期的墓碑记录（FR-B09）
+  // 3. 清理已过期的墓碑记录（SQL 直接按 expiresAt <= now 批量清理，永不因活跃墓碑数量超过 limit 而饿死，FR-B09）
   let purgedTombstones = 0;
-  const tombstones = await adapter.findMany<{ id: string; expiresAt: Date | string }>({
-    model: "cidDeletedIdentityTombstone",
-    limit: 500,
-  });
-  for (const t of tombstones) {
-    if (toEpochMs(t.expiresAt) <= nowMs) {
-      await adapter.delete({
-        model: "cidDeletedIdentityTombstone",
-        where: [{ field: "id", value: t.id }],
-      });
-      purgedTombstones++;
+  if (useSql) {
+    const delRes = await env.DB.prepare(
+      `DELETE FROM "cidDeletedIdentityTombstone"
+       WHERE (typeof("expiresAt") = 'text' AND "expiresAt" <= ?)
+          OR (typeof("expiresAt") IN ('integer', 'real') AND "expiresAt" <= ?)`,
+    )
+      .bind(nowIso, nowMs)
+      .run();
+    purgedTombstones = typeof delRes.meta?.changes === "number" ? delRes.meta.changes : 0;
+  } else {
+    const tombstones = await adapter.findMany<{ id: string; expiresAt: Date | string }>({
+      model: "cidDeletedIdentityTombstone",
+      limit: 500,
+    });
+    for (const t of tombstones) {
+      if (toEpochMs(t.expiresAt) <= nowMs) {
+        await adapter.delete({
+          model: "cidDeletedIdentityTombstone",
+          where: [{ field: "id", value: t.id }],
+        });
+        purgedTombstones++;
+      }
     }
   }
 
-  // 4. 清理超过留存期（180–400 天，默认 365 天）的审计日志（FR-B29）
+  // 4. 清理超过留存期（180–400 天，默认 365 天）的审计日志（SQL 直接按 createdAt <= cutoff 清理，永不饿死，FR-B29）
   const parsedRetention = Number(env.AUDIT_RETENTION_DAYS);
   const retentionDays = clampAuditRetentionDays(
     Number.isFinite(parsedRetention) ? parsedRetention : undefined,
   );
   const auditCutoffMs = nowMs - retentionDays * 24 * 60 * 60 * 1000;
+  const auditCutoffIso = new Date(auditCutoffMs).toISOString();
   let purgedAuditLogs = 0;
 
-  const auditRows = await adapter.findMany<{ id: string; createdAt: Date | string }>({
-    model: "cidAuditLog",
-    limit: 500,
-  });
-  for (const row of auditRows) {
-    if (toEpochMs(row.createdAt) <= auditCutoffMs) {
-      await adapter.delete({
-        model: "cidAuditLog",
-        where: [{ field: "id", value: row.id }],
-      });
-      purgedAuditLogs++;
+  if (useSql) {
+    const delAudit = await env.DB.prepare(
+      `DELETE FROM "cidAuditLog"
+       WHERE (typeof("createdAt") = 'text' AND "createdAt" <= ?)
+          OR (typeof("createdAt") IN ('integer', 'real') AND "createdAt" <= ?)`,
+    )
+      .bind(auditCutoffIso, auditCutoffMs)
+      .run();
+    purgedAuditLogs = typeof delAudit.meta?.changes === "number" ? delAudit.meta.changes : 0;
+  } else {
+    const auditRows = await adapter.findMany<{ id: string; createdAt: Date | string }>({
+      model: "cidAuditLog",
+      limit: 500,
+    });
+    for (const row of auditRows) {
+      if (toEpochMs(row.createdAt) <= auditCutoffMs) {
+        await adapter.delete({
+          model: "cidAuditLog",
+          where: [{ field: "id", value: row.id }],
+        });
+        purgedAuditLogs++;
+      }
     }
   }
 

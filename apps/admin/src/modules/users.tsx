@@ -290,6 +290,20 @@ export function UsersModule({
               <ShieldOff className="mr-1 size-3.5" aria-hidden="true" />
               租户阻断
             </Button>
+            {row.memberships.some((m) => m.status === "suspended") && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const suspended = row.memberships.find((m) => m.status === "suspended");
+                  if (suspended) setSelectedTenantId(suspended.tenantId);
+                  setDialogState({ mode: "tenant_unblock", user: row });
+                }}
+              >
+                <Unlock className="mr-1 size-3.5" aria-hidden="true" />
+                解除阻断
+              </Button>
+            )}
           </div>
         );
       },

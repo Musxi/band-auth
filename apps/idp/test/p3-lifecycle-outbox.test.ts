@@ -1126,4 +1126,238 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     const statuses = results.map((r) => r.status).sort((a, b) => a - b);
     expect(statuses).toEqual([200, 200, 200, 429, 429, 429]);
   });
+
+  it("P3 安全加固回归: /oauth2/token 租户阻断与封禁换票竞态拦截、oauth_query 绕过阻断、禁合并封禁/租户管理员、Cron 防饿死与并发 CAS 防重投、发信 fail closed", async () => {
+    const sink = createTestMailSink();
+    const env = testEnv({ MAILER: sink.mailer });
+    const admin = await createSuperAdminWith2FA(env, "p3-hardening-admin@example.com");
+
+    const restrictedSite = await createTenantAndSite(env, admin.jar, {
+      tenantName: "Hardening Edu",
+      tenantSlug: "hardening-edu",
+      siteName: "Hardening Portal",
+      redirectUri: "https://hardening.example.edu/cb",
+      backchannelLogoutUri: "https://hardening.example.edu/bcl",
+      allowedEmailDomains: ["example.edu"],
+    });
+
+    // 1. /oauth2/token 换票竞态防护：签发 code 后在换票前被 tenant-block，换票必须被拒并销毁 code
+    const student = await registerVerifyAndSignIn(env, {
+      email: "race-student@example.edu",
+      password: "StudentRace#2026!",
+      name: "Race Student",
+    });
+    const pkce1 = await generatePkce();
+    const qs1 = new URLSearchParams({
+      response_type: "code",
+      client_id: restrictedSite.clientId,
+      redirect_uri: restrictedSite.redirectUri,
+      scope: "openid profile email",
+      state: "race_st_1",
+      nonce: "race_nc_1",
+      code_challenge: pkce1.challenge,
+      code_challenge_method: "S256",
+    });
+    const authRes1 = await workerFetch(env, `/oauth2/authorize?${qs1}`, { method: "GET" }, student.jar);
+    expect(authRes1.status).toBe(302);
+    const issuedCode = new URL(authRes1.headers.get("location")!).searchParams.get("code")!;
+    expect(issuedCode).toBeTruthy();
+
+    const blkRes = await workerFetch(
+      env,
+      `/zeph/users/${encodeURIComponent(student.userId)}/tenant-block`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantId: restrictedSite.tenantId,
+          reason: "换票前紧急租户阻断",
+          totpCode: await generateTotpCode(admin.totpSecret),
+        }),
+      },
+      admin.jar,
+    );
+    expect(blkRes.status).toBe(200);
+
+    const basic = btoa(`${restrictedSite.clientId}:${restrictedSite.clientSecret}`);
+    const tokenAfterBlock = await workerFetch(env, "/oauth2/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Basic ${basic}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: issuedCode,
+        redirect_uri: restrictedSite.redirectUri,
+        code_verifier: pkce1.verifier,
+      }).toString(),
+    });
+    expect(tokenAfterBlock.status).toBe(403);
+    expect(((await tokenAfterBlock.json()) as { code?: string }).code).toBe("TENANT_BLOCKED");
+
+    // 2. /sign-in/email + oauth_query 禁止绕过站点 allowedEmailDomains 白名单签发 code
+    const outsider = await registerVerifyAndSignIn(env, {
+      email: "outsider-oauth@gmail.com",
+      password: "OutsiderPass#2026!",
+      name: "Outsider",
+    });
+    const anonJar = new CookieJar();
+    const pkce2 = await generatePkce();
+    const qs2 = new URLSearchParams({
+      response_type: "code",
+      client_id: restrictedSite.clientId,
+      redirect_uri: restrictedSite.redirectUri,
+      scope: "openid profile email",
+      state: "bypass_st",
+      nonce: "bypass_nc",
+      code_challenge: pkce2.challenge,
+      code_challenge_method: "S256",
+    });
+    const loginRedirect = await workerFetch(env, `/oauth2/authorize?${qs2}`, { method: "GET" }, anonJar);
+    expect(loginRedirect.status).toBe(302);
+    const oauthQuery = new URL(loginRedirect.headers.get("location")!).search.slice(1);
+
+    const bypassAttempt = await workerFetch(
+      env,
+      "/sign-in/email",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.91" },
+        body: JSON.stringify({
+          email: outsider.email,
+          password: outsider.password,
+          oauth_query: oauthQuery,
+        }),
+      },
+      anonJar,
+    );
+    expect(bypassAttempt.status).toBe(403);
+    const bypassBody = (await bypassAttempt.json()) as { code?: string; url?: string };
+    expect(bypassBody.code).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
+    expect(String(bypassBody.url ?? "")).not.toContain("code=");
+
+    // 3. 改邮箱撞库严禁合并全局封禁账号与租户管理员账号（防洗白封禁与破坏管理员）
+    const bannedVictim = await registerVerifyAndSignIn(env, {
+      email: "banned-merge-target@example.com",
+      password: "BannedTarget#2026!",
+      name: "Banned Target",
+    });
+    const banVictimRes = await workerFetch(
+      env,
+      `/zeph/users/${encodeURIComponent(bannedVictim.userId)}/ban`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "违规封禁", totpCode: await generateTotpCode(admin.totpSecret) }),
+      },
+      admin.jar,
+    );
+    expect(banVictimRes.status).toBe(200);
+
+    const mergeIntoBanned = await workerFetch(
+      env,
+      "/zeph/account/email/request-change",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newEmail: "banned-merge-target@example.com" }),
+      },
+      outsider.jar,
+    );
+    expect(mergeIntoBanned.status).toBe(403);
+
+    const tenantAdminUser = await registerVerifyAndSignIn(env, {
+      email: "tadmin-merge-target@example.com",
+      password: "TenantAdmin#2026!",
+      name: "Tenant Admin Target",
+    });
+    await env.DB.prepare(
+      `INSERT INTO "cidTenantAdmin" ("id", "tenantId", "siteId", "userId", "role", "grantedBy", "revokedAt", "createdAt")
+       VALUES ('ta_merge_guard', ?, NULL, ?, 'tenant_admin', ?, NULL, ?)`,
+    )
+      .bind(restrictedSite.tenantId, tenantAdminUser.userId, admin.userId, new Date().toISOString())
+      .run();
+
+    const mergeIntoTenantAdmin = await workerFetch(
+      env,
+      "/zeph/account/email/request-change",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newEmail: "tadmin-merge-target@example.com" }),
+      },
+      outsider.jar,
+    );
+    expect(mergeIntoTenantAdmin.status).toBe(403);
+
+    // 4. /send-verification-email 与 /request-password-reset 在未配置发信时严格 fail closed（503 + 写审计），合成邮箱返回 403
+    const failEnv = testEnv({ MAILER: undefined, RESEND_API_KEY: "" });
+    const resendFailClosed = await workerFetch(failEnv, "/send-verification-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.92" },
+      body: JSON.stringify({ email: "anyone@example.com" }),
+    });
+    expect(resendFailClosed.status).toBe(503);
+
+    const resetFailClosed = await workerFetch(failEnv, "/request-password-reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.92" },
+      body: JSON.stringify({ email: "anyone@example.com", redirectTo: `${IDP_ORIGIN}/reset-password` }),
+    });
+    expect(resetFailClosed.status).toBe(503);
+
+    const synVerifyDenied = await workerFetch(env, "/send-verification-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.92" },
+      body: JSON.stringify({ email: "wx_syn@no-reply.zeph-auth.internal" }),
+    });
+    expect(synVerifyDenied.status).toBe(403);
+
+    // 5. Cron SQL 下推防饿死（505 条未过期墓碑排在前面时仍精确清理第 506 条过期墓碑）+ 并发原子 CAS 防重复投递
+    const now = Date.now();
+    const futureIso = new Date(now + 100 * 86400_000).toISOString();
+    const pastIso = new Date(now - 86400_000).toISOString();
+    const nowIso = new Date(now).toISOString();
+    const batchStmts = Array.from({ length: 505 }, (_, i) =>
+      env.DB.prepare(
+        `INSERT INTO "cidDeletedIdentityTombstone" ("id","identifierType","identifierHmac","createdAt","expiresAt")
+         VALUES (?, 'email', ?, ?, ?)`,
+      ).bind(`tmb_starve_${i}`, `hmac_starve_${i}`, nowIso, futureIso),
+    );
+    batchStmts.push(
+      env.DB.prepare(
+        `INSERT INTO "cidDeletedIdentityTombstone" ("id","identifierType","identifierHmac","createdAt","expiresAt")
+         VALUES ('tmb_starve_expired', 'email', 'hmac_starve_expired', ?, ?)`,
+      ).bind(nowIso, pastIso),
+    );
+    await env.DB.batch(batchStmts);
+
+    const starveCron = await runScheduledMaintenance(env, { nowMs: now });
+    expect(starveCron.purgedTombstones).toBeGreaterThanOrEqual(1);
+    expect(
+      await env.DB.prepare(`SELECT "id" FROM "cidDeletedIdentityTombstone" WHERE "id" = 'tmb_starve_expired'`).first(),
+    ).toBeNull();
+
+    // 并发投递同一条 pending outbox，D1 原子 CAS 必须确保仅发出 1 次 HTTP POST
+    await env.DB.prepare(
+      `INSERT INTO "cidEventOutbox" ("id","eventType","clientId","payloadJson","attempts","nextAttemptAt","status","createdAt")
+       VALUES ('evt_cas_race_001', 'account_banned', ?, ?, 0, ?, 'pending', ?)`,
+    )
+      .bind(restrictedSite.clientId, JSON.stringify({ sub: "sub_cas_race" }), nowIso, nowIso)
+      .run();
+
+    let httpCalls = 0;
+    const slowFetch: typeof fetch = async () => {
+      httpCalls++;
+      await new Promise((r) => setTimeout(r, 25));
+      return new Response("ok", { status: 200 });
+    };
+    const [o1, o2] = await Promise.all([
+      deliverSingleOutboxEvent(env, "evt_cas_race_001", { fetchImpl: slowFetch }),
+      deliverSingleOutboxEvent(env, "evt_cas_race_001", { fetchImpl: slowFetch }),
+    ]);
+    expect(httpCalls).toBe(1);
+    expect([o1.receiptStatus, o2.receiptStatus].sort()).toEqual(["delivered", "skipped_concurrent"]);
+  });
 });

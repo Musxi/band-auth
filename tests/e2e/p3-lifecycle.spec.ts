@@ -70,6 +70,8 @@ async function signIn(page: Page, email: string, password = PASSWORD) {
 }
 
 test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件回执浏览器 E2E（TC-P3-24 ~ TC-P3-26）", () => {
+  let registeredConflictEmail = "";
+
   test("TC-P3-24: /sign-up 保留域拦截、真实邮箱注册、重发验证邮件与邮件链接闭环激活", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.setExtraHTTPHeaders({ "cf-connecting-ip": "198.51.100.124" });
@@ -90,6 +92,7 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
 
     // 2. 真实邮箱注册并触发本地 Mock Mail Sink 发信
     const newEmail = `signup-${Date.now()}@example.com`;
+    registeredConflictEmail = newEmail;
     await page.getByLabel("显示名称").fill("新注册同学");
     await page.getByLabel("邮箱").fill(newEmail);
     await page.getByRole("button", { name: "注册并发送验证邮件" }).click();
@@ -142,6 +145,26 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await page.getByLabel("显示名称").fill("Alice 自助中心已改名");
     await page.getByRole("button", { name: "保存资料" }).click();
     await expect(page.getByText("个人资料已更新")).toBeVisible();
+
+    // 1b. 改邮箱撞库保护 + 本人确认合并全流程（UI 端点击验收，不静默覆盖）
+    expect(registeredConflictEmail).toBeTruthy();
+    await page.getByLabel("新邮箱地址").fill(registeredConflictEmail);
+    await page.getByRole("button", { name: "发送更改邮箱确认邮件" }).click();
+    await expect(page.getByText(/目标邮箱已被其他账号占用（未做静默覆盖）/)).toBeVisible();
+    await expect(page.getByText("本人确认合并（检测到邮箱冲突）")).toBeVisible();
+
+    const mergeMailRes = await page.request.get(
+      `${RP_URL}/mock-mail/messages?to=${encodeURIComponent(registeredConflictEmail)}`,
+    );
+    expect(mergeMailRes.ok()).toBe(true);
+    const mergeMails = (await mergeMailRes.json()) as { messages: Array<{ text: string }> };
+    const tokenMatch = mergeMails.messages[mergeMails.messages.length - 1]!.text.match(/Token:\s*([^\s]+)/);
+    expect(tokenMatch).not.toBeNull();
+
+    await page.getByLabel("确认令牌").fill(tokenMatch![1]!);
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "本人确认合并邮箱" }).click();
+    await expect(page.getByText(new RegExp(`已完成本人确认合并，当前邮箱已更新为 ${registeredConflictEmail}`))).toBeVisible();
 
     // 2. 登录方式防锁死：仅剩邮箱+密码一种方式时点击解绑，验证服务端拒绝并返回防锁死提示
     await page.getByRole("button", { name: "登录方式" }).click();
@@ -222,13 +245,19 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await expect(page.getByRole("heading", { name: "用户管理", exact: true })).toBeVisible();
     await expect(page.getByText(P3_BAN_TARGET_EMAIL)).toBeVisible();
 
-    // 对 Target 用户先做「租户阻断」（带原因与二次确认）
+    // 对 Target 用户先做「租户阻断」（带原因与二次确认），再验证「解除阻断」入口
     const targetRow = page.locator("tr", { hasText: P3_BAN_TARGET_EMAIL });
     await targetRow.getByRole("button", { name: "租户阻断" }).click();
     await expect(page.getByText(/执行租户级阻断/)).toBeVisible();
     await page.getByLabel(/操作原因/).fill("E2E 租户阻断验收");
     await page.getByRole("button", { name: "确认租户阻断" }).click();
     await expect(page.getByText(/已对 target-p3@example\.com 执行租户级阻断/)).toBeVisible();
+
+    await targetRow.getByRole("button", { name: "解除阻断" }).click();
+    await expect(page.getByText(/确认解除用户/)).toBeVisible();
+    await page.getByLabel(/操作原因/).fill("E2E 解除租户阻断验收");
+    await page.getByRole("button", { name: "确认解除阻断" }).click();
+    await expect(page.getByText(/已解除 target-p3@example\.com 在所选租户的阻断状态/)).toBeVisible();
 
     // 再做「全局封禁」（带原因与二次确认）
     await targetRow.getByRole("button", { name: "全局封禁" }).click();

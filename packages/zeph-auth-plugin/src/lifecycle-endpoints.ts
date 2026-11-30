@@ -28,6 +28,7 @@ import {
   sha256Base64Url,
 } from "./crypto.ts";
 import {
+  activatePendingMemberships,
   DEFAULT_DELETION_COOLING_OFF_DAYS,
   enqueueUserSecurityEvents,
   getTombstoneSecret,
@@ -273,6 +274,52 @@ function isUsableLoginMethod(acc: AccountRow): boolean {
   return Boolean(acc.providerId && acc.accountId);
 }
 
+/**
+ * 校验冲突目标账号是否允许参与自助合并（防封禁洗白、防破坏租户/站点管理员角色、防合并冷静期账号）。
+ */
+async function assertConflictAccountMergeable(
+  adapter: GenericAdapter,
+  conflictUser: { id: string; role?: string | null; banned?: boolean | number | null },
+  actorId: string,
+  ipAddress: string | null,
+): Promise<void> {
+  if (conflictUser.role && conflictUser.role !== "user") {
+    throw new ZephError("forbidden", "目标邮箱归属平台管理账号，禁止自助合并");
+  }
+  if (Boolean(conflictUser.banned)) {
+    await writeAuditLog(adapter, {
+      actorId,
+      actorRole: "user",
+      action: "account.email.merge_blocked",
+      targetType: "user",
+      targetId: conflictUser.id,
+      result: "denied",
+      reason: "conflict_account_banned",
+      ipAddress,
+    }).catch(() => {});
+    throw new ZephError("forbidden", "目标邮箱归属已被全局封禁的账号，禁止自助合并");
+  }
+
+  const [tenantAdminRows, deletionRow] = await Promise.all([
+    adapter.findMany<{ id: string; revokedAt?: Date | string | null }>({
+      model: "cidTenantAdmin",
+      where: [{ field: "userId", value: conflictUser.id }],
+      limit: 20,
+    }),
+    adapter.findOne<{ status: string }>({
+      model: "cidAccountDeletionRequest",
+      where: [{ field: "userId", value: conflictUser.id }],
+    }),
+  ]);
+
+  if (tenantAdminRows.some((r) => !r.revokedAt)) {
+    throw new ZephError("forbidden", "目标邮箱归属租户或站点管理员账号，禁止自助合并");
+  }
+  if (deletionRow?.status === "cooling_down") {
+    throw new ZephError("account_deleting", "目标邮箱归属账号正处于注销冷静期，暂不可合并");
+  }
+}
+
 const PROVIDER_LABELS: Record<string, string> = {
   credential: "邮箱 + 密码",
   google: "Google",
@@ -396,11 +443,17 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const siteByClientId = new Map(sites.map((s) => [s.clientId, s]));
           const tenantById = new Map(tenants.map((t) => [t.id, t]));
 
+          const synthetic = isSyntheticEmailAddress(authCtx.user.email);
           const usableAccounts = accounts.filter(isUsableLoginMethod);
           const methods = usableAccounts.map((acc) => ({
             id: acc.id,
             providerId: acc.providerId,
-            accountId: acc.providerId === "credential" ? authCtx.user.email : acc.accountId,
+            accountId:
+              acc.providerId === "credential"
+                ? synthetic
+                  ? "未绑定真实邮箱"
+                  : authCtx.user.email
+                : acc.accountId,
             label: PROVIDER_LABELS[acc.providerId] ?? acc.providerId,
             canUnlink: usableAccounts.length > 1,
             createdAt: toIsoString(acc.createdAt),
@@ -464,8 +517,6 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
                 toEpochMs(r.expiresAt) > nowMs,
             )
             .sort((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt))[0];
-
-          const synthetic = isSyntheticEmailAddress(authCtx.user.email);
 
           return jsonResponse({
             user: {
@@ -620,14 +671,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             reason: "user_password_changed",
           });
 
-          if (options.mailer && !isSyntheticEmailAddress(authCtx.user.email)) {
-            await options.mailer.send({
-              to: authCtx.user.email,
-              template: "password_changed_notice",
-              data: { userName: authCtx.user.name },
-            });
-          }
-
+          // 先写不可篡改改密审计，确保即使通知邮件发送异常也不丢失改密安全审计记录
           await writeAuditLog(adapter, {
             actorId: authCtx.user.id,
             actorRole: "user",
@@ -641,6 +685,14 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             },
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
+
+          if (options.mailer && !isSyntheticEmailAddress(authCtx.user.email)) {
+            await options.mailer.send({
+              to: authCtx.user.email,
+              template: "password_changed_notice",
+              data: { userName: authCtx.user.name },
+            });
+          }
 
           return jsonResponse({
             changed: true,
@@ -692,6 +744,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             email: string;
             name: string;
             role?: string | null;
+            banned?: boolean | number | null;
           }>({
             model: "user",
             where: [{ field: "email", value: rawNewEmail }],
@@ -704,10 +757,13 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const baseUrl = getBaseUrl(ctx, options);
 
           if (existingOwner && existingOwner.id !== authCtx.user.id) {
-            // 撞库不静默覆盖！必须进入本人确认合并流程（FR-B37a / FR-B62）
-            if (existingOwner.role && existingOwner.role !== "user") {
-              throw new ZephError("forbidden", "目标邮箱归属平台管理账号，禁止自助合并");
-            }
+            // 撞库不静默覆盖！必须进入本人确认合并流程（FR-B37a / FR-B62），且严禁合并封禁/管理员/冷静期账号
+            await assertConflictAccountMergeable(
+              adapter,
+              existingOwner,
+              authCtx.user.id,
+              getClientIp(getRequestHeaders(ctx)),
+            );
             const reqRow = await adapter.create<{ id: string }>({
               model: "cidEmailChangeRequest",
               data: {
@@ -881,6 +937,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "id", value: authCtx.user.id }],
             update: { email: reqRow.newEmail, emailVerified: true, updatedAt: now },
           });
+          await activatePendingMemberships(adapter, authCtx.user.id);
           await adapter.update({
             model: "cidEmailChangeRequest",
             where: [{ field: "id", value: reqRow.id }],
@@ -967,12 +1024,32 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             id: string;
             email: string;
             role?: string | null;
+            banned?: boolean | number | null;
           }>({
             model: "user",
             where: [{ field: "id", value: conflictUserId }],
           });
-          if (conflictUser && conflictUser.role && conflictUser.role !== "user") {
-            throw new ZephError("forbidden", "目标邮箱归属平台管理账号，禁止自助合并");
+          if (conflictUser) {
+            // TOCTOU 防护：合并执行瞬间再次复核封禁、管理员与注销冷静期状态
+            await assertConflictAccountMergeable(
+              adapter,
+              conflictUser,
+              authCtx.user.id,
+              getClientIp(getRequestHeaders(ctx)),
+            );
+          }
+
+          // 二次检查目标邮箱当前归属，防止并发改邮箱导致第三方冲突或数据库唯一约束 500
+          const currentEmailOwner = await adapter.findOne<{ id: string }>({
+            model: "user",
+            where: [{ field: "email", value: reqRow.newEmail }],
+          });
+          if (
+            currentEmailOwner &&
+            currentEmailOwner.id !== authCtx.user.id &&
+            currentEmailOwner.id !== conflictUser?.id
+          ) {
+            throw new ZephError("conflict", "目标邮箱归属已发生变化，请重新发起更改邮箱申请");
           }
 
           const now = new Date();
@@ -1002,26 +1079,27 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
               }
             }
 
-            // 迁移租户成员关系（若主账号尚未加入该租户）
+            // 迁移租户成员关系：若被合并账号在某租户为 suspended，严格继承阻断状态防止合并洗白！
             const secondaryMemberships = await adapter.findMany<{
               id: string;
               tenantId: string;
               status: string;
               joinedAt?: Date | string | null;
+              removedAt?: Date | string | null;
             }>({
               model: "cidTenantMembership",
               where: [{ field: "userId", value: conflictUser.id }],
               limit: 100,
             });
             for (const m of secondaryMemberships) {
-              const hasPrimary = await adapter.findOne<{ id: string }>({
+              const primaryMem = await adapter.findOne<{ id: string; status: string }>({
                 model: "cidTenantMembership",
                 where: [
                   { field: "tenantId", value: m.tenantId },
                   { field: "userId", value: authCtx.user.id },
                 ],
               });
-              if (!hasPrimary) {
+              if (!primaryMem) {
                 await adapter.create({
                   model: "cidTenantMembership",
                   data: {
@@ -1029,13 +1107,66 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
                     userId: authCtx.user.id,
                     status: m.status,
                     joinedAt: m.joinedAt ?? now,
-                    removedAt: null,
+                    removedAt: m.status === "suspended" ? (m.removedAt ?? now) : null,
+                  },
+                });
+              } else if (m.status === "suspended" && primaryMem.status !== "suspended") {
+                await adapter.update({
+                  model: "cidTenantMembership",
+                  where: [{ field: "id", value: primaryMem.id }],
+                  update: { status: "suspended", removedAt: m.removedAt ?? now },
+                });
+              }
+            }
+
+            // 迁移被合并账号上生效中的站点级阻断（cidClientUserBlock），防止合并洗白站点阻断
+            const secondaryBlocks = await adapter.findMany<{
+              clientId: string;
+              blockedBy: string;
+              reason?: string | null;
+              revokedAt?: Date | string | null;
+            }>({
+              model: "cidClientUserBlock",
+              where: [{ field: "userId", value: conflictUser.id }],
+              limit: 100,
+            });
+            for (const blk of secondaryBlocks) {
+              if (blk.revokedAt) continue;
+              const existingPrimaryBlock = await adapter.findOne<{ id: string }>({
+                model: "cidClientUserBlock",
+                where: [
+                  { field: "clientId", value: blk.clientId },
+                  { field: "userId", value: authCtx.user.id },
+                ],
+              });
+              if (existingPrimaryBlock) {
+                await adapter.update({
+                  model: "cidClientUserBlock",
+                  where: [{ field: "id", value: existingPrimaryBlock.id }],
+                  update: { blockedBy: blk.blockedBy, reason: blk.reason ?? "merged_account_block", revokedAt: null },
+                });
+              } else {
+                await adapter.create({
+                  model: "cidClientUserBlock",
+                  data: {
+                    clientId: blk.clientId,
+                    userId: authCtx.user.id,
+                    blockedBy: blk.blockedBy,
+                    reason: blk.reason ?? "merged_account_block",
+                    createdAt: now,
+                    revokedAt: null,
                   },
                 });
               }
             }
 
-            // 踢出被合并旧账号全部会话并删除旧壳账号，释放邮箱唯一约束
+            // 先向被合并账号关联站点入队 account_deleted 安全登出事件（省略 sid），再清理会话与旧壳账号
+            await enqueueUserSecurityEvents(adapter, {
+              userId: conflictUser.id,
+              eventType: "account_deleted",
+              pairwiseSecret,
+              reason: "account_merged_by_owner",
+            });
             await revokeUserSessionsInD1(adapter, conflictUser.id);
             await revokeUserAccessTokens(adapter, conflictUser.id);
             await adapter.delete({
@@ -1049,6 +1180,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "id", value: authCtx.user.id }],
             update: { email: reqRow.newEmail, emailVerified: true, updatedAt: now },
           });
+          await activatePendingMemberships(adapter, authCtx.user.id);
           await adapter.update({
             model: "cidEmailChangeRequest",
             where: [{ field: "id", value: reqRow.id }],
@@ -1518,7 +1650,9 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             secret: plainSecret,
             otpauthUri: buildTotpUri({
               issuer: "Zeph Auth",
-              accountName: authCtx.user.email,
+              accountName: isSyntheticEmailAddress(authCtx.user.email)
+                ? authCtx.user.name || authCtx.user.id
+                : authCtx.user.email,
               secret: plainSecret,
             }),
             backupCodes,
