@@ -31,7 +31,15 @@ function baseEnv(overrides = {}) {
 }
 
 test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async () => {
-  for (const path of ["/", "/login", "/consent", "/select-account"]) {
+  for (const path of [
+    "/",
+    "/login",
+    "/consent",
+    "/select-account",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+  ]) {
     const assets = makeAssets();
     const res = await worker.fetch(
       new Request(`https://auth.api.band${path}?client_id=c1`),
@@ -43,6 +51,24 @@ test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async ()
     assert.equal(res.headers.get("Content-Security-Policy"), "frame-ancestors 'none'");
     assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
     assert.equal(res.headers.get("Referrer-Policy"), "no-referrer");
+  }
+});
+
+test("TC-FR-B48-A1: 邮箱验证回调与密码重置 API 路由不走 ASSETS", async () => {
+  const apiRequests = [
+    new Request("https://auth.api.band/verify-email?token=abc", { method: "GET" }),
+    new Request("https://auth.api.band/reset-password/tok123?callbackURL=%2Freset-password", { method: "GET" }),
+    new Request("https://auth.api.band/reset-password", { method: "POST" }),
+  ];
+  for (const req of apiRequests) {
+    const assets = makeAssets();
+    // 用缺失密钥的 env 验证它走到了 validateEnv（500）而不是被 ASSETS 截胡（200）
+    const res = await worker.fetch(
+      req,
+      baseEnv({ ASSETS: assets, BETTER_AUTH_SECRET: "short" }),
+    );
+    assert.equal(res.status, 500, `expected API route to reach worker handler for ${req.method} ${req.url}`);
+    assert.deepEqual(assets.calls, []);
   }
 });
 

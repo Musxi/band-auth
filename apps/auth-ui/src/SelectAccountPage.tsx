@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Users } from "lucide-react";
@@ -12,34 +13,45 @@ interface DeviceSession {
 
 /**
  * prompt=select_account 的账号选择页（FR-B52）。
- * 流程：列设备会话 → set-active 切换账号 → oauth2/continue({selected:true}) 回到授权。
- * 与 ConsentPage 共用同一套 Card / Button 语言，不引入新视觉风格。
  */
 export default function SelectAccountPage() {
   const oauthQuery = useMemo(() => window.location.search.replace(/^\?/, ""), []);
   const [sessions, setSessions] = useState<DeviceSession[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadSessions = useCallback(() => {
     let alive = true;
+    setLoading(true);
+    setError("");
     fetch(`${getAuthBaseUrl()}/multi-session/list-device-sessions`, {
       credentials: "include",
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const ct = response.headers.get("Content-Type") ?? "";
+        if (!ct.includes("application/json")) throw new Error("NOT_JSON");
         return (await response.json()) as DeviceSession[];
       })
       .then((data) => {
-        if (alive) setSessions(Array.isArray(data) ? data : []);
+        if (alive) {
+          setSessions(Array.isArray(data) ? data : []);
+          setLoading(false);
+        }
       })
       .catch(() => {
-        if (alive) setError("无法获取已登录账号，请重新登录后再试");
+        if (alive) {
+          setError("无法获取已登录账号，请检查网络或重新登录");
+          setLoading(false);
+        }
       });
     return () => {
       alive = false;
     };
   }, []);
+
+  useEffect(() => loadSessions(), [loadSessions]);
 
   async function selectAccount(session: DeviceSession) {
     if (busy || !session.session?.token) return;
@@ -74,70 +86,79 @@ export default function SelectAccountPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4">
-      <div className="w-full max-w-sm space-y-6">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <div className="flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Users className="size-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-medium tracking-tight">选择账号</h1>
-            <p className="mt-1 text-xs text-muted-foreground">统一身份 · auth.api.band</p>
-          </div>
-        </div>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <p className="text-xs text-muted-foreground">请选择用于登录此网站的账号</p>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {sessions.map((item) => (
-              <Button
-                key={item.session.id}
-                variant="outline"
-                className="w-full justify-start"
-                disabled={busy !== null}
-                onClick={() => selectAccount(item)}
-              >
-                <span className="flex min-w-0 flex-col items-start text-left">
-                  <span className="truncate text-sm">
-                    {item.user.name || item.user.email || "未命名账号"}
-                  </span>
-                  {item.user.email && item.user.name && (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {item.user.email}
+    <AuthShell
+      title="选择账号"
+      icon={<Users className="size-5" aria-hidden="true" />}
+    >
+      <Card>
+        <CardHeader className="pb-2">
+          <p className="text-xs text-muted-foreground">请选择用于登录此网站的账号</p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {loading ? (
+            <p className="py-2 text-center text-xs text-muted-foreground">
+              正在获取已登录账号…
+            </p>
+          ) : (
+            <>
+              {sessions.map((item) => (
+                <Button
+                  key={item.session.id}
+                  variant="outline"
+                  className="w-full justify-start"
+                  disabled={busy !== null}
+                  onClick={() => selectAccount(item)}
+                >
+                  <span className="flex min-w-0 flex-col items-start text-left">
+                    <span className="truncate text-sm">
+                      {item.user.name || item.user.email || "未命名账号"}
                     </span>
-                  )}
-                </span>
-              </Button>
-            ))}
+                    {item.user.email && item.user.name && (
+                      <span className="truncate text-xs text-muted-foreground">
+                        {item.user.email}
+                      </span>
+                    )}
+                  </span>
+                </Button>
+              ))}
 
-            {sessions.length === 0 && !error && (
-              <p className="py-2 text-center text-xs text-muted-foreground">
-                当前没有已登录账号
-              </p>
-            )}
+              {sessions.length === 0 && !error && (
+                <p className="py-2 text-center text-xs text-muted-foreground">
+                  当前没有已登录账号
+                </p>
+              )}
 
-            {error && (
-              <div
-                role="alert"
-                aria-live="polite"
-                className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-              >
-                {error}
-              </div>
-            )}
+              {error && (
+                <div className="space-y-2">
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                  >
+                    {error}
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
+                    onClick={loadSessions}
+                  >
+                    重新加载
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
 
-            <Button
-              variant="ghost"
-              className="w-full"
-              onClick={() => safeNavigate(`/login${window.location.search}`)}
-            >
-              使用其他账号
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => safeNavigate(`/login${window.location.search}`)}
+          >
+            使用其他账号
+          </Button>
+        </CardContent>
+      </Card>
+    </AuthShell>
   );
 }

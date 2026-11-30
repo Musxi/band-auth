@@ -16,11 +16,12 @@
   "compatibility_flags": ["nodejs_compat"],
 
   // 同域托管 apps/auth-ui 构建产物，关闭威胁 A-1（third-party cookie 与 302 死循环）
+  // /reset-password/:token 与 /verify-email?token= 需先由 Worker 处理，因此保持走 Worker
   "assets": {
     "directory": "../auth-ui/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/login", "!/consent", "!/select-account", "!/assets/*"]
+    "run_worker_first": ["/*", "!/login", "!/consent", "!/select-account", "!/forgot-password", "!/assets/*"]
   },
 
   // 保留 Dashboard 上配置的普通变量；Secrets 本身不会被部署覆盖

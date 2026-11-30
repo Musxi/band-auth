@@ -16,7 +16,21 @@ export interface Env extends ZephAuthEnv {
   ASSETS?: Fetcher;
 }
 
-const UI_PAGE_PATHS = new Set(["/", "/login", "/consent", "/select-account"]);
+const STATIC_UI_PATHS = new Set([
+  "/",
+  "/login",
+  "/consent",
+  "/select-account",
+  "/forgot-password",
+  "/reset-password",
+]);
+
+function isUiPageRequest(request: Request, url: URL): boolean {
+  if (request.method !== "GET") return false;
+  if (STATIC_UI_PATHS.has(url.pathname)) return true;
+  if (url.pathname === "/verify-email" && !url.searchParams.has("token")) return true;
+  return false;
+}
 
 function validateEnv(env: Env): boolean {
   if (typeof env.BETTER_AUTH_SECRET !== "string" || env.BETTER_AUTH_SECRET.length < 32) {
@@ -87,7 +101,7 @@ export default {
       );
     }
 
-    if (UI_PAGE_PATHS.has(url.pathname)) {
+    if (isUiPageRequest(request, url)) {
       const devOrigin = devUiOrigin(env, url.origin);
       if (devOrigin) {
         return withSecurityHeaders(
