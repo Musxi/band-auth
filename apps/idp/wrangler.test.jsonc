@@ -1,0 +1,28 @@
+// 专供 @cloudflare/vitest-pool-workers 使用的测试运行态配置。
+// 不包含任何生产 D1 ID 或生产密钥；数据库由 Miniflare 隔离实例承载。
+{
+  "name": "zeph-auth-idp-test",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".assets",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/*", "!/login", "!/consent", "!/select-account", "!/forgot-password", "!/assets/*", "!/admin/assets/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "zeph-auth-test",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "prod",
+    "BETTER_AUTH_URL": "https://auth.api.band",
+    "BETTER_AUTH_SECRET": "vitest-workerd-high-entropy-secret-92837465!",
+    "PAIRWISE_SECRET": "vitest-workerd-pairwise-hmac-secret-19283746!"
+  }
+}

@@ -21,6 +21,8 @@ coverage/
 
 # CI / 本地生成的临时产物
 .review/
+test-results/
+playwright-report/
 *.log
 
 # 上游参考仓库是独立 clone，不作为本仓库内容提交

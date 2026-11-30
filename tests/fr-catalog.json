@@ -51,8 +51,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "unit",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/scrypt-bench.test.ts`",
       "blocker": "—"
     },
     {
@@ -123,9 +123,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
+      "blocker": "真 workerd TC-P1-01 已通过；OpenID Conformance Suite 待 P6 运行"
     },
     {
       "case": "TC-FR-B11",
@@ -135,9 +135,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`tests/e2e/p1-browser.spec.ts`",
+      "blocker": "真 workerd TC-P1-03/04/05/08 与 Reference RP 浏览器 E2E 已通过；Conformance 待 P6 运行"
     },
     {
       "case": "TC-FR-B12",
@@ -147,9 +147,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
+      "blocker": "真 workerd /jwks 公钥与 ID token 验签（TC-P1-02/10）已通过；密钥轮换待 P4"
     },
     {
       "case": "TC-FR-B13",
@@ -159,9 +159,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
+      "blocker": "真 workerd TC-P1-07/10/11 已通过；站点自定义 claim 策略待 P2"
     },
     {
       "case": "TC-FR-B14",
@@ -171,9 +171,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "unit",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
+      "blocker": "真 workerd TC-P1-06/13 已通过；站点白名单治理 API 待 P2"
     },
     {
       "case": "TC-FR-B15",
@@ -183,9 +183,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`tests/e2e/p1-browser.spec.ts`",
+      "blocker": "真 workerd TC-P1-13 与 Reference RP 浏览器登出已通过；Conformance 待 P6"
     },
     {
       "case": "TC-FR-B16",
@@ -219,9 +219,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
+      "blocker": "真 workerd TC-P1-12 已通过；Conformance 待 P6"
     },
     {
       "case": "TC-FR-B19",
@@ -507,9 +507,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "guardrails 已校验 scopes/grantTypes；OIDC conformance 待运行"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`scripts/check-guardrails.mjs`",
+      "blocker": "真 workerd TC-P1-01/05/07/09 与 guardrails 已通过；OIDC conformance 待 P6 运行"
     },
     {
       "case": "TC-FR-B42",
@@ -567,8 +567,8 @@
       "owner": "平台",
       "wave": 1,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/endpoint-guard.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -592,7 +592,7 @@
       "wave": 1,
       "level": "unit",
       "status": "已通过（子集）",
-      "evidence": "`tests/regression/security.test.mjs`、`tests/regression/idp-worker.test.mjs`",
+      "evidence": "`tests/regression/security.test.mjs`、`tests/regression/idp-worker.test.mjs`、`apps/idp/test/endpoint-guard.test.ts`、`tests/e2e/p1-browser.spec.ts`",
       "blocker": "—"
     },
     {
@@ -639,9 +639,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
+      "blocker": "真 workerd prompt=none（TC-P1-14）与 prompt=select_account（TC-P1-15）已通过；站点级静默策略治理待 P2"
     },
     {
       "case": "TC-FR-B53",
@@ -675,8 +675,8 @@
       "owner": "平台",
       "wave": 1,
       "level": "unit",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/endpoint-guard.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -771,9 +771,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "unit",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "B46/B55 统一网关"
+      "status": "已通过（子集）",
+      "evidence": "`apps/idp/test/endpoint-guard.test.ts`、`scripts/check-guardrails.mjs`",
+      "blocker": "allowlist 与 A-2 客户端管理端点禁用已通过；Super Admin 审计落库待 P2"
     },
     {
       "case": "TC-FR-C01",

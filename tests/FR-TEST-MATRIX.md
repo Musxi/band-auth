@@ -8,7 +8,7 @@
 >
 > 状态模型：`待写` → `已实现` → `已通过`；部分完成标 `已实现（子集）` / `已通过（子集）`；被外部条件阻塞时状态仍可写 `待写`，在“阻塞/备注”列说明。
 
-统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **84** / 已通过（子集） **8**。
+统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **71** / 已通过 **3** / 已通过（子集） **18**。
 
 ## 一、矩阵
 
@@ -17,21 +17,21 @@
 | TC-FR-B01 | FR-B01 | 必须支持邮箱 + 密码注册 | A | 平台 | 2 | e2e | 待写 | — | — |
 | TC-FR-B02 | FR-B02 | 必须支持邮箱验证，未验证邮箱不得登录、不得授权（发信闭环见 B57） | A | 平台 | 2 | e2e | 待写 | — | — |
 | TC-FR-B03 | FR-B03 | 必须支持找回密码（发信闭环见 B57） | A | 平台 | 2 | e2e | 待写 | — | — |
-| TC-FR-B04 | FR-B04 | 密码必须用 scrypt 哈希 | A | 平台 | 2 | unit | 待写 | — | — |
+| TC-FR-B04 | FR-B04 | 密码必须用 scrypt 哈希 | A | 平台 | 2 | unit | 已通过 | `apps/idp/test/scrypt-bench.test.ts` | — |
 | TC-FR-B05 | FR-B05 | 邮箱域策略必须分两层 | A | 平台 | 2 | e2e | 待写 | — | — |
 | TC-FR-B06 | FR-B06 | 登录与验证类端点必须限流 | A | 平台 | 2 | unit | 待写 | — | — |
 | TC-FR-B07 | FR-B07 | 会话状态必须以 D1 为准 | A | 平台 | 2 | integration | 待写 | — | — |
 | TC-FR-B08 | FR-B08 | 公开端点必须由 Turnstile 保护 | A | 平台 | 2 | e2e | 待写 | — | Turnstile 生产密钥 |
 | TC-FR-B09 | FR-B09 | 用户删除必须有冷静期、可撤销与墓碑 | A | 平台 | 2 | ops | 待写 | — | — |
-| TC-FR-B10 | FR-B10 | 必须暴露 OIDC discovery | A | 平台 | 1 | conformance | 待写 | — | — |
-| TC-FR-B11 | FR-B11 | 授权端点必须强制 code + PKCE S256 | A | 平台 | 1 | conformance | 待写 | — | — |
-| TC-FR-B12 | FR-B12 | 必须提供 JWKS 与密钥轮换 | A | 平台 | 1 | conformance | 待写 | — | — |
-| TC-FR-B13 | FR-B13 | 必须签发 ID token 与 UserInfo，claim 按 scope + client | A | 平台 | 1 | conformance | 待写 | — | — |
-| TC-FR-B14 | FR-B14 | 必须精确匹配 redirect_uri 与 post-logout URI | A | 平台 | 1 | unit | 待写 | — | — |
-| TC-FR-B15 | FR-B15 | 必须支持 RP-initiated logout | A | 平台 | 1 | conformance | 待写 | — | — |
+| TC-FR-B10 | FR-B10 | 必须暴露 OIDC discovery | A | 平台 | 1 | conformance | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts` | 真 workerd TC-P1-01 已通过；OpenID Conformance Suite 待 P6 运行 |
+| TC-FR-B11 | FR-B11 | 授权端点必须强制 code + PKCE S256 | A | 平台 | 1 | conformance | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts`、`tests/e2e/p1-browser.spec.ts` | 真 workerd TC-P1-03/04/05/08 与 Reference RP 浏览器 E2E 已通过；Conformance 待 P6 运行 |
+| TC-FR-B12 | FR-B12 | 必须提供 JWKS 与密钥轮换 | A | 平台 | 1 | conformance | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts` | 真 workerd /jwks 公钥与 ID token 验签（TC-P1-02/10）已通过；密钥轮换待 P4 |
+| TC-FR-B13 | FR-B13 | 必须签发 ID token 与 UserInfo，claim 按 scope + client | A | 平台 | 1 | conformance | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts` | 真 workerd TC-P1-07/10/11 已通过；站点自定义 claim 策略待 P2 |
+| TC-FR-B14 | FR-B14 | 必须精确匹配 redirect_uri 与 post-logout URI | A | 平台 | 1 | unit | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts` | 真 workerd TC-P1-06/13 已通过；站点白名单治理 API 待 P2 |
+| TC-FR-B15 | FR-B15 | 必须支持 RP-initiated logout | A | 平台 | 1 | conformance | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts`、`tests/e2e/p1-browser.spec.ts` | 真 workerd TC-P1-13 与 Reference RP 浏览器登出已通过；Conformance 待 P6 |
 | TC-FR-B16 | FR-B16 | 安全事件必须扩散且有两个可测指标 | A | 平台 | 1 | manual | 待写 | — | — |
 | TC-FR-B17 | FR-B17 | 必须按 client 释放 claims | A | 平台 | 1 | conformance | 待写 | — | — |
-| TC-FR-B18 | FR-B18 | 必须提供 introspection / revocation | A | 平台 | 1 | conformance | 待写 | — | — |
+| TC-FR-B18 | FR-B18 | 必须提供 introspection / revocation | A | 平台 | 1 | conformance | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts` | 真 workerd TC-P1-12 已通过；Conformance 待 P6 |
 | TC-FR-B19 | FR-B19 | 必须支持创建 confidential client | B | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-B20 | FR-B20 | 租户配置必须覆盖接入全部字段 | B | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-B21 | FR-B21 | client_secret 必须可非破坏性轮换 | B | 平台 | 4 | integration | 待写 | — | — |
@@ -55,21 +55,21 @@
 | TC-FR-B38 | FR-B38 | 必须支持用户名登录（v2.4.0：P0 代码接入，租户可开） | A | 平台 | 3 | e2e | 待写 | — | — |
 | TC-FR-B39 | FR-B39 | 必须支持手机号 OTP 登录（v2.4.0：P0 代码接入，资质未决前生产不启用） | A | 平台 | 3 | e2e | 待写 | — | SP-13 短信资质 |
 | TC-FR-B40 | FR-B40 | 必须支持微信扫码登录（v2.4.0：P0 代码接入，TLPU 默认关；unionid 严格拒登） | A | 平台 | 3 | e2e | 待写 | — | SP-13 微信开放平台；TLPU 默认关 |
-| TC-FR-B41 | FR-B41 | 协议基线参数必须固化 | A | 平台 | 1 | conformance | 待写 | — | guardrails 已校验 scopes/grantTypes；OIDC conformance 待运行 |
+| TC-FR-B41 | FR-B41 | 协议基线参数必须固化 | A | 平台 | 1 | conformance | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts`、`scripts/check-guardrails.mjs` | 真 workerd TC-P1-01/05/07/09 与 guardrails 已通过；OIDC conformance 待 P6 运行 |
 | TC-FR-B42 | FR-B42 | back-channel logout token 规范 | A | 平台 | 1 | conformance | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B43 | FR-B43 | 事件 outbox、投递与回执 | A | 平台 | 1 | ops | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B44 | FR-B44 | 必须提供 claim 管理接口 | B | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-B45 | FR-B45 | 必须提供终端用户自助中心 | B | 平台 | 4 | integration | 待写 | — | — |
-| TC-FR-B46 | FR-B46 | 必须禁用危险的内置端点 | A | 平台 | 1 | integration | 待写 | — | — |
+| TC-FR-B46 | FR-B46 | 必须禁用危险的内置端点 | A | 平台 | 1 | integration | 已通过 | `apps/idp/test/endpoint-guard.test.ts`、`scripts/check-guardrails.mjs` | — |
 | TC-FR-B47 | FR-B47 | 必须支持租户级阻断 | B | 平台 | 4 | integration | 待写 | — | — |
-| TC-FR-B48 | FR-B48 | 必须满足 Web 安全基线 | A | 平台 | 1 | unit | 已通过（子集） | `tests/regression/security.test.mjs`、`tests/regression/idp-worker.test.mjs` | — |
+| TC-FR-B48 | FR-B48 | 必须满足 Web 安全基线 | A | 平台 | 1 | unit | 已通过（子集） | `tests/regression/security.test.mjs`、`tests/regression/idp-worker.test.mjs`、`apps/idp/test/endpoint-guard.test.ts`、`tests/e2e/p1-browser.spec.ts` | — |
 | TC-FR-B49 | FR-B49 | 必须有备份恢复与降级预案 | A | 平台 | 1 | ops | 待写 | — | SP-12 D1 保留期 |
 | TC-FR-B50 | FR-B50 | 登录方式必须可配置且服务端强制生效（v2.4.0：覆盖全部社交/官方 provider） | A | 平台 | 4 | e2e | 待写 | — | — |
 | TC-FR-B51 | FR-B51 | 全局用户池与跨租户身份识别 | A | 平台 | 2 | unit | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
-| TC-FR-B52 | FR-B52 | 静默登录必须是网站级选项 | A | 平台 | 4 | e2e | 待写 | — | — |
+| TC-FR-B52 | FR-B52 | 静默登录必须是网站级选项 | A | 平台 | 4 | e2e | 已通过（子集） | `apps/idp/test/oidc-runtime.test.ts` | 真 workerd prompt=none（TC-P1-14）与 prompt=select_account（TC-P1-15）已通过；站点级静默策略治理待 P2 |
 | TC-FR-B53 | FR-B53 | 租户侧 SDK 必须作为 P0 交付物 | A | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-B54 | FR-B54 | `sub` 作用域必须租户级可配 | A | 平台 | 1 | unit | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
-| TC-FR-B55 | FR-B55 | 用户端 client 管理端点必须禁用 | A | 平台 | 1 | unit | 待写 | — | — |
+| TC-FR-B55 | FR-B55 | 用户端 client 管理端点必须禁用 | A | 平台 | 1 | unit | 已通过 | `apps/idp/test/endpoint-guard.test.ts`、`scripts/check-guardrails.mjs` | — |
 | TC-FR-B56 | FR-B56 | 社交登录必做：官方 9 provider + One Tap + OAuth Proxy + 微信 | A | 平台 | 3 | e2e | 待写 | — | 各 provider 密钥 |
 | TC-FR-B57 | FR-B57 | 邮件验证、找回密码、OTP、邀请邮件闭环 | A | 平台 | 2 | e2e | 已通过（子集） | `tests/regression/mailer.test.mjs` | 验证/找回密码发信钩子与合成邮箱零发信已完成；2FA OTP 与邀请流程待 Wave 3–4 端到端联调 |
 | TC-FR-B58 | FR-B58 | 原项目功能代码级全量接入与 feature registry | A | 平台 | 0 | integration | 已通过（子集） | `scripts/check-guardrails.mjs` | Feature Registry 与依赖一致性门禁已上线；其余能力按 Wave 3–4 接入 |
@@ -77,7 +77,7 @@
 | TC-FR-B60 | FR-B60 | 官方插件全量注册：2FA/passkey/admin/organization 等 | A | 平台 | 3 | integration | 待写 | — | B58 子交付 |
 | TC-FR-B61 | FR-B61 | 微信 provider 代码接入与 unionid 严格拒登 | A | 平台 | 3 | e2e | 待写 | — | SP-13；TLPU 默认关；并入 B40/B56 |
 | TC-FR-B62 | FR-B62 | 账号关联、合成邮箱与解绑防锁死 | A | 平台 | 2 | integration | 待写 | — | B37a 别名，执行并入 B37a |
-| TC-FR-B63 | FR-B63 | 危险端点 allowlist 与 Super Admin 专属审计 | A | 平台 | 1 | unit | 待写 | — | B46/B55 统一网关 |
+| TC-FR-B63 | FR-B63 | 危险端点 allowlist 与 Super Admin 专属审计 | A | 平台 | 1 | unit | 已通过（子集） | `apps/idp/test/endpoint-guard.test.ts`、`scripts/check-guardrails.mjs` | allowlist 与 A-2 客户端管理端点禁用已通过；Super Admin 审计落库待 P2 |
 | TC-FR-C01 | FR-C01 | 必须注册 client 并保管 secret | A | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-C02 | FR-C02 | 登录入口必须跳转 IdP | A | 平台 | 4 | e2e | 待写 | — | — |
 | TC-FR-C03 | FR-C03 | 必须服务端换 token 并建本站会话 | A | 平台 | 4 | e2e | 待写 | — | — |
