@@ -34,6 +34,7 @@ interface DataTableProps<T> {
   selectedKey?: string;
   onRowClick?: (row: T) => void;
   footerHint?: string;
+  hidePagination?: boolean;
 }
 
 export function DataTable<T>({
@@ -51,6 +52,7 @@ export function DataTable<T>({
   selectedKey,
   onRowClick,
   footerHint,
+  hidePagination = false,
 }: DataTableProps<T>) {
   return (
     <div className="space-y-3">
@@ -149,14 +151,16 @@ export function DataTable<T>({
       {footerHint && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>{footerHint}</span>
-          <div className="flex items-center gap-1.5">
-            <Button variant="outline" size="sm" disabled>
-              上一页
-            </Button>
-            <Button variant="outline" size="sm" disabled>
-              下一页
-            </Button>
-          </div>
+          {!hidePagination && (
+            <div className="flex items-center gap-1.5">
+              <Button variant="outline" size="sm" disabled>
+                上一页
+              </Button>
+              <Button variant="outline" size="sm" disabled>
+                下一页
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

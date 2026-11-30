@@ -1,8 +1,8 @@
 /**
- * 管理台同源会话适配层（PLAN v1.6 P1 / TC-P1-19）。
+ * 管理台同源会话与 /zeph/* 治理 API 客户端（PLAN v1.6 P1/P2）。
  *
  * 与登录页同源挂在 auth.api.band（/admin/*），直接复用平台会话 Cookie，
- * 不需要第三方 Cookie 或额外 CORS。
+ * 写操作自动携带同源 Cookie 与 JSON 头，不需要第三方 Cookie 或额外 CORS。
  */
 
 export interface AdminUser {
@@ -10,10 +10,215 @@ export interface AdminUser {
   email: string;
   name?: string | null;
   emailVerified?: boolean;
+  role?: string;
+  twoFactorEnabled?: boolean;
+}
+
+export interface TenantGrantItem {
+  id: string;
+  tenantId: string;
+  siteId: string | null;
+  role: "tenant_admin" | "site_admin";
+}
+
+export interface AdminAccessInfo {
+  effectiveRole: "super_admin" | "operator" | "auditor" | "tenant_admin" | "site_admin" | "user";
+  platformRole: "super_admin" | "operator" | "auditor" | null;
+  isAnyAdmin: boolean;
+  isPlatformAdmin: boolean;
+  isReadOnly: boolean;
+  tenantGrants: TenantGrantItem[];
+  clientGrants: Array<{ id: string; clientId: string; userId: string }>;
+  visibleModules: string[];
+  canWriteTenants: boolean;
+  canWriteSites: boolean;
+  canRotateSecret: boolean;
+  canManagePlatformPolicy: boolean;
+  canManageAdmins: boolean;
+}
+
+export interface AdminSecurityInfo {
+  requireAdmin2FA: boolean;
+  twoFactorEnabled: boolean;
+  stepUpActive: boolean;
+  stepUpExpiresAt: string | null;
+}
+
+export interface AdminMeResponse {
+  user: AdminUser;
+  access: AdminAccessInfo;
+  security: AdminSecurityInfo;
+}
+
+export type PolicySource = "platform" | "tenant" | "site";
+
+export interface EffectivePolicyData {
+  loginMethods: string[];
+  requireRealEmail: boolean;
+  sessionTtl: number;
+  claimPolicy: Record<string, unknown>;
+  silentSso: "off" | "on" | "ask";
+  subScope: "tenant" | "site";
+  sources: {
+    loginMethods: PolicySource;
+    requireRealEmail: PolicySource;
+    sessionTtl: PolicySource;
+    claimPolicy: PolicySource;
+    silentSso: PolicySource;
+    subScope: PolicySource;
+  };
+}
+
+export interface PlatformPolicyData {
+  loginMethods: string[];
+  requireRealEmail: boolean;
+  sessionTtl: number;
+  silentSso: "off" | "on" | "ask";
+  subScope: "tenant" | "site";
+}
+
+export interface OverviewResponse {
+  scope: string;
+  metrics: {
+    totalUsers: number;
+    activeTenants: number;
+    totalTenants: number;
+    activeSites: number;
+    totalSites: number;
+    todaySessions: number;
+    pendingOutboxEvents: number;
+    failedOutboxEvents: number;
+    recentAuditCount: number;
+  };
+  platformPolicy: PlatformPolicyData;
+  capabilities: Record<string, boolean>;
+}
+
+export interface TenantListItem {
+  id: string;
+  name: string;
+  slug: string;
+  status: "active" | "suspended" | "deleted";
+  siteCount: number;
+  activeSiteCount: number;
+  effectivePolicy: EffectivePolicyData;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SiteItem {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  clientId: string;
+  displayName: string;
+  status: "active" | "disabled";
+  subStrategy: "pairwise" | "global";
+  domain: string | null;
+  logoUrl: string | null;
+  contactEmail: string | null;
+  verified: boolean;
+  requireRealEmail: boolean;
+  allowedEmailDomains: string[];
+  introspectionMode: string;
+  allowlistedRedirectHosts: string[];
+  redirectUris: string[];
+  postLogoutRedirectUris: string[];
+  backchannelLogoutUri: string | null;
+  backchannelLogoutSessionRequired: boolean;
+  scopes: string[];
+  securityBaseline: {
+    subjectType: string;
+    enableEndSession: boolean;
+    skipConsent: boolean;
+    requirePKCE: boolean;
+    disabled: boolean;
+    tokenEndpointAuthMethod: string;
+  };
+  secretOverlapExpiresAt: string | null;
+  effectivePolicy: EffectivePolicyData;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SiteDetailResponse {
+  site: SiteItem;
+  sitePolicy: Partial<PlatformPolicyData> | null;
+  tenantPolicy: Partial<PlatformPolicyData> | null;
+  platformPolicy: PlatformPolicyData;
+  claimDefinitions: Array<{
+    id: string;
+    clientId: string;
+    claimName: string;
+    valueType: string;
+    maxLength: number;
+    tenantWritable: boolean;
+    createdAt: string;
+  }>;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actorId: string | null;
+  actorRole: string | null;
+  action: string;
+  tenantId: string | null;
+  siteId: string | null;
+  targetType: string;
+  targetId: string | null;
+  result: "success" | "denied" | "error";
+  reason: string | null;
+  targetSnapshot: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface AuditLogsResponse {
+  items: AuditLogItem[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  limit: number;
+}
+
+export interface AdminsListResponse {
+  platformAdmins: Array<{
+    userId: string;
+    email: string;
+    name: string;
+    role: string;
+    twoFactorEnabled: boolean;
+    createdAt: string;
+  }>;
+  scopedAdmins: Array<{
+    id: string;
+    userId: string;
+    email: string;
+    name: string;
+    twoFactorEnabled: boolean;
+    role: string;
+    tenantId: string;
+    tenantName: string;
+    siteId: string | null;
+    siteName: string | null;
+    grantedBy: string;
+    createdAt: string;
+  }>;
+}
+
+export class AdminApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "AdminApiError";
+    this.status = status;
+    this.code = code;
+  }
 }
 
 export type SessionCheckResult =
-  | { status: "authenticated"; user: AdminUser }
+  | { status: "authenticated"; me: AdminMeResponse }
   | { status: "unauthenticated" }
   | { status: "error"; message: string };
 
@@ -38,30 +243,82 @@ export function buildAdminLoginUrl(currentHref?: string): string {
   return `${API_BASE}/login?return_to=${encodeURIComponent(returnTo)}`;
 }
 
+export async function zephFetch<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const headers: Record<string, string> = { Accept: "application/json" };
+  let body: string | undefined;
+  if (init.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(init.body);
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    credentials: "include",
+    headers,
+    body,
+  });
+
+  const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!response.ok) {
+    const code = typeof payload?.error === "string" ? payload.error : "request_failed";
+    const desc =
+      typeof payload?.errorDescription === "string"
+        ? payload.errorDescription
+        : typeof payload?.message === "string"
+          ? payload.message
+          : `请求失败（HTTP ${response.status}）`;
+    throw new AdminApiError(response.status, code, desc);
+  }
+
+  return payload as T;
+}
+
 export async function fetchAdminSession(): Promise<SessionCheckResult> {
   try {
-    const response = await fetch(`${API_BASE}/get-session`, {
+    // 先通过 /get-session 检查登录态（未登录返回 200 null，避免浏览器控制台产生 401 噪音）
+    const sessionRes = await fetch(`${API_BASE}/get-session`, {
       method: "GET",
       credentials: "include",
       headers: { Accept: "application/json" },
     });
 
-    if (response.status === 401 || response.status === 403) {
+    if (sessionRes.status === 401 || sessionRes.status === 403) {
       return { status: "unauthenticated" };
     }
-    if (!response.ok) {
-      return { status: "error", message: `会话状态校验失败（HTTP ${response.status}）` };
+    if (!sessionRes.ok) {
+      return { status: "error", message: `会话状态校验失败（HTTP ${sessionRes.status}）` };
     }
 
-    const payload = (await response.json().catch(() => null)) as
-      | { user?: AdminUser; session?: { id?: string } }
+    const sessionPayload = (await sessionRes.json().catch(() => null)) as
+      | { user?: { id?: string } }
       | null;
-
-    if (!payload || !payload.user || !payload.user.id) {
+    if (!sessionPayload?.user?.id) {
       return { status: "unauthenticated" };
     }
 
-    return { status: "authenticated", user: payload.user };
+    const meRes = await fetch(`${API_BASE}/zeph/me`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (meRes.status === 401) {
+      return { status: "unauthenticated" };
+    }
+    if (!meRes.ok) {
+      return { status: "error", message: `管理权限校验失败（HTTP ${meRes.status}）` };
+    }
+
+    const me = (await meRes.json().catch(() => null)) as AdminMeResponse | null;
+    if (!me || !me.user || !me.user.id) {
+      return { status: "unauthenticated" };
+    }
+
+    return { status: "authenticated", me };
   } catch {
     return { status: "error", message: "无法连接认证服务，请检查网络或服务状态" };
   }
@@ -80,3 +337,195 @@ export async function signOutAdmin(): Promise<boolean> {
     return false;
   }
 }
+
+export const ROLE_LABELS: Record<string, string> = {
+  super_admin: "Super Admin",
+  operator: "Operator",
+  auditor: "Auditor（只读）",
+  tenant_admin: "租户管理员",
+  site_admin: "站点管理员",
+  user: "普通用户",
+};
+
+export const LOGIN_METHOD_LABELS: Record<string, string> = {
+  email_password: "邮箱 + 密码",
+  username_password: "用户名 + 密码",
+  phone_otp: "手机号 OTP",
+  wechat_qr: "微信扫码",
+  email_otp: "邮箱 OTP",
+  magic_link: "Magic Link",
+  passkey: "Passkey",
+  social_google: "Google",
+  social_github: "GitHub",
+  social_microsoft: "Microsoft",
+  social_discord: "Discord",
+  social_facebook: "Facebook",
+  social_twitch: "Twitch",
+  social_twitter: "X (Twitter)",
+  social_paypal: "PayPal",
+  social_vercel: "Vercel",
+};
+
+export const POLICY_SOURCE_LABELS: Record<PolicySource, string> = {
+  platform: "继承自平台",
+  tenant: "继承自租户",
+  site: "站点覆盖",
+};
+
+export const adminApi = {
+  me: () => zephFetch<AdminMeResponse>("/zeph/me"),
+  overview: () => zephFetch<OverviewResponse>("/zeph/overview"),
+  setup2fa: () =>
+    zephFetch<{ secret: string; otpauthUri: string; backupCodes: string[] }>("/zeph/admin/2fa/setup", {
+      method: "POST",
+      body: {},
+    }),
+  verify2fa: (code: string) =>
+    zephFetch<{ twoFactorEnabled: boolean; stepUpExpiresAt: string }>("/zeph/admin/2fa/verify", {
+      method: "POST",
+      body: { code },
+    }),
+  stepUp: (code: string) =>
+    zephFetch<{ stepUpActive: boolean; verifiedAt: string; expiresAt: string }>("/zeph/admin/step-up", {
+      method: "POST",
+      body: { code },
+    }),
+  getPlatformPolicy: () =>
+    zephFetch<{
+      policy: PlatformPolicyData;
+      allLoginMethods: string[];
+      capabilities: Record<string, boolean>;
+    }>("/zeph/platform/policy"),
+  updatePlatformPolicy: (body: Record<string, unknown>) =>
+    zephFetch<{ policy: PlatformPolicyData }>("/zeph/platform/policy", {
+      method: "PUT",
+      body,
+    }),
+  listTenants: (q?: string) =>
+    zephFetch<{ tenants: TenantListItem[] }>(
+      q ? `/zeph/tenants?q=${encodeURIComponent(q)}` : "/zeph/tenants",
+    ),
+  createTenant: (body: { name: string; slug: string; subScope?: string; silentSso?: string }) =>
+    zephFetch<{ tenant: { id: string; name: string; slug: string; status: string } }>("/zeph/tenants", {
+      method: "POST",
+      body,
+    }),
+  getTenantDetail: (tenantId: string) =>
+    zephFetch<{
+      tenant: { id: string; name: string; slug: string; status: string; createdAt: string; updatedAt: string };
+      policy: Partial<PlatformPolicyData> | null;
+      effectivePolicy: EffectivePolicyData;
+      sites: SiteItem[];
+    }>(`/zeph/tenants/${encodeURIComponent(tenantId)}`),
+  updateTenant: (tenantId: string, body: Record<string, unknown>) =>
+    zephFetch<{ tenant: { id: string; name: string; status: string } }>(
+      `/zeph/tenants/${encodeURIComponent(tenantId)}`,
+      { method: "PATCH", body },
+    ),
+  updateTenantPolicy: (tenantId: string, body: Record<string, unknown>) =>
+    zephFetch<{ tenantId: string; effectivePolicy: EffectivePolicyData }>(
+      `/zeph/tenants/${encodeURIComponent(tenantId)}/policy`,
+      { method: "PUT", body },
+    ),
+  listSites: (params?: { tenantId?: string; q?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.tenantId) qs.set("tenantId", params.tenantId);
+    if (params?.q) qs.set("q", params.q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return zephFetch<{ sites: SiteItem[] }>(`/zeph/sites${suffix}`);
+  },
+  createSite: (body: Record<string, unknown>) =>
+    zephFetch<{
+      site: SiteItem;
+      credentials: { clientId: string; clientSecret: string; shownOnce: boolean };
+    }>("/zeph/sites", { method: "POST", body }),
+  getSiteDetail: (siteId: string) =>
+    zephFetch<SiteDetailResponse>(`/zeph/sites/${encodeURIComponent(siteId)}`),
+  updateSite: (siteId: string, body: Record<string, unknown>) =>
+    zephFetch<{ site: SiteItem }>(`/zeph/sites/${encodeURIComponent(siteId)}`, {
+      method: "PATCH",
+      body,
+    }),
+  updateSitePolicy: (siteId: string, body: Record<string, unknown>) =>
+    zephFetch<{ siteId: string; sitePolicy: Partial<PlatformPolicyData> | null; effectivePolicy: EffectivePolicyData }>(
+      `/zeph/sites/${encodeURIComponent(siteId)}/policy`,
+      { method: "PUT", body },
+    ),
+  rotateSiteSecret: (siteId: string, body: { overlapHours?: number; reason?: string; totpCode?: string }) =>
+    zephFetch<{
+      clientId: string;
+      clientSecret: string;
+      shownOnce: boolean;
+      overlapExpiresAt: string | null;
+    }>(`/zeph/sites/${encodeURIComponent(siteId)}/rotate-secret`, {
+      method: "POST",
+      body,
+    }),
+  createPreviewTicket: (siteId: string, redirectUri?: string) =>
+    zephFetch<{
+      ticket: {
+        id: string;
+        issuer: string;
+        clientId: string;
+        redirectUri: string;
+        status: string;
+        expiresAt: string;
+      };
+    }>(`/zeph/sites/${encodeURIComponent(siteId)}/preview-tickets`, {
+      method: "POST",
+      body: redirectUri ? { redirectUri } : {},
+    }),
+  verifyPreviewTicket: (
+    siteId: string,
+    ticketId: string,
+    actualConfig: { issuer: string; clientId: string; redirectUri: string },
+  ) =>
+    zephFetch<{
+      verified: boolean;
+      checks: Array<{ name: string; passed: boolean; value: string }>;
+    }>(
+      `/zeph/sites/${encodeURIComponent(siteId)}/preview-tickets/${encodeURIComponent(ticketId)}/verify`,
+      { method: "POST", body: { actualConfig } },
+    ),
+  blindMatch: (siteId: string, body: { identifierType: "email" | "phone"; value: string }) =>
+    zephFetch<{
+      matched: boolean;
+      sub?: string;
+      authorizedAt?: string;
+      quota: { used: number; limit: number; dayKey: string };
+    }>(`/zeph/sites/${encodeURIComponent(siteId)}/blind-match`, {
+      method: "POST",
+      body,
+    }),
+  listSiteUsers: (siteId: string) =>
+    zephFetch<{
+      siteId: string;
+      subStrategy: string;
+      subScope: string;
+      masked: boolean;
+      users: Array<{
+        sub: string;
+        authorizedAt: string;
+        claims: Record<string, unknown>;
+        email?: string;
+        name?: string;
+      }>;
+    }>(`/zeph/sites/${encodeURIComponent(siteId)}/users`),
+  listAdmins: () => zephFetch<AdminsListResponse>("/zeph/admins"),
+  grantAdmin: (body: Record<string, unknown>) =>
+    zephFetch<{ granted: boolean }>("/zeph/admins", { method: "POST", body }),
+  revokeAdmin: (grantId: string, body: { reason?: string; totpCode?: string }) =>
+    zephFetch<{ revoked: boolean }>(`/zeph/admins/${encodeURIComponent(grantId)}`, {
+      method: "DELETE",
+      body,
+    }),
+  listAuditLogs: (params?: { cursor?: string | null; limit?: number; q?: string; result?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.cursor) qs.set("cursor", params.cursor);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.q) qs.set("q", params.q);
+    if (params?.result) qs.set("result", params.result);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return zephFetch<AuditLogsResponse>(`/zeph/audit-logs${suffix}`);
+  },
+};
