@@ -245,3 +245,30 @@ export class ZephError extends Error {
     };
   }
 }
+
+/**
+ * 跨包/多实例判定：不要用 `instanceof ZephError`（Worker 与 SDK 可能各打包一份）。
+ * 以 name + code + toBody 结构为准。
+ */
+export function isZephError(value: unknown): value is ZephError {
+  return (
+    value instanceof Error &&
+    (value as ZephError).name === "ZephError" &&
+    typeof (value as ZephError).code === "string" &&
+    typeof (value as ZephError).toBody === "function"
+  );
+}
+
+/**
+ * 预演票据身份校验（FR-C11）：核对 actor_sub 与票据发起者。
+ * 所有读取/验证 ticket 的端点必须先调用；requestedBy 为空视为历史票据，
+ * 仍要求当前操作者提供有效 actorSub。
+ */
+export function assertPreviewRequestedBy(ticket: PreviewTicket, actorSub: string): void {
+  if (typeof actorSub !== "string" || actorSub.length === 0) {
+    throw new ZephError("unauthorized", "缺少操作者身份");
+  }
+  if (ticket.requestedBy && ticket.requestedBy !== actorSub) {
+    throw new ZephError("forbidden", "预演票据不属于当前操作者");
+  }
+}

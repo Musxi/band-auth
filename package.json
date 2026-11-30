@@ -5,9 +5,12 @@
   "packageManager": "pnpm@10.15.0",
   "description": "Zeph Auth — central identity platform, base service",
   "scripts": {
-    "build": "corepack pnpm@10.15.0 -r --filter './packages/*' build",
+    "build": "corepack pnpm@10.15.0 -r --if-present build",
     "typecheck": "corepack pnpm@10.15.0 -r typecheck",
     "check": "corepack pnpm@10.15.0 -r typecheck",
+    "check:guardrails": "node scripts/check-guardrails.mjs",
+    "check:migration": "node scripts/check-migration.mjs",
+    "verify": "corepack pnpm@10.15.0 -r typecheck && node scripts/check-guardrails.mjs && node scripts/check-migration.mjs && node --test tests/regression/*.test.mjs && node scripts/smoke.mjs --offline",
     "test": "node --test tests/regression/*.test.mjs",
     "db:sql": "corepack pnpm@10.15.0 --filter @zeph/auth db:sql",
     "cf:config": "node scripts/render-wrangler.mjs",

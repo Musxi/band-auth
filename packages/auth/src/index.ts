@@ -5,7 +5,7 @@
  * 不在自有插件里重造协议层。
  */
 import { betterAuth } from "better-auth";
-import { jwt } from "better-auth/plugins";
+import { jwt, multiSession } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { zephAuthPlugin } from "@zeph/zeph-auth-plugin";
@@ -57,12 +57,29 @@ export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
       maxPasswordLength: 128,
     },
 
-    rateLimit: { enabled: true, storage: "database", window: 60, max: 10 },
+    // 全局桶只兜底；口令与令牌端点单独收紧，发现/JWKS 是公开只读端点不限流。
+    // 单一全局 max=10 会让正常站点在 discovery + JWKS + token 校验时被误伤。
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 60,
+      customRules: {
+        "/sign-in/email": { window: 60, max: 10 },
+        "/sign-up/email": { window: 3600, max: 5 },
+        "/oauth2/token": { window: 60, max: 30 },
+        "/oauth2/authorize": { window: 60, max: 30 },
+        "/.well-known/openid-configuration": false,
+        "/jwks": false,
+      },
+    },
 
     // Cloudflare 在边缘注入 CF-Connecting-IP；不配置会让所有请求落进同一个限流桶
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
 
     plugins: [
+      // 多账号会话：/multi-session/list-device-sessions 与 /set-active 供账号选择页使用
+      multiSession(),
       // ID Token 用非对称签名，公钥经 /jwks 发布；access token 不配 resource 时保持 opaque
       jwt(),
       // OIDC/OAuth 2.1 授权服务器。端点前缀 /oauth2/*：
@@ -71,6 +88,13 @@ export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
       oauthProvider({
         loginPage: `${ui}/login`,
         consentPage: `${ui}/consent`,
+        // FR-B52：prompt=select_account 必须显式配置页面，1.7.29 未配置会直接
+        // 返回 unsupported_prompt_select_account。shouldRedirect 保持 false：
+        // 账号选择只由客户端显式 prompt 触发，不在每次 authorize 自动跳转。
+        selectAccount: {
+          page: `${ui}/select-account`,
+          shouldRedirect: async () => false,
+        },
         scopes: [...OAUTH_SCOPES],
         // pairwise sub = HMAC-SHA256(pairwiseSecret, sector + user_id)，原生能力
         pairwiseSecret: env.PAIRWISE_SECRET,

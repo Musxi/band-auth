@@ -28,17 +28,15 @@ create table "oauthClientAssertion" ("id" text not null primary key, "expiresAt"
 
 create table "cidTenant" ("id" text not null primary key, "name" text not null, "slug" text not null unique, "status" text not null, "createdBy" text, "createdAt" date not null, "updatedAt" date not null);
 
-create table "cidTenantSite" ("id" text not null primary key, "tenantId" text not null, "clientId" text not null unique, "displayName" text not null, "status" text not null, "createdAt" date not null);
+create table "cidTenantSite" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "clientId" text not null unique references "oauthClient" ("clientId") on delete cascade, "displayName" text not null, "status" text not null, "subStrategy" text not null, "allowlistedRedirectHosts" text not null, "deletedAt" date, "createdAt" date not null);
 
-create table "cidTenantMembership" ("id" text not null primary key, "tenantId" text not null, "userId" text not null, "status" text not null, "joinedAt" date, "removedAt" date);
+create table "cidTenantMembership" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "status" text not null, "joinedAt" date, "removedAt" date);
 
-create table "cidSiteGrant" ("id" text not null primary key, "siteId" text not null, "userId" text not null, "status" text not null, "grantedAt" date not null, "revokedAt" date);
+create table "cidSiteGrant" ("id" text not null primary key, "siteId" text not null references "cidTenantSite" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "status" text not null, "grantedAt" date not null, "revokedAt" date);
 
-create table "cidTenantPolicy" ("id" text not null primary key, "tenantId" text not null unique, "loginMethodsJson" text, "requireRealEmail" integer not null, "sessionTtl" integer, "claimPolicyJson" text, "silentSso" text not null, "subScope" text not null, "updatedBy" text, "updatedAt" date not null);
+create table "cidTenantPolicy" ("id" text not null primary key, "tenantId" text not null unique references "cidTenant" ("id") on delete cascade, "loginMethodsJson" text, "requireRealEmail" integer not null, "sessionTtl" integer, "claimPolicyJson" text, "silentSso" text not null, "subScope" text not null, "updatedBy" text, "updatedAt" date not null);
 
-create table "cidSitePolicy" ("id" text not null primary key, "siteId" text not null unique, "loginMethodsJson" text, "redirectUris" text, "brandingJson" text, "silentSso" text, "subScope" text, "updatedBy" text, "updatedAt" date not null);
-
-create table "cidSiteRegistry" ("id" text not null primary key, "clientId" text not null unique, "organizationName" text not null, "subStrategy" text not null, "allowlistedRedirectHosts" text not null, "deletedAt" date);
+create table "cidSitePolicy" ("id" text not null primary key, "siteId" text not null unique references "cidTenantSite" ("id") on delete cascade, "loginMethodsJson" text, "redirectUris" text, "brandingJson" text, "silentSso" text, "subScope" text, "updatedBy" text, "updatedAt" date not null);
 
 create table "cidClientAdminGrant" ("id" text not null primary key, "clientId" text not null, "userId" text not null, "grantedBy" text not null, "revokedAt" date);
 

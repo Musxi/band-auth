@@ -38,16 +38,21 @@ export const zephSchema = {
       tenantId: {
         type: "string",
         required: true,
-        reference: { model: "cidTenant", field: "id" },
+        references: { model: "cidTenant", field: "id" },
       },
       clientId: {
         type: "string",
         unique: true,
         required: true,
-        reference: { model: "oauthClient", field: "clientId" },
+        references: { model: "oauthClient", field: "clientId" },
       },
       displayName: { type: "string", required: true },
       status: { type: "string", required: true, defaultValue: "active" },
+      // 原 cidSiteRegistry 的 client 级配置已合并到此表（一个 site = 一个 client）：
+      // sub 派生策略与回跳 host 白名单必须归属租户站点，不能留有第二来源。
+      subStrategy: { type: "string", required: true, defaultValue: "pairwise" },
+      allowlistedRedirectHosts: { type: "string", required: true },
+      deletedAt: { type: "date", required: false },
       createdAt: { type: "date", required: true, defaultValue: now },
     },
     indexes: [{ fields: ["tenantId"] }],
@@ -57,12 +62,12 @@ export const zephSchema = {
       tenantId: {
         type: "string",
         required: true,
-        reference: { model: "cidTenant", field: "id" },
+        references: { model: "cidTenant", field: "id" },
       },
       userId: {
         type: "string",
         required: true,
-        reference: { model: "user", field: "id" },
+        references: { model: "user", field: "id" },
       },
       status: { type: "string", required: true, defaultValue: "pending" },
       joinedAt: { type: "date", required: false },
@@ -79,12 +84,12 @@ export const zephSchema = {
       siteId: {
         type: "string",
         required: true,
-        reference: { model: "cidTenantSite", field: "id" },
+        references: { model: "cidTenantSite", field: "id" },
       },
       userId: {
         type: "string",
         required: true,
-        reference: { model: "user", field: "id" },
+        references: { model: "user", field: "id" },
       },
       status: { type: "string", required: true, defaultValue: "active" },
       grantedAt: { type: "date", required: true, defaultValue: now },
@@ -99,7 +104,7 @@ export const zephSchema = {
         type: "string",
         unique: true,
         required: true,
-        reference: { model: "cidTenant", field: "id" },
+        references: { model: "cidTenant", field: "id" },
       },
       loginMethodsJson: { type: "string", required: false },
       requireRealEmail: { type: "boolean", required: true, defaultValue: false },
@@ -117,7 +122,7 @@ export const zephSchema = {
         type: "string",
         unique: true,
         required: true,
-        reference: { model: "cidTenantSite", field: "id" },
+        references: { model: "cidTenantSite", field: "id" },
       },
       loginMethodsJson: { type: "string", required: false },
       redirectUris: { type: "string", required: false },
@@ -127,20 +132,6 @@ export const zephSchema = {
       subScope: { type: "string", required: false },
       updatedBy: { type: "string", required: false },
       updatedAt: { type: "date", required: true, defaultValue: now },
-    },
-  },
-  cidSiteRegistry: {
-    fields: {
-      clientId: {
-        type: "string",
-        unique: true,
-        required: true,
-        reference: { model: "oauthClient", field: "clientId" },
-      },
-      organizationName: { type: "string", required: true },
-      subStrategy: { type: "string", required: true, defaultValue: "pairwise" },
-      allowlistedRedirectHosts: { type: "string", required: true },
-      deletedAt: { type: "date", required: false },
     },
   },
   cidClientAdminGrant: {

@@ -28,8 +28,8 @@ export default {
       return Response.json({ ok: true, service: "zeph-auth-idp", env: env.ENVIRONMENT ?? "dev" });
     }
 
-    // 登录页/同意页在独立站点；保留 OAuth 查询参数，登录后可继续原授权流程
-    if (url.pathname === "/login" || url.pathname === "/consent") {
+    // 登录页/同意页/账号选择页在独立站点；保留 OAuth 查询参数，选号后可继续原授权流程
+    if (["/login", "/consent", "/select-account"].includes(url.pathname)) {
       return Response.redirect(`${uiBase(env)}${url.pathname}${url.search}`, 302);
     }
 

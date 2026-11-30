@@ -2,7 +2,7 @@
 // 运行：node --test tests/regression/security.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeReturnTo, isSafePublicUrl, assertResolvedPublicHost } from "./url-guard.mjs";
+import { sanitizeReturnTo, isSafePublicUrl, assertResolvedPublicHost } from "../../lib/url-guard.mjs";
 
 // ---------------------------------------------------------------------------
 // B-1：开放重定向（Tab / 换行 / 控制字符绕过，已复现）
@@ -59,8 +59,27 @@ test("TC-FR-B48-ssrf: IPv4 私网/环回/链路本地全拒", () => {
 });
 
 test("TC-FR-B48-ssrf: IPv6 映射地址与私网段全拒", () => {
-  for (const host of ["[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[fd00::1]", "[fe80::1]", "[::1]", "[2001:db8::1]"]) {
+  for (const host of [
+    "[::ffff:127.0.0.1]",
+    "[::ffff:7f00:1]",
+    "[::ffff:c0a8:101]",
+    "[::127.0.0.1]",
+    "[fd00::1]",
+    "[fc00::1]",
+    "[fe80::1]",
+    "[::1]",
+    "[::]",
+    "[2001:db8::1]",
+    "[2001:0db8::1]",
+    "[ff02::1]",
+  ]) {
     assert.equal(isSafePublicUrl(`https://${host}/`), false, `should reject ${host}`);
+  }
+});
+
+test("TC-FR-B48-ssrf: 2000::/3 全域单播放行（含 3fff 段）", () => {
+  for (const host of ["[2000::1]", "[2606:4700::1111]", "[2fff::1]", "[3fff::1]"]) {
+    assert.equal(isSafePublicUrl(`https://${host}/`), true, `should allow ${host}`);
   }
 });
 
@@ -70,8 +89,14 @@ test("TC-FR-B48-ssrf: localhost 变体与 userinfo 被拒", () => {
   }
 });
 
-test("TC-FR-B48-ssrf: 非 http(s) 协议被拒", () => {
-  for (const value of ["file:///etc/passwd", "ftp://example.com/", "gopher://127.0.0.1/"]) {
+test("TC-FR-B48-ssrf: 非 https 协议被拒（含明文 http）", () => {
+  for (const value of [
+    "file:///etc/passwd",
+    "ftp://example.com/",
+    "gopher://127.0.0.1/",
+    "http://example.com/",
+    "http://169.254.169.254/latest/meta-data/",
+  ]) {
     assert.equal(isSafePublicUrl(value), false, `should reject ${value}`);
   }
 });
@@ -85,9 +110,19 @@ test("TC-FR-B48-ssrf: DNS 解析到私网被拒（nip.io 绕过）", async () =>
 });
 
 test("TC-FR-B48-ssrf: DNS 解析到公网放行，无记录被拒", async () => {
-  await assertResolvedPublicHost("auth.api.band", async () => [{ address: "1.1.1.1", family: 4 }]);
+  await assertResolvedPublicHost("auth.api.band", async () => [
+    { address: "1.1.1.1", family: 4 },
+    { address: "2606:4700::1111", family: 6 },
+  ]);
   await assert.rejects(
     () => assertResolvedPublicHost("missing.example", async () => []),
     /DNS_NO_RECORD/,
+  );
+});
+
+test("TC-FR-B48-ssrf: DNS 解析到 IPv6 私网被拒", async () => {
+  await assert.rejects(
+    () => assertResolvedPublicHost("evil.example", async () => [{ address: "fd00::1", family: 6 }]),
+    /DNS_RESOLVES_TO_PRIVATE/,
   );
 });

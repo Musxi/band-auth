@@ -32,10 +32,17 @@ try {
     timeout: 120_000,
   };
 
-  // CI 由 pnpm/action-setup 提供 pnpm；本机可能只有 corepack。
+  // CI 由 pnpm/action-setup 提供 pnpm；本机可能只有 corepack 或仅装了 tsx。
   let result = spawnSync("pnpm", args, options);
   if (result.error?.code === "ENOENT") {
     result = spawnSync("corepack", ["pnpm", ...args], options);
+  }
+  if (result.error?.code === "ENOENT") {
+    result = spawnSync(
+      process.execPath,
+      [join(repoRoot, "node_modules/.bin/tsx"), join(repoRoot, "packages/auth/scripts/generate-d1-sql.ts")],
+      options,
+    );
   }
 
   if (result.error) fail(`无法执行 DDL 生成器：${result.error.message}`);

@@ -74,14 +74,14 @@ Tenant（机构，如 TLPU）
 | 对象 | 作用 | 关键字段 |
 |---|---|---|
 | `cidTenant` | 机构/租户 | id、name、slug、status、defaultPolicy、branding |
-| `cidTenantSite` | 机构下的网站 | id、tenantId、clientId、name、domains、status |
+| `cidTenantSite` | 机构下的网站 | id、tenantId、clientId、name、domains、status、subStrategy、allowlistedRedirectHosts |
 | `cidTenantMembership` | 用户属于哪个租户 | tenantId、userId、status、joinedAt（**不放租户业务 profile**） |
 | `cidSiteGrant` | 用户能访问哪个网站 | siteId、userId、status、grantedAt（**oauthConsent 的只读投影，不放 roles/claims**） |
 | `cidTenantAdmin` | 租户管理员 | tenantId、userId、role（tenant_admin / site_admin） |
 | `cidTenantPolicy` | 租户级策略 | loginMethods、requireRealEmail、sessionTtl、claimPolicy、silentSso、**subScope** |
 | `cidSitePolicy` | 网站级覆盖 | siteId、loginMethods、redirectUris、branding、silentSso、**subScope（可选，覆盖租户默认）** |
 
-现有 `cidSiteRegistry` 只有 client 级配置，没有机构层；迁移为 `cidTenant` + `cidTenantSite`，或保留并加 `tenantId` 外键。**不能再用"一个 client = 一个租户"**。
+原 `cidSiteRegistry` 的 client 级配置（`subStrategy` / `allowlistedRedirectHosts` / `deletedAt`）已合并进 `cidTenantSite`，不再保留第二来源；机构层由 `cidTenant` + `cidTenantSite` 承担。**不能再用"一个 client = 一个租户"**。
 
 **sub 作用域（v1.4 决策）**
 

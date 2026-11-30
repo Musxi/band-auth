@@ -53,6 +53,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Guardrails (schema / select_account / URL)
+        run: node scripts/check-guardrails.mjs
+
       - name: Migration diff
         run: node scripts/check-migration.mjs
 
@@ -101,6 +104,10 @@ jobs:
       - name: Install
         if: steps.deps.outputs.changed == 'true'
         run: pnpm install --frozen-lockfile
+
+      - name: Guardrails (schema / select_account / URL)
+        if: steps.deps.outputs.changed == 'true'
+        run: node scripts/check-guardrails.mjs
 
       - name: Generated schema diff review
         if: steps.deps.outputs.changed == 'true'

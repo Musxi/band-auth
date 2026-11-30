@@ -36,18 +36,35 @@ const migration = await readFile(join(repoRoot, "apps/idp/migrations/0001_init.s
 for (const table of [
   "user", "session", "oauthClient", "oauthConsent", "jwks",
   "cidTenant", "cidTenantSite", "cidTenantMembership", "cidSiteGrant",
-  "cidTenantPolicy", "cidSitePolicy", "cidSiteRegistry",
+  "cidTenantPolicy", "cidSitePolicy",
 ]) {
   check(`迁移含表 ${table}`, migration.includes(`create table "${table}"`));
 }
+check("迁移不含已合并的 cidSiteRegistry 表", !migration.includes('create table "cidSiteRegistry"'));
+const siteRow = migration.split("\n").find((line) => line.startsWith('create table "cidTenantSite" (')) ?? "";
+for (const field of ["subStrategy", "allowlistedRedirectHosts", "deletedAt"]) {
+  check(`cidTenantSite 含 ${field}`, siteRow.includes(`"${field}"`));
+}
+
+// UserInfo 契约语义：合成邮箱时省略 email，不返回 user_id。
+// （DDL 里的 userId 是外键，不是 claim，不能用 SQL 文本代替契约检查。）
+const contracts = await readFile(join(repoRoot, "packages/contracts/src/index.ts"), "utf8");
+const userInfoBlock = contracts.match(/export interface UserInfo \{([\s\S]*?)\n\}/)?.[1] ?? "";
 check(
-  "迁移不含 user_id 独立 claim 字段",
-  !/"user_id"\s+text/i.test(migration),
+  "UserInfo 契约不暴露 user_id",
+  userInfoBlock.length > 0 && !/\buser_id\b/.test(userInfoBlock),
   "pairwise 决策：user_id 永不作为独立 claim",
 );
 
 const ci = await readFile(join(repoRoot, ".github/workflows/ci.yml"), "utf8");
-for (const step of ["pnpm install --frozen-lockfile", "pnpm typecheck", "pnpm build", "check-migration.mjs", "smoke.mjs"]) {
+for (const step of [
+  "pnpm install --frozen-lockfile",
+  "pnpm typecheck",
+  "pnpm build",
+  "check-guardrails.mjs",
+  "check-migration.mjs",
+  "smoke.mjs",
+]) {
   check(`CI 含 ${step}`, ci.includes(step));
 }
 
