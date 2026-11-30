@@ -25,7 +25,7 @@
     "dev:auth-ui": "corepack pnpm@10.15.0 --filter @idp/auth-ui dev"
   },
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.18"
   },
   "devDependencies": {
     "@playwright/test": "1.52.0",

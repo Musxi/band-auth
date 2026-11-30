@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
-import { APP_NAME } from "@/lib/app-config";
+import { APP_HOST, APP_NAME } from "@/lib/app-config";
 
 interface AuthShellProps {
   title: string;
@@ -17,7 +17,7 @@ interface AuthShellProps {
 export function AuthShell({
   title,
   pageTitle,
-  subtitle = "统一身份 · auth.api.band",
+  subtitle = `统一身份 · ${APP_HOST}`,
   icon,
   footer,
   children,

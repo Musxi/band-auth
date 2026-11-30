@@ -392,6 +392,22 @@ export interface ResendMailerOptions {
   apiUrl?: string;
 }
 
+function resolveMailDataWithAppName(
+  data: MailTemplateData,
+  defaultAppName?: string,
+): MailTemplateData {
+  const explicitAppName = sanitizeOptionalAppName(data.appName);
+  const resolvedAppName = explicitAppName ?? defaultAppName;
+  if (resolvedAppName) {
+    return { ...data, appName: resolvedAppName };
+  }
+  if (data.appName !== undefined) {
+    const { appName: _ignored, ...rest } = data;
+    return rest;
+  }
+  return data;
+}
+
 export function createResendMailer(options: ResendMailerOptions): Mailer {
   const fetchImpl = options.fetchImpl ?? fetch;
   const apiUrl = options.apiUrl ?? "https://api.resend.com/emails";
@@ -407,12 +423,10 @@ export function createResendMailer(options: ResendMailerOptions): Mailer {
         throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
-      const explicitAppName = sanitizeOptionalAppName(message.data.appName);
+      const effectiveData = resolveMailDataWithAppName(message.data, defaultAppName);
       const rendered = renderMailTemplate(
         message.template,
-        defaultAppName && !explicitAppName
-          ? { ...message.data, appName: defaultAppName }
-          : message.data,
+        effectiveData,
         message.locale,
       );
       const headers: Record<string, string> = {
@@ -480,10 +494,10 @@ export function createOutboxSinkMailer({
         throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
-      const explicitAppName = sanitizeOptionalAppName(message.data.appName);
+      const effectiveData = resolveMailDataWithAppName(message.data, defaultAppName);
       const rendered = renderMailTemplate(
         message.template,
-        defaultAppName && !explicitAppName ? { ...message.data, appName: defaultAppName } : message.data,
+        effectiveData,
         message.locale,
       );
       calls++;
@@ -495,7 +509,7 @@ export function createOutboxSinkMailer({
         subject: rendered.subject,
         text: rendered.text,
         html: rendered.html,
-        data: { ...message.data },
+        data: { ...effectiveData },
         sentAt: now(),
       };
       messages.push(entry);

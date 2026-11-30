@@ -18,7 +18,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { APP_NAME } from "@/lib/app-config";
+import { APP_HOST, APP_NAME } from "@/lib/app-config";
 import {
   AccountApiError,
   SYNTHETIC_EMAIL_DOMAIN,
@@ -401,7 +401,7 @@ export default function AccountPage() {
                 {profile?.user.name || `${APP_NAME} 统一身份`} ·{" "}
                 {profile?.user.isSyntheticEmail
                   ? "合成占位邮箱（零发信）"
-                  : profile?.user.email || "auth.api.band"}
+                  : profile?.user.email || APP_HOST}
               </p>
             </div>
           </div>

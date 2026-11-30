@@ -210,6 +210,10 @@ test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据
     clientSecret: "cs_plain_secret_value",
     leakedValue: "cs_0123456789abcdef0123456789abcdef0123456789a",
     inlineLeaked: "upstream rejected cs_abcdef0123456789abcdef0123456789abcdef0123 for site",
+    inlineTrailingHyphen: "upstream rejected cs_0123456789abcdef0123456789abcdef0123456789- for site",
+    inlineExact24Hyphen: "token=cs_0123456789abcdefghijklm- done",
+    inlineMultiHyphen: "raw=cs_0123456789abcdef0123456789---",
+    docId: "docs_fedcba9876543210fedcba9876543210fedcba98",
     slug: "cs_portal",
     teamCode: "CS_Team",
     email: "alice@example.com",
@@ -222,10 +226,18 @@ test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据
     displayName: "Acme Portal",
   });
   assert.ok(json);
+  const parsed = JSON.parse(json);
+  assert.equal(parsed.clientSecret, "[REDACTED]");
+  assert.equal(parsed.leakedValue, "[REDACTED]");
+  assert.equal(parsed.inlineLeaked, "upstream rejected [REDACTED] for site");
+  assert.equal(parsed.inlineTrailingHyphen, "upstream rejected [REDACTED] for site");
+  assert.equal(parsed.inlineExact24Hyphen, "token=[REDACTED] done");
+  assert.equal(parsed.inlineMultiHyphen, "raw=[REDACTED]");
+  assert.equal(parsed.docId, "docs_fedcba9876543210fedcba9876543210fedcba98");
   assert.equal(json.includes("cs_plain_secret_value"), false);
   assert.equal(json.includes("cs_0123456789abcdef0123456789abcdef0123456789a"), false);
   assert.equal(json.includes("cs_abcdef0123456789abcdef0123456789abcdef0123"), false);
-  assert.equal(json.includes("upstream rejected [REDACTED] for site"), true);
+  assert.equal(json.includes("cs_0123456789abcdefghijklm-"), false);
   assert.equal(json.includes("cs_portal"), true);
   assert.equal(json.includes("CS_Team"), true);
   assert.equal(json.includes("alice@example.com"), false);

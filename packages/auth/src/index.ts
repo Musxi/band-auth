@@ -114,13 +114,10 @@ function formatDefaultMailFrom(appName: string): string {
 function withDefaultAppName(mailer: Mailer, appName: string): Mailer {
   return {
     send(message) {
-      const explicitAppName = sanitizeOptionalAppName(message.data.appName);
-      if (explicitAppName) {
-        return mailer.send(message);
-      }
+      const resolvedAppName = sanitizeOptionalAppName(message.data.appName) ?? appName;
       return mailer.send({
         ...message,
-        data: { ...message.data, appName },
+        data: { ...message.data, appName: resolvedAppName },
       });
     },
   };

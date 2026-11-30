@@ -24,10 +24,9 @@ function normalizeViteAppName(raw?: string): string | undefined {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, "VITE_");
-  const appName =
-    normalizeViteAppName(process.env.VITE_APP_NAME) ??
-    normalizeViteAppName(env.VITE_APP_NAME) ??
-    "Band Auth";
+  const rawAppName =
+    process.env.VITE_APP_NAME !== undefined ? process.env.VITE_APP_NAME : env.VITE_APP_NAME;
+  const appName = normalizeViteAppName(rawAppName) ?? "Band Auth";
 
   return {
     base,

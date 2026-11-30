@@ -268,15 +268,22 @@ test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOpt
     template: "password_changed_notice",
     data: { userName: "Carol", appName: "\x07\x00" },
   });
+  await directMailer.send({
+    to: "carol@example.edu",
+    template: "password_changed_notice",
+    data: { userName: "Carol", appName: "Portal\r\nBcc: evil@attacker.test" },
+  });
 
   const sent = sink.forAddress("carol@example.edu");
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
   assert.match(sent[0].subject, /Acme Auth/);
   assert.match(sent[0].html, /Acme Auth/);
   assert.match(sent[1].subject, /Acme Auth/);
   assert.match(sent[2].subject, /Acme Auth/);
+  assert.equal(sent[3].data.appName, "Portal Bcc: evil@attacker.test");
+  assert.equal(/[\r\n\x00-\x1f]/.test(String(sent[3].data.appName ?? "")), false);
 
-  // 2. 空白或纯控制字符 data.appName 正确回退到 mailer 级 appName
+  // 2. 空白或纯控制字符 data.appName 正确回退到 mailer 级 appName，且 entry.data 不残留脏控制字符
   const scopedSink = createOutboxSinkMailer({ appName: "Portal ID" });
   await scopedSink.send({
     to: "dave@example.edu",
@@ -284,6 +291,7 @@ test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOpt
     data: { url: "https://auth.api.band/verify-email?token=tok11", appName: "\x00\x1f" },
   });
   assert.match(scopedSink.list()[0].subject, /Portal ID/);
+  assert.equal(scopedSink.list()[0].data.appName, "Portal ID");
 
   // 3. 含控制字符/CRLF 与 RFC 5322 特殊字符的 APP_NAME 被安全净化，防止邮件头注入
   assert.equal(resolveAppName({ APP_NAME: "Acme\r\nAuth" }), "Acme Auth");
