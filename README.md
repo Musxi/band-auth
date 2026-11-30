@@ -3,8 +3,8 @@
 中央身份平台（Central Identity Platform）：为多个网站/租户提供统一 OIDC 身份认证。平台回答「你是谁」，租户回答「你能做什么」。
 
 - 技术栈：Cloudflare Workers + D1，Better Auth 1.7.29（跟随上游，不 fork 核心）
-- 当前阶段：Phase 0 工程基线已完成，基础服务开发中
-- 文档：`docs/PRD-中央身份平台-v2.3.1.md`（需求）、`docs/PLAN-生产可用与租户一键部署-v1.4.md`（排期）
+- 当前阶段：Phase 0 工程基线 + Wave 0 测试基础设施已完成，基础服务开发中
+- 文档：`docs/PRD-中央身份平台-v2.4.0.md`（需求）、`docs/PLAN-生产可用与租户一键部署-v1.5.md`（排期）、`tests/FR-TEST-MATRIX.md`（92 条 FR 追踪矩阵）
 - 升级手册：`UPGRADING.md`
 
 ## 本地开发
@@ -12,9 +12,12 @@
 ```bash
 corepack pnpm install --frozen-lockfile
 corepack pnpm typecheck
-node --test tests/regression/*.test.mjs
+node scripts/check-fr-catalog.mjs
+node --test tests/regression/*.test.mjs tests/infra.test.mjs
 node scripts/smoke.mjs --offline
 ```
+
+修改 FR 矩阵前先改 `tests/fr-catalog.json`，再运行 `corepack pnpm gen:fr` 重新生成。矩阵禁止手写，CI 会校验两者一致。
 
 ## 部署
 

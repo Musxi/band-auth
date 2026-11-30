@@ -53,14 +53,19 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: FR catalog gate (92 FR / matrix sync)
+        run: |
+          node scripts/check-fr-catalog.mjs
+          node scripts/generate-fr-matrix.mjs --check
+
       - name: Guardrails (schema / select_account / URL)
         run: node scripts/check-guardrails.mjs
 
       - name: Migration diff
         run: node scripts/check-migration.mjs
 
-      - name: Security regression
-        run: node --test tests/regression/*.test.mjs
+      - name: Regression (security / contracts / infra)
+        run: node --test tests/regression/*.test.mjs tests/infra.test.mjs
 
       - name: Offline smoke
         run: node scripts/smoke.mjs --offline

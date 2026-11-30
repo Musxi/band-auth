@@ -55,9 +55,9 @@ v1.5.0 的答案是：**先修追踪，再按 Gate 分批，Wave 只表达依赖
 **交付**
 
 - `tests/FR-TEST-MATRIX.md` 重建完成：92 条、10 列、无截断、无列错位；Gate/主责/Wave/层级/证据/阻塞齐全。
-- `tests/fr-catalog.yaml`（或等价单一真相源）+ 生成脚本：矩阵由数据生成，禁止手写维护。
-- 测试栈：vitest + Workers pool（Miniflare）+ D1 迁移夹具 + 邮件/SMS mock + Turnstile dummy。
-- CI 门禁：矩阵结构校验、FR 数量校验、审计编号映射校验、92 条状态汇总。
+- `tests/fr-catalog.json`（等价单一真相源，零新增依赖）+ 生成脚本：矩阵由数据生成，禁止手写维护。
+- 测试栈骨架：D1 迁移夹具 + 邮件 outbox/SMS/Turnstile mock + node:test 自测。vitest + Workers pool（Miniflare）在 Wave 1 接入真实 Worker 时引入，避免此刻引入未使用的依赖。
+- CI 门禁：矩阵结构校验、FR 数量校验、套件覆盖、审计编号映射校验、92 条状态汇总。
 - 版本冻结：PRD v2.4.0、PLAN v1.5.0、CHECKLIST v2.4 对齐后才允许批量写用例。
 
 **退出条件**
@@ -65,6 +65,8 @@ v1.5.0 的答案是：**先修追踪，再按 Gate 分批，Wave 只表达依赖
 - 矩阵 92 条且全部 10 列可解析；无 `|` 错列、无截断。
 - `tests/regression` 21 个现有用例在 CI 通过。
 - B-1/B-10 → FR-B48 映射和证据路径写入矩阵。
+
+**落地状态（2026-11-30）**：已交付。`tests/fr-catalog.json` 为唯一真相源，`scripts/generate-fr-matrix.mjs --check` 保证矩阵不可手写漂移，`scripts/check-fr-catalog.mjs` 校验数量/字段/Gate/套件覆盖/审计映射/证据路径并输出统计；`tests/support/` 提供四类 mock，`tests/infra.test.mjs` 11/11 通过；CI 增加 `FR catalog gate` 与 infra 回归步骤。落地时顺带修复三处套件覆盖遗漏：U01/U02 → admin-tenant，B38/B39 → social-login，B49 → upgrade-ci。
 
 ### Wave 1：安全红线 + 协议底座 + 升级门禁
 

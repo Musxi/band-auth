@@ -72,8 +72,8 @@
 | TC-FR-B55 | FR-B55 | 用户端 client 管理端点必须禁用 | A | 平台 | 1 | unit | 待写 | — | — |
 | TC-FR-B56 | FR-B56 | 社交登录必做：官方 9 provider + One Tap + OAuth Proxy + 微信 | A | 平台 | 3 | e2e | 待写 | — | 各 provider 密钥 |
 | TC-FR-B57 | FR-B57 | 邮件验证、找回密码、OTP、邀请邮件闭环 | A | 平台 | 2 | e2e | 待写 | — | 发信服务与模板 |
-| TC-FR-B58 | FR-B58 | 原项目功能代码级全量接入与 feature registry | A | 平台 | 0 | integration | 待写 | — | — |
-| TC-FR-B59 | FR-B59 | 无损升级契约：零 fork、schema diff、回归、备份恢复 | A | 平台 | 0 | ops | 待写 | — | CI 升级门禁 |
+| TC-FR-B58 | FR-B58 | 原项目功能代码级全量接入与 feature registry | A | 平台 | 0 | integration | 待写 | — | Wave 0 单一真相源与 CI 门禁已上线；能力接入待 Wave 1–4 |
+| TC-FR-B59 | FR-B59 | 无损升级契约：零 fork、schema diff、回归、备份恢复 | A | 平台 | 0 | ops | 待写 | — | Wave 0 矩阵一致性门禁已上线；零 fork/schema diff/恢复演练待 Wave 1 |
 | TC-FR-B60 | FR-B60 | 官方插件全量注册：2FA/passkey/admin/organization 等 | A | 平台 | 3 | integration | 待写 | — | B58 子交付 |
 | TC-FR-B61 | FR-B61 | 微信 provider 代码接入与 unionid 严格拒登 | A | 平台 | 3 | e2e | 待写 | — | SP-13；TLPU 默认关；并入 B40/B56 |
 | TC-FR-B62 | FR-B62 | 账号关联、合成邮箱与解绑防锁死 | A | 平台 | 2 | integration | 待写 | — | B37a 别名，执行并入 B37a |
@@ -114,11 +114,11 @@
 | account-core | B01–B09、B37a、B57、B62、U03、U04 | 账号、邮箱验证、找回密码、合成邮箱、解绑防锁死 |
 | protocol-oidc | B10–B18、B23、B41–B43、B54 | discovery/JWKS/PKCE/ID token/UserInfo/introspection/back-channel/pairwise |
 | route-security | B46、B48、B55、B63 | 危险端点 allowlist、用户端 client 管理、开放重定向、SSRF |
-| social-login | B40、B56、B61 | 官方 9 provider、One Tap、OAuth Proxy、微信 unionid 严格拒登 |
+| social-login | B38、B39、B40、B56、B61 | 官方 9 provider、One Tap、OAuth Proxy、微信 unionid 严格拒登 |
 | mfa-passkey | B33、B60 | 2FA、passkey、恢复码与官方插件接线 |
-| admin-tenant | B19–B32、B34–B36、B44、B45、B47、B50–B53、C01–C14 | 租户/站点、管理面、策略、SDK |
+| admin-tenant | B19–B32、B34–B36、B44、B45、B47、B50–B53、C01–C14、U01、U02 | 租户/站点、管理面、策略、SDK |
 | tplu-e2e | L01–L10、B37b | TLPU 双认证、认领、录取、双 schema、业务邮件隔离 |
-| upgrade-ci | B58、B59 | feature registry、零 fork、schema diff、备份恢复、升级演练 |
+| upgrade-ci | B49、B58、B59 | feature registry、零 fork、schema diff、备份恢复、升级演练 |
 
 ## 三、FR 父子关系与测试归属
 
