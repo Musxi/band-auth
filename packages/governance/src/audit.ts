@@ -14,7 +14,8 @@ const EMAIL_KEY_RE = /email/i;
 const PHONE_KEY_RE = /phone|mobile/i;
 const STANDALONE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const INLINE_EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-const CREDENTIAL_PREFIX_RE = /^(?:cs_|Bearer\s+|Basic\s+)/i;
+const HIGH_ENTROPY_SECRET_RE = /^cs_[A-Za-z0-9_-]{24,}$/;
+const AUTH_HEADER_PREFIX_RE = /^(?:Bearer|Basic)\s+/i;
 
 export async function maskEmail(email: string): Promise<string> {
   const trimmed = email.trim().toLowerCase();
@@ -44,7 +45,7 @@ async function sanitizeValue(value: unknown, keyHint = "", depth = 0): Promise<u
 
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (CREDENTIAL_PREFIX_RE.test(trimmed)) {
+    if (HIGH_ENTROPY_SECRET_RE.test(trimmed) || AUTH_HEADER_PREFIX_RE.test(trimmed)) {
       return "[REDACTED]";
     }
     if (keyHint && EMAIL_KEY_RE.test(keyHint)) {

@@ -5,9 +5,9 @@
  */
 import { createAuthEndpoint, NO_STORE_HEADERS } from "@better-auth/core/api";
 import {
-  DEFAULT_APP_NAME,
   assertPreviewRequestedBy,
   isAppError,
+  normalizeAppName,
   resolveActorUserId,
   AppError,
   type BlindMatchResult,
@@ -789,7 +789,7 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
           return jsonResponse({
             secret: plainSecret,
             otpauthUri: buildTotpUri({
-              issuer: options.appName?.trim() || DEFAULT_APP_NAME,
+              issuer: normalizeAppName(options.appName),
               accountName: authCtx.user.email,
               secret: plainSecret,
             }),

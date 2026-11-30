@@ -10,8 +10,8 @@
  */
 import { createAuthEndpoint, NO_STORE_HEADERS } from "@better-auth/core/api";
 import {
-  DEFAULT_APP_NAME,
   isAppError,
+  normalizeAppName,
   AppError,
   type TombstoneIdentifierType,
   type AppErrorCode,
@@ -1650,7 +1650,7 @@ export function buildLifecycleEndpoints(options: GovernancePluginOptions = {}) {
           return jsonResponse({
             secret: plainSecret,
             otpauthUri: buildTotpUri({
-              issuer: options.appName?.trim() || DEFAULT_APP_NAME,
+              issuer: normalizeAppName(options.appName),
               accountName: isSyntheticEmailAddress(authCtx.user.email)
                 ? authCtx.user.name || authCtx.user.id
                 : authCtx.user.email,

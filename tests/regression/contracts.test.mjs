@@ -208,6 +208,9 @@ test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment �
 test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据、camelCase 邮箱与数组裸邮箱", async () => {
   const json = await sanitizeAuditSnapshot({
     clientSecret: "cs_plain_secret_value",
+    leakedValue: "cs_0123456789abcdef0123456789abcdef0123456789a",
+    slug: "cs_portal",
+    teamCode: "CS_Team",
     email: "alice@example.com",
     userEmail: "camel@corp.example",
     value: "raw@corp.example",
@@ -219,6 +222,9 @@ test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据
   });
   assert.ok(json);
   assert.equal(json.includes("cs_plain_secret_value"), false);
+  assert.equal(json.includes("cs_0123456789abcdef0123456789abcdef0123456789a"), false);
+  assert.equal(json.includes("cs_portal"), true);
+  assert.equal(json.includes("CS_Team"), true);
   assert.equal(json.includes("alice@example.com"), false);
   assert.equal(json.includes("camel@corp.example"), false);
   assert.equal(json.includes("raw@corp.example"), false);

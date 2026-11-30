@@ -6,6 +6,15 @@
 /** 默认对外展示应用名称，可通过环境变量 APP_NAME / VITE_APP_NAME 覆盖 */
 export const DEFAULT_APP_NAME = "Band Auth";
 
+const APP_NAME_CONTROL_CHARS_RE = /[\x00-\x1f\x7f]+/g;
+
+/** 规范化对外展示应用名称：剥离控制字符/换行，空白回退 DEFAULT_APP_NAME */
+export function normalizeAppName(raw?: string): string {
+  if (typeof raw !== "string") return DEFAULT_APP_NAME;
+  const cleaned = raw.replace(APP_NAME_CONTROL_CHARS_RE, " ").replace(/\s+/g, " ").trim();
+  return cleaned || DEFAULT_APP_NAME;
+}
+
 export type LoginMethod =
   | "email_password"
   | "username_password"

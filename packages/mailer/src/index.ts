@@ -7,7 +7,7 @@
  * - 生产走 Resend HTTP API（Workers 原生 fetch），开发/测试走 OutboxSink，未配置时 fail closed；
  * - 支持 withMailAudit 包装：发信失败严格 fail closed 并落不可篡改审计。
  */
-import { AppError, DEFAULT_APP_NAME } from "@idp/contracts";
+import { AppError, normalizeAppName } from "@idp/contracts";
 
 export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.idp.internal";
 
@@ -126,7 +126,7 @@ export function renderMailTemplate(
   explicitLocale?: MailLocale,
 ): RenderedMail {
   const locale = resolveLocale(data, explicitLocale);
-  const appName = data.appName?.trim() || DEFAULT_APP_NAME;
+  const appName = normalizeAppName(data.appName);
   const isEn = locale === "en-US";
   const cleanName = data.userName?.trim() || "";
   const greeting = isEn
@@ -395,6 +395,7 @@ export interface ResendMailerOptions {
 export function createResendMailer(options: ResendMailerOptions): Mailer {
   const fetchImpl = options.fetchImpl ?? fetch;
   const apiUrl = options.apiUrl ?? "https://api.resend.com/emails";
+  const defaultAppName = options.appName?.trim() ? normalizeAppName(options.appName) : undefined;
 
   return {
     async send(message: MailMessage): Promise<MailSendResult> {
@@ -406,10 +407,11 @@ export function createResendMailer(options: ResendMailerOptions): Mailer {
         throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
+      const explicitAppName = message.data.appName?.trim();
       const rendered = renderMailTemplate(
         message.template,
-        options.appName && !message.data.appName
-          ? { ...message.data, appName: options.appName }
+        defaultAppName && !explicitAppName
+          ? { ...message.data, appName: defaultAppName }
           : message.data,
         message.locale,
       );
@@ -466,6 +468,7 @@ export function createOutboxSinkMailer({
 }: { now?: () => number; appName?: string } = {}) {
   const messages: OutboxMailEntry[] = [];
   let calls = 0;
+  const defaultAppName = appName?.trim() ? normalizeAppName(appName) : undefined;
 
   const sink = {
     async send(message: MailMessage): Promise<MailSendResult> {
@@ -477,9 +480,10 @@ export function createOutboxSinkMailer({
         throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
+      const explicitAppName = message.data.appName?.trim();
       const rendered = renderMailTemplate(
         message.template,
-        appName && !message.data.appName ? { ...message.data, appName } : message.data,
+        defaultAppName && !explicitAppName ? { ...message.data, appName: defaultAppName } : message.data,
         message.locale,
       );
       calls++;

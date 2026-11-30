@@ -10,7 +10,7 @@ import { admin, jwt, multiSession, twoFactor } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { AppError, DEFAULT_APP_NAME } from "@idp/contracts";
+import { AppError, normalizeAppName } from "@idp/contracts";
 import {
   createFailClosedMailer,
   createResendMailer,
@@ -98,23 +98,46 @@ async function recordMailFailureAudit(
   }
 }
 
+const RFC5322_DISPLAY_SPECIALS_RE = /["<>(),:;@[\]\\]/;
+
 export function resolveAppName(env: Pick<AuthEnv, "APP_NAME">): string {
-  return env.APP_NAME?.trim() || DEFAULT_APP_NAME;
+  return normalizeAppName(env.APP_NAME);
+}
+
+function formatDefaultMailFrom(appName: string): string {
+  const display = RFC5322_DISPLAY_SPECIALS_RE.test(appName)
+    ? `"${appName.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+    : appName;
+  return `${display} <no-reply@auth.api.band>`;
+}
+
+function withDefaultAppName(mailer: Mailer, appName: string): Mailer {
+  return {
+    send(message) {
+      if (message.data.appName?.trim()) {
+        return mailer.send(message);
+      }
+      return mailer.send({
+        ...message,
+        data: { ...message.data, appName },
+      });
+    },
+  };
 }
 
 export function resolveMailer(env: AuthEnv): Mailer {
+  const appName = resolveAppName(env);
   let baseMailer: Mailer;
   if (env.MAILER) {
-    baseMailer = env.MAILER;
+    baseMailer = withDefaultAppName(env.MAILER, appName);
   } else {
     const apiKey = env.RESEND_API_KEY?.trim();
     if (apiKey) {
-      const appName = resolveAppName(env);
       const devApiUrl =
         env.ENVIRONMENT === "dev" && env.MAIL_API_URL?.trim() ? env.MAIL_API_URL.trim() : undefined;
       baseMailer = createResendMailer({
         apiKey,
-        from: env.MAIL_FROM?.trim() || `${appName} <no-reply@auth.api.band>`,
+        from: env.MAIL_FROM?.trim() || formatDefaultMailFrom(appName),
         appName,
         ...(devApiUrl ? { apiUrl: devApiUrl } : {}),
       });

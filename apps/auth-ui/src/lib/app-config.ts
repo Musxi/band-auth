@@ -4,4 +4,4 @@
  * 业务组件不直接硬编码品牌文案。
  */
 export const APP_NAME =
-  (import.meta.env.VITE_APP_NAME as string | undefined)?.trim() || "Band Auth";
+  import.meta.env.VITE_APP_NAME?.replace(/[\x00-\x1f\x7f]+/g, " ").trim() || "Band Auth";

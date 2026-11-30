@@ -11,7 +11,7 @@ import {
   renderMailTemplate,
   withMailAudit,
 } from "../../packages/mailer/src/index.ts";
-import { buildAuthOptions } from "../../packages/auth/src/index.ts";
+import { buildAuthOptions, resolveAppName, resolveMailer } from "../../packages/auth/src/index.ts";
 
 const dummyDb = {
   batch: async () => [],
@@ -226,4 +226,112 @@ test("TC-P3-21: 10 类中英双语模板全覆盖、HTML/纯文本、XSS 转义�
   );
   assert.equal(auditEvents.length, 1);
   assert.equal(auditEvents[0].template, "password_changed_notice");
+});
+
+test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOptions，空白回退且剥离控制字符", async () => {
+  // 1. 注入 env.MAILER 时 env.APP_NAME 生效于直接发信与 Better Auth 钩子
+  const sink = createOutboxSinkMailer();
+  const customEnv = {
+    DB: dummyDb,
+    BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+    BETTER_AUTH_URL: "https://auth.api.band",
+    PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+    APP_NAME: "Acme Auth",
+    MAILER: sink,
+  };
+  const opts = buildAuthOptions(customEnv);
+  assert.equal(opts.appName, "Acme Auth");
+
+  await opts.emailVerification?.sendVerificationEmail?.(
+    {
+      user: {
+        id: "u10",
+        email: "carol@example.edu",
+        name: "Carol",
+        emailVerified: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      url: "https://auth.api.band/verify-email?token=tok10",
+      token: "tok10",
+    },
+    undefined,
+  );
+  const directMailer = resolveMailer(customEnv);
+  await directMailer.send({
+    to: "carol@example.edu",
+    template: "password_changed_notice",
+    data: { userName: "Carol", appName: "   " },
+  });
+
+  const sent = sink.forAddress("carol@example.edu");
+  assert.equal(sent.length, 2);
+  assert.match(sent[0].subject, /Acme Auth/);
+  assert.match(sent[0].html, /Acme Auth/);
+  assert.match(sent[1].subject, /Acme Auth/);
+
+  // 2. 空白 data.appName 正确回退到 mailer 级 appName
+  const scopedSink = createOutboxSinkMailer({ appName: "Portal ID" });
+  await scopedSink.send({
+    to: "dave@example.edu",
+    template: "verify_email",
+    data: { url: "https://auth.api.band/verify-email?token=tok11", appName: "   " },
+  });
+  assert.match(scopedSink.list()[0].subject, /Portal ID/);
+
+  // 3. 含控制字符/CRLF 与 RFC 5322 特殊字符的 APP_NAME 被安全净化，防止邮件头注入
+  assert.equal(resolveAppName({ APP_NAME: "Acme\r\nAuth" }), "Acme Auth");
+  assert.equal(resolveAppName({ APP_NAME: "   \t\r\n  " }), "Band Auth");
+  const rendered = renderMailTemplate("verify_email", {
+    url: "https://auth.api.band/verify-email?token=tok12",
+    appName: "Acme\r\n<Auth>",
+  });
+  assert.equal(/[\r\n]/.test(rendered.subject), false);
+  assert.equal(rendered.html.includes("<Auth>"), false);
+  assert.equal(rendered.html.includes("&lt;Auth&gt;"), true);
+
+  let capturedDefaultFrom = "";
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    capturedDefaultFrom = String(body.from ?? "");
+    return new Response(JSON.stringify({ id: "msg_from" }), { status: 200 });
+  };
+  try {
+    const resendMailer = resolveMailer({
+      DB: dummyDb,
+      BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+      BETTER_AUTH_URL: "https://auth.api.band",
+      PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+      APP_NAME: 'Acme "Cloud"\r\nCorp',
+      RESEND_API_KEY: "re_test_key",
+    });
+    await resendMailer.send({
+      to: "frank@example.edu",
+      template: "verify_email",
+      data: { url: "https://auth.api.band/verify-email?token=tok14" },
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+  assert.equal(capturedDefaultFrom, '"Acme \\"Cloud\\" Corp" <no-reply@auth.api.band>');
+  assert.equal(/[\r\n]/.test(capturedDefaultFrom), false);
+
+  let capturedPayload = null;
+  const directResend = createResendMailer({
+    apiKey: "re_test_key",
+    from: '"Acme \\"Cloud\\" Corp" <no-reply@auth.api.band>',
+    appName: "Acme\r\nCloud",
+    fetchImpl: async (_url, init) => {
+      capturedPayload = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(JSON.stringify({ id: "msg_custom" }), { status: 200 });
+    },
+  });
+  await directResend.send({
+    to: "erin@example.edu",
+    template: "verify_email",
+    data: { url: "https://auth.api.band/verify-email?token=tok13", appName: "   " },
+  });
+  assert.equal(capturedPayload?.subject, "验证你的 Acme Cloud 邮箱");
+  assert.equal(/[\r\n]/.test(String(capturedPayload?.subject ?? "")), false);
 });
