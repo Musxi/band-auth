@@ -1,15 +1,25 @@
-# Zeph Auth 生产验收清单 v1
+# Zeph Auth 生产验收清单 v1（关联 v2.4）
 
-- 关联：PLAN v1.4.3 §5.2、PRD v2.3.1c §13.0/§13.3、`docs/SECURITY-威胁模型-v1.md`
-- 用法：上线前逐项勾选并留证（截图/日志/测试报告路径）；任一 P0 项未通过不得灰度。
+- 关联：PLAN v1.5.0 §2/§3、PRD v2.4.0 §八、`tests/FR-TEST-MATRIX.md`、`docs/SECURITY-威胁模型-v1.md`
+- 用法：上线前逐项勾选并留证（截图/日志/测试报告路径）；任一 Gate-A 项未通过不得灰度。
+
+## 0. v2.4 新增门槛
+
+- [ ] 矩阵为 92 条，9 列可解析；每条有 Gate/Wave/层级/状态/证据/阻塞
+- [ ] B-1/B-10 已映射到 FR-B48 与 `tests/regression/security.test.mjs`
+- [ ] 社交登录代码接入完成；禁用 provider 的直接端点调用返回 403
+- [ ] 邮件验证、找回密码、2FA OTP、邀请邮件闭环；合成邮箱零发信
+- [ ] `offline_access` 已从 `OAUTH_SCOPES` 移除；仅 `authorization_code`
+- [ ] 零 fork 检查、schema diff、备份恢复与回滚演练通过
+- [ ] B09 墓碑在 B49 恢复演练中重放，已删除身份不复活
 
 ## A. 工程基线（Phase 0 退出条件）
 
 - [ ] 私有仓库 `Musxi/zeph-auth` 存在，本地 `main` 已推送，无未提交改动
-- [ ] CI 全绿：`install/typecheck/build/migration-diff/smoke`
+- [ ] CI 全绿：`install/typecheck/build/guardrails/migration-diff/security-regression/smoke`
 - [ ] `renovate.json` 启用，`better-auth-upstream` 分组禁止自动合并
 - [ ] `node scripts/check-migration.mjs` 通过（生成 DDL 与 0001_init.sql 逐字节一致）
-- [ ] `node scripts/smoke.mjs --offline` ≥17/17；staging 在线模式通过
+- [ ] `node scripts/smoke.mjs --offline` 27/27；staging 在线模式通过
 - [ ] `UPGRADING.md` 升级四件套齐备，团队已读过
 - [ ] `.workbuddy/`、`wrangler.deploy.jsonc`、`.dev.vars`、npm 锁文件均未被提交
 

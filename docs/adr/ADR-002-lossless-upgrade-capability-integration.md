@@ -67,7 +67,8 @@
 ## 验收
 
 - PRD v2.4.0 §五全量清单无“未评估”项。
-- `FR-TEST-MATRIX.md` 包含 TC-FR-B56 ~ TC-FR-B63。
+- `FR-TEST-MATRIX.md` 包含 92 条、TC-FR-B56 ~ TC-FR-B63，且每条有 Gate/Wave/测试层级/证据路径。
+- `PLAN v1.5.0` 的 Wave 覆盖与矩阵一致；B58/B59 在 Wave 0，安全/协议在 Wave 1，社交/微信在 Wave 3。
 - CI 检查：feature registry 与依赖清单一致；schema/DDL 外键一致；危险端点 allowlist 生效。
 - 升级演练报告证明：零 fork、迁移无漂移、升级后回滚成功。
 - 社交登录、邮件验证、找回密码、2FA、passkey 均有端到端验收记录。

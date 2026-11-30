@@ -8,7 +8,7 @@
 > 3. **邮件验证、找回密码必须闭环**，不能以 `requireEmailVerification: true` 但没有发信钩子的方式上线。
 > 4. **必须保持原项目可无损升级**：不 fork Better Auth 核心，不 vendored 核心源码，不直接改 `node_modules`；所有差异走官方插件契约、自有插件、平台服务、自有 UI 与防腐适配层。
 >
-> **本版尚未包含施工计划**：PLAN v1.4.3 与 FR 测试矩阵的同步将是下一步；本文件先作为需求基线与冲突裁决依据。
+> **配套文档**：施工计划见 `docs/PLAN-生产可用与租户一键部署-v1.5.md`；测试追踪见 `tests/FR-TEST-MATRIX.md`（92 条）；架构决策见 `docs/adr/ADR-002-lossless-upgrade-capability-integration.md`。
 
 ---
 
@@ -216,11 +216,13 @@ testSuite         // FR/TC 编号
 
 - **优先级**：Must / P0。
 - **GWT**：
-  - Given 用户注册成功，Then 系统发出验证邮件；未验证前不得完成需验证的登录与授权。
-  - Given 用户忘记密码，Then 可通过邮件重置链接在有效期内设置新密码；链接一次性、绑定请求指纹、可撤销。
+  - Given 用户注册成功且邮箱为真实邮箱，Then 系统发出验证邮件；未验证前不得完成需验证的登录与授权。
+  - Given 账号为合成邮箱（`email_synthetic=1`），Then **不发送验证邮件**，按 FR-B02/FR-B37a 豁免，改由已验证手机号或社交账号担保。
+  - Given 用户忘记密码且邮箱为真实邮箱，Then 可通过邮件重置链接在有效期内设置新密码；链接一次性、绑定请求指纹、可撤销。
+  - Given 合成邮箱请求找回密码，Then **直接拒绝且不调用发信服务**，防止向保留域发信造成 bounce。
   - Given 2FA/Email OTP/邀请流程触发，Then 对应模板发送成功；发送失败时 fail closed 并记录审计。
   - Given 处于开发环境，Then 可使用 outbox sink 验证内容，但生产必须配置真实发信服务。
-- **验收**：`sendVerificationEmail`、`sendResetPassword`、2FA `sendOTP`、邀请邮件钩子全部接线；模板纳入自有 UI/邮件规范；发信失败不可静默跳过。
+- **验收**：`sendVerificationEmail`、`sendResetPassword`、2FA `sendOTP`、邀请邮件钩子全部接线；模板纳入自有 UI/邮件规范；发信失败不可静默跳过；合成邮箱零发信必须有反向测试。
 
 ### 6.3 新增 FR-B58：原项目功能全量接入
 
@@ -245,21 +247,39 @@ testSuite         // FR/TC 编号
 - **优先级**：Must（接线）/ P0~P2（启用）。
 - **范围**：`twoFactor`、`passkey`、`admin`、`organization`、`oneTap`、`lastLoginMethod`、`deviceAuthorization`、`bearer`、`openAPI`、`customSession`、`oAuthProxy`、`nextCookies`、`jwt`、`oauthProvider`、`multiSession`。
 - **约束**：`admin` 只接 API，不照搬 demo UI；`organization` 不得替代 `cidTenant`；所有插件必须进入 feature registry。
+- **关系**：B60 是 B58 的子交付，不单独定义业务行为；测试并入 `admin-tenant` / `mfa-passkey` 套件。
 
 ### 6.6 新增 FR-B61：微信 provider 与严格拒登
 
 - **优先级**：Must（代码接入）/ TLPU 默认关。
 - **GWT**：默认模式必须取得非空 `unionid`；缺失则拒绝登录并告警；降级模式需 Super Admin 显式开启并记录风险接受；回调域名必须与开放平台配置一致。
+- **关系**：B61 是 B56 的微信子能力，也是 B40 的实现约束；测试与 B40/B56 合并为 `social-login` 套件。
 
 ### 6.7 新增 FR-B62：账号关联、合成邮箱与解绑防锁死
 
 - **优先级**：Must / P0。
 - **GWT**：社交账号与邮箱账号不得因同邮箱隐式合并；合成邮箱使用保留域 `@no-reply.zeph-auth.internal`，不进入 token/UserInfo，不可找回密码；用户不得解绑最后一个可用登录方式。
+- **关系**：B62 是 FR-B37a 的验收别名，不新增独立行为；测试并入 `account-core` 套件，避免重复计数。
 
 ### 6.8 新增 FR-B63：危险端点 allowlist
 
 - **优先级**：Must / P0。
 - **GWT**：`impersonate`、`removeUser`、JWT/token 类敏感端点默认禁用；确需启用只能由 Super Admin 在平台级开启并记审计；租户管理员永远不可调用；删除用户必须走冷静期与墓碑流程，不得直接硬删。
+- **关系**：B63 是 B46/B55 的统一路由安全网关验收，不替代 B46（admin 插件）与 B55（用户端 client 管理）。
+
+### 6.9 实现前必须裁决的规则
+
+| 主题 | 裁决 |
+|---|---|
+| 合成邮箱与邮箱验证 | FR-B02 已豁免合成邮箱；B57 必须不发送验证/重置邮件，合成邮箱不得作为关联键、不得抢注真实邮箱；补充真实邮箱后仍需验证。 |
+| pairwise 与全局用户池 | B23 的 pairwise 约束“对 RP 可见的 `sub`”；B51 的全局用户池是平台内部 `user_id`；两者不冲突，禁止把 `user_id` 写入任何 token。 |
+| sector 定义 | B54 明确 `sector = tenant`：同租户多站同一 `sub`，跨租户不同；`subScope=site` 时每 client 独立。 |
+| 删除与备份恢复 | B09 墓碑必须在 B49 恢复演练中重放；恢复旧备份后重新应用 tombstone，禁止已删除身份复活。 |
+| 会话与 cookie cache | B07 已明确 D1 为唯一真相源，`cookieCache.enabled=false`；增加回归测试，禁止后续为性能重新开启。 |
+| 本站会话与 IdP 会话 | C04 的 15 分钟是“本站会话”上限，不是 IdP 会话；TLPU 长表单必须使用本地草稿 + 交互时静默续期，401 不得丢失表单。 |
+| refresh token | B41/C03 只开放 `authorization_code`，禁用 refresh token；当前代码 `OAUTH_SCOPES` 仍含 `offline_access`，上线前必须移除，二者不能并存。 |
+| scrypt 与 Workers CPU | Better Auth 使用 N=16384/r=16/p=1；本机实测约 100–240ms。Free 计划 10ms 必超，Paid 默认 30s 可用；必须加运行时 CPU 断言并确认生产计划。 |
+| OIDC 原生能力 | 1.7.29 已原生支持 pairwise、opaque access token、RFC7662 introspection、back-channel logout；不重写 token/introspect，只补 outbox 可靠性、回执与租户 sector。 |
 
 ---
 
@@ -301,7 +321,7 @@ testSuite         // FR/TC 编号
 
 - 注册、验证、重置、2FA OTP、邀请五类邮件均有模板与发送日志。
 - 未验证邮箱不能完成需验证授权；重置链接一次性且过期失效。
-- 发信失败 fail closed，租户和用户 receive 明确错误。
+- 发信失败 fail closed，租户和用户收到明确错误。
 
 ### 8.3 全量接入验收
 
@@ -314,6 +334,13 @@ testSuite         // FR/TC 编号
 - Better Auth 核心零 fork；`git diff` 对上游核心为空。
 - 升级演练：锁定版本 → 升级 → typecheck → migration diff → guardrails → 回归 → 备份恢复 → 回滚演练，全部通过。
 - 自有 `cid*` 表与官方表外键、索引、迁移来源清晰可追溯。
+
+### 8.5 测试追踪验收
+
+- `tests/FR-TEST-MATRIX.md` 必须为 92 条，且每条含 Gate、Wave、测试层级、状态、证据路径、阻塞。
+- 矩阵不得复制 Given/When/Then 正文；验收准则以本 PRD 对应 FR 为准。
+- 审计编号 B-1/B-10 必须映射到 FR-B48 与实际测试文件；部分覆盖只能标“子集”。
+- 同一行为只允许一个主测试套件；父子 FR 保留编号用于追溯，不重复建测试文件。
 
 ---
 
@@ -330,6 +357,8 @@ testSuite         // FR/TC 编号
 | 动态客户端注册阶段 5 | v2.3.1c §4.3 / §13.1 | **改写**。P0 接线，默认关，后台审批 |
 | admin 插件禁用/自建 | v2.3.1c §5.2 | **改写**。官方 API 接入，自有 UI，危险端点 allowlist |
 | organization 不是多租户 IdP | v2.3.1c §5.2 | **保留并加强**。可接官方成员/邀请，但不得替代 `cidTenant` |
+| B41 禁用 refresh token，但代码 `OAUTH_SCOPES` 含 `offline_access` | v2.3.1c §7.7 / `packages/auth/src/index.ts` | **代码待修**。上线前移除 `offline_access`；若未来要开放 refresh token，必须另立 FR 并重审 B41/C03 |
+| B02 已豁免合成邮箱，但 B57 未重申 | v2.3.1c §7.1 / v2.4.0 §6.2 | **已改写**。B57 明确合成邮箱零发信、不可找回、不可关联 |
 
 ---
 
@@ -348,11 +377,20 @@ testSuite         // FR/TC 编号
 
 ---
 
-## 十一、下一步交付物
+## 十一、配套交付物与下一步
 
-1. `docs/PLAN-生产可用与租户一键部署-v1.5.md`：按本版重排阶段与工期。
-2. `tests/FR-TEST-MATRIX.md`：新增 TC-FR-B56 ~ TC-FR-B63，改写旧测试口径。
-3. `docs/adr/ADR-002-upstream-lossless-upgrade.md`：记录不 fork、feature registry、升级门禁的架构决策。
-4. 代码实施顺序：feature registry → 邮件闭环 → 社交登录 → 2FA/passkey → 官方插件全量注册 → 治理 hooks → 升级演练。
+已完成：
 
-> 本版只定义“要什么”和“怎么保证不把原项目改坏”。具体施工计划与代码变更需在上述交付物完成后推进。
+1. `docs/PLAN-生产可用与租户一键部署-v1.5.md`：Wave 0–5、Gate-A/B、测试基建与退出条件。
+2. `tests/FR-TEST-MATRIX.md`：92 条、9 列、Gate/Wave/层级/证据/阻塞；B-1/B-10 映射已补。
+3. `docs/adr/ADR-002-lossless-upgrade-capability-integration.md`：不 fork、feature registry、升级门禁的架构决策。
+4. `docs/CHECKLIST-生产验收-v1.md`：补 v2.4 新增门槛与 Gate-A 口径。
+
+下一步（按 PLAN v1.5.0）：
+
+1. Wave 0：把矩阵的单一真相源（`tests/fr-catalog.yaml`）与生成脚本落地；建 vitest + Workers pool、D1 夹具、邮件/SMS mock。
+2. Wave 1：安全红线、OIDC 协议底座、升级门禁；移除 `OAUTH_SCOPES` 的 `offline_access`。
+3. Wave 2：账号核心与邮件闭环，补合成邮箱零发信反向测试。
+4. Wave 3：社交、微信、2FA、passkey；Wave 4：租户/管理/SDK；Wave 5：TLPU 联调。
+
+> 本版只定义“要什么”和“怎么保证不把原项目改坏”。代码实施按 PLAN v1.5.0 的 Wave 顺序推进。
