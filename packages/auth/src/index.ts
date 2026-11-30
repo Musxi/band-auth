@@ -7,6 +7,7 @@
 import { betterAuth } from "better-auth";
 import { jwt, multiSession } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
+import type { BetterAuthPlugin } from "@better-auth/core";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { ZephError } from "@zeph/contracts";
 import {
@@ -16,13 +17,21 @@ import {
   type Mailer,
 } from "@zeph/mailer";
 import { zephAuthPlugin } from "@zeph/zeph-auth-plugin";
+import {
+  ALL_CAPABILITIES_ENABLED,
+  resolveCapabilities,
+  type CapabilitiesEnv,
+  type PlatformCapabilities,
+} from "./capabilities.ts";
 
-export interface ZephAuthEnv {
+export interface ZephAuthEnv extends CapabilitiesEnv {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
   /** 仅本地开发使用（如 Vite dev server）；生产与 staging 必须同域托管，禁止配置 */
   AUTH_UI_ORIGIN?: string;
+  /** 仅本地开发使用（如 Admin Vite dev server）；生产与 staging 必须同域托管，禁止配置 */
+  ADMIN_UI_ORIGIN?: string;
   /** OIDC pairwise subject 的 HMAC 密钥，换值会使所有 sub 失效 */
   PAIRWISE_SECRET: string;
   /** Resend API 密钥；未配置且未注入 MAILER 时触发 fail closed */
@@ -31,6 +40,10 @@ export interface ZephAuthEnv {
   MAIL_FROM?: string;
   /** 测试或运行期可注入的 Mailer 实例（如 OutboxSink） */
   MAILER?: Mailer;
+}
+
+export interface BuildAuthOptionsConfig {
+  capabilities?: Partial<PlatformCapabilities>;
 }
 
 export function resolveMailer(env: ZephAuthEnv): Mailer {
@@ -72,9 +85,59 @@ function uiOrigin(env: ZephAuthEnv): string {
 /**
  * 构建 Better Auth 选项。
  * 注意：这是唯一允许出现 Better Auth 配置的地方。
+ * 能力开关按 resolveCapabilities(env, config?.capabilities) 注册插件；
+ * 官方迁移生成器显式传入 ALL_CAPABILITIES_ENABLED 以保证表结构完整无漂移。
  */
-export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
+export function buildAuthOptions(
+  env: ZephAuthEnv,
+  config?: BuildAuthOptionsConfig,
+): BetterAuthOptions {
   const ui = uiOrigin(env);
+  const capabilities = resolveCapabilities(env, config?.capabilities);
+
+  const plugins: BetterAuthPlugin[] = [];
+
+  if (capabilities.multiSession) {
+    // 多账号会话：/multi-session/list-device-sessions 与 /set-active 供账号选择页使用
+    plugins.push(multiSession());
+  }
+
+  if (capabilities.jwt) {
+    // ID Token 用非对称签名，公钥经 /jwks 发布；access token 不配 resource 时保持 opaque
+    plugins.push(jwt());
+  }
+
+  if (capabilities.oauthProvider) {
+    // OIDC/OAuth 2.1 授权服务器。端点前缀 /oauth2/*：
+    //   /oauth2/authorize  /oauth2/token  /oauth2/userinfo
+    //   /oauth2/consent    /oauth2/continue  /.well-known/openid-configuration
+    plugins.push(
+      oauthProvider({
+        loginPage: `${ui}/login`,
+        consentPage: `${ui}/consent`,
+        // FR-B52：prompt=select_account 必须显式配置页面，1.7.29 未配置会直接
+        // 返回 unsupported_prompt_select_account。shouldRedirect 保持 false：
+        // 账号选择只由客户端显式 prompt 触发，不在每次 authorize 自动跳转。
+        selectAccount: {
+          page: `${ui}/select-account`,
+          shouldRedirect: async () => false,
+        },
+        scopes: [...OAUTH_SCOPES],
+        grantTypes: [...OAUTH_GRANT_TYPES],
+        // pairwise sub = HMAC-SHA256(pairwiseSecret, `${sector}.${user_id}`)，原生能力
+        pairwiseSecret: env.PAIRWISE_SECRET,
+        // client_secret 只存哈希；浏览器永远拿不到明文
+        storeClientSecret: "hashed",
+        // 租户由平台后台登记，不允许匿名动态注册
+        allowDynamicClientRegistration: false,
+      }),
+    );
+  }
+
+  if (capabilities.zephGovernance) {
+    // 平台治理差异：租户注册表、站点管理员、登录方式策略、outbox/回执、墓碑
+    plugins.push(zephAuthPlugin());
+  }
 
   return {
     appName: "Zeph Auth",
@@ -93,8 +156,8 @@ export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
     session: { storeSessionInDatabase: true, cookieCache: { enabled: false } },
 
     emailAndPassword: {
-      enabled: true,
-      requireEmailVerification: true,
+      enabled: capabilities.emailPassword,
+      requireEmailVerification: capabilities.emailVerification,
       minPasswordLength: 12,
       maxPasswordLength: 128,
       async sendResetPassword({ user, url }) {
@@ -111,7 +174,7 @@ export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
     },
 
     emailVerification: {
-      sendOnSignUp: true,
+      sendOnSignUp: capabilities.emailVerification,
       async sendVerificationEmail({ user, url }) {
         if (isSyntheticEmail(user.email)) return;
         const mailer = resolveMailer(env);
@@ -146,42 +209,30 @@ export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
     // Cloudflare 在边缘注入 CF-Connecting-IP；不配置会让所有请求落进同一个限流桶
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
 
-    plugins: [
-      // 多账号会话：/multi-session/list-device-sessions 与 /set-active 供账号选择页使用
-      multiSession(),
-      // ID Token 用非对称签名，公钥经 /jwks 发布；access token 不配 resource 时保持 opaque
-      jwt(),
-      // OIDC/OAuth 2.1 授权服务器。端点前缀 /oauth2/*：
-      //   /oauth2/authorize  /oauth2/token  /oauth2/userinfo
-      //   /oauth2/consent    /oauth2/continue  /.well-known/openid-configuration
-      oauthProvider({
-        loginPage: `${ui}/login`,
-        consentPage: `${ui}/consent`,
-        // FR-B52：prompt=select_account 必须显式配置页面，1.7.29 未配置会直接
-        // 返回 unsupported_prompt_select_account。shouldRedirect 保持 false：
-        // 账号选择只由客户端显式 prompt 触发，不在每次 authorize 自动跳转。
-        selectAccount: {
-          page: `${ui}/select-account`,
-          shouldRedirect: async () => false,
-        },
-        scopes: [...OAUTH_SCOPES],
-        grantTypes: [...OAUTH_GRANT_TYPES],
-        // pairwise sub = HMAC-SHA256(pairwiseSecret, `${sector}.${user_id}`)，原生能力
-        pairwiseSecret: env.PAIRWISE_SECRET,
-        // client_secret 只存哈希；浏览器永远拿不到明文
-        storeClientSecret: "hashed",
-        // 租户由平台后台登记，不允许匿名动态注册
-        allowDynamicClientRegistration: false,
-      }),
-      // 平台治理差异：租户注册表、站点管理员、登录方式策略、outbox/回执、墓碑
-      zephAuthPlugin(),
-    ],
+    plugins,
   };
 }
 
-export function createAuth(env: ZephAuthEnv) {
-  return betterAuth(buildAuthOptions(env));
+export function createAuth(env: ZephAuthEnv, config?: BuildAuthOptionsConfig) {
+  return betterAuth(buildAuthOptions(env, config));
 }
 
 export type AuthInstance = ReturnType<typeof createAuth>;
 export { FEATURE_REGISTRY, type FeatureRegistryEntry } from "./feature-registry.ts";
+export {
+  ALL_CAPABILITIES_ENABLED,
+  CAPABILITY_KEYS,
+  DEFAULT_PLATFORM_CAPABILITIES,
+  resolveCapabilities,
+  type CapabilitiesEnv,
+  type CapabilityKey,
+  type PlatformCapabilities,
+} from "./capabilities.ts";
+export {
+  AUTH_ENDPOINT_ALLOWLIST,
+  FORBIDDEN_CLIENT_MANAGEMENT_PATHS,
+  evaluateEndpointGuard,
+  normalizePathname,
+  type AllowlistRule,
+  type EndpointGuardDecision,
+} from "./endpoint-guard.ts";

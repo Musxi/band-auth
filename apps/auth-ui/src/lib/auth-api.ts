@@ -1,3 +1,5 @@
+import { isSafeNavigateUrl } from "./safe-navigate";
+
 /**
  * 浏览器侧认证适配层。
  *
@@ -125,10 +127,22 @@ export async function verifyEmailToken(token: string): Promise<ApiResult> {
   return { ok: true };
 }
 
-export function resolvePostLoginUrl(): string {
-  const search = window.location.search;
-  if (search && new URLSearchParams(search).has("client_id")) {
+export function resolvePostLoginUrl(
+  search = typeof window !== "undefined" ? window.location.search : "",
+  origin = typeof window !== "undefined" ? window.location.origin : AUTH_BASE_URL,
+): string {
+  const params = new URLSearchParams(search);
+  if (params.has("client_id")) {
     return `${AUTH_BASE_URL}/oauth2/authorize${search}`;
+  }
+  const returnTo = params.get("return_to")?.trim();
+  if (
+    returnTo &&
+    returnTo.startsWith("/") &&
+    !returnTo.startsWith("//") &&
+    isSafeNavigateUrl(returnTo, origin || undefined)
+  ) {
+    return returnTo;
   }
   return "/";
 }

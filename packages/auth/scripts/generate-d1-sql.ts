@@ -18,7 +18,11 @@ import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildAuthOptions, type ZephAuthEnv } from "../src/index.js";
+import {
+  ALL_CAPABILITIES_ENABLED,
+  buildAuthOptions,
+  type ZephAuthEnv,
+} from "../src/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // 默认写回已提交的迁移文件；CI 的 migration diff 通过 ZEPH_SQL_OUTPUT
@@ -46,7 +50,10 @@ const env: ZephAuthEnv = {
 };
 
 async function main() {
-  const options = buildAuthOptions(env) as Record<string, unknown>;
+  // 始终以全开能力模式生成迁移 SQL，开启任意能力时无需临时改表（PLAN v1.6 §三）
+  const options = buildAuthOptions(env, {
+    capabilities: ALL_CAPABILITIES_ENABLED,
+  }) as Record<string, unknown>;
   options.database = new DatabaseSync(":memory:");
 
   const require = createRequire(import.meta.url);

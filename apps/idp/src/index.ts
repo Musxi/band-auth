@@ -1,15 +1,21 @@
 /**
- * Zeph Auth IdP — 唯一对外部署单元（P0-2）
+ * Zeph Auth IdP — 唯一对外部署单元（P0-2 / PLAN v1.6 P1）
  *
  * 暴露：
- *   /sign-in/*  /sign-up/*            Better Auth 认证端点（登录、注册、2FA、session）
- *   /oauth2/*                        OAuth 2.1 / OIDC 授权服务器（官方 oauth-provider）
- *   /.well-known/openid-configuration 等 discovery 端点
- *   /zeph/*                          自有插件治理端点（后续接入）
- *
- * 生产与 staging 通过 Workers Static Assets 同域托管 apps/auth-ui，避免 third-party cookie 与 302 环（威胁 A-1）。
+ *   /  /login  /consent  /select-account  /forgot-password  /reset-password  /verify-email
+ *                                    用户端 auth-ui（Workers Static Assets 同域托管，关闭 A-1）
+ *   /admin  /admin/*                 管理后台 admin（Workers Static Assets 同域托管）
+ *   /sign-in/*  /sign-up/*           Better Auth 认证端点（受 allowlist 与能力开关约束）
+ *   /oauth2/*                        OAuth 2.1 / OIDC 授权服务器（禁用用户端 client 管理端点 A-2）
+ *   /.well-known/openid-configuration  /jwks
+ *   /zeph/*                          自有插件治理端点（P2+）
  */
-import { createAuth, type ZephAuthEnv } from "@zeph/auth";
+import {
+  createAuth,
+  evaluateEndpointGuard,
+  resolveCapabilities,
+  type ZephAuthEnv,
+} from "@zeph/auth";
 
 export interface Env extends ZephAuthEnv {
   ENVIRONMENT: "dev" | "staging" | "prod";
@@ -25,11 +31,25 @@ const STATIC_UI_PATHS = new Set([
   "/reset-password",
 ]);
 
+const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|css|map|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|txt)$/i;
+
 function isUiPageRequest(request: Request, url: URL): boolean {
-  if (request.method !== "GET") return false;
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
   if (STATIC_UI_PATHS.has(url.pathname)) return true;
   if (url.pathname === "/verify-email" && !url.searchParams.has("token")) return true;
   return false;
+}
+
+function isAdminPath(pathname: string): boolean {
+  if (pathname === "/admin" || pathname === "/admin/") return true;
+  if (!pathname.startsWith("/admin/")) return false;
+  // /admin/oauth2/* 是 Better Auth 内置 OAuth 客户端管理危险端点，必须交由端点网关返回 403
+  if (pathname === "/admin/oauth2" || pathname.startsWith("/admin/oauth2/")) return false;
+  return true;
+}
+
+function isAdminStaticAssetPath(pathname: string): boolean {
+  return pathname.startsWith("/admin/assets/") || STATIC_ASSET_EXT_RE.test(pathname);
 }
 
 function validateEnv(env: Env): boolean {
@@ -76,9 +96,9 @@ function withSecurityHeaders(response: Response, isHtml: boolean): Response {
   });
 }
 
-function devUiOrigin(env: Env, requestOrigin: string): string | null {
+function devOrigin(env: Env, rawOrigin: string | undefined, requestOrigin: string): string | null {
   if ((env.ENVIRONMENT ?? "dev") !== "dev") return null;
-  const raw = env.AUTH_UI_ORIGIN?.trim();
+  const raw = rawOrigin?.trim();
   if (!raw) return null;
   try {
     const parsed = new URL(raw);
@@ -88,6 +108,31 @@ function devUiOrigin(env: Env, requestOrigin: string): string | null {
   } catch {
     return null;
   }
+}
+
+async function fetchAdminHtml(assets: Fetcher, request: Request, url: URL): Promise<Response> {
+  // Cloudflare Static Assets 对 /admin/index.html 可能返回 307 重定向到 /admin/，
+  // 因此优先请求 /admin/，保证任何 /admin/* SPA 子路由都直接返回 200 HTML。
+  const baseHeaders = new Headers(request.headers);
+  baseHeaders.delete("if-none-match");
+  baseHeaders.delete("if-modified-since");
+
+  const dirResponse = await assets.fetch(
+    new Request(new URL("/admin/", url.origin), {
+      method: request.method,
+      headers: baseHeaders,
+    }),
+  );
+  if (dirResponse.status >= 200 && dirResponse.status < 300) {
+    return dirResponse;
+  }
+
+  return assets.fetch(
+    new Request(new URL("/admin/index.html", url.origin), {
+      method: request.method,
+      headers: baseHeaders,
+    }),
+  );
 }
 
 export default {
@@ -101,11 +146,12 @@ export default {
       );
     }
 
+    // 1. 用户端 auth-ui 页面路由
     if (isUiPageRequest(request, url)) {
-      const devOrigin = devUiOrigin(env, url.origin);
-      if (devOrigin) {
+      const devUi = devOrigin(env, env.AUTH_UI_ORIGIN, url.origin);
+      if (devUi) {
         return withSecurityHeaders(
-          Response.redirect(`${devOrigin}${url.pathname}${url.search}`, 302),
+          Response.redirect(`${devUi}${url.pathname}${url.search}`, 302),
           false,
         );
       }
@@ -122,6 +168,61 @@ export default {
       );
     }
 
+    // 2. 管理台 /admin 与 /admin/*（排除 /admin/oauth2/*）
+    if ((request.method === "GET" || request.method === "HEAD") && isAdminPath(url.pathname)) {
+      const devAdmin = devOrigin(env, env.ADMIN_UI_ORIGIN, url.origin);
+      if (devAdmin) {
+        return withSecurityHeaders(
+          Response.redirect(`${devAdmin}${url.pathname}${url.search}`, 302),
+          false,
+        );
+      }
+      if (!env.ASSETS) {
+        return withSecurityHeaders(
+          Response.json(
+            { error: "internal_error", errorDescription: "管理台静态资源未挂载" },
+            { status: 503 },
+          ),
+          false,
+        );
+      }
+      if (isAdminStaticAssetPath(url.pathname)) {
+        const assetResponse = await env.ASSETS.fetch(request);
+        return withSecurityHeaders(assetResponse, false);
+      }
+      const htmlResponse = await fetchAdminHtml(env.ASSETS, request, url);
+      return withSecurityHeaders(htmlResponse, true);
+    }
+
+    // 3. 用户端静态资源直通（防止被 allowlist 误拦）
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/assets/")) {
+      if (env.ASSETS) {
+        const assetResponse = await env.ASSETS.fetch(request);
+        return withSecurityHeaders(assetResponse, false);
+      }
+      return withSecurityHeaders(
+        Response.json({ error: "not_found", errorDescription: "资源不存在" }, { status: 404 }),
+        false,
+      );
+    }
+
+    // 4. 危险端点 allowlist（FR-B46）与用户端 client 管理端点禁用（FR-B55 / A-2）
+    const capabilities = resolveCapabilities(env);
+    const guard = evaluateEndpointGuard(request.method, url.pathname, capabilities);
+    if (!guard.allowed) {
+      const description =
+        guard.reason === "client_management_disabled"
+          ? "客户端管理端点已禁用"
+          : "接口不存在";
+      return withSecurityHeaders(
+        Response.json(
+          { error: guard.error, errorDescription: description },
+          { status: guard.status },
+        ),
+        false,
+      );
+    }
+
     if (!validateEnv(env)) {
       return withSecurityHeaders(
         Response.json(
@@ -132,8 +233,8 @@ export default {
       );
     }
 
-    // Better Auth 统一分发认证端点、/oauth2/* 与 discovery
-    const auth = createAuth(env);
+    // 5. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
+    const auth = createAuth(env, { capabilities });
     const response = await auth.handler(request);
     return withSecurityHeaders(response, false);
   },
