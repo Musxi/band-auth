@@ -6,7 +6,7 @@
 >
 > 状态模型：`待写` → `已实现` → `已通过`；部分完成标 `已实现（子集）` / `已通过（子集）`；被外部条件阻塞时状态仍可写 `待写`，在“阻塞/备注”列说明。
 
-统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **87** / 已实现（子集） **4** / 已通过（子集） **1**。
+统计：共 **92** 条；Gate-A **76** / Gate-B **16**；状态 待写 **87** / 已通过（子集） **5**。
 
 ## 一、矩阵
 
@@ -54,8 +54,8 @@
 | TC-FR-B39 | FR-B39 | 必须支持手机号 OTP 登录（v2.4.0：P0 代码接入，资质未决前生产不启用） | A | 3 | e2e | 待写 | — | SP-13 短信资质 |
 | TC-FR-B40 | FR-B40 | 必须支持微信扫码登录（v2.4.0：P0 代码接入，TLPU 默认关；unionid 严格拒登） | A | 3 | e2e | 待写 | — | SP-13 微信开放平台；TLPU 默认关 |
 | TC-FR-B41 | FR-B41 | 协议基线参数必须固化 | A | 1 | conformance | 待写 | — | — |
-| TC-FR-B42 | FR-B42 | back-channel logout token 规范 | A | 1 | conformance | 已实现（子集） | `tests/regression/contracts.test.mjs` | — |
-| TC-FR-B43 | FR-B43 | 事件 outbox、投递与回执 | A | 1 | ops | 已实现（子集） | `tests/regression/contracts.test.mjs` | — |
+| TC-FR-B42 | FR-B42 | back-channel logout token 规范 | A | 1 | conformance | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
+| TC-FR-B43 | FR-B43 | 事件 outbox、投递与回执 | A | 1 | ops | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B44 | FR-B44 | 必须提供 claim 管理接口 | B | 4 | integration | 待写 | — | — |
 | TC-FR-B45 | FR-B45 | 必须提供终端用户自助中心 | B | 4 | integration | 待写 | — | — |
 | TC-FR-B46 | FR-B46 | 必须禁用危险的内置端点 | A | 1 | integration | 待写 | — | — |
@@ -63,10 +63,10 @@
 | TC-FR-B48 | FR-B48 | 必须满足 Web 安全基线 | A | 1 | unit | 已通过（子集） | `tests/regression/security.test.mjs` | — |
 | TC-FR-B49 | FR-B49 | 必须有备份恢复与降级预案 | A | 1 | ops | 待写 | — | SP-12 D1 保留期 |
 | TC-FR-B50 | FR-B50 | 登录方式必须可配置且服务端强制生效（v2.4.0：覆盖全部社交/官方 provider） | A | 4 | e2e | 待写 | — | — |
-| TC-FR-B51 | FR-B51 | 全局用户池与跨租户身份识别 | A | 2 | unit | 已实现（子集） | `tests/regression/contracts.test.mjs` | — |
+| TC-FR-B51 | FR-B51 | 全局用户池与跨租户身份识别 | A | 2 | unit | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B52 | FR-B52 | 静默登录必须是网站级选项 | A | 4 | e2e | 待写 | — | — |
 | TC-FR-B53 | FR-B53 | 租户侧 SDK 必须作为 P0 交付物 | A | 4 | integration | 待写 | — | — |
-| TC-FR-B54 | FR-B54 | `sub` 作用域必须租户级可配 | A | 1 | unit | 已实现（子集） | `tests/regression/contracts.test.mjs` | — |
+| TC-FR-B54 | FR-B54 | `sub` 作用域必须租户级可配 | A | 1 | unit | 已通过（子集） | `tests/regression/contracts.test.mjs` | — |
 | TC-FR-B55 | FR-B55 | 用户端 client 管理端点必须禁用 | A | 1 | unit | 待写 | — | — |
 | TC-FR-B56 | FR-B56 | 社交登录必做：官方 9 provider + One Tap + OAuth Proxy + 微信 | A | 3 | e2e | 待写 | — | 各 provider 密钥 |
 | TC-FR-B57 | FR-B57 | 邮件验证、找回密码、OTP、邀请邮件闭环 | A | 2 | e2e | 待写 | — | 发信服务与模板 |
@@ -145,6 +145,6 @@
 
 - 现有可执行回归共 **21** 个：`tests/regression/security.test.mjs` 15 个、`tests/regression/contracts.test.mjs` 6 个；全部通过。
 - B48 是“Web 安全基线”总条目，当前只覆盖开放重定向与 SSRF 子集，因此标 `已通过（子集）`，不能标 `已通过`。
-- B42/B43/B51/B54 仅被 contracts 测试覆盖部分行为（back-channel sid、outbox 退避、sub lookup），标 `已实现（子集）`，不等于完整 FR 已验收。
+- B42/B43/B51/B54 仅被 contracts 测试覆盖部分行为（back-channel sid、outbox 退避、sub lookup），标 `已通过（子集）`，不等于完整 FR 已验收。
 - B39/B40/B61 的代码接入不受 SP-13 阻塞；受阻塞的是生产启用，故状态为 `待写`，阻塞写在备注列。
 - 验收准则正文以 PRD 为准；本表不再复制 GWT，避免再次出现截断和列错位。
