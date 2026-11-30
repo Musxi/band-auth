@@ -68,6 +68,10 @@ create table "cidEventReceipt" ("id" text not null primary key, "outboxId" text 
 
 create table "cidDeletedIdentityTombstone" ("id" text not null primary key, "identifierType" text not null, "identifierHmac" text not null unique, "createdAt" date not null, "expiresAt" date not null);
 
+create table "cidAccountDeletionRequest" ("id" text not null primary key, "userId" text not null unique references "user" ("id") on delete cascade, "status" text not null, "reason" text, "requestedAt" date not null, "scheduledDeleteAt" date not null, "cancelledAt" date, "completedAt" date);
+
+create table "cidEmailChangeRequest" ("id" text not null primary key, "userId" text not null references "user" ("id") on delete cascade, "currentEmail" text not null, "newEmail" text not null, "conflictUserId" text, "tokenHash" text not null unique, "status" text not null, "expiresAt" date not null, "createdAt" date not null, "confirmedAt" date);
+
 create table "rateLimit" ("id" text not null primary key, "key" text not null unique, "count" integer not null, "lastRequest" bigint not null);
 
 create index "session_userId_idx" on "session" ("userId");
@@ -151,3 +155,7 @@ create index "cidAuditLog_actorId_createdAt_idx" on "cidAuditLog" ("actorId", "c
 create index "cidEventOutbox_status_nextAttemptAt_idx" on "cidEventOutbox" ("status", "nextAttemptAt");
 
 create index "cidEventReceipt_outboxId_idx" on "cidEventReceipt" ("outboxId");
+
+create index "cidAccountDeletionRequest_status_scheduledDeleteAt_idx" on "cidAccountDeletionRequest" ("status", "scheduledDeleteAt");
+
+create index "cidEmailChangeRequest_userId_idx" on "cidEmailChangeRequest" ("userId");

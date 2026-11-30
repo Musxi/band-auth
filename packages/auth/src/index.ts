@@ -15,13 +15,16 @@ import {
   createFailClosedMailer,
   createResendMailer,
   isSyntheticEmail,
+  withMailAudit,
   type Mailer,
 } from "@zeph/mailer";
 import {
+  sanitizeAuditSnapshot,
   sha256Base64Url,
   verifyStoredClientSecretValue,
   zephAuthPlugin,
 } from "@zeph/zeph-auth-plugin";
+import { deliverSingleOutboxEvent, runScheduledMaintenance } from "./cron.ts";
 import {
   PLATFORM_ADMIN_ROLES,
   zephAccessControl,
@@ -47,28 +50,74 @@ export interface ZephAuthEnv extends CapabilitiesEnv {
   PAIRWISE_SECRET: string;
   /** Resend API 密钥；未配置且未注入 MAILER 时触发 fail closed */
   RESEND_API_KEY?: string;
+  /** 仅 dev 环境测试用的发信 HTTP API 地址（生产忽略，始终走 Resend 官方端点） */
+  MAIL_API_URL?: string;
   /** 事务邮件发件人地址 */
   MAIL_FROM?: string;
+  /** 墓碑多标识符 HMAC 密钥（默认回退 BETTER_AUTH_SECRET） */
+  TOMBSTONE_SECRET?: string;
+  /** 账号注销冷静期天数（默认 7） */
+  DELETION_COOLING_OFF_DAYS?: string;
+  /** 审计日志保留天数（180-400，默认 365） */
+  AUDIT_RETENTION_DAYS?: string;
   /** 盲匹配单站每日配额覆盖（默认 200） */
   BLIND_MATCH_DAILY_QUOTA?: string;
   /** 测试或运行期可注入的 Mailer 实例（如 OutboxSink） */
   MAILER?: Mailer;
+  /** 测试可注入的 Outbox 出站 fetch 实现 */
+  OUTBOX_FETCH?: typeof fetch;
 }
 
 export interface BuildAuthOptionsConfig {
   capabilities?: Partial<PlatformCapabilities>;
 }
 
-export function resolveMailer(env: ZephAuthEnv): Mailer {
-  if (env.MAILER) return env.MAILER;
-  const apiKey = env.RESEND_API_KEY?.trim();
-  if (apiKey) {
-    return createResendMailer({
-      apiKey,
-      from: env.MAIL_FROM?.trim() || "Zeph Auth <no-reply@auth.api.band>",
+async function recordMailFailureAudit(
+  db: D1Database | undefined,
+  info: { to: string; template: string; error: unknown },
+): Promise<void> {
+  if (!db || typeof db.prepare !== "function") return;
+  try {
+    const id = `aud_mail_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const reason = info.error instanceof Error ? info.error.message.slice(0, 160) : "mail_send_failed";
+    const snapshotJson = await sanitizeAuditSnapshot({
+      template: info.template,
+      email: info.to,
     });
+    await db
+      .prepare(
+        `INSERT INTO "cidAuditLog" ("id", "actorId", "actorRole", "action", "tenantId", "siteId", "targetType", "targetId", "result", "reason", "targetSnapshotJson", "ipHash", "createdAt")
+         VALUES (?, 'system:mailer', 'system', 'mail.send', NULL, NULL, 'mail', ?, 'error', ?, ?, NULL, ?)`,
+      )
+      .bind(id, info.template, reason, snapshotJson, new Date().toISOString())
+      .run();
+  } catch {
+    // 审计失败不吞掉发信失败
   }
-  return createFailClosedMailer();
+}
+
+export function resolveMailer(env: ZephAuthEnv): Mailer {
+  let baseMailer: Mailer;
+  if (env.MAILER) {
+    baseMailer = env.MAILER;
+  } else {
+    const apiKey = env.RESEND_API_KEY?.trim();
+    if (apiKey) {
+      const devApiUrl =
+        env.ENVIRONMENT === "dev" && env.MAIL_API_URL?.trim() ? env.MAIL_API_URL.trim() : undefined;
+      baseMailer = createResendMailer({
+        apiKey,
+        from: env.MAIL_FROM?.trim() || "Zeph Auth <no-reply@auth.api.band>",
+        ...(devApiUrl ? { apiUrl: devApiUrl } : {}),
+      });
+    } else {
+      baseMailer = createFailClosedMailer();
+    }
+  }
+
+  return withMailAudit(baseMailer, {
+    onSendFailure: (info) => recordMailFailureAudit(env.DB, info),
+  });
 }
 
 function ensureVerifyCallbackUrl(rawUrl: string, baseUrl: string): string {
@@ -187,25 +236,47 @@ export function buildAuthOptions(
   if (capabilities.zephGovernance) {
     const trustedOrigins = resolveTrustedOrigins(env);
     const parsedQuota = Number(env.BLIND_MATCH_DAILY_QUOTA);
-    // 平台治理差异：租户注册表、站点管理员、三层策略、预演票据、盲匹配、审计与高危 step-up
+    const parsedCoolingDays = Number(env.DELETION_COOLING_OFF_DAYS);
+    const parsedRetentionDays = Number(env.AUDIT_RETENTION_DAYS);
+    const mailer = resolveMailer(env);
+    // 平台治理差异：租户注册表、站点管理员、三层策略、预演票据、盲匹配、审计与高危 step-up、生命周期与事件重投
     plugins.push(
       zephAuthPlugin({
         baseUrl: env.BETTER_AUTH_URL,
         environment: env.ENVIRONMENT ?? "prod",
         pairwiseSecret: env.PAIRWISE_SECRET,
         appSecret: env.BETTER_AUTH_SECRET,
+        tombstoneSecret: env.TOMBSTONE_SECRET,
+        mailerConfigured: Boolean(env.MAILER || env.RESEND_API_KEY?.trim()),
+        mailer: {
+          send: (msg) =>
+            mailer.send({
+              to: msg.to,
+              template: msg.template as never,
+              data: msg.data as never,
+              locale: msg.locale,
+              idempotencyKey: msg.idempotencyKey,
+            }),
+        },
+        deliverOutboxById: (outboxId, opts) => deliverSingleOutboxEvent(env, outboxId, opts),
         // 注入 Better Auth 官方对称加解密器，确保 /zeph/admin/2fa/* 与官方 /two-factor/* 100% 互通
         twoFactorCrypto: {
           encrypt: (data) => symmetricEncrypt({ key: env.BETTER_AUTH_SECRET, data }),
           decrypt: (data) => symmetricDecrypt({ key: env.BETTER_AUTH_SECRET, data }),
         },
-        // 注入 D1 实例供 /zeph/audit-logs 真 SQL 复合游标分页下推（迁移生成阶段 env.DB 可能为占位对象）
+        // 注入 D1 实例供 /zeph/audit-logs 真 SQL 复合游标分页与盲匹配配额原子自增下推
         ...(env.DB && typeof env.DB.prepare === "function" ? { db: env.DB } : {}),
         trustedOrigins,
         capabilities: { ...capabilities },
         requireAdmin2FA: true,
         ...(Number.isFinite(parsedQuota) && parsedQuota > 0
           ? { blindMatchDailyQuota: Math.floor(parsedQuota) }
+          : {}),
+        ...(Number.isFinite(parsedCoolingDays) && parsedCoolingDays >= 0
+          ? { deletionCoolingOffDays: parsedCoolingDays }
+          : {}),
+        ...(Number.isFinite(parsedRetentionDays) && parsedRetentionDays > 0
+          ? { auditRetentionDays: Math.floor(parsedRetentionDays) }
           : {}),
       }),
     );
@@ -307,6 +378,7 @@ export {
   zephRoles,
 } from "./access.ts";
 export {
+  computeTombstoneHmac,
   generateTotpCode,
   isPrivateOrReservedHost,
   resolveEffectivePolicy,
@@ -314,6 +386,8 @@ export {
   validateOptionalHttpsUrl,
   validateRedirectUris,
 } from "@zeph/zeph-auth-plugin";
+export { isSyntheticEmail } from "@zeph/mailer";
+export { BACKCHANNEL_LOGOUT_EVENT_URI, LOGOUT_TOKEN_TYP } from "@zeph/events";
 export {
   AUTH_ENDPOINT_ALLOWLIST,
   FORBIDDEN_CLIENT_MANAGEMENT_PATHS,
@@ -324,3 +398,10 @@ export {
   type AllowlistRule,
   type EndpointGuardDecision,
 } from "./endpoint-guard.ts";
+export {
+  deliverSingleOutboxEvent,
+  runScheduledMaintenance,
+  type OutboxDeliveryRunOptions,
+  type ScheduledMaintenanceResult,
+  type SingleDeliveryOutcome,
+} from "./cron.ts";

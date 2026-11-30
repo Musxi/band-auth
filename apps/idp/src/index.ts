@@ -16,6 +16,7 @@ import {
   evaluateEndpointGuard,
   isForbiddenClientManagementPath,
   resolveCapabilities,
+  runScheduledMaintenance,
   type ZephAuthEnv,
 } from "@zeph/auth";
 
@@ -27,6 +28,8 @@ export interface Env extends ZephAuthEnv {
 const STATIC_UI_PATHS = new Set([
   "/",
   "/login",
+  "/sign-up",
+  "/account",
   "/consent",
   "/select-account",
   "/forgot-password",
@@ -290,5 +293,18 @@ export default {
     const auth = createAuth(env, { capabilities });
     const response = await auth.handler(request);
     return withSecurityHeaders(response, false);
+  },
+
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    if (!validateEnv(env)) return;
+    const job = runScheduledMaintenance(env);
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(job);
+    }
+    await job;
   },
 };

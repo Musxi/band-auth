@@ -71,6 +71,7 @@ import {
   type GenericAdapter,
   type ZephAuthPluginOptions,
 } from "./security.ts";
+import { buildLifecycleEndpoints } from "./lifecycle-endpoints.ts";
 
 // ---------------------------------------------------------------------------
 // 通用响应与输入解析工具
@@ -82,16 +83,21 @@ const ERROR_STATUS_MAP: Record<ZephErrorCode, number> = {
   preview_config_mismatch: 400,
   preview_not_verified: 400,
   sub_scope_not_allowed: 400,
+  reserved_email_domain: 400,
   unauthorized: 401,
   forbidden: 403,
   invalid_origin: 403,
   client_management_forbidden: 403,
   tenant_mismatch: 403,
   site_mismatch: 403,
+  email_domain_not_allowed: 403,
+  identity_tombstoned: 403,
+  tenant_blocked: 403,
   two_factor_required: 403,
   step_up_required: 403,
   not_found: 404,
   conflict: 409,
+  account_deleting: 409,
   email_conflict_requires_confirmation: 409,
   last_login_method_cannot_unlink: 409,
   rate_limited: 429,
@@ -976,11 +982,35 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             (s) => toEpochMs(s.createdAt) >= startOfToday.getTime(),
           ).length;
 
-          const outboxRows = actor.isPlatformAdmin
-            ? await adapter.findMany<{ status: string }>({ model: "cidEventOutbox", limit: 500 })
-            : [];
+          const [outboxRows, receiptRows] = actor.isPlatformAdmin
+            ? await Promise.all([
+                adapter.findMany<{ status: string }>({ model: "cidEventOutbox", limit: 500 }),
+                adapter.findMany<{ status: string; latencyMs?: number | null }>({
+                  model: "cidEventReceipt",
+                  limit: 1000,
+                }),
+              ])
+            : [[], []];
           const pendingOutboxEvents = outboxRows.filter((r) => r.status === "pending").length;
           const failedOutboxEvents = outboxRows.filter((r) => r.status === "failed").length;
+          const deadLetterOutboxEvents = outboxRows.filter((r) => r.status === "dead_letter").length;
+          const deliveredOutboxEvents = outboxRows.filter((r) => r.status === "delivered").length;
+
+          const deliveredReceipts = receiptRows.filter((r) => r.status === "delivered");
+          const latencies = deliveredReceipts
+            .map((r) => r.latencyMs)
+            .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0)
+            .sort((a, b) => a - b);
+          const outboxP95LatencyMs =
+            latencies.length > 0
+              ? latencies[
+                  Math.min(latencies.length - 1, Math.max(0, Math.ceil(latencies.length * 0.95) - 1))
+                ]!
+              : null;
+          const outboxSuccessRate =
+            receiptRows.length > 0
+              ? Number((deliveredReceipts.length / receiptRows.length).toFixed(4))
+              : null;
 
           const recentAuditCount = await adapter.count({ model: "cidAuditLog" });
 
@@ -995,6 +1025,10 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               todaySessions,
               pendingOutboxEvents,
               failedOutboxEvents,
+              deadLetterOutboxEvents,
+              deliveredOutboxEvents,
+              outboxP95LatencyMs,
+              outboxSuccessRate,
               recentAuditCount,
             },
             platformPolicy,
@@ -3165,50 +3199,92 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             throw new ZephError("invalid_request", "请提供待匹配的邮箱或手机号");
           }
 
-          // 每日配额检查（默认 200 次/天，FR-B24）
+          // 每日配额原子自增与检查（默认 200 次/天，FR-B24；优先走 D1 SQL 原子 UPSERT 防并发超额）
           const dayKey = new Date().toISOString().slice(0, 10);
-          const quotaRow = await adapter.findOne<{ id: string; count: number }>({
-            model: "cidBlindMatchQuota",
-            where: [
-              { field: "clientId", value: bundle.site.clientId },
-              { field: "dayKey", value: dayKey },
-            ],
-          });
-          const currentCount = quotaRow?.count ?? 0;
-          if (currentCount >= dailyBlindQuota) {
-            await writeAuditLog(adapter, {
-              actorId: auditActorId,
-              actorRole: auditActorRole,
-              action: "site.blind_match",
-              tenantId: bundle.site.tenantId,
-              siteId: bundle.site.id,
-              targetType: "site",
-              targetId: bundle.site.id,
-              result: "denied",
-              reason: "daily_quota_exceeded",
-              snapshot: { dayKey, count: currentCount, limit: dailyBlindQuota },
-              ipAddress,
-            });
-            throw new ZephError("rate_limited", "该站点今日盲匹配查询已达每日配额上限");
-          }
-
           const now = new Date();
-          if (quotaRow) {
-            await adapter.update({
-              model: "cidBlindMatchQuota",
-              where: [{ field: "id", value: quotaRow.id }],
-              update: { count: currentCount + 1, updatedAt: now },
-            });
-          } else {
-            await adapter.create({
-              model: "cidBlindMatchQuota",
-              data: {
-                clientId: bundle.site.clientId,
+          let usedQuota = 0;
+
+          if (options.db) {
+            const quotaRes = await options.db
+              .prepare(
+                `INSERT INTO "cidBlindMatchQuota" ("id", "clientId", "dayKey", "count", "updatedAt")
+                 VALUES (?, ?, ?, 1, ?)
+                 ON CONFLICT ("clientId", "dayKey") DO UPDATE
+                 SET "count" = "cidBlindMatchQuota"."count" + 1,
+                     "updatedAt" = excluded."updatedAt"
+                 WHERE "cidBlindMatchQuota"."count" < ?
+                 RETURNING "count"`,
+              )
+              .bind(
+                generateRandomId("bmq"),
+                bundle.site.clientId,
                 dayKey,
-                count: 1,
-                updatedAt: now,
-              },
+                now.toISOString(),
+                dailyBlindQuota,
+              )
+              .all<{ count: number }>();
+
+            const row = quotaRes.results?.[0];
+            if (!row || typeof row.count !== "number") {
+              await writeAuditLog(adapter, {
+                actorId: auditActorId,
+                actorRole: auditActorRole,
+                action: "site.blind_match",
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                targetType: "site",
+                targetId: bundle.site.id,
+                result: "denied",
+                reason: "daily_quota_exceeded",
+                snapshot: { dayKey, count: dailyBlindQuota, limit: dailyBlindQuota },
+                ipAddress,
+              });
+              throw new ZephError("rate_limited", "该站点今日盲匹配查询已达每日配额上限");
+            }
+            usedQuota = row.count;
+          } else {
+            const quotaRow = await adapter.findOne<{ id: string; count: number }>({
+              model: "cidBlindMatchQuota",
+              where: [
+                { field: "clientId", value: bundle.site.clientId },
+                { field: "dayKey", value: dayKey },
+              ],
             });
+            const currentCount = quotaRow?.count ?? 0;
+            if (currentCount >= dailyBlindQuota) {
+              await writeAuditLog(adapter, {
+                actorId: auditActorId,
+                actorRole: auditActorRole,
+                action: "site.blind_match",
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                targetType: "site",
+                targetId: bundle.site.id,
+                result: "denied",
+                reason: "daily_quota_exceeded",
+                snapshot: { dayKey, count: currentCount, limit: dailyBlindQuota },
+                ipAddress,
+              });
+              throw new ZephError("rate_limited", "该站点今日盲匹配查询已达每日配额上限");
+            }
+            if (quotaRow) {
+              await adapter.update({
+                model: "cidBlindMatchQuota",
+                where: [{ field: "id", value: quotaRow.id }],
+                update: { count: currentCount + 1, updatedAt: now },
+              });
+            } else {
+              await adapter.create({
+                model: "cidBlindMatchQuota",
+                data: {
+                  clientId: bundle.site.clientId,
+                  dayKey,
+                  count: 1,
+                  updatedAt: now,
+                },
+              });
+            }
+            usedQuota = currentCount + 1;
           }
 
           const user =
@@ -3291,7 +3367,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
 
           return jsonResponse({
             ...result,
-            quota: { used: currentCount + 1, limit: dailyBlindQuota, dayKey },
+            quota: { used: usedQuota, limit: dailyBlindQuota, dayKey },
           });
         } catch (err) {
           return errorResponse(err);
@@ -4605,5 +4681,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
         }
       },
     ),
+
+    ...buildLifecycleEndpoints(options),
   };
 }

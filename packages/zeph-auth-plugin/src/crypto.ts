@@ -152,6 +152,47 @@ export function resolveSectorIdentifier(params: {
   return new URL(params.redirectUri).host;
 }
 
+export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.zeph-auth.internal";
+
+/** 判定邮箱是否属于平台保留合成邮箱域（不区分大小写与前后空白） */
+export function isSyntheticEmailAddress(email: unknown): boolean {
+  if (typeof email !== "string") return false;
+  return email.trim().toLowerCase().endsWith(SYNTHETIC_EMAIL_DOMAIN);
+}
+
+/** 规范化多标识符值（供墓碑 HMAC 计算，保证大小写/空白一致） */
+export function normalizeTombstoneIdentifier(
+  identifierType: "email" | "phone" | "unionid",
+  rawValue: string,
+): string {
+  const trimmed = rawValue.trim();
+  if (identifierType === "email") return trimmed.toLowerCase();
+  if (identifierType === "phone") return trimmed.replace(/[\s()-]+/g, "");
+  return trimmed;
+}
+
+/** 计算多标识符墓碑单向 HMAC-SHA256 摘要（FR-B09：绝不存明文 PII） */
+export async function computeTombstoneHmac(
+  identifierType: "email" | "phone" | "unionid",
+  rawValue: string,
+  secret: string,
+): Promise<string> {
+  const normalized = normalizeTombstoneIdentifier(identifierType, rawValue);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    textEncoder.encode(`zeph-tombstone:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    textEncoder.encode(`${identifierType}:${normalized}`),
+  );
+  return toHex(new Uint8Array(sig));
+}
+
 // ---------------------------------------------------------------------------
 // RFC 6238 TOTP（HMAC-SHA1，6 位，30 秒）与 AES-GCM 存储保护
 // ---------------------------------------------------------------------------

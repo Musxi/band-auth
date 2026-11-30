@@ -22,14 +22,22 @@
     "directory": ".assets",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/login", "!/consent", "!/select-account", "!/forgot-password"]
+    "run_worker_first": ["/*", "!/login", "!/sign-up", "!/account", "!/consent", "!/select-account", "!/forgot-password"]
   },
 
   // 保留 Dashboard 上配置的普通变量；Secrets 本身不会被部署覆盖
   "keep_vars": true,
 
+  // 每分钟执行一次定时任务：Outbox 退避重试投递、冷静期到期删除、过期墓碑与审计清理（FR-B09 / FR-B29 / FR-B43）
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
   },
 
   // #region custom-domain

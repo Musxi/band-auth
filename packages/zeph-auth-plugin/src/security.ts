@@ -16,11 +16,32 @@ import {
 export interface D1PreparedStatementLike {
   bind(...values: unknown[]): {
     all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
+    first?<T = Record<string, unknown>>(): Promise<T | null>;
+    run?(): Promise<{ success?: boolean; meta?: { changes?: number } }>;
   };
 }
 
 export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatementLike;
+}
+
+export interface PluginMailerLike {
+  send(message: {
+    to: string;
+    template: string;
+    data: Record<string, unknown>;
+    locale?: "zh-CN" | "en-US";
+    idempotencyKey?: string;
+  }): Promise<{ ok: true; id: string } | { ok: false; skipped: "synthetic" }>;
+}
+
+export interface OutboxRedeliverResult {
+  outboxId: string;
+  status: string;
+  receiptStatus: string;
+  latencyMs: number;
+  attempts: number;
+  errorReason?: string;
 }
 
 export interface ZephAuthPluginOptions {
@@ -32,9 +53,11 @@ export interface ZephAuthPluginOptions {
   pairwiseSecret?: string;
   /** 主应用密钥（用于兼容回退路径） */
   appSecret?: string;
+  /** 墓碑多标识符 HMAC 密钥（默认回退 appSecret） */
+  tombstoneSecret?: string;
   /** Better Auth 官方 twoFactor 对称加解密器（确保与官方 /two-factor/* 100% 互通） */
   twoFactorCrypto?: TwoFactorCryptoProvider;
-  /** 可选 D1 实例，用于真 SQL 游标分页与高效过滤下推 */
+  /** 可选 D1 实例，用于真 SQL 游标分页、原子配额自增与高效过滤下推 */
   db?: D1DatabaseLike;
   /** 允许的浏览器 Origin 白名单 */
   trustedOrigins?: readonly string[];
@@ -46,6 +69,16 @@ export interface ZephAuthPluginOptions {
   blindMatchDailyQuota?: number;
   /** client_secret 轮换默认重叠窗口小时数（默认 24） */
   defaultSecretOverlapHours?: number;
+  /** 账号注销冷静期天数（默认 7） */
+  deletionCoolingOffDays?: number;
+  /** 审计日志留存天数（180-400，默认 365） */
+  auditRetentionDays?: number;
+  /** 平台发信器（含 fail-closed 与审计记录） */
+  mailer?: PluginMailerLike;
+  /** 明确标识发信通道是否已配置（用于在注册入口提前 fail closed，避免 Better Auth 异步吞错） */
+  mailerConfigured?: boolean;
+  /** 注入的单条 outbox 投递函数（供手动一键重投端点使用） */
+  deliverOutboxById?: (outboxId: string, opts?: { force?: boolean }) => Promise<OutboxRedeliverResult>;
 }
 
 export interface SessionUser {
@@ -257,7 +290,7 @@ export function validateWriteOrigin(
  * 从签名 Cookie 读取会话 Token 并经 internalAdapter 强制查询 D1 验证（FR-B07）。
  */
 export async function resolveAuthenticatedSession(ctx: {
-  getSignedCookie: (name: string, secret: string) => Promise<string | null>;
+  getSignedCookie: (name: string, secret: string) => Promise<string | false | null>;
   context: {
     secret: string;
     authCookies: { sessionToken: { name: string } };

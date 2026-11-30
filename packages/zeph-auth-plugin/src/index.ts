@@ -9,11 +9,28 @@
  *   @better-auth/oauth-provider 原生能力，不在本插件重造
  */
 import type { BetterAuthPlugin } from "@better-auth/core";
+import { createAuthMiddleware } from "@better-auth/core/api";
+import { APIError } from "@better-auth/core/error";
 import { writeAuditLog } from "./audit.ts";
+import { isSyntheticEmailAddress } from "./crypto.ts";
 import { buildZephEndpoints } from "./endpoints.ts";
+import {
+  activatePendingMemberships,
+  enqueueUserSecurityEvents,
+  ensureTenantMembership,
+  getTombstoneSecret,
+  isEmailAllowedByDomains,
+  isIdentifierTombstoned,
+  isUserBlockedForSite,
+  parseSiteAllowedEmailDomains,
+  resolveSiteRequireRealEmail,
+  revokeUserAccessTokens,
+  revokeUserSessionsInD1,
+} from "./lifecycle.ts";
 import {
   getClientIp,
   parseBasicCredentials,
+  resolveAuthenticatedSession,
   validateWriteOrigin,
   type GenericAdapter,
   type ZephAuthPluginOptions,
@@ -399,11 +416,101 @@ export const zephSchema = {
       expiresAt: { type: "date", required: true },
     },
   },
+  /** 账号注销冷静期申请表（FR-B09）：默认 7 天冷静期，期内可撤销，到期由 Cron 删除并写墓碑 */
+  cidAccountDeletionRequest: {
+    fields: {
+      userId: {
+        type: "string",
+        unique: true,
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      status: { type: "string", required: true, defaultValue: "cooling_down" },
+      reason: { type: "string", required: false },
+      requestedAt: { type: "date", required: true, defaultValue: now },
+      scheduledDeleteAt: { type: "date", required: true },
+      cancelledAt: { type: "date", required: false },
+      completedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["status", "scheduledDeleteAt"] }],
+  },
+  /** 更改邮箱确认与撞库合并申请表（FR-B37a / FR-B62）：撞库不静默覆盖，必须本人确认 */
+  cidEmailChangeRequest: {
+    fields: {
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      currentEmail: { type: "string", required: true },
+      newEmail: { type: "string", required: true },
+      conflictUserId: { type: "string", required: false },
+      tokenHash: { type: "string", unique: true, required: true },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      expiresAt: { type: "date", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      confirmedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["userId"] }],
+  },
 } as const;
 
 const M2M_BASIC_PATHS_RE = /^\/zeph\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
 
+async function resolveSiteForRequest(
+  adapter: GenericAdapter,
+  req: Request | undefined,
+  body?: Record<string, unknown> | null,
+): Promise<{
+  id: string;
+  tenantId: string;
+  clientId: string;
+  allowedEmailDomainsJson?: string | null;
+  requireRealEmail?: boolean | number | null;
+} | null> {
+  const url = req ? new URL(req.url) : null;
+  const clientId =
+    (typeof body?.clientId === "string" ? body.clientId.trim() : "") ||
+    (typeof body?.client_id === "string" ? body.client_id.trim() : "") ||
+    url?.searchParams.get("client_id")?.trim() ||
+    url?.searchParams.get("clientId")?.trim() ||
+    req?.headers.get("x-zeph-client-id")?.trim() ||
+    "";
+
+  if (clientId) {
+    return adapter.findOne({
+      model: "cidTenantSite",
+      where: [{ field: "clientId", value: clientId }],
+    });
+  }
+
+  const tenantSlug =
+    (typeof body?.tenantSlug === "string" ? body.tenantSlug.trim() : "") ||
+    (typeof body?.tenant === "string" ? body.tenant.trim() : "") ||
+    url?.searchParams.get("tenant")?.trim() ||
+    url?.searchParams.get("tenantSlug")?.trim() ||
+    req?.headers.get("x-zeph-tenant")?.trim() ||
+    "";
+
+  if (tenantSlug) {
+    const tenant = await adapter.findOne<{ id: string }>({
+      model: "cidTenant",
+      where: [{ field: "slug", value: tenantSlug }],
+    });
+    if (tenant) {
+      return adapter.findOne({
+        model: "cidTenantSite",
+        where: [{ field: "tenantId", value: tenant.id }],
+      });
+    }
+  }
+
+  return null;
+}
+
 export function zephAuthPlugin(options: ZephAuthPluginOptions = {}): BetterAuthPlugin {
+  const pairwiseSecret = options.pairwiseSecret || "";
+
   return {
     id: "zeph-auth",
     schema: zephSchema,
@@ -449,18 +556,431 @@ export function zephAuthPlugin(options: ZephAuthPluginOptions = {}): BetterAuthP
       }
       return;
     },
-    hooks: { before: [], after: [] },
+    hooks: {
+      before: [
+        // 1. 注册前置守卫：禁注保留域、墓碑防复活、站点邮箱域白名单（FR-B01 / FR-B05 / FR-B09 / FR-B37a）
+        {
+          matcher: (ctx) => ctx.path === "/sign-up/email",
+          handler: createAuthMiddleware(async (ctx) => {
+            const body = (ctx.body ?? {}) as Record<string, unknown>;
+            const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const ipAddress = getClientIp(ctx.headers ?? ctx.request?.headers);
+
+            if (isSyntheticEmailAddress(rawEmail)) {
+              await writeAuditLog(adapter, {
+                action: "account.signup.blocked",
+                targetType: "email",
+                result: "denied",
+                reason: "reserved_email_domain",
+                ipAddress,
+              }).catch(() => {});
+              throw APIError.fromStatus("BAD_REQUEST", {
+                code: "RESERVED_EMAIL_DOMAIN",
+                message: "禁止注册平台保留合成邮箱域（@no-reply.zeph-auth.internal）",
+              });
+            }
+
+            // FR-B57 fail closed：开启邮箱验证但发信通道未配置时拒绝注册并写审计，防止 Better Auth 吞发信异常
+            if (options.mailerConfigured === false && options.capabilities?.emailVerification !== false) {
+              await writeAuditLog(adapter, {
+                actorId: "system:mailer",
+                actorRole: "system",
+                action: "mail.send",
+                targetType: "mail",
+                targetId: "verify_email",
+                result: "error",
+                reason: "mailer_not_configured",
+                snapshot: rawEmail ? { email: rawEmail } : undefined,
+                ipAddress,
+              }).catch(() => {});
+              throw APIError.fromStatus("SERVICE_UNAVAILABLE", {
+                code: "MAIL_SERVICE_UNAVAILABLE",
+                message: "发信服务未配置，无法发送验证邮件，已拒绝注册",
+              });
+            }
+
+            const secret = getTombstoneSecret(options, String(ctx.context.secret || ""));
+            if (rawEmail && secret) {
+              const tomb = await isIdentifierTombstoned(adapter, {
+                identifierType: "email",
+                rawValue: rawEmail,
+                secret,
+              });
+              if (tomb.tombstoned) {
+                await writeAuditLog(adapter, {
+                  action: "account.signup.blocked",
+                  targetType: "tombstone",
+                  result: "denied",
+                  reason: "identity_tombstoned",
+                  snapshot: { expiresAt: tomb.expiresAt },
+                  ipAddress,
+                }).catch(() => {});
+                throw APIError.fromStatus("FORBIDDEN", {
+                  code: "IDENTITY_TOMBSTONED",
+                  message: "该邮箱处于 365 天注销墓碑保护期，禁止重新注册复活",
+                });
+              }
+            }
+
+            // 站点邮箱域白名单校验（FR-B05）
+            if (rawEmail) {
+              const site = await resolveSiteForRequest(adapter, ctx.request, body);
+              if (site) {
+                const allowedDomains = parseSiteAllowedEmailDomains(site.allowedEmailDomainsJson);
+                if (!isEmailAllowedByDomains(rawEmail, allowedDomains)) {
+                  await writeAuditLog(adapter, {
+                    action: "account.signup.blocked",
+                    tenantId: site.tenantId,
+                    siteId: site.id,
+                    targetType: "site",
+                    targetId: site.id,
+                    result: "denied",
+                    reason: "email_domain_not_allowed",
+                    ipAddress,
+                  }).catch(() => {});
+                  throw APIError.fromStatus("FORBIDDEN", {
+                    code: "EMAIL_DOMAIN_NOT_ALLOWED",
+                    message: "当前站点仅允许指定域名邮箱注册",
+                  });
+                }
+              }
+            }
+          }),
+        },
+
+        // 2. 合成邮箱禁止走密码登录或找回密码（FR-B37a / FR-B57）
+        {
+          matcher: (ctx) =>
+            ctx.path === "/sign-in/email" || ctx.path === "/request-password-reset",
+          handler: createAuthMiddleware(async (ctx) => {
+            const body = (ctx.body ?? {}) as Record<string, unknown>;
+            const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+            if (isSyntheticEmailAddress(rawEmail)) {
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "SYNTHETIC_EMAIL_FORBIDDEN",
+                message: "合成占位邮箱不支持邮箱密码登录或找回密码",
+              });
+            }
+          }),
+        },
+
+        // 3. OIDC /oauth2/authorize 前置守卫：租户阻断、未验证邮箱阻断、合成邮箱 requireRealEmail 校验、邮箱域白名单、跨租户 membership（FR-B02 / FR-B05 / FR-B47 / FR-B51）
+        {
+          matcher: (ctx) => ctx.path === "/oauth2/authorize",
+          handler: createAuthMiddleware(async (ctx) => {
+            const authCtx = await resolveAuthenticatedSession(ctx as never);
+            if (!authCtx) return; // 未登录由 oauthProvider 原生跳转 /login 或 prompt=none 回 login_required
+
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const site = await resolveSiteForRequest(
+              adapter,
+              ctx.request,
+              (ctx.body as Record<string, unknown> | undefined) ?? null,
+            );
+            if (!site) return;
+
+            const synthetic = isSyntheticEmailAddress(authCtx.user.email);
+            const verified = Boolean(authCtx.user.emailVerified);
+
+            // 跨租户自动写入/同步 cidTenantMembership（未验证前为 pending，已验证为 active，被阻断保持 suspended）
+            await ensureTenantMembership(adapter, {
+              tenantId: site.tenantId,
+              userId: authCtx.user.id,
+              emailVerified: verified,
+              isSynthetic: synthetic,
+            });
+
+            // 1. 租户级阻断拦截（FR-B47）
+            const block = await isUserBlockedForSite(adapter, {
+              userId: authCtx.user.id,
+              tenantId: site.tenantId,
+              clientId: site.clientId,
+            });
+            if (block.blocked) {
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "TENANT_BLOCKED",
+                message: "当前账号在该租户或站点已被阻断访问",
+              });
+            }
+
+            // 2. 真实邮箱未验证不得授权（FR-B02）
+            if (!synthetic && !verified) {
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "EMAIL_NOT_VERIFIED",
+                message: "邮箱尚未验证，请先完成邮箱验证后再授权访问",
+              });
+            }
+
+            // 3. 合成邮箱在要求真实邮箱的站点被拦截（FR-B37a）
+            if (synthetic) {
+              const requireReal = await resolveSiteRequireRealEmail(
+                adapter,
+                site.id,
+                site.tenantId,
+                site.requireRealEmail,
+              );
+              if (requireReal) {
+                throw APIError.fromStatus("FORBIDDEN", {
+                  code: "REAL_EMAIL_REQUIRED",
+                  message: "该站点要求绑定已验证的真实邮箱后方可访问",
+                });
+              }
+            } else {
+              // 4. 站点邮箱域白名单（FR-B05）
+              const allowedDomains = parseSiteAllowedEmailDomains(site.allowedEmailDomainsJson);
+              if (!isEmailAllowedByDomains(authCtx.user.email, allowedDomains)) {
+                throw APIError.fromStatus("FORBIDDEN", {
+                  code: "EMAIL_DOMAIN_NOT_ALLOWED",
+                  message: "当前账号邮箱域名不在该站点允许的白名单范围内",
+                });
+              }
+            }
+          }),
+        },
+      ],
+      after: [
+        // 1. 注册成功后写入租户 membership（未验证前为 pending，FR-B02 / FR-B51）
+        {
+          matcher: (ctx) => ctx.path === "/sign-up/email",
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned as { user?: { id?: string; emailVerified?: boolean } } | undefined;
+            const userId = returned?.user?.id;
+            if (!userId) return;
+
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const site = await resolveSiteForRequest(
+              adapter,
+              ctx.request,
+              (ctx.body as Record<string, unknown> | undefined) ?? null,
+            );
+            let tenantId = site?.tenantId ?? "";
+            if (!tenantId) {
+              const url = ctx.request ? new URL(ctx.request.url) : null;
+              const body = (ctx.body ?? {}) as Record<string, unknown>;
+              const slug =
+                (typeof body.tenantSlug === "string" ? body.tenantSlug.trim() : "") ||
+                (typeof body.tenant === "string" ? body.tenant.trim() : "") ||
+                url?.searchParams.get("tenant")?.trim() ||
+                url?.searchParams.get("tenantSlug")?.trim() ||
+                "";
+              if (slug) {
+                const tenant = await adapter.findOne<{ id: string }>({
+                  model: "cidTenant",
+                  where: [{ field: "slug", value: slug }],
+                });
+                tenantId = tenant?.id ?? "";
+              }
+            }
+            if (tenantId) {
+              await ensureTenantMembership(adapter, {
+                tenantId,
+                userId,
+                emailVerified: Boolean(returned?.user?.emailVerified),
+                isSynthetic: false,
+              }).catch(() => {});
+            }
+          }),
+        },
+
+        // 2. 邮箱验证通过后自动将 pending 租户 membership 转为 active（FR-B02 / FR-B51）
+        {
+          matcher: (ctx) => ctx.path === "/verify-email",
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned as
+              | { user?: { id?: string; emailVerified?: boolean }; status?: boolean }
+              | Response
+              | undefined;
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            let userId =
+              returned && !(returned instanceof Response) && returned.user?.id
+                ? returned.user.id
+                : "";
+
+            if (!userId) {
+              // 兜底：若 verify-email 返回 302 跳转，查出所有已验证但仍为 pending 的 membership 并激活
+              const pendingRows = await adapter.findMany<{ id: string; userId: string }>({
+                model: "cidTenantMembership",
+                where: [{ field: "status", value: "pending" }],
+                limit: 100,
+              });
+              for (const row of pendingRows) {
+                const u = await adapter.findOne<{ id: string; emailVerified?: boolean | number }>({
+                  model: "user",
+                  where: [{ field: "id", value: row.userId }],
+                });
+                if (u?.emailVerified) {
+                  await activatePendingMemberships(adapter, u.id);
+                }
+              }
+              return;
+            }
+            await activatePendingMemberships(adapter, userId).catch(() => {});
+          }),
+        },
+
+        // 3. 合成邮箱全链路隔离：/oauth2/userinfo 严格删除 email 与 email_verified 字段（不返 null，FR-B13 / FR-B37a）
+        {
+          matcher: (ctx) => ctx.path === "/oauth2/userinfo",
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            if (!returned) return;
+
+            if (returned instanceof Response) {
+              const ct = (returned.headers.get("content-type") ?? "").toLowerCase();
+              if (!ct.includes("application/json")) return;
+              const data = (await returned.clone().json().catch(() => null)) as Record<
+                string,
+                unknown
+              > | null;
+              if (data && isSyntheticEmailAddress(data.email)) {
+                delete data.email;
+                delete data.email_verified;
+                const headers = new Headers(returned.headers);
+                headers.delete("content-length");
+                return new Response(JSON.stringify(data), {
+                  status: returned.status,
+                  statusText: returned.statusText,
+                  headers,
+                });
+              }
+              return;
+            }
+
+            if (typeof returned === "object" && !Array.isArray(returned)) {
+              const record = returned as Record<string, unknown>;
+              if (isSyntheticEmailAddress(record.email)) {
+                const cleaned = { ...record };
+                delete cleaned.email;
+                delete cleaned.email_verified;
+                return ctx.json(cleaned);
+              }
+            }
+          }),
+        },
+
+        // 4. 官方 /change-password 改密成功后：踢其他设备会话、写 password_changed outbox（省略 sid）、发通知邮件
+        {
+          matcher: (ctx) => ctx.path === "/change-password",
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            if (!returned || returned instanceof APIError) return;
+            if (returned instanceof Response && returned.status >= 400) return;
+
+            const authCtx = await resolveAuthenticatedSession(ctx as never);
+            if (!authCtx) return;
+
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const revokedOtherSessions = await revokeUserSessionsInD1(
+              adapter,
+              authCtx.user.id,
+              authCtx.session.id,
+            );
+            await revokeUserAccessTokens(adapter, authCtx.user.id);
+            const outboxIds = await enqueueUserSecurityEvents(adapter, {
+              userId: authCtx.user.id,
+              eventType: "password_changed",
+              pairwiseSecret,
+              reason: "password_changed",
+            });
+
+            if (options.mailer && !isSyntheticEmailAddress(authCtx.user.email)) {
+              await options.mailer
+                .send({
+                  to: authCtx.user.email,
+                  template: "password_changed_notice",
+                  data: { userName: authCtx.user.name },
+                })
+                .catch(() => {});
+            }
+
+            await writeAuditLog(adapter, {
+              actorId: authCtx.user.id,
+              actorRole: "user",
+              action: "account.password.change",
+              targetType: "user",
+              targetId: authCtx.user.id,
+              result: "success",
+              snapshot: {
+                revokedOtherSessions,
+                outboxEventsEnqueued: outboxIds.length,
+              },
+              ipAddress: getClientIp(ctx.headers ?? ctx.request?.headers),
+            }).catch(() => {});
+          }),
+        },
+
+        // 5. /oauth2/authorize 签发授权后同步 cidSiteGrant（供自助中心已授权站点与盲匹配实时可见）
+        {
+          matcher: (ctx) => ctx.path === "/oauth2/authorize",
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            const location =
+              returned instanceof Response
+                ? returned.headers.get("location")
+                : returned && typeof returned === "object" && "url" in returned
+                  ? String((returned as { url?: unknown }).url ?? "")
+                  : "";
+            if (!location || !location.includes("code=")) return;
+
+            const authCtx = await resolveAuthenticatedSession(ctx as never);
+            if (!authCtx) return;
+
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const site = await resolveSiteForRequest(
+              adapter,
+              ctx.request,
+              (ctx.body as Record<string, unknown> | undefined) ?? null,
+            );
+            if (!site) return;
+
+            const existing = await adapter.findOne<{ id: string; status: string }>({
+              model: "cidSiteGrant",
+              where: [
+                { field: "siteId", value: site.id },
+                { field: "userId", value: authCtx.user.id },
+              ],
+            });
+            const nowDate = new Date();
+            if (existing) {
+              if (existing.status !== "active") {
+                await adapter.update({
+                  model: "cidSiteGrant",
+                  where: [{ field: "id", value: existing.id }],
+                  update: { status: "active", grantedAt: nowDate, revokedAt: null },
+                });
+              }
+            } else {
+              await adapter.create({
+                model: "cidSiteGrant",
+                data: {
+                  siteId: site.id,
+                  userId: authCtx.user.id,
+                  status: "active",
+                  grantedAt: nowDate,
+                  revokedAt: null,
+                },
+              });
+            }
+          }),
+        },
+      ],
+    },
   };
 }
 
 export type ZephAuthPluginType = ReturnType<typeof zephAuthPlugin>;
 export type { ZephAuthPluginOptions } from "./security.ts";
 export {
+  SYNTHETIC_EMAIL_DOMAIN,
+  computeTombstoneHmac,
   derivePairwiseSub,
   encodeDualSecret,
   encryptTotpSecret,
   generateTotpCode,
   generateTotpSecret,
+  isSyntheticEmailAddress,
+  normalizeTombstoneIdentifier,
   parseDualSecret,
   resolveSectorIdentifier,
   sha256Base64Url,
@@ -477,4 +997,21 @@ export {
   validateOptionalHttpsUrl,
   validateRedirectUris,
 } from "./policy.ts";
-export { sanitizeAuditSnapshot } from "./audit.ts";
+export { sanitizeAuditSnapshot, writeAuditLog } from "./audit.ts";
+export {
+  DEFAULT_AUDIT_RETENTION_DAYS,
+  DEFAULT_DELETION_COOLING_OFF_DAYS,
+  MAX_AUDIT_RETENTION_DAYS,
+  MIN_AUDIT_RETENTION_DAYS,
+  TOMBSTONE_RETENTION_DAYS,
+  clampAuditRetentionDays,
+  computeSubjectForClient,
+  enqueueUserSecurityEvents,
+  ensureTenantMembership,
+  executePermanentUserDeletion,
+  getTombstoneSecret,
+  isEmailAllowedByDomains,
+  isIdentifierTombstoned,
+  isUserBlockedForSite,
+  upsertTombstone,
+} from "./lifecycle.ts";
