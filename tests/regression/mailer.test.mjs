@@ -263,19 +263,25 @@ test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOpt
     template: "password_changed_notice",
     data: { userName: "Carol", appName: "   " },
   });
+  await directMailer.send({
+    to: "carol@example.edu",
+    template: "password_changed_notice",
+    data: { userName: "Carol", appName: "\x07\x00" },
+  });
 
   const sent = sink.forAddress("carol@example.edu");
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
   assert.match(sent[0].subject, /Acme Auth/);
   assert.match(sent[0].html, /Acme Auth/);
   assert.match(sent[1].subject, /Acme Auth/);
+  assert.match(sent[2].subject, /Acme Auth/);
 
-  // 2. 空白 data.appName 正确回退到 mailer 级 appName
+  // 2. 空白或纯控制字符 data.appName 正确回退到 mailer 级 appName
   const scopedSink = createOutboxSinkMailer({ appName: "Portal ID" });
   await scopedSink.send({
     to: "dave@example.edu",
     template: "verify_email",
-    data: { url: "https://auth.api.band/verify-email?token=tok11", appName: "   " },
+    data: { url: "https://auth.api.band/verify-email?token=tok11", appName: "\x00\x1f" },
   });
   assert.match(scopedSink.list()[0].subject, /Portal ID/);
 
@@ -317,6 +323,31 @@ test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOpt
   assert.equal(capturedDefaultFrom, '"Acme \\"Cloud\\" Corp" <no-reply@auth.api.band>');
   assert.equal(/[\r\n]/.test(capturedDefaultFrom), false);
 
+  let capturedDotFrom = "";
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    capturedDotFrom = String(body.from ?? "");
+    return new Response(JSON.stringify({ id: "msg_dot" }), { status: 200 });
+  };
+  try {
+    const dotResendMailer = resolveMailer({
+      DB: dummyDb,
+      BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+      BETTER_AUTH_URL: "https://auth.api.band",
+      PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+      APP_NAME: "Acme Inc.",
+      RESEND_API_KEY: "re_test_key",
+    });
+    await dotResendMailer.send({
+      to: "grace@example.edu",
+      template: "verify_email",
+      data: { url: "https://auth.api.band/verify-email?token=tok15" },
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+  assert.equal(capturedDotFrom, '"Acme Inc." <no-reply@auth.api.band>');
+
   let capturedPayload = null;
   const directResend = createResendMailer({
     apiKey: "re_test_key",
@@ -330,7 +361,7 @@ test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOpt
   await directResend.send({
     to: "erin@example.edu",
     template: "verify_email",
-    data: { url: "https://auth.api.band/verify-email?token=tok13", appName: "   " },
+    data: { url: "https://auth.api.band/verify-email?token=tok13", appName: "\x07" },
   });
   assert.equal(capturedPayload?.subject, "验证你的 Acme Cloud 邮箱");
   assert.equal(/[\r\n]/.test(String(capturedPayload?.subject ?? "")), false);

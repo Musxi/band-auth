@@ -12,15 +12,22 @@ function escapeHtml(value: string): string {
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function normalizeViteAppName(raw?: string): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned || undefined;
 }
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, "VITE_");
   const appName =
-    (process.env.VITE_APP_NAME || env.VITE_APP_NAME || "")
-      .replace(/[\x00-\x1f\x7f]+/g, " ")
-      .trim() || "Band Auth";
+    normalizeViteAppName(process.env.VITE_APP_NAME) ??
+    normalizeViteAppName(env.VITE_APP_NAME) ??
+    "Band Auth";
 
   return {
     base,
@@ -32,7 +39,7 @@ export default defineConfig(({ mode }) => {
         transformIndexHtml(html) {
           return html.replace(
             /<title>[^<]*<\/title>/i,
-            `<title>${escapeHtml(appName)} 管理平台</title>`,
+            () => `<title>${escapeHtml(appName)} 管理平台</title>`,
           );
         },
       },

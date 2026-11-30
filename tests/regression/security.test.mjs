@@ -13,7 +13,7 @@ test("TC-FR-B48-open-redirect: 正常站内路径原样保留", () => {
 });
 
 test("TC-FR-B48-open-redirect: Tab 字符绕过被拒", () => {
-  // WHATWG URL 会删掉 Tab：new URL("/\t/evil.com", "https://biquan.li") === https://evil.com/
+  // WHATWG URL 会删掉 Tab：new URL("/\t/evil.com", "https://tenant.example") === https://evil.com/
   for (const value of ["/\t/evil.com", "/%09/evil.com", "/dash\tboard"]) {
     assert.equal(sanitizeReturnTo(value), "/admin", `should reject: ${JSON.stringify(value)}`);
   }

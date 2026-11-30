@@ -10,7 +10,7 @@ import { admin, jwt, multiSession, twoFactor } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { AppError, normalizeAppName } from "@idp/contracts";
+import { AppError, normalizeAppName, sanitizeOptionalAppName } from "@idp/contracts";
 import {
   createFailClosedMailer,
   createResendMailer,
@@ -98,7 +98,7 @@ async function recordMailFailureAudit(
   }
 }
 
-const RFC5322_DISPLAY_SPECIALS_RE = /["<>(),:;@[\]\\]/;
+const RFC5322_DISPLAY_SPECIALS_RE = /["<>(),.:;@[\]\\]/;
 
 export function resolveAppName(env: Pick<AuthEnv, "APP_NAME">): string {
   return normalizeAppName(env.APP_NAME);
@@ -114,7 +114,8 @@ function formatDefaultMailFrom(appName: string): string {
 function withDefaultAppName(mailer: Mailer, appName: string): Mailer {
   return {
     send(message) {
-      if (message.data.appName?.trim()) {
+      const explicitAppName = sanitizeOptionalAppName(message.data.appName);
+      if (explicitAppName) {
         return mailer.send(message);
       }
       return mailer.send({

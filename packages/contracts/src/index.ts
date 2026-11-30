@@ -8,11 +8,16 @@ export const DEFAULT_APP_NAME = "Band Auth";
 
 const APP_NAME_CONTROL_CHARS_RE = /[\x00-\x1f\x7f]+/g;
 
+/** 清理可选展示应用名称：剥离控制字符/换行并折叠空白，空结果返回 undefined */
+export function sanitizeOptionalAppName(raw?: string): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(APP_NAME_CONTROL_CHARS_RE, " ").replace(/\s+/g, " ").trim();
+  return cleaned || undefined;
+}
+
 /** 规范化对外展示应用名称：剥离控制字符/换行，空白回退 DEFAULT_APP_NAME */
 export function normalizeAppName(raw?: string): string {
-  if (typeof raw !== "string") return DEFAULT_APP_NAME;
-  const cleaned = raw.replace(APP_NAME_CONTROL_CHARS_RE, " ").replace(/\s+/g, " ").trim();
-  return cleaned || DEFAULT_APP_NAME;
+  return sanitizeOptionalAppName(raw) ?? DEFAULT_APP_NAME;
 }
 
 export type LoginMethod =

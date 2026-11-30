@@ -209,6 +209,7 @@ test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据
   const json = await sanitizeAuditSnapshot({
     clientSecret: "cs_plain_secret_value",
     leakedValue: "cs_0123456789abcdef0123456789abcdef0123456789a",
+    inlineLeaked: "upstream rejected cs_abcdef0123456789abcdef0123456789abcdef0123 for site",
     slug: "cs_portal",
     teamCode: "CS_Team",
     email: "alice@example.com",
@@ -223,6 +224,8 @@ test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据
   assert.ok(json);
   assert.equal(json.includes("cs_plain_secret_value"), false);
   assert.equal(json.includes("cs_0123456789abcdef0123456789abcdef0123456789a"), false);
+  assert.equal(json.includes("cs_abcdef0123456789abcdef0123456789abcdef0123"), false);
+  assert.equal(json.includes("upstream rejected [REDACTED] for site"), true);
   assert.equal(json.includes("cs_portal"), true);
   assert.equal(json.includes("CS_Team"), true);
   assert.equal(json.includes("alice@example.com"), false);
