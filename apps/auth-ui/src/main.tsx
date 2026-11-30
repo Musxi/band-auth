@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client";
 import "./index.css";
 import HomePage from "./HomePage";
 import LoginPage from "./LoginPage";
+import SignUpPage from "./SignUpPage";
+import AccountPage from "./AccountPage";
 import ConsentPage from "./ConsentPage";
 import SelectAccountPage from "./SelectAccountPage";
 import ForgotPasswordPage from "./ForgotPasswordPage";
@@ -20,9 +22,13 @@ const page = path.endsWith("/consent")
         ? <ResetPasswordPage />
         : path.endsWith("/verify-email")
           ? <VerifyEmailPage />
-          : path.endsWith("/login")
-            ? <LoginPage />
-            : <HomePage />;
+          : path.endsWith("/sign-up")
+            ? <SignUpPage />
+            : path.endsWith("/account")
+              ? <AccountPage />
+              : path.endsWith("/login")
+                ? <LoginPage />
+                : <HomePage />;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>{page}</React.StrictMode>,

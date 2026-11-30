@@ -52,9 +52,10 @@ import {
 import { AdminsModule } from "@/modules/admins";
 import { AuditModule } from "@/modules/audit";
 import { OverviewModule } from "@/modules/overview";
-import { SessionsModule, UsersModule } from "@/modules/placeholders";
 import { PoliciesModule } from "@/modules/policies";
+import { SessionsModule } from "@/modules/sessions";
 import { TenantsModule } from "@/modules/tenants";
+import { UsersModule } from "@/modules/users";
 
 type ModuleKey =
   | "overview"
@@ -566,8 +567,10 @@ export default function App() {
           {effectiveModule === "tenants" && (
             <TenantsModule me={me} onSecurityRefresh={() => void refreshMe()} />
           )}
-          {effectiveModule === "users" && <UsersModule />}
-          {effectiveModule === "sessions" && <SessionsModule />}
+          {effectiveModule === "users" && (
+            <UsersModule me={me} onSecurityRefresh={() => void refreshMe()} />
+          )}
+          {effectiveModule === "sessions" && <SessionsModule me={me} />}
           {effectiveModule === "policies" && (
             <PoliciesModule me={me} onSecurityRefresh={() => void refreshMe()} />
           )}

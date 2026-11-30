@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import {
+  resendVerificationEmail,
   resolvePostLoginUrl,
   signInWithEmail,
   verifyTwoFactorBackupCode,
@@ -24,6 +25,9 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState("");
+  const [resendNote, setResendNote] = useState("");
+  const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // 2FA 二次挑战状态
@@ -36,10 +40,13 @@ export default function LoginPage() {
     if (submitting) return;
 
     setError("");
+    setErrorCode("");
+    setResendNote("");
     setSubmitting(true);
     const result = await signInWithEmail(email.trim(), password);
     if (!result.ok) {
       setError(result.message);
+      setErrorCode(result.code ?? "");
       setSubmitting(false);
       return;
     }
@@ -258,15 +265,52 @@ export default function LoginPage() {
                   <div
                     role="alert"
                     aria-live="polite"
-                    className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                    className="space-y-2 rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
                   >
-                    {error}
+                    <div>{error}</div>
+                    {errorCode === "EMAIL_NOT_VERIFIED" && (
+                      <button
+                        type="button"
+                        disabled={resending}
+                        onClick={async () => {
+                          setResending(true);
+                          setResendNote("");
+                          const res = await resendVerificationEmail(email.trim());
+                          setResending(false);
+                          setResendNote(
+                            res.ok ? "已重新发送验证邮件，请查收邮箱。" : res.message,
+                          );
+                        }}
+                        className="font-medium underline underline-offset-4 hover:text-foreground"
+                      >
+                        {resending ? "正在重发验证邮件…" : "重新发送验证邮件"}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {resendNote && (
+                  <div
+                    role="status"
+                    className="rounded-sm border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
+                  >
+                    {resendNote}
                   </div>
                 )}
 
                 <Button type="submit" className="w-full" disabled={submitting}>
                   {submitting ? "登录中…" : "登录"}
                 </Button>
+
+                <div className="text-center text-xs text-muted-foreground">
+                  还没有账号？{" "}
+                  <a
+                    href={`/sign-up${window.location.search}`}
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    立即注册
+                  </a>
+                </div>
               </form>
             </CardContent>
           </>

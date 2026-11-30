@@ -7,6 +7,14 @@
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'
 
+/sign-up
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+
+/account
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+
 /consent
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'

@@ -75,14 +75,19 @@ export default function HomePage() {
                   <div className="text-xs text-muted-foreground">{user.email}</div>
                 )}
               </div>
-              <Button
-                variant="outline"
-                className="w-full"
-                disabled={busy}
-                onClick={handleSignOut}
-              >
-                {busy ? "退出中…" : "退出登录"}
-              </Button>
+              <div className="space-y-2">
+                <Button className="w-full" onClick={() => safeNavigate("/account")}>
+                  进入账号自助中心
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  disabled={busy}
+                  onClick={handleSignOut}
+                >
+                  {busy ? "退出中…" : "退出登录"}
+                </Button>
+              </div>
             </>
           ) : (
             <>

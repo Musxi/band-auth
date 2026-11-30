@@ -123,9 +123,13 @@ export function OverviewModule({
             }
           />
           <StatCard
-            label="审计记录 / 待投递事件"
-            value={`${data.metrics.recentAuditCount} · ${data.metrics.pendingOutboxEvents}`}
-            hint={`失败死信 ${data.metrics.failedOutboxEvents} 条`}
+            label="事件回执（M1 P95 / M2 成功率）"
+            value={
+              data.metrics.outboxSuccessRate !== null && data.metrics.outboxSuccessRate !== undefined
+                ? `${(data.metrics.outboxSuccessRate * 100).toFixed(0)}% · ${data.metrics.outboxP95LatencyMs ?? 0}ms`
+                : `${data.metrics.recentAuditCount} · ${data.metrics.pendingOutboxEvents}`
+            }
+            hint={`待投递 ${data.metrics.pendingOutboxEvents} · 死信 ${data.metrics.deadLetterOutboxEvents ?? data.metrics.failedOutboxEvents} · 审计 ${data.metrics.recentAuditCount}`}
           />
         </div>
       ) : null}

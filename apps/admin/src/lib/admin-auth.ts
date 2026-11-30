@@ -90,10 +90,92 @@ export interface OverviewResponse {
     todaySessions: number;
     pendingOutboxEvents: number;
     failedOutboxEvents: number;
+    deadLetterOutboxEvents?: number;
+    deliveredOutboxEvents?: number;
+    outboxP95LatencyMs?: number | null;
+    outboxSuccessRate?: number | null;
     recentAuditCount: number;
   };
   platformPolicy: PlatformPolicyData;
   capabilities: Record<string, boolean>;
+}
+
+export interface PlatformUserItem {
+  id: string;
+  name: string;
+  email: string;
+  isSyntheticEmail: boolean;
+  emailVerified: boolean;
+  role: string;
+  banned: boolean;
+  banReason: string | null;
+  twoFactorEnabled: boolean;
+  lifecycleStatus: "active" | "banned" | "deleting";
+  scheduledDeleteAt: string | null;
+  activeSessions: number;
+  memberships: Array<{
+    tenantId: string;
+    tenantName: string;
+    tenantSlug: string;
+    status: string;
+  }>;
+  createdAt: string;
+}
+
+export interface TombstoneItem {
+  id: string;
+  identifierType: "email" | "phone" | "unionid";
+  identifierHmacPrefix: string;
+  createdAt: string;
+  expiresAt: string;
+  expired: boolean;
+}
+
+export interface ActiveSessionItem {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  isCurrent: boolean;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface EventReceiptRecord {
+  id: string;
+  outboxId: string;
+  clientId: string;
+  status: string;
+  latencyMs: number | null;
+  receivedAt: string;
+}
+
+export interface OutboxQueueItem {
+  id: string;
+  eventType: string;
+  clientId: string;
+  siteName: string | null;
+  attempts: number;
+  nextAttemptAt: string;
+  status: "pending" | "delivered" | "failed" | "dead_letter";
+  createdAt: string;
+  latestReceipt: EventReceiptRecord | null;
+  receipts: EventReceiptRecord[];
+}
+
+export interface OutboxQueueResponse {
+  items: OutboxQueueItem[];
+  summary: {
+    total: number;
+    pending: number;
+    delivered: number;
+    failed: number;
+    deadLetter: number;
+    p95LatencyMs: number | null;
+    successRate: number | null;
+  };
 }
 
 export interface TenantListItem {
@@ -530,4 +612,85 @@ export const adminApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return zephFetch<AuditLogsResponse>(`/zeph/audit-logs${suffix}`);
   },
+  listUsers: (params?: { q?: string; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set("q", params.q);
+    if (params?.status) qs.set("status", params.status);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return zephFetch<{ users: PlatformUserItem[]; total: number }>(`/zeph/users${suffix}`);
+  },
+  banUser: (userId: string, body: { reason: string; totpCode?: string }) =>
+    zephFetch<{ banned: boolean; revokedSessions: number; outboxEventsEnqueued: number }>(
+      `/zeph/users/${encodeURIComponent(userId)}/ban`,
+      { method: "POST", body },
+    ),
+  unbanUser: (userId: string, body: { reason: string; totpCode?: string }) =>
+    zephFetch<{ banned: boolean }>(`/zeph/users/${encodeURIComponent(userId)}/unban`, {
+      method: "POST",
+      body,
+    }),
+  tenantBlockUser: (userId: string, body: { tenantId: string; reason: string; totpCode?: string }) =>
+    zephFetch<{ blocked: boolean; affectedSites: number; outboxEventsEnqueued: number }>(
+      `/zeph/users/${encodeURIComponent(userId)}/tenant-block`,
+      { method: "POST", body },
+    ),
+  tenantUnblockUser: (userId: string, body: { tenantId: string; reason: string; totpCode?: string }) =>
+    zephFetch<{ blocked: boolean }>(`/zeph/users/${encodeURIComponent(userId)}/tenant-unblock`, {
+      method: "POST",
+      body,
+    }),
+  listTombstones: (params?: { identifierType?: string; value?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.identifierType) qs.set("identifierType", params.identifierType);
+    if (params?.value) qs.set("value", params.value);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return zephFetch<{
+      tombstones: TombstoneItem[];
+      probe: { matched: boolean; identifierType: string; expiresAt?: string } | null;
+    }>(`/zeph/tombstones${suffix}`);
+  },
+  listSessions: (params?: { q?: string; userId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set("q", params.q);
+    if (params?.userId) qs.set("userId", params.userId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return zephFetch<{ sessions: ActiveSessionItem[]; total: number }>(`/zeph/sessions${suffix}`);
+  },
+  forceRevokeSession: (sessionId: string, body: { reason?: string } = {}) =>
+    zephFetch<{ revoked: boolean; outboxEventsEnqueued: number }>(
+      `/zeph/sessions/${encodeURIComponent(sessionId)}/revoke`,
+      { method: "POST", body },
+    ),
+  revokeAllUserSessions: (userId: string, body: { reason?: string; totpCode?: string }) =>
+    zephFetch<{ revoked: boolean; revokedCount: number; outboxEventsEnqueued: number }>(
+      `/zeph/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
+      { method: "POST", body },
+    ),
+  listEventOutbox: (params?: {
+    status?: string;
+    eventType?: string;
+    q?: string;
+    minLatencyMs?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.eventType) qs.set("eventType", params.eventType);
+    if (params?.q) qs.set("q", params.q);
+    if (params?.minLatencyMs) qs.set("minLatencyMs", params.minLatencyMs);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return zephFetch<OutboxQueueResponse>(`/zeph/events/outbox${suffix}`);
+  },
+  redeliverOutboxEvent: (outboxId: string, body: { reason?: string } = {}) =>
+    zephFetch<{
+      redelivered: boolean;
+      outboxId: string;
+      status: string;
+      receiptStatus?: string;
+      latencyMs?: number;
+      attempts?: number;
+      errorReason?: string;
+    }>(`/zeph/events/outbox/${encodeURIComponent(outboxId)}/redeliver`, {
+      method: "POST",
+      body,
+    }),
 };
