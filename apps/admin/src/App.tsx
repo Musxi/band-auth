@@ -866,6 +866,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
 
   async function checkSession() {
     setAuthState({ status: "loading" });
@@ -911,8 +912,13 @@ export default function App() {
 
   async function handleSignOut() {
     setSigningOut(true);
-    await signOutAdmin();
+    setSignOutError("");
+    const ok = await signOutAdmin();
     setSigningOut(false);
+    if (!ok) {
+      setSignOutError("退出登录失败，当前平台会话可能仍然有效，请重试。");
+      return;
+    }
     setSignOutConfirmOpen(false);
     window.location.replace(buildAdminLoginUrl());
   }
@@ -1101,14 +1107,26 @@ export default function App() {
 
       <ConfirmDialog
         open={signOutConfirmOpen}
-        onOpenChange={setSignOutConfirmOpen}
+        onOpenChange={(open) => {
+          setSignOutConfirmOpen(open);
+          if (!open) setSignOutError("");
+        }}
         title="确认退出管理台？"
         desc="退出后将清除当前浏览器的平台会话，需要重新验证身份才能进入管理台。"
         confirmText={signingOut ? "正在退出…" : "确认退出"}
         destructive
         isLoading={signingOut}
         handleConfirm={() => void handleSignOut()}
-      />
+      >
+        {signOutError && (
+          <div
+            role="alert"
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            {signOutError}
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

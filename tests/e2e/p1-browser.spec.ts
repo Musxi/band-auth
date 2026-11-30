@@ -37,21 +37,37 @@ async function signInThroughLoginPage(page: Page) {
 }
 
 test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference RP）", () => {
-  test("TC-P1-19: 未登录打开 /admin/ 跳转登录页，登录后自动回到 /admin/", async ({ page }) => {
+  test("TC-P1-19: 未登录打开 /admin/tenants 跳转登录页，登录后回到原路径且支持确认退出", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    await page.goto(`${IDP_URL}/admin/`);
+    await page.goto(`${IDP_URL}/admin/tenants`);
     await page.waitForURL((url) => url.pathname === "/login");
-    expect(new URL(page.url()).searchParams.get("return_to")).toBe("/admin/");
+    expect(new URL(page.url()).searchParams.get("return_to")).toBe("/admin/tenants");
     await assertNoHorizontalOverflow(page, "登录页桌面端");
 
     await signInThroughLoginPage(page);
 
-    await page.waitForURL((url) => url.pathname === "/admin" || url.pathname === "/admin/");
-    await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
+    await page.waitForURL((url) => url.pathname === "/admin/tenants");
+    await expect(page.getByRole("heading", { name: "租户与站点", exact: true })).toBeVisible();
     await expect(page.getByText(ADMIN_EMAIL).first()).toBeVisible();
+
+    // 切到总览截图
+    await page.locator("aside nav").getByRole("button", { name: "总览" }).click();
+    await expect(page.getByRole("heading", { name: "总览", exact: true })).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/admin-desktop-overview.png`, fullPage: true });
+
+    // 验证退出登录确认流程并确保平台会话确实失效
+    await page.getByRole("button", { name: "管理员账号菜单" }).click();
+    await page.getByRole("menuitem", { name: "退出登录" }).click();
+    await expect(page.getByText("确认退出管理台？")).toBeVisible();
+    await page.getByRole("button", { name: "确认退出" }).click();
+    await page.waitForURL((url) => url.pathname === "/login");
+
+    // 退出后再访问 /admin/ 必须重新被导向 /login
+    await page.goto(`${IDP_URL}/admin/`);
+    await page.waitForURL((url) => url.pathname === "/login");
+
     expect(errors).toEqual([]);
   });
 
@@ -134,11 +150,15 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     await assertNoHorizontalOverflow(page, "移动端管理台总览");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/admin-mobile-overview.png`, fullPage: true });
 
-    // 打开移动端导航抽屉并切换到不同模块
+    // 打开移动端导航抽屉并遍历切换全部 7 个模块
     for (const [label, heading] of [
       ["租户与站点", "租户与站点"],
+      ["用户管理", "用户管理"],
+      ["会话与回执", "会话与事件回执"],
       ["平台策略与通道", "平台策略与通道"],
       ["审计日志", "审计日志"],
+      ["管理员与角色", "管理员与角色"],
+      ["总览", "总览"],
     ] as const) {
       await page.getByRole("button", { name: "打开导航菜单" }).click();
       const drawerNav = page.getByRole("dialog").locator("nav");

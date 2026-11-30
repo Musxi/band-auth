@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../../apps/idp/src/index.ts";
 import { isSafeNavigateUrl } from "../../apps/auth-ui/src/lib/safe-navigate.ts";
+import { resolvePostLoginUrl } from "../../apps/auth-ui/src/lib/auth-api.ts";
 import {
   ALL_CAPABILITIES_ENABLED,
   buildAuthOptions,
@@ -141,8 +142,9 @@ test("TC-FR-B48-env: 必填环境变量异常返回 500 且不泄露字段名", 
   }
 });
 
-test("TC-FR-B48-safe-navigate: 校验前端跳转目标协议与路径", () => {
+test("TC-FR-B48-safe-navigate: 校验前端跳转目标协议、路径与 return_to 边界", () => {
   assert.equal(isSafeNavigateUrl("/login?client_id=c1", "https://auth.api.band"), true);
+  assert.equal(isSafeNavigateUrl("/admin/", "https://auth.api.band/"), true);
   assert.equal(isSafeNavigateUrl("https://rp.example/callback?code=1"), true);
   assert.equal(isSafeNavigateUrl("http://localhost:3000/cb"), true);
   assert.equal(isSafeNavigateUrl("http://127.0.0.1:5175/login"), true);
@@ -163,12 +165,37 @@ test("TC-FR-B48-safe-navigate: 校验前端跳转目标协议与路径", () => {
   ]) {
     assert.equal(isSafeNavigateUrl(bad, "https://auth.api.band"), false, `should reject ${String(bad)}`);
   }
+
+  // resolvePostLoginUrl: 放行同源管理台路径，拒绝开放重定向与 /login 死循环
+  assert.equal(
+    resolvePostLoginUrl("?return_to=%2Fadmin%2Ftenants", "https://auth.api.band"),
+    "/admin/tenants",
+  );
+  for (const badReturn of [
+    "?return_to=//evil.com",
+    "?return_to=/%5cevil.com",
+    "?return_to=/\\evil.com",
+    "?return_to=https://evil.com/admin",
+    "?return_to=javascript:alert(1)",
+    "?return_to=/login",
+    "?return_to=/login?return_to=/admin/",
+  ]) {
+    assert.equal(
+      resolvePostLoginUrl(badReturn, "https://auth.api.band"),
+      "/",
+      `resolvePostLoginUrl should fallback to / for ${badReturn}`,
+    );
+  }
 });
 
-test("TC-P1-16: 用户端与内置 OAuth Client 管理端点被网关返回 403", async () => {
+test("TC-P1-16: 用户端与内置 OAuth Client 管理端点及编码/双斜杠变体均返回 403", async () => {
   const paths = [
     ["POST", "/oauth2/create-client"],
     ["POST", "/oauth2/create-client/"],
+    ["POST", "/oauth2//create-client"],
+    ["POST", "/OAUTH2/create-client"],
+    ["POST", "/%6fauth2/create-client"],
+    ["POST", "/oauth2/create-client%2f"],
     ["POST", "/oauth2/register"],
     ["POST", "/oauth2/update-client"],
     ["POST", "/oauth2/delete-client"],
@@ -177,6 +204,10 @@ test("TC-P1-16: 用户端与内置 OAuth Client 管理端点被网关返回 403"
     ["POST", "/oauth2/client/rotate-secret"],
     ["POST", "/admin/oauth2/create-client"],
     ["GET", "/admin/oauth2/resources"],
+    ["GET", "/admin//oauth2/create-client"],
+    ["GET", "/admin/OAUTH2/create-client"],
+    ["GET", "/admin/oauth2%2fcreate-client"],
+    ["GET", "/admin/%6fauth2/create-client"],
   ];
   for (const [method, path] of paths) {
     const assets = makeAssets();
@@ -189,7 +220,7 @@ test("TC-P1-16: 用户端与内置 OAuth Client 管理端点被网关返回 403"
   }
 });
 
-test("TC-P1-17: 危险端点 allowlist 外的路径返回 404", async () => {
+test("TC-P1-17: 危险端点 allowlist 外的路径与畸形编码路径返回 404", async () => {
   for (const [method, path] of [
     ["GET", "/ok"],
     ["GET", "/error"],
@@ -198,6 +229,8 @@ test("TC-P1-17: 危险端点 allowlist 外的路径返回 404", async () => {
     ["POST", "/refresh-token"],
     ["GET", "/unknown-path"],
     ["POST", "/admin/tenants"],
+    ["GET", "/oauth2/%E0%A4%A"],
+    ["GET", "//.well-known/openid-configuration"],
   ]) {
     const res = await worker.fetch(
       new Request(`https://auth.api.band${path}`, { method }),
@@ -207,8 +240,15 @@ test("TC-P1-17: 危险端点 allowlist 外的路径返回 404", async () => {
   }
 });
 
-test("TC-P1-18: /admin/ 与子路径返回 200 HTML 并携带防点击劫持安全头", async () => {
-  for (const path of ["/admin", "/admin/", "/admin/tenants", "/admin/audit"]) {
+test("TC-P1-18: /admin/ 与带点号子路径均返回 200 管理台 HTML 并携带防点击劫持安全头", async () => {
+  for (const path of [
+    "/admin",
+    "/admin/",
+    "/admin/tenants",
+    "/admin/audit",
+    "/admin/users/alice.js",
+    "/admin/sites/demo.json",
+  ]) {
     const assets = makeAssets("<!doctype html><html><body>admin</body></html>");
     const res = await worker.fetch(
       new Request(`https://auth.api.band${path}`),
@@ -221,6 +261,22 @@ test("TC-P1-18: /admin/ 与子路径返回 200 HTML 并携带防点击劫持安�
     assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
     assert.equal(res.headers.get("Referrer-Policy"), "no-referrer");
   }
+});
+
+test("TC-P1-trustedOrigins: buildAuthOptions 包含 BETTER_AUTH_URL、AUTH_UI_ORIGIN 与 ADMIN_UI_ORIGIN", () => {
+  const opts = buildAuthOptions(
+    baseEnv({
+      ENVIRONMENT: "dev",
+      BETTER_AUTH_URL: "http://127.0.0.1:8787",
+      AUTH_UI_ORIGIN: "http://127.0.0.1:5175/",
+      ADMIN_UI_ORIGIN: "http://127.0.0.1:5176/",
+    }),
+  );
+  assert.deepEqual(opts.trustedOrigins, [
+    "http://127.0.0.1:8787",
+    "http://127.0.0.1:5175",
+    "http://127.0.0.1:5176",
+  ]);
 });
 
 test("TC-P1-20: 能力开关关闭 multiSession 后端点返回 404 且全开模式保持完整插件", async () => {

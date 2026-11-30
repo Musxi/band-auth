@@ -1,4 +1,4 @@
-import { isSafeNavigateUrl } from "./safe-navigate";
+import { isSafeNavigateUrl } from "./safe-navigate.ts";
 
 /**
  * 浏览器侧认证适配层。
@@ -6,7 +6,7 @@ import { isSafeNavigateUrl } from "./safe-navigate";
  * 只调用平台公开的 HTTP 端点，不 import 服务端 @zeph/auth。
  */
 const AUTH_BASE_URL = (
-  import.meta.env.VITE_AUTH_BASE_URL ||
+  import.meta.env?.VITE_AUTH_BASE_URL ||
   (typeof window !== "undefined" ? window.location.origin : "")
 ).replace(/\/$/, "");
 
@@ -142,7 +142,15 @@ export function resolvePostLoginUrl(
     !returnTo.startsWith("//") &&
     isSafeNavigateUrl(returnTo, origin || undefined)
   ) {
-    return returnTo;
+    try {
+      const target = new URL(returnTo, origin || "https://placeholder.invalid");
+      // 防止登录后跳回 /login 形成无效循环
+      if (target.pathname !== "/login" && !target.pathname.startsWith("/login/")) {
+        return returnTo;
+      }
+    } catch {
+      return "/";
+    }
   }
   return "/";
 }

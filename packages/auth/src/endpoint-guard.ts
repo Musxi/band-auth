@@ -93,15 +93,59 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/zeph\/.+$/, capability: "zephGovernance" },
 ] as const;
 
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
+const ENCODED_SLASH_OR_BACKSLASH_RE = /%(?:2f|5c)/i;
+
+/**
+ * 基础路径规范化：保留前导斜杠，折叠连续斜杠并去掉尾部斜杠。
+ */
 export function normalizePathname(pathname: string): string {
   if (!pathname || pathname === "/") return "/";
-  // 去掉尾部斜杠但保留前导斜杠，防止通过 /oauth2/create-client/ 绕过匹配
-  const trimmed = pathname.replace(/\/+$/, "");
+  const collapsed = pathname.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+  const trimmed = collapsed.replace(/\/+$/, "");
   return trimmed || "/";
+}
+
+/**
+ * 安全判定用规范化：最多解码两轮百分号编码、统一斜杠、折叠重复斜杠并转小写。
+ * 遇到非法百分号编码或控制字符时返回 null（调用方必须拒绝该请求）。
+ */
+export function canonicalizeSecurityPathname(pathname: string): string | null {
+  if (!pathname) return "/";
+  let current = pathname;
+  for (let round = 0; round < 2; round++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (CONTROL_CHARS_RE.test(decoded)) {
+      return null;
+    }
+    if (decoded === current) break;
+    current = decoded;
+  }
+  if (CONTROL_CHARS_RE.test(current)) return null;
+  return normalizePathname(current).toLowerCase();
 }
 
 function matchesPattern(pathname: string, pattern: string | RegExp): boolean {
   return typeof pattern === "string" ? pathname === pattern : pattern.test(pathname);
+}
+
+/**
+ * 判断路径（含双斜杠、大小写与百分号编码变体）是否命中被禁用的用户端 / 内置 OAuth Client 管理端点。
+ */
+export function isForbiddenClientManagementPath(pathname: string): boolean {
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return false;
+  for (const forbidden of FORBIDDEN_CLIENT_MANAGEMENT_PATHS) {
+    if (matchesPattern(canonical, forbidden)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -113,11 +157,22 @@ export function evaluateEndpointGuard(
   capabilities: PlatformCapabilities,
 ): EndpointGuardDecision {
   const upperMethod = method.toUpperCase();
-  const normalizedPath = normalizePathname(pathname);
+  const canonical = canonicalizeSecurityPathname(pathname);
 
-  // 1. 优先拦截用户端与内置 OAuth Client 管理端点（FR-B55 / A-2）
+  // 0. 拒绝非法百分号编码或控制字符路径，防止解析器差异
+  if (canonical === null) {
+    return {
+      allowed: false,
+      status: 404,
+      error: "not_found",
+      reason: "not_in_allowlist",
+    };
+  }
+
+  // 1. 优先拦截用户端与内置 OAuth Client 管理端点（FR-B55 / A-2），
+  //    基于解码 + 折叠 + 小写化后的规范路径匹配，防止 //、大小写、%2f/%6f 绕过。
   for (const forbidden of FORBIDDEN_CLIENT_MANAGEMENT_PATHS) {
-    if (matchesPattern(normalizedPath, forbidden)) {
+    if (matchesPattern(canonical, forbidden)) {
       return {
         allowed: false,
         status: 403,
@@ -127,10 +182,26 @@ export function evaluateEndpointGuard(
     }
   }
 
-  // 2. 匹配 allowlist 并检查对应能力开关
+  // 2. 拒绝含重复斜杠、反斜杠或编码斜杠的混淆路径进入 allowlist
+  if (
+    pathname.includes("//") ||
+    pathname.includes("\\") ||
+    ENCODED_SLASH_OR_BACKSLASH_RE.test(pathname)
+  ) {
+    return {
+      allowed: false,
+      status: 404,
+      error: "not_found",
+      reason: "not_in_allowlist",
+    };
+  }
+
+  const trimmedRawPath = pathname === "/" ? "/" : pathname.replace(/\/+$/, "") || "/";
+
+  // 3. 匹配 allowlist 并检查对应能力开关（严格区分大小写）
   let matchedRuleWithDisabledCapability = false;
   for (const rule of AUTH_ENDPOINT_ALLOWLIST) {
-    if (!matchesPattern(normalizedPath, rule.pattern)) continue;
+    if (!matchesPattern(trimmedRawPath, rule.pattern)) continue;
     if (!rule.methods.includes(upperMethod)) continue;
     if (rule.capability && !capabilities[rule.capability]) {
       matchedRuleWithDisabledCapability = true;

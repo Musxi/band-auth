@@ -21,6 +21,16 @@ describe("P1 Endpoint Guard, /admin/* Headers and Capabilities (workerd + D1)", 
       ["POST", "/oauth2/client/rotate-secret"],
       ["POST", "/admin/oauth2/create-client"],
       ["GET", "/admin/oauth2/resources"],
+      // 编码、大小写与双斜杠绕过变体同样必须返回 403
+      ["GET", "/admin//oauth2/create-client"],
+      ["GET", "/admin/OAUTH2/create-client"],
+      ["GET", "/admin/oauth2%2fcreate-client"],
+      ["GET", "/admin/%6fauth2/create-client"],
+      ["POST", "/admin//oauth2/create-client"],
+      ["POST", "/oauth2//create-client"],
+      ["POST", "/OAUTH2/create-client"],
+      ["POST", "/%6fauth2/create-client"],
+      ["POST", "/oauth2/create-client%2f"],
     ];
 
     for (const [method, path] of forbiddenEndpoints) {
@@ -49,6 +59,8 @@ describe("P1 Endpoint Guard, /admin/* Headers and Capabilities (workerd + D1)", 
       ["POST", "/link-social"],
       ["POST", "/admin/arbitrary-write"],
       ["GET", "/definitely-not-allowed"],
+      ["GET", "/oauth2/%E0%A4%A"],
+      ["GET", "//.well-known/openid-configuration"],
     ];
 
     for (const [method, path] of deniedPaths) {
@@ -58,7 +70,14 @@ describe("P1 Endpoint Guard, /admin/* Headers and Capabilities (workerd + D1)", 
   });
 
   it("TC-P1-18: /admin/ and SPA routes return 200 HTML with clickjacking headers", async () => {
-    for (const path of ["/admin", "/admin/", "/admin/tenants", "/admin/audit"]) {
+    for (const path of [
+      "/admin",
+      "/admin/",
+      "/admin/tenants",
+      "/admin/audit",
+      "/admin/users/alice.js",
+      "/admin/sites/demo.json",
+    ]) {
       const res = await workerFetch(env, path, { method: "GET" });
       expect(res.status, `expected 200 for ${path}`).toBe(200);
       expect(res.headers.get("content-type")).toContain("text/html");

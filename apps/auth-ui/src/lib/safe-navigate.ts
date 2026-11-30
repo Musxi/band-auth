@@ -19,9 +19,9 @@ export function isSafeNavigateUrl(raw: unknown, currentOrigin?: string): boolean
     );
     if (CONTROL_CHARS.test(decoded)) return false;
     try {
-      const base = currentOrigin || "https://placeholder.invalid";
-      const parsed = new URL(trimmed, base);
-      return parsed.origin === base;
+      const baseOrigin = new URL(currentOrigin || "https://placeholder.invalid").origin;
+      const parsed = new URL(trimmed, baseOrigin);
+      return parsed.origin === baseOrigin;
     } catch {
       return false;
     }

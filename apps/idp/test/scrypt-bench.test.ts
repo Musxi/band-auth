@@ -25,6 +25,40 @@ describe("TC-P1-21: workerd scrypt single hash benchmark", () => {
     const signUpMs = performance.now() - t0;
     expect(signUpRes.status).toBe(200);
 
+    // FR-B04: 实测查库验证落库密码确实采用带独立随机盐的 scrypt 哈希格式（<32-hex-salt>:<128-hex-key>）
+    const storedRow = await env.DB.prepare(
+      `SELECT a."password" AS password
+       FROM "account" a
+       INNER JOIN "user" u ON u."id" = a."userId"
+       WHERE u."email" = ? AND a."providerId" = 'credential'`,
+    )
+      .bind(email)
+      .first<{ password: string | null }>();
+    expect(storedRow?.password).toBeTruthy();
+    expect(storedRow!.password).not.toContain(password);
+    expect(storedRow!.password).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+
+    // 同一明文密码注册第二个账号必须生成不同的随机盐与哈希值
+    const secondSignUpRes = await workerFetch(benchEnv, "/sign-up/email", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "198.51.100.22",
+      },
+      body: JSON.stringify({ email: "scrypt-bench-2@example.com", password, name: "Bench User 2" }),
+    });
+    expect(secondSignUpRes.status).toBe(200);
+    const storedRow2 = await env.DB.prepare(
+      `SELECT a."password" AS password
+       FROM "account" a
+       INNER JOIN "user" u ON u."id" = a."userId"
+       WHERE u."email" = ? AND a."providerId" = 'credential'`,
+    )
+      .bind("scrypt-bench-2@example.com")
+      .first<{ password: string | null }>();
+    expect(storedRow2?.password).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+    expect(storedRow2!.password).not.toBe(storedRow!.password);
+
     // 验证邮箱
     const verifyMail = sink.lastFor(email);
     expect(verifyMail?.template).toBe("verify_email");

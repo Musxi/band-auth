@@ -82,6 +82,20 @@ function uiOrigin(env: ZephAuthEnv): string {
   return (env.AUTH_UI_ORIGIN?.trim() || env.BETTER_AUTH_URL).replace(/\/$/, "");
 }
 
+function resolveTrustedOrigins(env: ZephAuthEnv): string[] {
+  const origins = new Set<string>();
+  for (const candidate of [env.BETTER_AUTH_URL, env.AUTH_UI_ORIGIN, env.ADMIN_UI_ORIGIN]) {
+    const trimmed = candidate?.trim();
+    if (!trimmed) continue;
+    try {
+      origins.add(new URL(trimmed).origin);
+    } catch {
+      // 忽略无效配置值，避免启动阶段崩溃
+    }
+  }
+  return [...origins];
+}
+
 /**
  * 构建 Better Auth 选项。
  * 注意：这是唯一允许出现 Better Auth 配置的地方。
@@ -146,8 +160,8 @@ export function buildAuthOptions(
     // Better Auth 默认 basePath=/api/auth 会让 issuer 变成 .../api/auth，不符合 OIDC 要求。
     basePath: "/",
     secret: env.BETTER_AUTH_SECRET,
-    // 登录页独立部署时允许其带 cookie 调用认证端点
-    trustedOrigins: [ui],
+    // 登录页与管理台同源或本地独立开发时允许带 cookie 调用认证端点
+    trustedOrigins: resolveTrustedOrigins(env),
     // D1 binding 直接传入。Better Auth 1.7.29 的 { dialect, type } 分支期望
     // dialect 为 Kysely Dialect 实例，不读 connection 字段；传 "sqlite" 字符串会在运行时失败。
     database: env.DB,
@@ -231,7 +245,9 @@ export {
 export {
   AUTH_ENDPOINT_ALLOWLIST,
   FORBIDDEN_CLIENT_MANAGEMENT_PATHS,
+  canonicalizeSecurityPathname,
   evaluateEndpointGuard,
+  isForbiddenClientManagementPath,
   normalizePathname,
   type AllowlistRule,
   type EndpointGuardDecision,

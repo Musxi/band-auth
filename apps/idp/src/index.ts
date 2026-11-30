@@ -11,8 +11,10 @@
  *   /zeph/*                          自有插件治理端点（P2+）
  */
 import {
+  canonicalizeSecurityPathname,
   createAuth,
   evaluateEndpointGuard,
+  isForbiddenClientManagementPath,
   resolveCapabilities,
   type ZephAuthEnv,
 } from "@zeph/auth";
@@ -31,7 +33,8 @@ const STATIC_UI_PATHS = new Set([
   "/reset-password",
 ]);
 
-const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|css|map|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|txt)$/i;
+const ADMIN_ROOT_STATIC_FILE_RE =
+  /^\/admin\/[^/]+\.(?:ico|svg|png|jpe?g|webp|gif|woff2?|ttf|webmanifest|txt)$/i;
 
 function isUiPageRequest(request: Request, url: URL): boolean {
   if (request.method !== "GET" && request.method !== "HEAD") return false;
@@ -41,15 +44,14 @@ function isUiPageRequest(request: Request, url: URL): boolean {
 }
 
 function isAdminPath(pathname: string): boolean {
-  if (pathname === "/admin" || pathname === "/admin/") return true;
-  if (!pathname.startsWith("/admin/")) return false;
-  // /admin/oauth2/* 是 Better Auth 内置 OAuth 客户端管理危险端点，必须交由端点网关返回 403
-  if (pathname === "/admin/oauth2" || pathname.startsWith("/admin/oauth2/")) return false;
-  return true;
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return false;
+  if (isForbiddenClientManagementPath(pathname)) return false;
+  return canonical === "/admin" || canonical.startsWith("/admin/");
 }
 
 function isAdminStaticAssetPath(pathname: string): boolean {
-  return pathname.startsWith("/admin/assets/") || STATIC_ASSET_EXT_RE.test(pathname);
+  return pathname.startsWith("/admin/assets/") || ADMIN_ROOT_STATIC_FILE_RE.test(pathname);
 }
 
 function validateEnv(env: Env): boolean {
@@ -142,6 +144,17 @@ export default {
     if (url.pathname === "/health") {
       return withSecurityHeaders(
         Response.json({ ok: true, service: "zeph-auth-idp" }),
+        false,
+      );
+    }
+
+    // 0. 最高优先级拦截全部用户端 / 内置 OAuth Client 管理端点及其编码/大小写/重复斜杠变体（FR-B55 / A-2）
+    if (isForbiddenClientManagementPath(url.pathname)) {
+      return withSecurityHeaders(
+        Response.json(
+          { error: "forbidden", errorDescription: "客户端管理端点已禁用" },
+          { status: 403 },
+        ),
         false,
       );
     }
