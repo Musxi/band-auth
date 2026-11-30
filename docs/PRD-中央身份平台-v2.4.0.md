@@ -337,7 +337,7 @@ testSuite         // FR/TC 编号
 
 ### 8.5 测试追踪验收
 
-- `tests/FR-TEST-MATRIX.md` 必须为 92 条，且每条含 Gate、Wave、测试层级、状态、证据路径、阻塞。
+- `tests/FR-TEST-MATRIX.md` 必须为 92 条，且每条含 Gate、主责、Wave、测试层级、状态、证据路径、阻塞。
 - 矩阵不得复制 Given/When/Then 正文；验收准则以本 PRD 对应 FR 为准。
 - 审计编号 B-1/B-10 必须映射到 FR-B48 与实际测试文件；部分覆盖只能标“子集”。
 - 同一行为只允许一个主测试套件；父子 FR 保留编号用于追溯，不重复建测试文件。
@@ -382,7 +382,7 @@ testSuite         // FR/TC 编号
 已完成：
 
 1. `docs/PLAN-生产可用与租户一键部署-v1.5.md`：Wave 0–5、Gate-A/B、测试基建与退出条件。
-2. `tests/FR-TEST-MATRIX.md`：92 条、9 列、Gate/Wave/层级/证据/阻塞；B-1/B-10 映射已补。
+2. `tests/FR-TEST-MATRIX.md`：92 条、10 列、Gate/主责/Wave/层级/证据/阻塞；B-1/B-10 映射已补。
 3. `docs/adr/ADR-002-lossless-upgrade-capability-integration.md`：不 fork、feature registry、升级门禁的架构决策。
 4. `docs/CHECKLIST-生产验收-v1.md`：补 v2.4 新增门槛与 Gate-A 口径。
 

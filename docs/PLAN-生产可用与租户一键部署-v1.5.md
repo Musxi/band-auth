@@ -54,7 +54,7 @@ v1.5.0 的答案是：**先修追踪，再按 Gate 分批，Wave 只表达依赖
 
 **交付**
 
-- `tests/FR-TEST-MATRIX.md` 重建完成：92 条、9 列、无截断、无列错位；Gate/Wave/层级/证据/阻塞齐全。
+- `tests/FR-TEST-MATRIX.md` 重建完成：92 条、10 列、无截断、无列错位；Gate/主责/Wave/层级/证据/阻塞齐全。
 - `tests/fr-catalog.yaml`（或等价单一真相源）+ 生成脚本：矩阵由数据生成，禁止手写维护。
 - 测试栈：vitest + Workers pool（Miniflare）+ D1 迁移夹具 + 邮件/SMS mock + Turnstile dummy。
 - CI 门禁：矩阵结构校验、FR 数量校验、审计编号映射校验、92 条状态汇总。
@@ -62,7 +62,7 @@ v1.5.0 的答案是：**先修追踪，再按 Gate 分批，Wave 只表达依赖
 
 **退出条件**
 
-- 矩阵 92 条且全部 9 列可解析；无 `|` 错列、无截断。
+- 矩阵 92 条且全部 10 列可解析；无 `|` 错列、无截断。
 - `tests/regression` 21 个现有用例在 CI 通过。
 - B-1/B-10 → FR-B48 映射和证据路径写入矩阵。
 
