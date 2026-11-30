@@ -15,7 +15,8 @@
       "@zeph/contracts": ["./packages/contracts/src/index.ts"],
       "@zeph/auth": ["./packages/auth/src/index.ts"],
       "@zeph/zeph-auth-plugin": ["./packages/zeph-auth-plugin/src/index.ts"],
-      "@zeph/events": ["./packages/events/src/index.ts"]
+      "@zeph/events": ["./packages/events/src/index.ts"],
+      "@zeph/mailer": ["./packages/mailer/src/index.ts"]
     }
   }
 }

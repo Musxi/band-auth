@@ -18,7 +18,8 @@
     "@better-auth/oauth-provider": "1.7.29",
     "@zeph/contracts": "workspace:*",
     "@zeph/zeph-auth-plugin": "workspace:*",
-    "@zeph/events": "workspace:*"
+    "@zeph/events": "workspace:*",
+    "@zeph/mailer": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

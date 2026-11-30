@@ -1,0 +1,173 @@
+// 发信服务层与 Better Auth 邮件钩子回归测试（FR-B57）
+// 运行：node --test tests/regression/mailer.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createFailClosedMailer,
+  createOutboxSinkMailer,
+  createResendMailer,
+  isSyntheticEmail,
+  renderMailTemplate,
+} from "../../packages/mailer/src/index.ts";
+import { buildAuthOptions } from "../../packages/auth/src/index.ts";
+
+const dummyDb = {
+  batch: async () => [],
+  exec: async () => ({ success: true }),
+  prepare: () => ({
+    bind: () => ({}),
+    all: async () => ({ results: [] }),
+    first: async () => null,
+    run: async () => ({ success: true }),
+  }),
+};
+
+test("TC-FR-B57-template: 渲染中文模板并对用户输入做 HTML 转义", () => {
+  const rendered = renderMailTemplate("verify_email", {
+    url: "https://auth.api.band/verify-email?token=abc",
+    userName: '<script>alert("xss")</script>',
+  });
+  assert.match(rendered.subject, /验证/);
+  assert.equal(rendered.html.includes("<script>"), false);
+  assert.equal(rendered.html.includes("&lt;script&gt;"), true);
+
+  assert.throws(
+    () => renderMailTemplate("verify_email", { url: "javascript:alert(1)" }),
+    /合法链接/,
+  );
+});
+
+test("TC-FR-B57-resend: 真实邮箱发信成功，HTTP 500 失败 fail closed，合成邮箱零调用", async () => {
+  let fetchCalls = 0;
+  const okMailer = createResendMailer({
+    apiKey: "re_test_key",
+    from: "Zeph Auth <no-reply@auth.api.band>",
+    fetchImpl: async () => {
+      fetchCalls++;
+      return new Response(JSON.stringify({ id: "msg_123" }), { status: 200 });
+    },
+  });
+
+  const skipped = await okMailer.send({
+    to: "u123@no-reply.zeph-auth.internal",
+    template: "verify_email",
+    data: { url: "https://auth.api.band/verify-email?token=t1" },
+  });
+  assert.deepEqual(skipped, { ok: false, skipped: "synthetic" });
+  assert.equal(fetchCalls, 0);
+
+  const sent = await okMailer.send({
+    to: "alice@example.edu",
+    template: "reset_password",
+    data: { url: "https://auth.api.band/reset-password/t2" },
+    idempotencyKey: "idem-1",
+  });
+  assert.deepEqual(sent, { ok: true, id: "msg_123" });
+  assert.equal(fetchCalls, 1);
+
+  const failingMailer = createResendMailer({
+    apiKey: "re_test_key",
+    from: "Zeph Auth <no-reply@auth.api.band>",
+    fetchImpl: async () => new Response("server error", { status: 500 }),
+  });
+  await assert.rejects(
+    () =>
+      failingMailer.send({
+        to: "alice@example.edu",
+        template: "two_factor_otp",
+        data: { code: "654321" },
+      }),
+    /邮件发送失败/,
+  );
+});
+
+test("TC-FR-B57-fail-closed: 未配置发信密钥时真实邮箱 fail closed，合成邮箱跳过", async () => {
+  const mailer = createFailClosedMailer();
+  assert.deepEqual(
+    await mailer.send({
+      to: "user@no-reply.zeph-auth.internal",
+      template: "verify_email",
+      data: { url: "https://auth.api.band/verify-email?token=1" },
+    }),
+    { ok: false, skipped: "synthetic" },
+  );
+  await assert.rejects(
+    () =>
+      mailer.send({
+        to: "real@example.com",
+        template: "verify_email",
+        data: { url: "https://auth.api.band/verify-email?token=1" },
+      }),
+    /发信服务未配置/,
+  );
+});
+
+test("TC-FR-B57-hooks: buildAuthOptions 验证与重置钩子接线且合成邮箱零发信", async () => {
+  const sink = createOutboxSinkMailer();
+  const options = buildAuthOptions({
+    DB: dummyDb,
+    BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+    BETTER_AUTH_URL: "https://auth.api.band",
+    PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+    MAILER: sink,
+  });
+
+  const sendVerify = options.emailVerification?.sendVerificationEmail;
+  const sendReset = options.emailAndPassword?.sendResetPassword;
+  assert.equal(typeof sendVerify, "function");
+  assert.equal(typeof sendReset, "function");
+
+  // 1. 合成邮箱验证豁免：不发信
+  const syntheticAddr = "wx_open_1@no-reply.zeph-auth.internal";
+  assert.equal(isSyntheticEmail(syntheticAddr), true);
+  await sendVerify(
+    {
+      user: { id: "u1", email: syntheticAddr, name: "WeChat User", emailVerified: false, createdAt: new Date(), updatedAt: new Date() },
+      url: "https://auth.api.band/verify-email?token=t1",
+      token: "t1",
+    },
+    undefined,
+  );
+  assert.equal(sink.callCount(), 0);
+  sink.assertNeverSentTo(syntheticAddr);
+
+  // 2. 合成邮箱找回密码：直接拒绝且零发信
+  await assert.rejects(
+    () =>
+      sendReset(
+        {
+          user: { id: "u1", email: syntheticAddr, name: "WeChat User", emailVerified: false, createdAt: new Date(), updatedAt: new Date() },
+          url: "https://auth.api.band/reset-password/t1",
+          token: "t1",
+        },
+        undefined,
+      ),
+    /不支持通过邮箱找回密码/,
+  );
+  assert.equal(sink.callCount(), 0);
+
+  // 3. 真实邮箱验证与找回密码：进入 sink 并补全 callbackURL
+  await sendVerify(
+    {
+      user: { id: "u2", email: "bob@example.edu", name: "Bob", emailVerified: false, createdAt: new Date(), updatedAt: new Date() },
+      url: "https://auth.api.band/verify-email?token=t2",
+      token: "t2",
+    },
+    undefined,
+  );
+  await sendReset(
+    {
+      user: { id: "u2", email: "bob@example.edu", name: "Bob", emailVerified: true, createdAt: new Date(), updatedAt: new Date() },
+      url: "https://auth.api.band/reset-password/t3",
+      token: "t3",
+    },
+    undefined,
+  );
+
+  assert.equal(sink.callCount(), 2);
+  const bobMails = sink.forAddress("bob@example.edu");
+  assert.equal(bobMails.length, 2);
+  assert.equal(bobMails[0].template, "verify_email");
+  assert.match(String(bobMails[0].data.url), /callbackURL=https%3A%2F%2Fauth\.api\.band%2Fverify-email%3Fverified%3D1/);
+  assert.equal(bobMails[1].template, "reset_password");
+});

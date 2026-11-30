@@ -167,6 +167,9 @@ importers:
       '@zeph/events':
         specifier: workspace:*
         version: link:../events
+      '@zeph/mailer':
+        specifier: workspace:*
+        version: link:../mailer
       '@zeph/zeph-auth-plugin':
         specifier: workspace:*
         version: link:../zeph-auth-plugin
@@ -194,6 +197,16 @@ importers:
         version: 5.9.3
 
   packages/events:
+    dependencies:
+      '@zeph/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  packages/mailer:
     dependencies:
       '@zeph/contracts':
         specifier: workspace:*

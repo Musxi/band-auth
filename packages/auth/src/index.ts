@@ -8,6 +8,13 @@ import { betterAuth } from "better-auth";
 import { jwt, multiSession } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
 import { oauthProvider } from "@better-auth/oauth-provider";
+import { ZephError } from "@zeph/contracts";
+import {
+  createFailClosedMailer,
+  createResendMailer,
+  isSyntheticEmail,
+  type Mailer,
+} from "@zeph/mailer";
 import { zephAuthPlugin } from "@zeph/zeph-auth-plugin";
 
 export interface ZephAuthEnv {
@@ -18,6 +25,38 @@ export interface ZephAuthEnv {
   AUTH_UI_ORIGIN?: string;
   /** OIDC pairwise subject 的 HMAC 密钥，换值会使所有 sub 失效 */
   PAIRWISE_SECRET: string;
+  /** Resend API 密钥；未配置且未注入 MAILER 时触发 fail closed */
+  RESEND_API_KEY?: string;
+  /** 事务邮件发件人地址 */
+  MAIL_FROM?: string;
+  /** 测试或运行期可注入的 Mailer 实例（如 OutboxSink） */
+  MAILER?: Mailer;
+}
+
+export function resolveMailer(env: ZephAuthEnv): Mailer {
+  if (env.MAILER) return env.MAILER;
+  const apiKey = env.RESEND_API_KEY?.trim();
+  if (apiKey) {
+    return createResendMailer({
+      apiKey,
+      from: env.MAIL_FROM?.trim() || "Zeph Auth <no-reply@auth.api.band>",
+    });
+  }
+  return createFailClosedMailer();
+}
+
+function ensureVerifyCallbackUrl(rawUrl: string, baseUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const current = parsed.searchParams.get("callbackURL");
+    if (!current || current === "/") {
+      const origin = baseUrl.replace(/\/$/, "");
+      parsed.searchParams.set("callbackURL", `${origin}/verify-email?verified=1`);
+    }
+    return parsed.href;
+  } catch {
+    return rawUrl;
+  }
 }
 
 /** OIDC 只开放这些 scope；禁用 offline_access，access token 保持 opaque（见 PRD FR-B23 / FR-B41） */
@@ -58,6 +97,33 @@ export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
       requireEmailVerification: true,
       minPasswordLength: 12,
       maxPasswordLength: 128,
+      async sendResetPassword({ user, url }) {
+        if (isSyntheticEmail(user.email)) {
+          throw new ZephError("forbidden", "该账号不支持通过邮箱找回密码");
+        }
+        const mailer = resolveMailer(env);
+        await mailer.send({
+          to: user.email,
+          template: "reset_password",
+          data: { url, userName: user.name },
+        });
+      },
+    },
+
+    emailVerification: {
+      sendOnSignUp: true,
+      async sendVerificationEmail({ user, url }) {
+        if (isSyntheticEmail(user.email)) return;
+        const mailer = resolveMailer(env);
+        await mailer.send({
+          to: user.email,
+          template: "verify_email",
+          data: {
+            url: ensureVerifyCallbackUrl(url, env.BETTER_AUTH_URL),
+            userName: user.name,
+          },
+        });
+      },
     },
 
     // 全局桶只兜底；口令与令牌端点单独收紧，发现/JWKS 是公开只读端点不限流。
