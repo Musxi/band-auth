@@ -18,6 +18,10 @@ export interface PlatformCapabilities {
   jwt: boolean;
   /** OAuth 2.1 / OIDC 授权服务器（@better-auth/oauth-provider） */
   oauthProvider: boolean;
+  /** 官方管理插件（admin + access RBAC，危险内置端点仍由 allowlist 拦截） */
+  admin: boolean;
+  /** 官方双因素认证插件（TOTP / 备份码，FR-B31 / FR-B33） */
+  twoFactor: boolean;
   /** Zeph 平台治理插件（/zeph/*） */
   zephGovernance: boolean;
 }
@@ -30,16 +34,20 @@ export const CAPABILITY_KEYS: readonly CapabilityKey[] = [
   "multiSession",
   "jwt",
   "oauthProvider",
+  "admin",
+  "twoFactor",
   "zephGovernance",
 ] as const;
 
-/** 生产默认开关（P1 基线） */
+/** 生产默认开关（P2 基线） */
 export const DEFAULT_PLATFORM_CAPABILITIES: Readonly<PlatformCapabilities> = Object.freeze({
   emailPassword: true,
   emailVerification: true,
   multiSession: true,
   jwt: true,
   oauthProvider: true,
+  admin: true,
+  twoFactor: true,
   zephGovernance: true,
 });
 
@@ -50,6 +58,8 @@ export const ALL_CAPABILITIES_ENABLED: Readonly<PlatformCapabilities> = Object.f
   multiSession: true,
   jwt: true,
   oauthProvider: true,
+  admin: true,
+  twoFactor: true,
   zephGovernance: true,
 });
 

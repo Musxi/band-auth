@@ -1,0 +1,343 @@
+/**
+ * 三层登录与身份策略合并引擎（FR-B50 / FR-C13）与回调 URI 严格校验器（FR-B14 / FR-B20 / FR-B23 / FR-C11）。
+ */
+import {
+  ZephError,
+  type EffectiveSitePolicy,
+  type LoginMethod,
+  type PlatformPolicy,
+  type PolicySource,
+  type SilentSso,
+  type SitePolicy,
+  type SubScope,
+  type TenantPolicy,
+} from "@zeph/contracts";
+
+export const ALL_LOGIN_METHODS: readonly LoginMethod[] = [
+  "email_password",
+  "username_password",
+  "phone_otp",
+  "wechat_qr",
+  "email_otp",
+  "magic_link",
+  "passkey",
+  "social_google",
+  "social_github",
+  "social_microsoft",
+  "social_discord",
+  "social_facebook",
+  "social_twitch",
+  "social_twitter",
+  "social_paypal",
+  "social_vercel",
+] as const;
+
+const LOGIN_METHOD_SET = new Set<string>(ALL_LOGIN_METHODS);
+const SILENT_SSO_SET = new Set<string>(["off", "on", "ask"]);
+const SUB_SCOPE_SET = new Set<string>(["tenant", "site"]);
+
+export const DEFAULT_PLATFORM_POLICY: PlatformPolicy = {
+  loginMethods: ["email_password"],
+  requireRealEmail: false,
+  sessionTtl: 900,
+  silentSso: "off",
+  subScope: "tenant",
+};
+
+export function isLoginMethod(value: unknown): value is LoginMethod {
+  return typeof value === "string" && LOGIN_METHOD_SET.has(value);
+}
+
+export function isSilentSso(value: unknown): value is SilentSso {
+  return typeof value === "string" && SILENT_SSO_SET.has(value);
+}
+
+export function isSubScope(value: unknown): value is SubScope {
+  return typeof value === "string" && SUB_SCOPE_SET.has(value);
+}
+
+export function normalizeLoginMethods(input: unknown): LoginMethod[] {
+  if (!Array.isArray(input)) {
+    throw new ZephError("invalid_request", "loginMethods 必须为字符串数组");
+  }
+  const unique = new Set<LoginMethod>();
+  for (const item of input) {
+    if (!isLoginMethod(item)) {
+      throw new ZephError("invalid_request", `不支持的登录方式: ${String(item)}`);
+    }
+    unique.add(item);
+  }
+  return [...unique];
+}
+
+/**
+ * 护栏校验（FR-B50）：
+ * 1. 至少保留 1 种登录方式；
+ * 2. 下层策略不能开启平台层未允许的登录方式。
+ */
+export function assertValidLoginMethods(
+  requested: readonly LoginMethod[],
+  platformAllowed: readonly LoginMethod[],
+): void {
+  if (requested.length === 0) {
+    throw new ZephError("invalid_request", "至少必须保留一种可用登录方式");
+  }
+  const allowedSet = new Set(platformAllowed);
+  for (const method of requested) {
+    if (!allowedSet.has(method)) {
+      throw new ZephError(
+        "forbidden",
+        `平台级未开放登录方式 "${method}"，租户或站点不得绕过开启`,
+      );
+    }
+  }
+}
+
+/**
+ * 三层策略合并（平台 → 租户 → 站点，FR-C13）：
+ * - 站点非空字段覆盖租户；
+ * - 租户非空字段覆盖平台；
+ * - 登录方式始终受平台允许列表交集约束（即使平台后续关闭某方式，生效结果也自动收紧）。
+ */
+export function resolveEffectivePolicy(params: {
+  platform: PlatformPolicy;
+  tenant?: Partial<Omit<TenantPolicy, "tenantId">> | null;
+  site?: Partial<Omit<SitePolicy, "siteId">> | null;
+}): EffectiveSitePolicy {
+  const { platform, tenant, site } = params;
+  const platformAllowedSet = new Set(platform.loginMethods);
+
+  let loginMethodsSource: PolicySource = "platform";
+  let rawMethods: readonly LoginMethod[] = platform.loginMethods;
+  if (site?.loginMethods && site.loginMethods.length > 0) {
+    rawMethods = site.loginMethods;
+    loginMethodsSource = "site";
+  } else if (tenant?.loginMethods && tenant.loginMethods.length > 0) {
+    rawMethods = tenant.loginMethods;
+    loginMethodsSource = "tenant";
+  }
+  // 平台级总开关作为绝对上限
+  const filteredMethods = rawMethods.filter((m) => platformAllowedSet.has(m));
+  const loginMethods =
+    filteredMethods.length > 0 ? filteredMethods : [...platform.loginMethods];
+
+  let requireRealEmail = platform.requireRealEmail;
+  let requireRealEmailSource: PolicySource = "platform";
+  if (typeof site?.requireRealEmail === "boolean") {
+    requireRealEmail = site.requireRealEmail;
+    requireRealEmailSource = "site";
+  } else if (typeof tenant?.requireRealEmail === "boolean") {
+    requireRealEmail = tenant.requireRealEmail;
+    requireRealEmailSource = "tenant";
+  }
+
+  let sessionTtl = platform.sessionTtl;
+  let sessionTtlSource: PolicySource = "platform";
+  if (typeof site?.sessionTtl === "number" && Number.isFinite(site.sessionTtl) && site.sessionTtl > 0) {
+    sessionTtl = site.sessionTtl;
+    sessionTtlSource = "site";
+  } else if (
+    typeof tenant?.sessionTtl === "number" &&
+    Number.isFinite(tenant.sessionTtl) &&
+    tenant.sessionTtl > 0
+  ) {
+    sessionTtl = tenant.sessionTtl;
+    sessionTtlSource = "tenant";
+  }
+
+  let claimPolicy: Record<string, unknown> = {};
+  let claimPolicySource: PolicySource = "platform";
+  if (site?.claimPolicy && typeof site.claimPolicy === "object") {
+    claimPolicy = { ...(tenant?.claimPolicy ?? {}), ...site.claimPolicy };
+    claimPolicySource = "site";
+  } else if (tenant?.claimPolicy && typeof tenant.claimPolicy === "object") {
+    claimPolicy = { ...tenant.claimPolicy };
+    claimPolicySource = "tenant";
+  }
+
+  let silentSso: SilentSso = platform.silentSso;
+  let silentSsoSource: PolicySource = "platform";
+  if (site?.silentSso && isSilentSso(site.silentSso)) {
+    silentSso = site.silentSso;
+    silentSsoSource = "site";
+  } else if (tenant?.silentSso && isSilentSso(tenant.silentSso)) {
+    silentSso = tenant.silentSso;
+    silentSsoSource = "tenant";
+  }
+
+  let subScope: SubScope = platform.subScope;
+  let subScopeSource: PolicySource = "platform";
+  if (site?.subScope && isSubScope(site.subScope)) {
+    subScope = site.subScope;
+    subScopeSource = "site";
+  } else if (tenant?.subScope && isSubScope(tenant.subScope)) {
+    subScope = tenant.subScope;
+    subScopeSource = "tenant";
+  }
+
+  return {
+    loginMethods,
+    requireRealEmail,
+    sessionTtl,
+    claimPolicy,
+    silentSso,
+    subScope,
+    sources: {
+      loginMethods: loginMethodsSource,
+      requireRealEmail: requireRealEmailSource,
+      sessionTtl: sessionTtlSource,
+      claimPolicy: claimPolicySource,
+      silentSso: silentSsoSource,
+      subScope: subScopeSource,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Redirect URI 与 Backchannel URI 严格校验（FR-B14 / FR-B20 / FR-B23）
+// ---------------------------------------------------------------------------
+
+function isLocalhostHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "[::1]" || lower === "::1";
+}
+
+export interface ValidateRedirectUrisOptions {
+  allowHttpLocalhost: boolean;
+  requireSameHost: boolean;
+  allowEmpty?: boolean;
+  fieldLabel?: string;
+}
+
+export function validateRedirectUris(
+  rawUris: unknown,
+  options: ValidateRedirectUrisOptions,
+): { uris: string[]; hosts: string[] } {
+  const label = options.fieldLabel ?? "redirectUris";
+  if (!Array.isArray(rawUris)) {
+    throw new ZephError("invalid_redirect_uri", `${label} 必须为 URI 数组`);
+  }
+  if (rawUris.length === 0) {
+    if (options.allowEmpty) return { uris: [], hosts: [] };
+    throw new ZephError("invalid_redirect_uri", `${label} 至少需要配置一个合法回调地址`);
+  }
+  if (rawUris.length > 20) {
+    throw new ZephError("invalid_redirect_uri", `${label} 数量不能超过 20 个`);
+  }
+
+  const normalized: string[] = [];
+  const hosts = new Set<string>();
+
+  for (const item of rawUris) {
+    if (typeof item !== "string") {
+      throw new ZephError("invalid_redirect_uri", `${label} 中包含非字符串条目`);
+    }
+    const trimmed = item.trim();
+    if (!trimmed) {
+      throw new ZephError("invalid_redirect_uri", `${label} 不允许空字符串`);
+    }
+    if (trimmed.includes("*")) {
+      throw new ZephError("invalid_redirect_uri", `${label} 禁止使用通配符 *`);
+    }
+    if (/[\x00-\x1f\x7f\s]/.test(trimmed)) {
+      throw new ZephError("invalid_redirect_uri", `${label} 包含非法空白或控制字符`);
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new ZephError("invalid_redirect_uri", `${label} 不是合法的绝对 URL`);
+    }
+
+    if (parsed.hash) {
+      throw new ZephError("invalid_redirect_uri", `${label} 禁止包含 #fragment`);
+    }
+    if (parsed.username || parsed.password) {
+      throw new ZephError("invalid_redirect_uri", `${label} 禁止包含凭据信息`);
+    }
+
+    if (parsed.protocol === "https:") {
+      // ok
+    } else if (
+      parsed.protocol === "http:" &&
+      options.allowHttpLocalhost &&
+      isLocalhostHostname(parsed.hostname)
+    ) {
+      // dev localhost 例外
+    } else {
+      throw new ZephError(
+        "invalid_redirect_uri",
+        `${label} 必须使用 https 协议（仅开发环境允许 localhost/127.0.0.1）`,
+      );
+    }
+
+    hosts.add(parsed.host);
+    if (!normalized.includes(parsed.href)) {
+      normalized.push(parsed.href);
+    }
+  }
+
+  if (options.requireSameHost && hosts.size > 1) {
+    throw new ZephError(
+      "invalid_redirect_uri",
+      "pairwise 站点的全部 redirectUris 必须共享相同的 host 与端口",
+    );
+  }
+
+  return { uris: normalized, hosts: [...hosts] };
+}
+
+export function validateOptionalHttpsUrl(
+  rawUrl: unknown,
+  options: { allowHttpLocalhost: boolean; fieldLabel: string },
+): string | null {
+  if (rawUrl === undefined || rawUrl === null || rawUrl === "") return null;
+  if (typeof rawUrl !== "string") {
+    throw new ZephError("invalid_request", `${options.fieldLabel} 必须为字符串`);
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new ZephError("invalid_request", `${options.fieldLabel} 不是合法 URL`);
+  }
+  if (parsed.username || parsed.password || parsed.hash) {
+    throw new ZephError("invalid_request", `${options.fieldLabel} 不允许凭据或 fragment`);
+  }
+  if (parsed.protocol === "https:") return parsed.href;
+  if (
+    parsed.protocol === "http:" &&
+    options.allowHttpLocalhost &&
+    isLocalhostHostname(parsed.hostname)
+  ) {
+    return parsed.href;
+  }
+  throw new ZephError("invalid_request", `${options.fieldLabel} 必须使用 https 协议`);
+}
+
+/** 清洗并规范化预演配置用于一致性比对（FR-C11） */
+export function normalizePreviewConfig(input: {
+  issuer: string;
+  clientId: string;
+  redirectUri: string;
+}): { issuer: string; clientId: string; redirectUri: string } {
+  const issuerRaw = input.issuer?.trim() ?? "";
+  const clientId = input.clientId?.trim() ?? "";
+  const redirectRaw = input.redirectUri?.trim() ?? "";
+
+  let issuer: string;
+  let redirectUri: string;
+  try {
+    issuer = new URL(issuerRaw).origin;
+    redirectUri = new URL(redirectRaw).href;
+  } catch {
+    throw new ZephError("invalid_request", "预演配置中的 issuer 或 redirectUri 格式非法");
+  }
+  if (!clientId) {
+    throw new ZephError("invalid_request", "预演配置缺少 clientId");
+  }
+  return { issuer, clientId, redirectUri };
+}

@@ -161,8 +161,88 @@ export interface SitePolicy {
   loginMethods?: readonly LoginMethod[];
   redirectUris?: readonly string[];
   branding?: Record<string, unknown>;
+  requireRealEmail?: boolean;
+  sessionTtl?: number;
+  claimPolicy?: Record<string, unknown>;
   silentSso?: SilentSso;
   subScope?: SubScope;
+}
+
+/** 平台级基线策略（三层策略最顶层：平台 → 租户 → 站点，FR-C13 / FR-B50） */
+export interface PlatformPolicy {
+  loginMethods: readonly LoginMethod[];
+  requireRealEmail: boolean;
+  sessionTtl: number;
+  silentSso: SilentSso;
+  subScope: SubScope;
+}
+
+export type PolicySource = "platform" | "tenant" | "site";
+
+/** 三层合并后的站点生效策略与逐字段继承来源 */
+export interface EffectiveSitePolicy {
+  loginMethods: readonly LoginMethod[];
+  requireRealEmail: boolean;
+  sessionTtl: number;
+  claimPolicy: Record<string, unknown>;
+  silentSso: SilentSso;
+  subScope: SubScope;
+  sources: {
+    loginMethods: PolicySource;
+    requireRealEmail: PolicySource;
+    sessionTtl: PolicySource;
+    claimPolicy: PolicySource;
+    silentSso: PolicySource;
+    subScope: PolicySource;
+  };
+}
+
+export interface ClaimDefinition {
+  id: string;
+  clientId: string;
+  claimName: string;
+  valueType: "string" | "boolean" | "number" | "string[]";
+  maxLength: number;
+  tenantWritable: boolean;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId?: string | null;
+  actorRole?: string | null;
+  action: string;
+  tenantId?: string | null;
+  siteId?: string | null;
+  targetType: string;
+  targetId?: string | null;
+  result: "success" | "denied" | "error";
+  reason?: string | null;
+  targetSnapshot?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface TenantAdminGrant {
+  id: string;
+  tenantId: string;
+  siteId?: string | null;
+  userId: string;
+  role: TenantRole;
+  grantedBy: string;
+  revokedAt?: string | null;
+  createdAt: string;
+}
+
+export interface OverviewMetrics {
+  totalUsers: number;
+  activeTenants: number;
+  totalTenants: number;
+  activeSites: number;
+  totalSites: number;
+  todaySessions: number;
+  pendingOutboxEvents: number;
+  failedOutboxEvents: number;
+  recentAuditCount: number;
 }
 
 /** 创建 client 时由平台单一服务函数强制写入的默认值（FR-B20 / A-S3） */
@@ -234,6 +314,8 @@ export type ZephErrorCode =
   | "email_conflict_requires_confirmation"
   | "last_login_method_cannot_unlink"
   | "sub_scope_not_allowed"
+  | "two_factor_required"
+  | "step_up_required"
   | "internal_error";
 
 export interface ZephErrorBody {

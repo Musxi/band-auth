@@ -54,6 +54,38 @@ function isAdminStaticAssetPath(pathname: string): boolean {
   return pathname.startsWith("/admin/assets/") || ADMIN_ROOT_STATIC_FILE_RE.test(pathname);
 }
 
+const HTML_EXT_RE = /\.html?$/i;
+
+/**
+ * 严格静态资源读取：
+ * 当 Wrangler 配置了 not_found_handling="single-page-application" 时，
+ * 访问不存在的 /admin/assets/missing.js 会被 Static Assets 回落成 200 text/html。
+ * 此处显式拦截 SPA 假 200 回落，确保缺失静态资源返回精确 404。
+ */
+async function fetchStrictStaticAsset(
+  assets: Fetcher,
+  request: Request,
+  pathname: string,
+): Promise<Response> {
+  const assetResponse = await assets.fetch(request);
+  if (assetResponse.status === 404) {
+    return Response.json(
+      { error: "not_found", errorDescription: "静态资源不存在" },
+      { status: 404 },
+    );
+  }
+  const contentType = (assetResponse.headers.get("Content-Type") ?? "").toLowerCase();
+  if (!HTML_EXT_RE.test(pathname) && contentType.includes("text/html")) {
+    // 消费并释放原响应体，避免 workerd 未读 body 告警
+    await assetResponse.body?.cancel().catch(() => {});
+    return Response.json(
+      { error: "not_found", errorDescription: "静态资源不存在" },
+      { status: 404 },
+    );
+  }
+  return assetResponse;
+}
+
 function validateEnv(env: Env): boolean {
   if (typeof env.BETTER_AUTH_SECRET !== "string" || env.BETTER_AUTH_SECRET.length < 32) {
     return false;
@@ -200,17 +232,17 @@ export default {
         );
       }
       if (isAdminStaticAssetPath(url.pathname)) {
-        const assetResponse = await env.ASSETS.fetch(request);
+        const assetResponse = await fetchStrictStaticAsset(env.ASSETS, request, url.pathname);
         return withSecurityHeaders(assetResponse, false);
       }
       const htmlResponse = await fetchAdminHtml(env.ASSETS, request, url);
       return withSecurityHeaders(htmlResponse, true);
     }
 
-    // 3. 用户端静态资源直通（防止被 allowlist 误拦）
+    // 3. 用户端静态资源直通（防止被 allowlist 误拦，同时缺失文件返回精确 404）
     if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/assets/")) {
       if (env.ASSETS) {
-        const assetResponse = await env.ASSETS.fetch(request);
+        const assetResponse = await fetchStrictStaticAsset(env.ASSETS, request, url.pathname);
         return withSecurityHeaders(assetResponse, false);
       }
       return withSecurityHeaders(

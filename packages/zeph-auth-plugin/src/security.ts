@@ -1,0 +1,550 @@
+/**
+ * 平台治理安全中间件：
+ * 1. 写请求 Origin / Sec-Fetch-Site 校验（FR-B25 / FR-B48）
+ * 2. D1 权威会话读取（FR-B07）
+ * 3. 四层 RBAC + 租户/站点复合键隔离（FR-B30 / FR-C10）
+ * 4. 管理员强制 2FA 与 5 分钟 TOTP Step-Up 守卫（FR-B31 / FR-B33）
+ */
+import { ZephError, type PlatformRole, type TenantRole } from "@zeph/contracts";
+import { decryptTotpSecret, verifyTotpCode } from "./crypto.ts";
+
+export interface ZephAuthPluginOptions {
+  /** IdP issuer / baseURL，如 https://auth.api.band */
+  baseUrl?: string;
+  /** 运行环境：dev 允许 localhost HTTP 回调与同站调试 */
+  environment?: "dev" | "staging" | "prod";
+  /** OIDC pairwise HMAC 密钥 */
+  pairwiseSecret?: string;
+  /** 主应用密钥（用于加密存储 TOTP secret） */
+  appSecret?: string;
+  /** 允许的浏览器 Origin 白名单 */
+  trustedOrigins?: readonly string[];
+  /** 当前平台能力开关快照 */
+  capabilities?: Record<string, boolean>;
+  /** 管理员写操作强制 2FA（默认 true） */
+  requireAdmin2FA?: boolean;
+  /** 盲匹配单站每日配额（默认 200） */
+  blindMatchDailyQuota?: number;
+  /** client_secret 轮换默认重叠窗口小时数（默认 24） */
+  defaultSecretOverlapHours?: number;
+}
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  name: string;
+  emailVerified?: boolean;
+  role?: string | null;
+  banned?: boolean | null;
+  twoFactorEnabled?: boolean | null;
+}
+
+export interface SessionRecord {
+  id: string;
+  userId: string;
+  token: string;
+  expiresAt: Date | string | number;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
+export interface AuthenticatedContext {
+  user: SessionUser;
+  session: SessionRecord;
+}
+
+export interface TenantScopeGrant {
+  id: string;
+  tenantId: string;
+  siteId: string | null;
+  role: TenantRole;
+}
+
+export interface ClientAdminGrantRecord {
+  id: string;
+  clientId: string;
+  userId: string;
+  visibleFields: string[];
+}
+
+export interface ActorAccess {
+  userId: string;
+  platformRole: Exclude<PlatformRole, "site_admin"> | null;
+  tenantGrants: TenantScopeGrant[];
+  clientGrants: ClientAdminGrantRecord[];
+  /** 最高代表角色名，用于审计与前端视角 */
+  effectiveRole: "super_admin" | "operator" | "auditor" | "tenant_admin" | "site_admin" | "user";
+  isAnyAdmin: boolean;
+  isPlatformAdmin: boolean;
+  isReadOnly: boolean;
+}
+
+export interface GenericAdapter {
+  findOne<T = Record<string, unknown>>(args: {
+    model: string;
+    where: Array<{ field: string; value: unknown; operator?: string }>;
+  }): Promise<T | null>;
+  findMany<T = Record<string, unknown>>(args: {
+    model: string;
+    where?: Array<{ field: string; value: unknown; operator?: string }>;
+    limit?: number;
+    offset?: number;
+    sortBy?: { field: string; direction: "asc" | "desc" };
+  }): Promise<T[]>;
+  create<T = Record<string, unknown>>(args: {
+    model: string;
+    data: Record<string, unknown>;
+  }): Promise<T>;
+  update<T = Record<string, unknown>>(args: {
+    model: string;
+    where: Array<{ field: string; value: unknown; operator?: string }>;
+    update: Record<string, unknown>;
+  }): Promise<T | null>;
+  updateMany(args: {
+    model: string;
+    where: Array<{ field: string; value: unknown; operator?: string }>;
+    update: Record<string, unknown>;
+  }): Promise<number>;
+  delete(args: {
+    model: string;
+    where: Array<{ field: string; value: unknown; operator?: string }>;
+  }): Promise<void>;
+  count(args: {
+    model: string;
+    where?: Array<{ field: string; value: unknown; operator?: string }>;
+  }): Promise<number>;
+}
+
+export const STEP_UP_WINDOW_MS = 5 * 60 * 1000;
+
+export function toEpochMs(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const asNum = Number(value);
+    if (Number.isFinite(asNum) && /^\d+$/.test(value.trim())) return asNum;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+export function toIsoString(value: unknown): string {
+  const ms = toEpochMs(value);
+  return ms > 0 ? new Date(ms).toISOString() : new Date().toISOString();
+}
+
+export function safeParseJsonArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((v): v is string => typeof v === "string");
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((v): v is string => typeof v === "string");
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+export function safeParseJsonObject(raw: unknown): Record<string, unknown> | null {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function getClientIp(headers: Headers | undefined): string | null {
+  if (!headers) return null;
+  return headers.get("cf-connecting-ip")?.trim() || null;
+}
+
+export function resolveAllowedOrigins(options: ZephAuthPluginOptions, requestUrl?: string): Set<string> {
+  const allowed = new Set<string>();
+  const candidates = [options.baseUrl, ...(options.trustedOrigins ?? [])];
+  for (const raw of candidates) {
+    if (!raw?.trim()) continue;
+    try {
+      allowed.add(new URL(raw.trim()).origin);
+    } catch {
+      // ignore invalid
+    }
+  }
+  if (allowed.size === 0 && requestUrl) {
+    try {
+      allowed.add(new URL(requestUrl).origin);
+    } catch {
+      // ignore
+    }
+  }
+  return allowed;
+}
+
+/**
+ * 写请求 Origin / Sec-Fetch-Site 校验（FR-B25 / FR-B48）：
+ * - 拒绝缺失 Origin 的浏览器写请求；
+ * - 拒绝不在 trustedOrigins 中的 Origin；
+ * - 拒绝 Sec-Fetch-Site=cross-site 或其他非同源值（dev 允许 same-site）。
+ */
+export function validateWriteOrigin(
+  headers: Headers,
+  options: ZephAuthPluginOptions,
+  requestUrl?: string,
+): { ok: true } | { ok: false; reason: string } {
+  const secFetchSite = headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite) {
+    const allowedFetchSites =
+      options.environment === "dev" ? new Set(["same-origin", "same-site", "none"]) : new Set(["same-origin", "none"]);
+    if (!allowedFetchSites.has(secFetchSite)) {
+      return { ok: false, reason: `disallowed_sec_fetch_site:${secFetchSite}` };
+    }
+  }
+
+  const origin = headers.get("origin")?.trim();
+  if (!origin) {
+    return { ok: false, reason: "missing_origin" };
+  }
+
+  let normalizedOrigin: string;
+  try {
+    normalizedOrigin = new URL(origin).origin;
+  } catch {
+    return { ok: false, reason: "malformed_origin" };
+  }
+
+  const allowed = resolveAllowedOrigins(options, requestUrl);
+  if (!allowed.has(normalizedOrigin)) {
+    return { ok: false, reason: `untrusted_origin:${normalizedOrigin}` };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * 从签名 Cookie 读取会话 Token 并经 internalAdapter 强制查询 D1 验证（FR-B07）。
+ */
+export async function resolveAuthenticatedSession(ctx: {
+  getSignedCookie: (name: string, secret: string) => Promise<string | null>;
+  context: {
+    secret: string;
+    authCookies: { sessionToken: { name: string } };
+    internalAdapter: {
+      findSession: (token: string) => Promise<{ session: SessionRecord; user: SessionUser } | null>;
+    };
+  };
+}): Promise<AuthenticatedContext | null> {
+  const token = await ctx.getSignedCookie(
+    ctx.context.authCookies.sessionToken.name,
+    ctx.context.secret,
+  );
+  if (!token) return null;
+
+  const found = await ctx.context.internalAdapter.findSession(token);
+  if (!found || !found.session || !found.user) return null;
+
+  const expMs = toEpochMs(found.session.expiresAt);
+  if (expMs > 0 && expMs <= Date.now()) {
+    return null;
+  }
+
+  if (found.user.banned) {
+    return null;
+  }
+
+  return {
+    session: found.session,
+    user: found.user,
+  };
+}
+
+function normalizePlatformRole(raw: string | null | undefined): Exclude<PlatformRole, "site_admin"> | null {
+  if (!raw) return null;
+  const tokens = raw
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.includes("super_admin") || tokens.includes("admin")) return "super_admin";
+  if (tokens.includes("operator")) return "operator";
+  if (tokens.includes("auditor")) return "auditor";
+  return null;
+}
+
+/** 聚合用户的平台级角色与租户/站点级复合键授权 */
+export async function resolveActorAccess(
+  adapter: GenericAdapter,
+  user: SessionUser,
+): Promise<ActorAccess> {
+  const platformRole = normalizePlatformRole(user.role);
+
+  const rawTenantAdmins = await adapter.findMany<{
+    id: string;
+    tenantId: string;
+    siteId?: string | null;
+    role: string;
+    revokedAt?: Date | string | null;
+  }>({
+    model: "cidTenantAdmin",
+    where: [{ field: "userId", value: user.id }],
+    limit: 200,
+  });
+
+  const tenantGrants: TenantScopeGrant[] = rawTenantAdmins
+    .filter((row) => !row.revokedAt)
+    .filter((row) => row.role === "tenant_admin" || row.role === "site_admin")
+    .map((row) => ({
+      id: row.id,
+      tenantId: row.tenantId,
+      siteId: row.siteId ?? null,
+      role: row.role as TenantRole,
+    }));
+
+  const rawClientGrants = await adapter.findMany<{
+    id: string;
+    clientId: string;
+    userId: string;
+    visibleFieldsJson?: string | null;
+    revokedAt?: Date | string | null;
+  }>({
+    model: "cidClientAdminGrant",
+    where: [{ field: "userId", value: user.id }],
+    limit: 200,
+  });
+
+  const clientGrants: ClientAdminGrantRecord[] = rawClientGrants
+    .filter((row) => !row.revokedAt)
+    .map((row) => ({
+      id: row.id,
+      clientId: row.clientId,
+      userId: row.userId,
+      visibleFields: safeParseJsonArray(row.visibleFieldsJson),
+    }));
+
+  let effectiveRole: ActorAccess["effectiveRole"] = "user";
+  if (platformRole) {
+    effectiveRole = platformRole;
+  } else if (tenantGrants.some((g) => g.role === "tenant_admin")) {
+    effectiveRole = "tenant_admin";
+  } else if (tenantGrants.some((g) => g.role === "site_admin") || clientGrants.length > 0) {
+    effectiveRole = "site_admin";
+  }
+
+  const isPlatformAdmin = platformRole !== null;
+  const isAnyAdmin = effectiveRole !== "user";
+  const isReadOnly = effectiveRole === "auditor";
+
+  return {
+    userId: user.id,
+    platformRole,
+    tenantGrants,
+    clientGrants,
+    effectiveRole,
+    isAnyAdmin,
+    isPlatformAdmin,
+    isReadOnly,
+  };
+}
+
+/** 复合键校验：判断 actor 是否有权访问某个租户（只读或管理） */
+export function canAccessTenant(
+  actor: ActorAccess,
+  tenantId: string,
+  mode: "read" | "manage",
+): boolean {
+  if (actor.platformRole === "super_admin") return true;
+  if (mode === "read" && (actor.platformRole === "operator" || actor.platformRole === "auditor")) {
+    return true;
+  }
+  if (actor.tenantGrants.some((g) => g.tenantId === tenantId && g.role === "tenant_admin")) {
+    return true;
+  }
+  if (mode === "read" && actor.tenantGrants.some((g) => g.tenantId === tenantId && g.role === "site_admin")) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 复合键校验（FR-B30 / FR-C10）：必须同时核对 tenantId + siteId（及 clientId），
+ * 防止同租户跨站越权或跨租户越权。
+ */
+export function canAccessSite(
+  actor: ActorAccess,
+  target: { tenantId: string; siteId: string; clientId: string },
+  mode: "read" | "write" | "rotate_secret" | "manage_lifecycle",
+): boolean {
+  if (actor.platformRole === "super_admin") return true;
+
+  if (actor.platformRole === "auditor") {
+    return mode === "read";
+  }
+
+  if (actor.platformRole === "operator") {
+    // PRD §11.1：Operator 可读与日常运维非敏感字段，严禁轮换 secret 或变更租户生命周期
+    return mode === "read" || mode === "write";
+  }
+
+  const isTenantAdmin = actor.tenantGrants.some(
+    (g) => g.tenantId === target.tenantId && g.role === "tenant_admin" && g.siteId === null,
+  );
+  if (isTenantAdmin) {
+    // PRD §11.1 v2.3 补充：tenant_admin 可管理本租户全部站点与轮换 secret（高危需 step-up）
+    return mode === "read" || mode === "write" || mode === "rotate_secret";
+  }
+
+  const isSiteAdminByTenantGrant = actor.tenantGrants.some(
+    (g) =>
+      g.tenantId === target.tenantId &&
+      g.role === "site_admin" &&
+      g.siteId === target.siteId,
+  );
+  const isSiteAdminByClientGrant = actor.clientGrants.some((g) => g.clientId === target.clientId);
+
+  if (isSiteAdminByTenantGrant || isSiteAdminByClientGrant) {
+    // site_admin 仅限本站读写配置，禁止轮换 secret 与生命周期停用/删除
+    return mode === "read" || mode === "write";
+  }
+
+  return false;
+}
+
+export async function getActiveStepUp(
+  adapter: GenericAdapter,
+  sessionId: string,
+): Promise<{ verifiedAt: string; expiresAt: string } | null> {
+  const row = await adapter.findOne<{
+    id: string;
+    sessionId: string;
+    verifiedAt: Date | string;
+    expiresAt: Date | string;
+  }>({
+    model: "cidAdminStepUp",
+    where: [{ field: "sessionId", value: sessionId }],
+  });
+  if (!row) return null;
+  if (toEpochMs(row.expiresAt) <= Date.now()) return null;
+  return {
+    verifiedAt: toIsoString(row.verifiedAt),
+    expiresAt: toIsoString(row.expiresAt),
+  };
+}
+
+export async function recordStepUp(
+  adapter: GenericAdapter,
+  sessionId: string,
+  userId: string,
+): Promise<{ verifiedAt: string; expiresAt: string }> {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + STEP_UP_WINDOW_MS);
+  const existing = await adapter.findOne<{ id: string }>({
+    model: "cidAdminStepUp",
+    where: [{ field: "sessionId", value: sessionId }],
+  });
+  if (existing) {
+    await adapter.update({
+      model: "cidAdminStepUp",
+      where: [{ field: "sessionId", value: sessionId }],
+      update: { verifiedAt: now, expiresAt },
+    });
+  } else {
+    await adapter.create({
+      model: "cidAdminStepUp",
+      data: {
+        sessionId,
+        userId,
+        verifiedAt: now,
+        expiresAt,
+      },
+    });
+  }
+  return { verifiedAt: now.toISOString(), expiresAt: expiresAt.toISOString() };
+}
+
+/** 校验用户 TOTP 6 位动态码（从官方 twoFactor 表读取密钥） */
+export async function verifyUserTotp(
+  adapter: GenericAdapter,
+  userId: string,
+  totpCode: string,
+  appSecret: string,
+): Promise<boolean> {
+  const tf = await adapter.findOne<{
+    id: string;
+    secret: string;
+    verified?: boolean | number | null;
+  }>({
+    model: "twoFactor",
+    where: [{ field: "userId", value: userId }],
+  });
+  if (!tf || !tf.secret) return false;
+  const plainSecret = await decryptTotpSecret(tf.secret, appSecret);
+  if (!plainSecret) return false;
+  return verifyTotpCode(plainSecret, totpCode);
+}
+
+/**
+ * 管理员写操作强制 2FA 与高危 Step-Up 守卫（FR-B31 / FR-B33）。
+ * 若调用方携带有效 totpCode，可当次直接完成 step-up 校验并刷新 5 分钟窗口。
+ */
+export async function assertAdminWriteSecurity(params: {
+  adapter: GenericAdapter;
+  authCtx: AuthenticatedContext;
+  options: ZephAuthPluginOptions;
+  requireStepUp: boolean;
+  totpCode?: string;
+  appSecret: string;
+}): Promise<void> {
+  const { adapter, authCtx, options, requireStepUp, totpCode, appSecret } = params;
+  const require2FA = options.requireAdmin2FA !== false;
+
+  if (require2FA && !authCtx.user.twoFactorEnabled) {
+    throw new ZephError("two_factor_required", "管理员必须先启用 2FA（TOTP）才能执行写操作");
+  }
+
+  if (!requireStepUp) return;
+
+  const active = await getActiveStepUp(adapter, authCtx.session.id);
+  if (active) return;
+
+  if (typeof totpCode === "string" && totpCode.trim()) {
+    const valid = await verifyUserTotp(adapter, authCtx.user.id, totpCode.trim(), appSecret);
+    if (!valid) {
+      throw new ZephError("step_up_required", "TOTP 验证码无效或已过期，高危操作已拒绝");
+    }
+    await recordStepUp(adapter, authCtx.session.id, authCtx.user.id);
+    return;
+  }
+
+  throw new ZephError("step_up_required", "高危操作需要 5 分钟内完成 TOTP 二次认证（step-up）");
+}
+
+/** 解析 HTTP Basic 凭据（供 FR-B44 租户机对机调用） */
+export function parseBasicCredentials(headers: Headers): { clientId: string; clientSecret: string } | null {
+  const authHeader = headers.get("authorization")?.trim();
+  if (!authHeader || !authHeader.toLowerCase().startsWith("basic ")) return null;
+  const encoded = authHeader.slice(6).trim();
+  if (!encoded) return null;
+  try {
+    const decoded = atob(encoded);
+    const sep = decoded.indexOf(":");
+    if (sep <= 0) return null;
+    const clientId = decodeURIComponent(decoded.slice(0, sep));
+    const clientSecret = decodeURIComponent(decoded.slice(sep + 1));
+    if (!clientId || !clientSecret) return null;
+    return { clientId, clientSecret };
+  } catch {
+    return null;
+  }
+}

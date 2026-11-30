@@ -89,7 +89,15 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["POST"], pattern: "/multi-session/set-active", capability: "multiSession" },
   { methods: ["POST"], pattern: "/multi-session/revoke", capability: "multiSession" },
 
-  // ---------- Zeph 治理端点（P2+ 逐步接入） ----------
+  // ---------- Two-Factor（FR-B31 / FR-B33） ----------
+  { methods: ["POST"], pattern: "/two-factor/enable", capability: "twoFactor" },
+  { methods: ["POST"], pattern: "/two-factor/disable", capability: "twoFactor" },
+  { methods: ["POST"], pattern: "/two-factor/get-totp-uri", capability: "twoFactor" },
+  { methods: ["POST"], pattern: "/two-factor/verify-totp", capability: "twoFactor" },
+  { methods: ["POST"], pattern: "/two-factor/verify-backup-code", capability: "twoFactor" },
+  { methods: ["POST"], pattern: "/two-factor/generate-backup-codes", capability: "twoFactor" },
+
+  // ---------- Zeph 治理端点（P2+） ----------
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/zeph\/.+$/, capability: "zephGovernance" },
 ] as const;
 

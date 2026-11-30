@@ -5,7 +5,7 @@
  * 不在自有插件里重造协议层。
  */
 import { betterAuth } from "better-auth";
-import { jwt, multiSession } from "better-auth/plugins";
+import { admin, jwt, multiSession, twoFactor } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { oauthProvider } from "@better-auth/oauth-provider";
@@ -16,7 +16,16 @@ import {
   isSyntheticEmail,
   type Mailer,
 } from "@zeph/mailer";
-import { zephAuthPlugin } from "@zeph/zeph-auth-plugin";
+import {
+  sha256Base64Url,
+  verifyStoredClientSecretValue,
+  zephAuthPlugin,
+} from "@zeph/zeph-auth-plugin";
+import {
+  PLATFORM_ADMIN_ROLES,
+  zephAccessControl,
+  zephRoles,
+} from "./access.ts";
 import {
   ALL_CAPABILITIES_ENABLED,
   resolveCapabilities,
@@ -28,6 +37,7 @@ export interface ZephAuthEnv extends CapabilitiesEnv {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
+  ENVIRONMENT?: "dev" | "staging" | "prod";
   /** 仅本地开发使用（如 Vite dev server）；生产与 staging 必须同域托管，禁止配置 */
   AUTH_UI_ORIGIN?: string;
   /** 仅本地开发使用（如 Admin Vite dev server）；生产与 staging 必须同域托管，禁止配置 */
@@ -38,6 +48,8 @@ export interface ZephAuthEnv extends CapabilitiesEnv {
   RESEND_API_KEY?: string;
   /** 事务邮件发件人地址 */
   MAIL_FROM?: string;
+  /** 盲匹配单站每日配额覆盖（默认 200） */
+  BLIND_MATCH_DAILY_QUOTA?: string;
   /** 测试或运行期可注入的 Mailer 实例（如 OutboxSink） */
   MAILER?: Mailer;
 }
@@ -140,17 +152,55 @@ export function buildAuthOptions(
         grantTypes: [...OAUTH_GRANT_TYPES],
         // pairwise sub = HMAC-SHA256(pairwiseSecret, `${sector}.${user_id}`)，原生能力
         pairwiseSecret: env.PAIRWISE_SECRET,
-        // client_secret 只存哈希；浏览器永远拿不到明文
-        storeClientSecret: "hashed",
+        // client_secret 只存哈希；支持非破坏性重叠窗口轮换（FR-B21）
+        storeClientSecret: {
+          hash: sha256Base64Url,
+          verify: verifyStoredClientSecretValue,
+        },
         // 租户由平台后台登记，不允许匿名动态注册
         allowDynamicClientRegistration: false,
       }),
     );
   }
 
+  if (capabilities.admin) {
+    // 官方 admin + access 四层角色插件；内置危险端点（impersonate / removeUser）由 allowlist 严格禁用（FR-B46 / FR-B63）
+    plugins.push(
+      admin({
+        ac: zephAccessControl,
+        roles: zephRoles,
+        adminRoles: [...PLATFORM_ADMIN_ROLES],
+      }),
+    );
+  }
+
+  if (capabilities.twoFactor) {
+    // 官方双因素认证插件（TOTP / 备份码，FR-B31 / FR-B33）
+    plugins.push(
+      twoFactor({
+        issuer: "Zeph Auth",
+      }),
+    );
+  }
+
   if (capabilities.zephGovernance) {
-    // 平台治理差异：租户注册表、站点管理员、登录方式策略、outbox/回执、墓碑
-    plugins.push(zephAuthPlugin());
+    const trustedOrigins = resolveTrustedOrigins(env);
+    const parsedQuota = Number(env.BLIND_MATCH_DAILY_QUOTA);
+    // 平台治理差异：租户注册表、站点管理员、三层策略、预演票据、盲匹配、审计与高危 step-up
+    plugins.push(
+      zephAuthPlugin({
+        baseUrl: env.BETTER_AUTH_URL,
+        environment: env.ENVIRONMENT ?? "prod",
+        pairwiseSecret: env.PAIRWISE_SECRET,
+        appSecret: env.BETTER_AUTH_SECRET,
+        trustedOrigins,
+        capabilities: { ...capabilities },
+        requireAdmin2FA: true,
+        ...(Number.isFinite(parsedQuota) && parsedQuota > 0
+          ? { blindMatchDailyQuota: Math.floor(parsedQuota) }
+          : {}),
+      }),
+    );
   }
 
   return {
@@ -242,6 +292,18 @@ export {
   type CapabilityKey,
   type PlatformCapabilities,
 } from "./capabilities.ts";
+export {
+  PLATFORM_ADMIN_ROLES,
+  zephAccessControl,
+  zephAccessStatements,
+  zephRoles,
+} from "./access.ts";
+export {
+  generateTotpCode,
+  resolveEffectivePolicy,
+  sanitizeAuditSnapshot,
+  validateRedirectUris,
+} from "@zeph/zeph-auth-plugin";
 export {
   AUTH_ENDPOINT_ALLOWLIST,
   FORBIDDEN_CLIENT_MANAGEMENT_PATHS,

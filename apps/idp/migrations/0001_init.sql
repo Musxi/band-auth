@@ -2,9 +2,9 @@
 -- Better Auth schema 以 packages/auth 安装的版本为准（better-auth 1.7.29 + @better-auth/oauth-provider 1.7.29）。
 -- 应用：wrangler d1 migrations apply zeph-auth --remote
 
-create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null);
+create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text, "banned" integer, "banReason" text, "banExpires" date, "twoFactorEnabled" integer);
 
-create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade);
+create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade, "impersonatedBy" text);
 
 create table "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null);
 
@@ -26,23 +26,41 @@ create table "oauthConsent" ("id" text not null primary key, "clientId" text not
 
 create table "oauthClientAssertion" ("id" text not null primary key, "expiresAt" date not null);
 
+create table "twoFactor" ("id" text not null primary key, "secret" text not null, "backupCodes" text not null, "userId" text not null references "user" ("id") on delete cascade, "verified" integer, "failedVerificationCount" integer, "lockedUntil" date);
+
 create table "cidTenant" ("id" text not null primary key, "name" text not null, "slug" text not null unique, "status" text not null, "createdBy" text, "createdAt" date not null, "updatedAt" date not null);
 
-create table "cidTenantSite" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "clientId" text not null unique references "oauthClient" ("clientId") on delete cascade, "displayName" text not null, "status" text not null, "subStrategy" text not null, "allowlistedRedirectHosts" text not null, "deletedAt" date, "createdAt" date not null);
+create table "cidTenantSite" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "clientId" text not null unique references "oauthClient" ("clientId") on delete cascade, "displayName" text not null, "status" text not null, "subStrategy" text not null, "allowlistedRedirectHosts" text not null, "domain" text, "logoUrl" text, "contactEmail" text, "verified" integer not null, "requireRealEmail" integer not null, "allowedEmailDomainsJson" text, "introspectionMode" text not null, "secretOverlapExpiresAt" date, "deletedAt" date, "createdAt" date not null, "updatedAt" date not null);
 
 create table "cidTenantMembership" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "status" text not null, "joinedAt" date, "removedAt" date);
 
 create table "cidSiteGrant" ("id" text not null primary key, "siteId" text not null references "cidTenantSite" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "status" text not null, "grantedAt" date not null, "revokedAt" date);
 
+create table "cidPlatformPolicy" ("id" text not null primary key, "policyKey" text not null unique, "loginMethodsJson" text not null, "requireRealEmail" integer not null, "sessionTtl" integer not null, "silentSso" text not null, "subScope" text not null, "updatedBy" text, "updatedAt" date not null);
+
 create table "cidTenantPolicy" ("id" text not null primary key, "tenantId" text not null unique references "cidTenant" ("id") on delete cascade, "loginMethodsJson" text, "requireRealEmail" integer not null, "sessionTtl" integer, "claimPolicyJson" text, "silentSso" text not null, "subScope" text not null, "updatedBy" text, "updatedAt" date not null);
 
-create table "cidSitePolicy" ("id" text not null primary key, "siteId" text not null unique references "cidTenantSite" ("id") on delete cascade, "loginMethodsJson" text, "redirectUris" text, "brandingJson" text, "silentSso" text, "subScope" text, "updatedBy" text, "updatedAt" date not null);
+create table "cidSitePolicy" ("id" text not null primary key, "siteId" text not null unique references "cidTenantSite" ("id") on delete cascade, "loginMethodsJson" text, "redirectUris" text, "brandingJson" text, "requireRealEmail" integer, "sessionTtl" integer, "claimPolicyJson" text, "silentSso" text, "subScope" text, "updatedBy" text, "updatedAt" date not null);
 
-create table "cidClientAdminGrant" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "grantedBy" text not null, "revokedAt" date);
+create table "cidTenantAdmin" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "siteId" text references "cidTenantSite" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "role" text not null, "grantedBy" text not null, "revokedAt" date, "createdAt" date not null);
+
+create table "cidClientAdminGrant" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "grantedBy" text not null, "visibleFieldsJson" text, "revokedAt" date);
 
 create table "cidClientUserBlock" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "blockedBy" text not null, "reason" text, "createdAt" date not null, "revokedAt" date);
 
 create table "cidLoginMethod" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "method" text not null, "enabled" integer not null, "configJson" text, "updatedBy" text, "updatedAt" date not null);
+
+create table "cidPreviewTicket" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "siteId" text not null references "cidTenantSite" ("id") on delete cascade, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "issuer" text not null, "redirectUri" text not null, "requestedBy" text not null, "status" text not null, "verifiedAt" date, "expiresAt" date not null, "createdAt" date not null);
+
+create table "cidClaimDefinition" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "claimName" text not null, "valueType" text not null, "maxLength" integer not null, "tenantWritable" integer not null, "createdAt" date not null);
+
+create table "cidUserSiteClaim" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "claimName" text not null, "valueJson" text not null, "source" text not null, "updatedBy" text, "updatedAt" date not null);
+
+create table "cidAdminStepUp" ("id" text not null primary key, "sessionId" text not null unique references "session" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "verifiedAt" date not null, "expiresAt" date not null);
+
+create table "cidBlindMatchQuota" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "dayKey" text not null, "count" integer not null, "updatedAt" date not null);
+
+create table "cidAuditLog" ("id" text not null primary key, "actorId" text, "actorRole" text, "action" text not null, "tenantId" text, "siteId" text, "targetType" text not null, "targetId" text, "result" text not null, "reason" text, "targetSnapshotJson" text, "ipHash" text, "createdAt" date not null);
 
 create table "cidEventOutbox" ("id" text not null primary key, "eventType" text not null, "clientId" text not null, "payloadJson" text not null, "attempts" integer not null, "nextAttemptAt" date not null, "status" text not null, "createdAt" date not null);
 
@@ -86,6 +104,10 @@ create index "oauthConsent_clientId_idx" on "oauthConsent" ("clientId");
 
 create index "oauthConsent_userId_idx" on "oauthConsent" ("userId");
 
+create index "twoFactor_secret_idx" on "twoFactor" ("secret");
+
+create index "twoFactor_userId_idx" on "twoFactor" ("userId");
+
 create unique index "oauthClientResource_clientId_resourceId_uidx" on "oauthClientResource" ("clientId", "resourceId");
 
 create index "cidTenantSite_tenantId_idx" on "cidTenantSite" ("tenantId");
@@ -96,11 +118,35 @@ create index "cidTenantMembership_userId_idx" on "cidTenantMembership" ("userId"
 
 create unique index "cidSiteGrant_siteId_userId_uidx" on "cidSiteGrant" ("siteId", "userId");
 
+create index "cidTenantAdmin_tenantId_userId_idx" on "cidTenantAdmin" ("tenantId", "userId");
+
+create index "cidTenantAdmin_userId_idx" on "cidTenantAdmin" ("userId");
+
 create unique index "cidClientAdminGrant_clientId_userId_uidx" on "cidClientAdminGrant" ("clientId", "userId");
 
 create unique index "cidClientUserBlock_clientId_userId_uidx" on "cidClientUserBlock" ("clientId", "userId");
 
 create unique index "cidLoginMethod_clientId_method_uidx" on "cidLoginMethod" ("clientId", "method");
+
+create index "cidPreviewTicket_siteId_idx" on "cidPreviewTicket" ("siteId");
+
+create index "cidPreviewTicket_clientId_idx" on "cidPreviewTicket" ("clientId");
+
+create unique index "cidClaimDefinition_clientId_claimName_uidx" on "cidClaimDefinition" ("clientId", "claimName");
+
+create unique index "cidUserSiteClaim_clientId_userId_claimName_uidx" on "cidUserSiteClaim" ("clientId", "userId", "claimName");
+
+create index "cidAdminStepUp_userId_idx" on "cidAdminStepUp" ("userId");
+
+create unique index "cidBlindMatchQuota_clientId_dayKey_uidx" on "cidBlindMatchQuota" ("clientId", "dayKey");
+
+create index "cidAuditLog_createdAt_idx" on "cidAuditLog" ("createdAt");
+
+create index "cidAuditLog_tenantId_createdAt_idx" on "cidAuditLog" ("tenantId", "createdAt");
+
+create index "cidAuditLog_siteId_createdAt_idx" on "cidAuditLog" ("siteId", "createdAt");
+
+create index "cidAuditLog_actorId_createdAt_idx" on "cidAuditLog" ("actorId", "createdAt");
 
 create index "cidEventOutbox_status_nextAttemptAt_idx" on "cidEventOutbox" ("status", "nextAttemptAt");
 
