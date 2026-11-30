@@ -2,7 +2,7 @@
  * 三层登录与身份策略合并引擎（FR-B50 / FR-C13）与回调 URI 严格校验器（FR-B14 / FR-B20 / FR-B23 / FR-C11）。
  */
 import {
-  ZephError,
+  AppError,
   type EffectiveSitePolicy,
   type LoginMethod,
   type PlatformPolicy,
@@ -11,7 +11,7 @@ import {
   type SitePolicy,
   type SubScope,
   type TenantPolicy,
-} from "@zeph/contracts";
+} from "@idp/contracts";
 
 export const ALL_LOGIN_METHODS: readonly LoginMethod[] = [
   "email_password",
@@ -58,12 +58,12 @@ export function isSubScope(value: unknown): value is SubScope {
 
 export function normalizeLoginMethods(input: unknown): LoginMethod[] {
   if (!Array.isArray(input)) {
-    throw new ZephError("invalid_request", "loginMethods 必须为字符串数组");
+    throw new AppError("invalid_request", "loginMethods 必须为字符串数组");
   }
   const unique = new Set<LoginMethod>();
   for (const item of input) {
     if (!isLoginMethod(item)) {
-      throw new ZephError("invalid_request", `不支持的登录方式: ${String(item)}`);
+      throw new AppError("invalid_request", `不支持的登录方式: ${String(item)}`);
     }
     unique.add(item);
   }
@@ -80,12 +80,12 @@ export function assertValidLoginMethods(
   platformAllowed: readonly LoginMethod[],
 ): void {
   if (requested.length === 0) {
-    throw new ZephError("invalid_request", "至少必须保留一种可用登录方式");
+    throw new AppError("invalid_request", "至少必须保留一种可用登录方式");
   }
   const allowedSet = new Set(platformAllowed);
   for (const method of requested) {
     if (!allowedSet.has(method)) {
-      throw new ZephError(
+      throw new AppError(
         "forbidden",
         `平台级未开放登录方式 "${method}"，租户或站点不得绕过开启`,
       );
@@ -301,14 +301,14 @@ export function validateRedirectUris(
 ): { uris: string[]; hosts: string[] } {
   const label = options.fieldLabel ?? "redirectUris";
   if (!Array.isArray(rawUris)) {
-    throw new ZephError("invalid_redirect_uri", `${label} 必须为 URI 数组`);
+    throw new AppError("invalid_redirect_uri", `${label} 必须为 URI 数组`);
   }
   if (rawUris.length === 0) {
     if (options.allowEmpty) return { uris: [], hosts: [] };
-    throw new ZephError("invalid_redirect_uri", `${label} 至少需要配置一个合法回调地址`);
+    throw new AppError("invalid_redirect_uri", `${label} 至少需要配置一个合法回调地址`);
   }
   if (rawUris.length > 20) {
-    throw new ZephError("invalid_redirect_uri", `${label} 数量不能超过 20 个`);
+    throw new AppError("invalid_redirect_uri", `${label} 数量不能超过 20 个`);
   }
 
   const normalized: string[] = [];
@@ -316,31 +316,31 @@ export function validateRedirectUris(
 
   for (const item of rawUris) {
     if (typeof item !== "string") {
-      throw new ZephError("invalid_redirect_uri", `${label} 中包含非字符串条目`);
+      throw new AppError("invalid_redirect_uri", `${label} 中包含非字符串条目`);
     }
     const trimmed = item.trim();
     if (!trimmed) {
-      throw new ZephError("invalid_redirect_uri", `${label} 不允许空字符串`);
+      throw new AppError("invalid_redirect_uri", `${label} 不允许空字符串`);
     }
     if (trimmed.includes("*")) {
-      throw new ZephError("invalid_redirect_uri", `${label} 禁止使用通配符 *`);
+      throw new AppError("invalid_redirect_uri", `${label} 禁止使用通配符 *`);
     }
     if (/[\x00-\x1f\x7f\s]/.test(trimmed)) {
-      throw new ZephError("invalid_redirect_uri", `${label} 包含非法空白或控制字符`);
+      throw new AppError("invalid_redirect_uri", `${label} 包含非法空白或控制字符`);
     }
 
     let parsed: URL;
     try {
       parsed = new URL(trimmed);
     } catch {
-      throw new ZephError("invalid_redirect_uri", `${label} 不是合法的绝对 URL`);
+      throw new AppError("invalid_redirect_uri", `${label} 不是合法的绝对 URL`);
     }
 
     if (parsed.hash) {
-      throw new ZephError("invalid_redirect_uri", `${label} 禁止包含 #fragment`);
+      throw new AppError("invalid_redirect_uri", `${label} 禁止包含 #fragment`);
     }
     if (parsed.username || parsed.password) {
-      throw new ZephError("invalid_redirect_uri", `${label} 禁止包含凭据信息`);
+      throw new AppError("invalid_redirect_uri", `${label} 禁止包含凭据信息`);
     }
 
     const isLocal = isLocalhostHostname(parsed.hostname);
@@ -348,7 +348,7 @@ export function validateRedirectUris(
 
     if (parsed.protocol === "https:") {
       if (isPrivate && !(options.allowHttpLocalhost && isLocal)) {
-        throw new ZephError(
+        throw new AppError(
           "invalid_redirect_uri",
           `${label} 禁止指向内网、回环或保留地址（仅开发环境允许 localhost/127.0.0.1）`,
         );
@@ -356,7 +356,7 @@ export function validateRedirectUris(
     } else if (parsed.protocol === "http:" && options.allowHttpLocalhost && isLocal) {
       // dev localhost 例外
     } else {
-      throw new ZephError(
+      throw new AppError(
         "invalid_redirect_uri",
         `${label} 必须使用 https 协议（仅开发环境允许 localhost/127.0.0.1）`,
       );
@@ -369,7 +369,7 @@ export function validateRedirectUris(
   }
 
   if (options.requireSameHost && hosts.size > 1) {
-    throw new ZephError(
+    throw new AppError(
       "invalid_redirect_uri",
       "pairwise 站点的全部 redirectUris 必须共享相同的 host 与端口",
     );
@@ -384,25 +384,25 @@ export function validateOptionalHttpsUrl(
 ): string | null {
   if (rawUrl === undefined || rawUrl === null || rawUrl === "") return null;
   if (typeof rawUrl !== "string") {
-    throw new ZephError("invalid_request", `${options.fieldLabel} 必须为字符串`);
+    throw new AppError("invalid_request", `${options.fieldLabel} 必须为字符串`);
   }
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
   if (trimmed.includes("*")) {
-    throw new ZephError("invalid_request", `${options.fieldLabel} 禁止使用通配符 *`);
+    throw new AppError("invalid_request", `${options.fieldLabel} 禁止使用通配符 *`);
   }
   if (/[\x00-\x1f\x7f\s]/.test(trimmed)) {
-    throw new ZephError("invalid_request", `${options.fieldLabel} 包含非法空白或控制字符`);
+    throw new AppError("invalid_request", `${options.fieldLabel} 包含非法空白或控制字符`);
   }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new ZephError("invalid_request", `${options.fieldLabel} 不是合法 URL`);
+    throw new AppError("invalid_request", `${options.fieldLabel} 不是合法 URL`);
   }
   if (parsed.username || parsed.password || parsed.hash) {
-    throw new ZephError("invalid_request", `${options.fieldLabel} 不允许凭据或 fragment`);
+    throw new AppError("invalid_request", `${options.fieldLabel} 不允许凭据或 fragment`);
   }
 
   const forbidPrivate = options.forbidPrivateHosts !== false;
@@ -411,7 +411,7 @@ export function validateOptionalHttpsUrl(
 
   if (parsed.protocol === "https:") {
     if (forbidPrivate && isPrivate && !(options.allowHttpLocalhost && isLocal)) {
-      throw new ZephError(
+      throw new AppError(
         "invalid_request",
         `${options.fieldLabel} 禁止指向内网、回环或云元数据地址（SSRF 防护）`,
       );
@@ -421,7 +421,7 @@ export function validateOptionalHttpsUrl(
   if (parsed.protocol === "http:" && options.allowHttpLocalhost && isLocal) {
     return parsed.href;
   }
-  throw new ZephError("invalid_request", `${options.fieldLabel} 必须使用 https 协议`);
+  throw new AppError("invalid_request", `${options.fieldLabel} 必须使用 https 协议`);
 }
 
 /** 清洗并规范化预演配置用于一致性比对（FR-C11） */
@@ -440,10 +440,10 @@ export function normalizePreviewConfig(input: {
     issuer = new URL(issuerRaw).origin;
     redirectUri = new URL(redirectRaw).href;
   } catch {
-    throw new ZephError("invalid_request", "预演配置中的 issuer 或 redirectUri 格式非法");
+    throw new AppError("invalid_request", "预演配置中的 issuer 或 redirectUri 格式非法");
   }
   if (!clientId) {
-    throw new ZephError("invalid_request", "预演配置缺少 clientId");
+    throw new AppError("invalid_request", "预演配置缺少 clientId");
   }
   return { issuer, clientId, redirectUri };
 }

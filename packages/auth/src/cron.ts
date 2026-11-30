@@ -17,15 +17,15 @@ import {
   LOGOUT_TOKEN_TYP,
   type BackchannelDeliveryOptions,
   type OutboxEventType,
-} from "@zeph/events";
+} from "@idp/events";
 import {
   clampAuditRetentionDays,
   computeSubjectForClient,
   executePermanentUserDeletion,
   getTombstoneSecret,
-  type ZephAuthPluginOptions,
-} from "@zeph/zeph-auth-plugin";
-import { createAuth, resolveMailer, type ZephAuthEnv } from "./index.ts";
+  type GovernancePluginOptions,
+} from "@idp/governance";
+import { createAuth, resolveMailer, type AuthEnv } from "./index.ts";
 
 interface GenericAdapter {
   findOne<T = Record<string, unknown>>(args: {
@@ -110,12 +110,12 @@ export interface SingleDeliveryOutcome {
   errorReason?: string;
 }
 
-function hasD1Database(env: ZephAuthEnv): boolean {
+function hasD1Database(env: AuthEnv): boolean {
   return Boolean(env.DB && typeof env.DB.prepare === "function");
 }
 
 async function claimOutboxRowAtomically(
-  env: ZephAuthEnv,
+  env: AuthEnv,
   outboxId: string,
   force: boolean,
 ): Promise<boolean> {
@@ -137,7 +137,7 @@ async function claimOutboxRowAtomically(
  * - 失败时严格按 0 → 1m → 5m → 25m → dead_letter 更新 attempts 与 nextAttemptAt。
  */
 export async function deliverSingleOutboxEvent(
-  env: ZephAuthEnv,
+  env: AuthEnv,
   outboxId: string,
   opts: OutboxDeliveryRunOptions = {},
 ): Promise<SingleDeliveryOutcome> {
@@ -333,7 +333,7 @@ export interface ScheduledMaintenanceResult {
  * Cloudflare Workers scheduled() Cron 入口统一执行的定时维护任务。
  */
 export async function runScheduledMaintenance(
-  env: ZephAuthEnv,
+  env: AuthEnv,
   opts: OutboxDeliveryRunOptions = {},
 ): Promise<ScheduledMaintenanceResult> {
   const nowMs = opts.nowMs ?? Date.now();
@@ -342,7 +342,7 @@ export async function runScheduledMaintenance(
   const adapter = authCtx.adapter as unknown as GenericAdapter;
   const mailer = resolveMailer(env);
 
-  const pluginOpts: ZephAuthPluginOptions = {
+  const pluginOpts: GovernancePluginOptions = {
     tombstoneSecret: env.TOMBSTONE_SECRET,
     appSecret: env.BETTER_AUTH_SECRET,
   };

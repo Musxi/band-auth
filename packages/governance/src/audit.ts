@@ -14,7 +14,7 @@ const EMAIL_KEY_RE = /email/i;
 const PHONE_KEY_RE = /phone|mobile/i;
 const STANDALONE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const INLINE_EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-const CREDENTIAL_PREFIX_RE = /^(?:zcs_|Bearer\s+|Basic\s+)/i;
+const CREDENTIAL_PREFIX_RE = /^(?:cs_|Bearer\s+|Basic\s+)/i;
 
 export async function maskEmail(email: string): Promise<string> {
   const trimmed = email.trim().toLowerCase();

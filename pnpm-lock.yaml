@@ -136,13 +136,13 @@ importers:
 
   apps/idp:
     dependencies:
-      '@zeph/auth':
+      '@idp/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@zeph/contracts':
+      '@idp/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@zeph/events':
+      '@idp/events':
         specifier: workspace:*
         version: link:../../packages/events
     devDependencies:
@@ -173,18 +173,18 @@ importers:
       '@better-auth/oauth-provider':
         specifier: 1.7.29
         version: 1.7.29(@better-auth/core@1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.2.18)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.29(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@3.2.4(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)))(better-call@1.4.6(zod@4.6.7))
-      '@zeph/contracts':
+      '@idp/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@zeph/events':
+      '@idp/events':
         specifier: workspace:*
         version: link:../events
-      '@zeph/mailer':
+      '@idp/governance':
+        specifier: workspace:*
+        version: link:../governance
+      '@idp/mailer':
         specifier: workspace:*
         version: link:../mailer
-      '@zeph/zeph-auth-plugin':
-        specifier: workspace:*
-        version: link:../zeph-auth-plugin
       better-auth:
         specifier: 1.7.29
         version: 1.7.29(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@3.2.4(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
@@ -210,7 +210,20 @@ importers:
 
   packages/events:
     dependencies:
-      '@zeph/contracts':
+      '@idp/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  packages/governance:
+    dependencies:
+      '@better-auth/core':
+        specifier: 1.7.29
+        version: 1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.2.18)(kysely@0.29.9)(nanostores@1.5.5)
+      '@idp/contracts':
         specifier: workspace:*
         version: link:../contracts
     devDependencies:
@@ -220,20 +233,7 @@ importers:
 
   packages/mailer:
     dependencies:
-      '@zeph/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-    devDependencies:
-      typescript:
-        specifier: ^5.7.3
-        version: 5.9.3
-
-  packages/zeph-auth-plugin:
-    dependencies:
-      '@better-auth/core':
-        specifier: 1.7.29
-        version: 1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.2.18)(kysely@0.29.9)(nanostores@1.5.5)
-      '@zeph/contracts':
+      '@idp/contracts':
         specifier: workspace:*
         version: link:../contracts
     devDependencies:

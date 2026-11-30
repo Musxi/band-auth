@@ -1,4 +1,4 @@
-# 共享组件登记（Zeph Auth 平台后台）
+# 共享组件登记（Band Auth 平台后台）
 
 > 规范来源：用户强制约定。复用优先；新增共享组件必须登记 Consumers；色值一律走 `src/styles/theme.css` 的 CSS 变量，禁止写死 HEX；禁止新增渐变 / 新圆角 / 新配色。
 

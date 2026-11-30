@@ -1,7 +1,10 @@
 /**
- * @zeph/contracts — 平台自有领域类型与 DTO
+ * @idp/contracts — 平台自有领域类型与 DTO
  * 业务代码只依赖本包，不直接 import Better Auth 类型（§5.8 防腐层）。
  */
+
+/** 默认对外展示应用名称，可通过环境变量 APP_NAME / VITE_APP_NAME 覆盖 */
+export const DEFAULT_APP_NAME = "Band Auth";
 
 export type LoginMethod =
   | "email_password"
@@ -355,7 +358,7 @@ export interface ClientManagementDenied {
 // 统一错误码（D3）
 // ---------------------------------------------------------------------------
 
-export type ZephErrorCode =
+export type AppErrorCode =
   | "invalid_request"
   | "unauthorized"
   | "forbidden"
@@ -381,25 +384,25 @@ export type ZephErrorCode =
   | "step_up_required"
   | "internal_error";
 
-export interface ZephErrorBody {
-  error: ZephErrorCode;
+export interface AppErrorBody {
+  error: AppErrorCode;
   errorDescription: string;
   /** 固定文案，不回显调用方传入的 error_description（租户端审核轻微项） */
   requestId?: string;
 }
 
-export class ZephError extends Error {
-  readonly code: ZephErrorCode;
+export class AppError extends Error {
+  readonly code: AppErrorCode;
   readonly requestId?: string;
 
-  constructor(code: ZephErrorCode, description: string, requestId?: string) {
+  constructor(code: AppErrorCode, description: string, requestId?: string) {
     super(description);
-    this.name = "ZephError";
+    this.name = "AppError";
     this.code = code;
     this.requestId = requestId;
   }
 
-  toBody(): ZephErrorBody {
+  toBody(): AppErrorBody {
     return {
       error: this.code,
       errorDescription: this.message,
@@ -409,15 +412,15 @@ export class ZephError extends Error {
 }
 
 /**
- * 跨包/多实例判定：不要用 `instanceof ZephError`（Worker 与 SDK 可能各打包一份）。
+ * 跨包/多实例判定：不要用 `instanceof AppError`（Worker 与 SDK 可能各打包一份）。
  * 以 name + code + toBody 结构为准。
  */
-export function isZephError(value: unknown): value is ZephError {
+export function isAppError(value: unknown): value is AppError {
   return (
     value instanceof Error &&
-    (value as ZephError).name === "ZephError" &&
-    typeof (value as ZephError).code === "string" &&
-    typeof (value as ZephError).toBody === "function"
+    (value as AppError).name === "AppError" &&
+    typeof (value as AppError).code === "string" &&
+    typeof (value as AppError).toBody === "function"
   );
 }
 
@@ -428,9 +431,9 @@ export function isZephError(value: unknown): value is ZephError {
  */
 export function assertPreviewRequestedBy(ticket: PreviewTicket, actorSub: string): void {
   if (typeof actorSub !== "string" || actorSub.length === 0) {
-    throw new ZephError("unauthorized", "缺少操作者身份");
+    throw new AppError("unauthorized", "缺少操作者身份");
   }
   if (ticket.requestedBy && ticket.requestedBy !== actorSub) {
-    throw new ZephError("forbidden", "预演票据不属于当前操作者");
+    throw new AppError("forbidden", "预演票据不属于当前操作者");
   }
 }

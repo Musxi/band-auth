@@ -1,4 +1,4 @@
-# Zeph Auth 生产验收清单 v1（关联 v2.4）
+# Band Auth 生产验收清单 v1（关联 v2.4）
 
 - 关联：PLAN v1.5.0 §2/§3、PRD v2.4.0 §八、`tests/FR-TEST-MATRIX.md`、`docs/SECURITY-威胁模型-v1.md`
 - 用法：上线前逐项勾选并留证（截图/日志/测试报告路径）；任一 Gate-A 项未通过不得灰度。
@@ -16,7 +16,7 @@
 
 ## A. 工程基线（Phase 0 退出条件）
 
-- [ ] 私有仓库 `Musxi/zeph-auth` 存在，本地 `main` 已推送，无未提交改动
+- [ ] 私有仓库 `Musxi/band-auth` 存在，本地 `main` 已推送，无未提交改动
 - [ ] CI 全绿：`install/typecheck/build/fr-catalog/guardrails/migration-diff/regression/smoke`
 - [ ] `renovate.json` 启用，`better-auth-upstream` 分组禁止自动合并
 - [ ] `node scripts/check-migration.mjs` 通过（生成 DDL 与 0001_init.sql 逐字节一致）

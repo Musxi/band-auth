@@ -7,8 +7,8 @@ import { createServer } from "node:http";
 const PORT = Number(process.env.RP_PORT || 8788);
 const IDP_URL = (process.env.IDP_URL || "http://127.0.0.1:8787").replace(/\/$/, "");
 const RP_ORIGIN = (process.env.RP_ORIGIN || `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
-const CLIENT_ID = process.env.RP_CLIENT_ID || "zeph-reference-rp";
-const CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "zeph-reference-rp-secret-for-e2e-only";
+const CLIENT_ID = process.env.RP_CLIENT_ID || "reference-rp";
+const CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "reference-rp-secret-for-e2e-only";
 
 const pendingFlows = new Map();
 let lastSession = null;
@@ -109,9 +109,9 @@ const server = createServer(async (req, res) => {
     sendHtml(
       res,
       200,
-      "Zeph Auth Reference RP",
+      "Band Auth Reference RP",
       `<p>测试用 OIDC Relying Party（仅授权码 + PKCE S256）。</p>
-       <p><a id="start-login" href="/start-login">使用 Zeph Auth 登录</a></p>`,
+       <p><a id="start-login" href="/start-login">使用 Band Auth 登录</a></p>`,
     );
     return;
   }

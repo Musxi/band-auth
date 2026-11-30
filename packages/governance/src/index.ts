@@ -1,9 +1,9 @@
 /**
- * @zeph/zeph-auth-plugin — 自有插件，承载治理差异（§5.8 / PLAN v1.6 P2）
+ * @idp/governance — 自有插件，承载平台治理差异（§5.8 / PLAN v1.6 P2）
  *
  * 边界纪律：
  * - 只通过官方 BetterAuthPlugin 契约扩展（endpoints / schema / onRequest / hooks）
- * - 不改 Better Auth 核心；端点统一前缀 /zeph/
+ * - 不改 Better Auth 核心；端点统一前缀 /platform/
  * - 自定义表统一 cid_ 前缀；不把平台领域模型塞进 user 扩展字段
  * - 协议层（PKCE/JWKS/back-channel/pairwise/prompt=none）用
  *   @better-auth/oauth-provider 原生能力，不在本插件重造
@@ -13,7 +13,7 @@ import { createAuthMiddleware } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
 import { writeAuditLog } from "./audit.ts";
 import { isSyntheticEmailAddress, sha256Base64Url } from "./crypto.ts";
-import { buildZephEndpoints } from "./endpoints.ts";
+import { buildGovernanceEndpoints } from "./endpoints.ts";
 import {
   activatePendingMemberships,
   enqueueUserSecurityEvents,
@@ -33,7 +33,7 @@ import {
   resolveAuthenticatedSession,
   validateWriteOrigin,
   type GenericAdapter,
-  type ZephAuthPluginOptions,
+  type GovernancePluginOptions,
 } from "./security.ts";
 
 const now = () => new Date();
@@ -44,7 +44,7 @@ const now = () => new Date();
  *
  * 注意：Better Auth 的字段默认 required=true，可选字段必须显式 required:false。
  */
-export const zephSchema = {
+export const governanceSchema = {
   /**
    * 机构层（ADR-001 / FR-C10）：全局用户池 + 租户成员关系。
    * 约束：复合唯一键在数据库层保证，不能只靠应用层过滤。
@@ -455,7 +455,7 @@ export const zephSchema = {
   },
 } as const;
 
-const M2M_BASIC_PATHS_RE = /^\/zeph\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
+const M2M_BASIC_PATHS_RE = /^\/platform\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
 
 interface ResolvedSiteInfo {
   id: string;
@@ -488,7 +488,7 @@ async function resolveSiteForRequest(
     oauthParams?.get("client_id")?.trim() ||
     url?.searchParams.get("client_id")?.trim() ||
     url?.searchParams.get("clientId")?.trim() ||
-    req?.headers.get("x-zeph-client-id")?.trim() ||
+    req?.headers.get("x-idp-client-id")?.trim() ||
     "";
 
   if (clientId) {
@@ -505,7 +505,7 @@ async function resolveSiteForRequest(
     oauthParams?.get("tenantSlug")?.trim() ||
     url?.searchParams.get("tenant")?.trim() ||
     url?.searchParams.get("tenantSlug")?.trim() ||
-    req?.headers.get("x-zeph-tenant")?.trim() ||
+    req?.headers.get("x-idp-tenant")?.trim() ||
     "";
 
   if (tenantSlug) {
@@ -666,16 +666,16 @@ async function readTokenRequestFields(
   }
 }
 
-export function zephAuthPlugin(options: ZephAuthPluginOptions = {}): BetterAuthPlugin {
+export function governancePlugin(options: GovernancePluginOptions = {}): BetterAuthPlugin {
   const pairwiseSecret = options.pairwiseSecret || "";
 
   return {
-    id: "zeph-auth",
-    schema: zephSchema,
-    endpoints: buildZephEndpoints(options),
+    id: "governance",
+    schema: governanceSchema,
+    endpoints: buildGovernanceEndpoints(options),
     async onRequest(request, ctx) {
       const url = new URL(request.url);
-      if (!url.pathname.startsWith("/zeph/")) return;
+      if (!url.pathname.startsWith("/platform/")) return;
 
       const method = request.method.toUpperCase();
       if (method === "GET" || method === "HEAD") return;
@@ -735,7 +735,7 @@ export function zephAuthPlugin(options: ZephAuthPluginOptions = {}): BetterAuthP
               }).catch(() => {});
               throw APIError.fromStatus("BAD_REQUEST", {
                 code: "RESERVED_EMAIL_DOMAIN",
-                message: "禁止注册平台保留合成邮箱域（@no-reply.zeph-auth.internal）",
+                message: "禁止注册平台保留合成邮箱域（@no-reply.idp.internal）",
               });
             }
 
@@ -1180,8 +1180,8 @@ export function zephAuthPlugin(options: ZephAuthPluginOptions = {}): BetterAuthP
   };
 }
 
-export type ZephAuthPluginType = ReturnType<typeof zephAuthPlugin>;
-export type { ZephAuthPluginOptions } from "./security.ts";
+export type GovernancePluginType = ReturnType<typeof governancePlugin>;
+export type { GovernancePluginOptions } from "./security.ts";
 export {
   SYNTHETIC_EMAIL_DOMAIN,
   computeTombstoneHmac,

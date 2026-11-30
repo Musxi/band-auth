@@ -2,19 +2,20 @@
  * P3 账号生命周期、终端用户自助中心、用户治理与安全事件回执端点（PLAN v1.6 P3）。
  *
  * 端点族：
- * - /zeph/account/*        终端用户自助中心（FR-B09, FR-B37a, FR-B45, FR-B57）
- * - /zeph/users/*          全局封禁、租户阻断与用户检索（FR-B28, FR-B31, FR-B47）
- * - /zeph/tombstones       365 天多标识符墓碑脱敏查询（FR-B09）
- * - /zeph/sessions/*       后台活跃会话查看与强制下线（FR-B07, FR-B28, FR-B42）
- * - /zeph/events/outbox/*  安全事件 Outbox 队列、回执筛选与手动一键重投（FR-B16, FR-B43）
+ * - /platform/account/*        终端用户自助中心（FR-B09, FR-B37a, FR-B45, FR-B57）
+ * - /platform/users/*          全局封禁、租户阻断与用户检索（FR-B28, FR-B31, FR-B47）
+ * - /platform/tombstones       365 天多标识符墓碑脱敏查询（FR-B09）
+ * - /platform/sessions/*       后台活跃会话查看与强制下线（FR-B07, FR-B28, FR-B42）
+ * - /platform/events/outbox/*  安全事件 Outbox 队列、回执筛选与手动一键重投（FR-B16, FR-B43）
  */
 import { createAuthEndpoint, NO_STORE_HEADERS } from "@better-auth/core/api";
 import {
-  isZephError,
-  ZephError,
+  DEFAULT_APP_NAME,
+  isAppError,
+  AppError,
   type TombstoneIdentifierType,
-  type ZephErrorCode,
-} from "@zeph/contracts";
+  type AppErrorCode,
+} from "@idp/contracts";
 import { writeAuditLog } from "./audit.ts";
 import {
   buildTotpUri,
@@ -50,13 +51,13 @@ import {
   type ActorAccess,
   type AuthenticatedContext,
   type GenericAdapter,
-  type ZephAuthPluginOptions,
+  type GovernancePluginOptions,
 } from "./security.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyEndpointCtx = any;
 
-const ERROR_STATUS_MAP: Record<ZephErrorCode, number> = {
+const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   invalid_request: 400,
   invalid_redirect_uri: 400,
   preview_config_mismatch: 400,
@@ -96,10 +97,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function errorResponse(err: unknown): Response {
-  if (isZephError(err)) {
+  if (isAppError(err)) {
     return jsonResponse(err.toBody(), ERROR_STATUS_MAP[err.code] ?? 500);
   }
-  const fallback = new ZephError("internal_error", "平台生命周期接口内部错误");
+  const fallback = new AppError("internal_error", "平台生命周期接口内部错误");
   return jsonResponse(fallback.toBody(), 500);
 }
 
@@ -107,11 +108,11 @@ function getAdapter(ctx: AnyEndpointCtx): GenericAdapter {
   return ctx.context.adapter as GenericAdapter;
 }
 
-function getAppSecret(ctx: AnyEndpointCtx, options: ZephAuthPluginOptions): string {
+function getAppSecret(ctx: AnyEndpointCtx, options: GovernancePluginOptions): string {
   return options.appSecret || String(ctx.context.secret || "");
 }
 
-function getBaseUrl(ctx: AnyEndpointCtx, options: ZephAuthPluginOptions): string {
+function getBaseUrl(ctx: AnyEndpointCtx, options: GovernancePluginOptions): string {
   return (options.baseUrl || String(ctx.context.baseURL || "https://auth.api.band")).replace(/\/$/, "");
 }
 
@@ -157,32 +158,32 @@ function readQueryParam(ctx: AnyEndpointCtx, key: string): string | null {
 function readParam(ctx: AnyEndpointCtx, key: string): string {
   const val = ctx.params?.[key];
   if (typeof val !== "string" || !val.trim()) {
-    throw new ZephError("invalid_request", `缺少路径参数 ${key}`);
+    throw new AppError("invalid_request", `缺少路径参数 ${key}`);
   }
   return decodeURIComponent(val.trim());
 }
 
 async function requireUserSession(
   ctx: AnyEndpointCtx,
-  options: ZephAuthPluginOptions,
+  options: GovernancePluginOptions,
   requireOrigin = false,
 ): Promise<AuthenticatedContext> {
   if (requireOrigin) {
     const check = validateWriteOrigin(getRequestHeaders(ctx), options, ctx.request?.url);
     if (!check.ok) {
-      throw new ZephError("invalid_origin", "写请求来源校验失败");
+      throw new AppError("invalid_origin", "写请求来源校验失败");
     }
   }
   const authCtx = await resolveAuthenticatedSession(ctx);
   if (!authCtx) {
-    throw new ZephError("unauthorized", "请先登录后再操作");
+    throw new AppError("unauthorized", "请先登录后再操作");
   }
   return authCtx;
 }
 
 async function requireAdminWrite(params: {
   ctx: AnyEndpointCtx;
-  options: ZephAuthPluginOptions;
+  options: GovernancePluginOptions;
   action: string;
   targetType: string;
   targetId?: string | null;
@@ -207,12 +208,12 @@ async function requireAdminWrite(params: {
       reason: originCheck.reason,
       ipAddress,
     });
-    throw new ZephError("invalid_origin", "写请求来源校验失败");
+    throw new AppError("invalid_origin", "写请求来源校验失败");
   }
 
   const authCtx = await resolveAuthenticatedSession(ctx);
   if (!authCtx) {
-    throw new ZephError("unauthorized", "请先登录管理员账号");
+    throw new AppError("unauthorized", "请先登录管理员账号");
   }
   const actor = await resolveActorAccess(adapter, authCtx.user);
 
@@ -228,7 +229,7 @@ async function requireAdminWrite(params: {
       reason: "rbac_forbidden",
       ipAddress,
     });
-    throw new ZephError("forbidden", "当前角色无权执行此操作");
+    throw new AppError("forbidden", "当前角色无权执行此操作");
   }
 
   try {
@@ -249,7 +250,7 @@ async function requireAdminWrite(params: {
       targetType: params.targetType,
       targetId: params.targetId ?? null,
       result: "denied",
-      reason: isZephError(err) ? err.code : "security_check_failed",
+      reason: isAppError(err) ? err.code : "security_check_failed",
       ipAddress,
     });
     throw err;
@@ -284,7 +285,7 @@ async function assertConflictAccountMergeable(
   ipAddress: string | null,
 ): Promise<void> {
   if (conflictUser.role && conflictUser.role !== "user") {
-    throw new ZephError("forbidden", "目标邮箱归属平台管理账号，禁止自助合并");
+    throw new AppError("forbidden", "目标邮箱归属平台管理账号，禁止自助合并");
   }
   if (Boolean(conflictUser.banned)) {
     await writeAuditLog(adapter, {
@@ -297,7 +298,7 @@ async function assertConflictAccountMergeable(
       reason: "conflict_account_banned",
       ipAddress,
     }).catch(() => {});
-    throw new ZephError("forbidden", "目标邮箱归属已被全局封禁的账号，禁止自助合并");
+    throw new AppError("forbidden", "目标邮箱归属已被全局封禁的账号，禁止自助合并");
   }
 
   const [tenantAdminRows, deletionRow] = await Promise.all([
@@ -313,10 +314,10 @@ async function assertConflictAccountMergeable(
   ]);
 
   if (tenantAdminRows.some((r) => !r.revokedAt)) {
-    throw new ZephError("forbidden", "目标邮箱归属租户或站点管理员账号，禁止自助合并");
+    throw new AppError("forbidden", "目标邮箱归属租户或站点管理员账号，禁止自助合并");
   }
   if (deletionRow?.status === "cooling_down") {
-    throw new ZephError("account_deleting", "目标邮箱归属账号正处于注销冷静期，暂不可合并");
+    throw new AppError("account_deleting", "目标邮箱归属账号正处于注销冷静期，暂不可合并");
   }
 }
 
@@ -336,17 +337,17 @@ const PROVIDER_LABELS: Record<string, string> = {
   passkey: "Passkey 通行密钥",
 };
 
-export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
+export function buildLifecycleEndpoints(options: GovernancePluginOptions = {}) {
   const pairwiseSecret = options.pairwiseSecret || "";
   const coolingOffDays = options.deletionCoolingOffDays ?? DEFAULT_DELETION_COOLING_OFF_DAYS;
 
   return {
     // =========================================================================
-    // A. 终端用户自助中心（/zeph/account/*，FR-B45 / FR-B37a / FR-B09）
+    // A. 终端用户自助中心（/platform/account/*，FR-B45 / FR-B37a / FR-B09）
     // =========================================================================
 
-    zephAccountProfileGet: createAuthEndpoint(
-      "/zeph/account/profile",
+    getAccountProfile: createAuthEndpoint(
+      "/platform/account/profile",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -571,8 +572,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountProfilePatch: createAuthEndpoint(
-      "/zeph/account/profile",
+    updateAccountProfile: createAuthEndpoint(
+      "/platform/account/profile",
       { method: "PATCH", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -582,7 +583,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const name = typeof body.name === "string" ? body.name.trim() : "";
 
           if (!name || name.length > 80) {
-            throw new ZephError("invalid_request", "显示名称长度必须为 1–80 个字符");
+            throw new AppError("invalid_request", "显示名称长度必须为 1–80 个字符");
           }
 
           await adapter.update({
@@ -612,8 +613,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountChangePassword: createAuthEndpoint(
-      "/zeph/account/change-password",
+    changeAccountPassword: createAuthEndpoint(
+      "/platform/account/change-password",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -624,7 +625,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
 
           if (newPassword.length < 12 || newPassword.length > 128) {
-            throw new ZephError("invalid_request", "新密码长度必须为 12–128 位");
+            throw new AppError("invalid_request", "新密码长度必须为 12–128 位");
           }
 
           const credAccount = await adapter.findOne<AccountRow>({
@@ -635,7 +636,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             ],
           });
           if (!credAccount || !credAccount.password) {
-            throw new ZephError("invalid_request", "当前账号尚未设置本地密码");
+            throw new AppError("invalid_request", "当前账号尚未设置本地密码");
           }
 
           const passwordHelper = ctx.context.password as {
@@ -647,7 +648,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             password: currentPassword,
           });
           if (!matched) {
-            throw new ZephError("forbidden", "当前密码不正确");
+            throw new AppError("forbidden", "当前密码不正确");
           }
 
           const nextHash = await passwordHelper.hash(newPassword);
@@ -705,8 +706,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountEmailRequestChange: createAuthEndpoint(
-      "/zeph/account/email/request-change",
+    requestAccountEmailChange: createAuthEndpoint(
+      "/platform/account/email/request-change",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -716,16 +717,16 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const rawNewEmail = typeof body.newEmail === "string" ? body.newEmail.trim().toLowerCase() : "";
 
           if (!rawNewEmail || !EMAIL_FORMAT_RE.test(rawNewEmail)) {
-            throw new ZephError("invalid_request", "请输入有效的新邮箱地址");
+            throw new AppError("invalid_request", "请输入有效的新邮箱地址");
           }
           if (isSyntheticEmailAddress(rawNewEmail)) {
-            throw new ZephError(
+            throw new AppError(
               "reserved_email_domain",
-              "不允许使用平台保留合成邮箱域（@no-reply.zeph-auth.internal）",
+              "不允许使用平台保留合成邮箱域（@no-reply.idp.internal）",
             );
           }
           if (rawNewEmail === authCtx.user.email.trim().toLowerCase()) {
-            throw new ZephError("invalid_request", "新邮箱不能与当前邮箱相同");
+            throw new AppError("invalid_request", "新邮箱不能与当前邮箱相同");
           }
 
           // 墓碑防复活检查
@@ -736,7 +737,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             secret: tombstoneSecret,
           });
           if (tomb.tombstoned) {
-            throw new ZephError("identity_tombstoned", "该邮箱处于 365 天注销墓碑保护期，暂不可使用");
+            throw new AppError("identity_tombstoned", "该邮箱处于 365 天注销墓碑保护期，暂不可使用");
           }
 
           const existingOwner = await adapter.findOne<{
@@ -872,8 +873,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountEmailConfirmChange: createAuthEndpoint(
-      "/zeph/account/email/confirm-change",
+    confirmAccountEmailChange: createAuthEndpoint(
+      "/platform/account/email/confirm-change",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -882,7 +883,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const body = await readJsonBody(ctx);
           const token = typeof body.token === "string" ? body.token.trim() : "";
           if (!token) {
-            throw new ZephError("invalid_request", "请提供邮箱更改确认令牌");
+            throw new AppError("invalid_request", "请提供邮箱更改确认令牌");
           }
 
           const tokenHash = await sha256Base64Url(token);
@@ -899,16 +900,16 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           });
 
           if (!reqRow || reqRow.userId !== authCtx.user.id) {
-            throw new ZephError("not_found", "邮箱更改确认令牌无效");
+            throw new AppError("not_found", "邮箱更改确认令牌无效");
           }
           if (reqRow.status === "conflict_pending") {
-            throw new ZephError(
+            throw new AppError(
               "email_conflict_requires_confirmation",
               "该邮箱存在撞库冲突，请走本人确认合并接口（confirm-merge）",
             );
           }
           if (reqRow.status !== "pending") {
-            throw new ZephError("conflict", "该邮箱更改请求已处理或已取消");
+            throw new AppError("conflict", "该邮箱更改请求已处理或已取消");
           }
           if (toEpochMs(reqRow.expiresAt) <= Date.now()) {
             await adapter.update({
@@ -916,7 +917,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
               where: [{ field: "id", value: reqRow.id }],
               update: { status: "expired" },
             });
-            throw new ZephError("invalid_request", "确认令牌已过期，请重新发起改邮箱申请");
+            throw new AppError("invalid_request", "确认令牌已过期，请重新发起改邮箱申请");
           }
 
           // 二次防并发撞库校验
@@ -925,7 +926,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "email", value: reqRow.newEmail }],
           });
           if (conflictNow && conflictNow.id !== authCtx.user.id) {
-            throw new ZephError(
+            throw new AppError(
               "email_conflict_requires_confirmation",
               "目标邮箱已被其他账号占用，请重新走本人确认合并流程",
             );
@@ -974,8 +975,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountEmailConfirmMerge: createAuthEndpoint(
-      "/zeph/account/email/confirm-merge",
+    confirmAccountEmailMerge: createAuthEndpoint(
+      "/platform/account/email/confirm-merge",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -986,7 +987,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const confirmMerge = body.confirmMerge === true;
 
           if (!token || !confirmMerge) {
-            throw new ZephError("invalid_request", "本人确认合并必须提供有效令牌并显式勾选确认（confirmMerge=true）");
+            throw new AppError("invalid_request", "本人确认合并必须提供有效令牌并显式勾选确认（confirmMerge=true）");
           }
 
           const tokenHash = await sha256Base64Url(token);
@@ -1004,7 +1005,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           });
 
           if (!reqRow || reqRow.userId !== authCtx.user.id || reqRow.status !== "conflict_pending") {
-            throw new ZephError("not_found", "本人合并确认令牌无效或已失效");
+            throw new AppError("not_found", "本人合并确认令牌无效或已失效");
           }
           if (toEpochMs(reqRow.expiresAt) <= Date.now()) {
             await adapter.update({
@@ -1012,12 +1013,12 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
               where: [{ field: "id", value: reqRow.id }],
               update: { status: "expired" },
             });
-            throw new ZephError("invalid_request", "合并确认令牌已过期");
+            throw new AppError("invalid_request", "合并确认令牌已过期");
           }
 
           const conflictUserId = reqRow.conflictUserId;
           if (!conflictUserId) {
-            throw new ZephError("invalid_request", "缺少冲突目标账号信息");
+            throw new AppError("invalid_request", "缺少冲突目标账号信息");
           }
 
           const conflictUser = await adapter.findOne<{
@@ -1049,7 +1050,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             currentEmailOwner.id !== authCtx.user.id &&
             currentEmailOwner.id !== conflictUser?.id
           ) {
-            throw new ZephError("conflict", "目标邮箱归属已发生变化，请重新发起更改邮箱申请");
+            throw new AppError("conflict", "目标邮箱归属已发生变化，请重新发起更改邮箱申请");
           }
 
           const now = new Date();
@@ -1218,8 +1219,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountMethodsUnlink: createAuthEndpoint(
-      "/zeph/account/methods/unlink",
+    unlinkAccountMethod: createAuthEndpoint(
+      "/platform/account/methods/unlink",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1230,7 +1231,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const targetProviderId = typeof body.providerId === "string" ? body.providerId.trim() : "";
 
           if (!targetAccountId && !targetProviderId) {
-            throw new ZephError("invalid_request", "请指定要解绑的登录方式（accountId 或 providerId）");
+            throw new AppError("invalid_request", "请指定要解绑的登录方式（accountId 或 providerId）");
           }
 
           const accounts = await adapter.findMany<AccountRow>({
@@ -1246,7 +1247,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           );
 
           if (!target) {
-            throw new ZephError("not_found", "未找到对应的已绑定登录方式");
+            throw new AppError("not_found", "未找到对应的已绑定登录方式");
           }
 
           // FR-B37a / FR-B62：解绑防锁死
@@ -1262,7 +1263,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
               snapshot: { providerId: target.providerId },
               ipAddress: getClientIp(getRequestHeaders(ctx)),
             });
-            throw new ZephError(
+            throw new AppError(
               "last_login_method_cannot_unlink",
               "至少必须保留一种可用登录方式，不能解绑最后一种登录方式",
             );
@@ -1295,8 +1296,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountSessionRevoke: createAuthEndpoint(
-      "/zeph/account/sessions/:sessionId/revoke",
+    revokeAccountSession: createAuthEndpoint(
+      "/platform/account/sessions/:sessionId/revoke",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1309,7 +1310,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "id", value: sessionId }],
           });
           if (!target || target.userId !== authCtx.user.id) {
-            throw new ZephError("not_found", "会话不存在或无权操作");
+            throw new AppError("not_found", "会话不存在或无权操作");
           }
 
           await adapter.delete({
@@ -1348,8 +1349,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountGrantRevoke: createAuthEndpoint(
-      "/zeph/account/grants/:siteId/revoke",
+    revokeAccountGrant: createAuthEndpoint(
+      "/platform/account/grants/:siteId/revoke",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1368,7 +1369,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             });
           }
           if (!site) {
-            throw new ZephError("not_found", "目标站点不存在");
+            throw new AppError("not_found", "目标站点不存在");
           }
 
           const now = new Date();
@@ -1434,8 +1435,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountDeletionRequest: createAuthEndpoint(
-      "/zeph/account/deletion/request",
+    requestAccountDeletion: createAuthEndpoint(
+      "/platform/account/deletion/request",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1454,7 +1455,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           });
 
           if (existing && existing.status === "cooling_down") {
-            throw new ZephError("account_deleting", "该账号已处于注销冷静期中");
+            throw new AppError("account_deleting", "该账号已处于注销冷静期中");
           }
 
           const now = new Date();
@@ -1532,8 +1533,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccountDeletionCancel: createAuthEndpoint(
-      "/zeph/account/deletion/cancel",
+    cancelAccountDeletion: createAuthEndpoint(
+      "/platform/account/deletion/cancel",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1545,7 +1546,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "userId", value: authCtx.user.id }],
           });
           if (!existing || existing.status !== "cooling_down") {
-            throw new ZephError("not_found", "当前没有可撤销的注销冷静期申请");
+            throw new AppError("not_found", "当前没有可撤销的注销冷静期申请");
           }
 
           const now = new Date();
@@ -1584,8 +1585,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccount2faSetup: createAuthEndpoint(
-      "/zeph/account/2fa/setup",
+    setupAccount2fa: createAuthEndpoint(
+      "/platform/account/2fa/setup",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1602,7 +1603,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
                 twoFactorCrypto: options.twoFactorCrypto,
               }));
             if (!valid) {
-              throw new ZephError("step_up_required", "重置 2FA 密钥前请先验证当前 6 位 TOTP 动态码");
+              throw new AppError("step_up_required", "重置 2FA 密钥前请先验证当前 6 位 TOTP 动态码");
             }
           }
 
@@ -1649,7 +1650,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           return jsonResponse({
             secret: plainSecret,
             otpauthUri: buildTotpUri({
-              issuer: "Zeph Auth",
+              issuer: options.appName?.trim() || DEFAULT_APP_NAME,
               accountName: isSyntheticEmailAddress(authCtx.user.email)
                 ? authCtx.user.name || authCtx.user.id
                 : authCtx.user.email,
@@ -1663,8 +1664,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccount2faVerify: createAuthEndpoint(
-      "/zeph/account/2fa/verify",
+    verifyAccount2fa: createAuthEndpoint(
+      "/platform/account/2fa/verify",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1678,7 +1679,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             twoFactorCrypto: options.twoFactorCrypto,
           });
           if (!ok) {
-            throw new ZephError("invalid_request", "6 位 TOTP 验证码不正确或已过期");
+            throw new AppError("invalid_request", "6 位 TOTP 验证码不正确或已过期");
           }
 
           await adapter.update({
@@ -1710,8 +1711,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAccount2faDisable: createAuthEndpoint(
-      "/zeph/account/2fa/disable",
+    disableAccount2fa: createAuthEndpoint(
+      "/platform/account/2fa/disable",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1719,7 +1720,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const adapter = getAdapter(ctx);
           const actor = await resolveActorAccess(adapter, authCtx.user);
           if (actor.isAnyAdmin && options.requireAdmin2FA !== false) {
-            throw new ZephError("forbidden", "管理员账号受强制 2FA 策略保护，不能关闭双因素认证");
+            throw new AppError("forbidden", "管理员账号受强制 2FA 策略保护，不能关闭双因素认证");
           }
           const body = await readJsonBody(ctx);
           const code = typeof body.code === "string" ? body.code.trim() : "";
@@ -1728,7 +1729,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             twoFactorCrypto: options.twoFactorCrypto,
           });
           if (!valid) {
-            throw new ZephError("forbidden", "请输入当前有效的 6 位 TOTP 验证码以关闭 2FA");
+            throw new AppError("forbidden", "请输入当前有效的 6 位 TOTP 验证码以关闭 2FA");
           }
 
           await adapter.delete({
@@ -1762,17 +1763,17 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
     // B. 管理员用户管理：全局用户池、全局封禁、租户阻断、墓碑查询（FR-B28 / FR-B47 / FR-B09）
     // =========================================================================
 
-    zephUsersList: createAuthEndpoint(
-      "/zeph/users",
+    listUsers: createAuthEndpoint(
+      "/platform/users",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const authCtx = await resolveAuthenticatedSession(ctx);
-          if (!authCtx) throw new ZephError("unauthorized", "请先登录");
+          if (!authCtx) throw new AppError("unauthorized", "请先登录");
           const adapter = getAdapter(ctx);
           const actor = await resolveActorAccess(adapter, authCtx.user);
           if (!actor.isPlatformAdmin) {
-            throw new ZephError("forbidden", "仅平台级管理员可检索全局用户池");
+            throw new AppError("forbidden", "仅平台级管理员可检索全局用户池");
           }
 
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
@@ -1883,8 +1884,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephUserBan: createAuthEndpoint(
-      "/zeph/users/:userId/ban",
+    banUser: createAuthEndpoint(
+      "/platform/users/:userId/ban",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1905,10 +1906,10 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           });
 
           if (!reason) {
-            throw new ZephError("invalid_request", "全局封禁必须填写操作原因（记入不可篡改审计）");
+            throw new AppError("invalid_request", "全局封禁必须填写操作原因（记入不可篡改审计）");
           }
           if (userId === authCtx.user.id) {
-            throw new ZephError("conflict", "不能封禁当前正在操作的管理员本人");
+            throw new AppError("conflict", "不能封禁当前正在操作的管理员本人");
           }
 
           const adapter = getAdapter(ctx);
@@ -1917,14 +1918,14 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "id", value: userId }],
           });
           if (!targetUser) {
-            throw new ZephError("not_found", "目标用户不存在");
+            throw new AppError("not_found", "目标用户不存在");
           }
           if (
             actor.platformRole === "operator" &&
             targetUser.role &&
             targetUser.role !== "user"
           ) {
-            throw new ZephError("forbidden", "Operator 无权封禁平台管理员账号");
+            throw new AppError("forbidden", "Operator 无权封禁平台管理员账号");
           }
 
           await adapter.update({
@@ -1970,8 +1971,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephUserUnban: createAuthEndpoint(
-      "/zeph/users/:userId/unban",
+    unbanUser: createAuthEndpoint(
+      "/platform/users/:userId/unban",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1992,7 +1993,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           });
 
           if (!reason) {
-            throw new ZephError("invalid_request", "解除全局封禁必须填写操作原因");
+            throw new AppError("invalid_request", "解除全局封禁必须填写操作原因");
           }
 
           const adapter = getAdapter(ctx);
@@ -2000,7 +2001,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             model: "user",
             where: [{ field: "id", value: userId }],
           });
-          if (!targetUser) throw new ZephError("not_found", "目标用户不存在");
+          if (!targetUser) throw new AppError("not_found", "目标用户不存在");
 
           await adapter.update({
             model: "user",
@@ -2026,8 +2027,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephUserTenantBlock: createAuthEndpoint(
-      "/zeph/users/:userId/tenant-block",
+    blockUserInTenant: createAuthEndpoint(
+      "/platform/users/:userId/tenant-block",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2038,10 +2039,10 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const totpCode = typeof body.totpCode === "string" ? body.totpCode : undefined;
 
           if (!tenantId) {
-            throw new ZephError("invalid_request", "租户级阻断必须指定 tenantId");
+            throw new AppError("invalid_request", "租户级阻断必须指定 tenantId");
           }
           if (!reason) {
-            throw new ZephError("invalid_request", "租户级阻断必须填写操作原因");
+            throw new AppError("invalid_request", "租户级阻断必须填写操作原因");
           }
 
           const { actor } = await requireAdminWrite({
@@ -2067,8 +2068,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
               where: [{ field: "id", value: tenantId }],
             }),
           ]);
-          if (!targetUser) throw new ZephError("not_found", "目标用户不存在");
-          if (!tenant) throw new ZephError("not_found", "目标租户不存在");
+          if (!targetUser) throw new AppError("not_found", "目标用户不存在");
+          if (!tenant) throw new AppError("not_found", "目标租户不存在");
 
           const now = new Date();
           // 1. 将租户成员置为 suspended
@@ -2172,8 +2173,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephUserTenantUnblock: createAuthEndpoint(
-      "/zeph/users/:userId/tenant-unblock",
+    unblockUserInTenant: createAuthEndpoint(
+      "/platform/users/:userId/tenant-unblock",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2183,8 +2184,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
           const reason = typeof body.reason === "string" ? body.reason.trim() : "";
           const totpCode = typeof body.totpCode === "string" ? body.totpCode : undefined;
 
-          if (!tenantId) throw new ZephError("invalid_request", "缺少 tenantId");
-          if (!reason) throw new ZephError("invalid_request", "解除租户阻断必须填写操作原因");
+          if (!tenantId) throw new AppError("invalid_request", "缺少 tenantId");
+          if (!reason) throw new AppError("invalid_request", "解除租户阻断必须填写操作原因");
 
           const { actor } = await requireAdminWrite({
             ctx,
@@ -2253,17 +2254,17 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephTombstonesList: createAuthEndpoint(
-      "/zeph/tombstones",
+    listTombstones: createAuthEndpoint(
+      "/platform/tombstones",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const authCtx = await resolveAuthenticatedSession(ctx);
-          if (!authCtx) throw new ZephError("unauthorized", "请先登录");
+          if (!authCtx) throw new AppError("unauthorized", "请先登录");
           const adapter = getAdapter(ctx);
           const actor = await resolveActorAccess(adapter, authCtx.user);
           if (!actor.isPlatformAdmin) {
-            throw new ZephError("forbidden", "仅平台级管理员可查询墓碑记录");
+            throw new AppError("forbidden", "仅平台级管理员可查询墓碑记录");
           }
 
           const identifierTypeParam = (readQueryParam(ctx, "identifierType") ?? "").trim().toLowerCase();
@@ -2324,17 +2325,17 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
     // C. 后台会话管理与安全事件 Outbox / 回执 / 手动重投（FR-B16 / FR-B28 / FR-B42 / FR-B43）
     // =========================================================================
 
-    zephSessionsList: createAuthEndpoint(
-      "/zeph/sessions",
+    listSessions: createAuthEndpoint(
+      "/platform/sessions",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const authCtx = await resolveAuthenticatedSession(ctx);
-          if (!authCtx) throw new ZephError("unauthorized", "请先登录");
+          if (!authCtx) throw new AppError("unauthorized", "请先登录");
           const adapter = getAdapter(ctx);
           const actor = await resolveActorAccess(adapter, authCtx.user);
           if (!actor.isPlatformAdmin) {
-            throw new ZephError("forbidden", "仅平台级管理员可查看全局活跃会话");
+            throw new AppError("forbidden", "仅平台级管理员可查看全局活跃会话");
           }
 
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
@@ -2395,8 +2396,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSessionForceRevoke: createAuthEndpoint(
-      "/zeph/sessions/:sessionId/revoke",
+    forceRevokeSession: createAuthEndpoint(
+      "/platform/sessions/:sessionId/revoke",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2421,7 +2422,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             model: "session",
             where: [{ field: "id", value: sessionId }],
           });
-          if (!session) throw new ZephError("not_found", "会话不存在或已失效");
+          if (!session) throw new AppError("not_found", "会话不存在或已失效");
 
           await adapter.delete({ model: "session", where: [{ field: "id", value: sessionId }] });
 
@@ -2457,8 +2458,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephUserSessionsRevokeAll: createAuthEndpoint(
-      "/zeph/users/:userId/sessions/revoke-all",
+    revokeAllUserSessions: createAuthEndpoint(
+      "/platform/users/:userId/sessions/revoke-all",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2514,17 +2515,17 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephEventsOutboxList: createAuthEndpoint(
-      "/zeph/events/outbox",
+    listOutboxEvents: createAuthEndpoint(
+      "/platform/events/outbox",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const authCtx = await resolveAuthenticatedSession(ctx);
-          if (!authCtx) throw new ZephError("unauthorized", "请先登录");
+          if (!authCtx) throw new AppError("unauthorized", "请先登录");
           const adapter = getAdapter(ctx);
           const actor = await resolveActorAccess(adapter, authCtx.user);
           if (!actor.isPlatformAdmin) {
-            throw new ZephError("forbidden", "仅平台级管理员可查看事件 Outbox 与回执");
+            throw new AppError("forbidden", "仅平台级管理员可查看事件 Outbox 与回执");
           }
 
           const statusFilter = (readQueryParam(ctx, "status") ?? "").trim().toLowerCase();
@@ -2667,8 +2668,8 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephEventsOutboxRedeliver: createAuthEndpoint(
-      "/zeph/events/outbox/:outboxId/redeliver",
+    redeliverOutboxEvent: createAuthEndpoint(
+      "/platform/events/outbox/:outboxId/redeliver",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2694,7 +2695,7 @@ export function buildLifecycleEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "id", value: outboxId }],
           });
           if (!row) {
-            throw new ZephError("not_found", "Outbox 事件不存在");
+            throw new AppError("not_found", "Outbox 事件不存在");
           }
 
           if (options.deliverOutboxById) {

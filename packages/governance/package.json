@@ -1,5 +1,5 @@
 {
-  "name": "@zeph/zeph-auth-plugin",
+  "name": "@idp/governance",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@better-auth/core": "1.7.29",
-    "@zeph/contracts": "workspace:*"
+    "@idp/contracts": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

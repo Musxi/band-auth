@@ -8,7 +8,7 @@
 import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements } from "better-auth/plugins/admin/access";
 
-export const zephAccessStatements = {
+export const accessStatements = {
   ...defaultStatements,
   tenant: ["read", "create", "update", "status", "policy"],
   site: ["read", "create", "update", "status", "policy", "rotate_secret", "blind_match", "claims"],
@@ -17,10 +17,10 @@ export const zephAccessStatements = {
   adminGrant: ["read", "manage"],
 } as const;
 
-export const zephAccessControl = createAccessControl(zephAccessStatements);
+export const accessControl = createAccessControl(accessStatements);
 
-export const zephRoles = {
-  super_admin: zephAccessControl.newRole({
+export const platformRoles = {
+  super_admin: accessControl.newRole({
     user: ["create", "list", "set-role", "ban", "get", "update", "set-password"],
     session: ["list", "revoke"],
     tenant: ["read", "create", "update", "status", "policy"],
@@ -29,7 +29,7 @@ export const zephRoles = {
     audit: ["read"],
     adminGrant: ["read", "manage"],
   }),
-  operator: zephAccessControl.newRole({
+  operator: accessControl.newRole({
     user: ["list", "ban", "get"],
     session: ["list", "revoke"],
     tenant: ["read"],
@@ -38,7 +38,7 @@ export const zephRoles = {
     audit: ["read"],
     adminGrant: ["read"],
   }),
-  auditor: zephAccessControl.newRole({
+  auditor: accessControl.newRole({
     user: ["list", "get"],
     session: ["list"],
     tenant: ["read"],
@@ -47,17 +47,17 @@ export const zephRoles = {
     audit: ["read"],
     adminGrant: ["read"],
   }),
-  tenant_admin: zephAccessControl.newRole({
+  tenant_admin: accessControl.newRole({
     tenant: ["read", "policy"],
     site: ["read", "create", "update", "status", "policy", "rotate_secret", "blind_match", "claims"],
     audit: ["read"],
   }),
-  site_admin: zephAccessControl.newRole({
+  site_admin: accessControl.newRole({
     tenant: ["read"],
     site: ["read", "update", "policy", "blind_match", "claims"],
     audit: ["read"],
   }),
-  user: zephAccessControl.newRole({}),
+  user: accessControl.newRole({}),
 } as const;
 
 export const PLATFORM_ADMIN_ROLES = ["super_admin", "operator"] as const;

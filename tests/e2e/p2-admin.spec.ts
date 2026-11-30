@@ -63,7 +63,7 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 }
 
 async function signIn(page: Page, email: string) {
-  await expect(page.getByRole("heading", { name: "登录 Zeph Auth" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录 Band Auth" })).toBeVisible();
   await page.getByLabel("邮箱").fill(email);
   await page.getByLabel("密码", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "登录" }).click();
@@ -88,7 +88,7 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     // 2. 验证总览真实实时指标加载与未开 2FA 提醒横幅
     await expect(page.getByRole("heading", { name: "总览", exact: true })).toBeVisible();
     await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toBeVisible();
-    await expect(page.getByText("实时能力开关（/zeph/overview）")).toBeVisible();
+    await expect(page.getByText("实时能力开关（/platform/overview）")).toBeVisible();
     await assertNoHorizontalOverflow(page, "P2 总览桌面端");
 
     // 3. 在「管理员与角色」页面完成真实 TOTP 2FA 绑定
@@ -148,7 +148,7 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     const secretEl = page.getByTestId("wizard-client-secret");
     await expect(secretEl).toBeVisible();
     createdSiteSecret = ((await secretEl.textContent()) ?? "").trim();
-    expect(createdSiteSecret.startsWith("zcs_")).toBe(true);
+    expect(createdSiteSecret.startsWith("cs_")).toBe(true);
 
     await page.getByRole("button", { name: "运行预演测试连接" }).click();
     await expect(page.getByTestId("wizard-preview-result")).toBeVisible();
@@ -182,7 +182,7 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     const rotatedEl = page.getByTestId("rotated-client-secret");
     await expect(rotatedEl).toBeVisible();
     const rotatedVal = ((await rotatedEl.textContent()) ?? "").trim();
-    expect(rotatedVal.startsWith("zcs_")).toBe(true);
+    expect(rotatedVal.startsWith("cs_")).toBe(true);
     expect(rotatedVal).not.toBe(createdSiteSecret);
 
     await page.getByRole("button", { name: "关闭" }).last().click();

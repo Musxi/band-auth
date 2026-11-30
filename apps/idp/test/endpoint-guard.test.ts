@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { ALL_CAPABILITIES_ENABLED, buildAuthOptions } from "@zeph/auth";
+import { ALL_CAPABILITIES_ENABLED, buildAuthOptions } from "@idp/auth";
 import { registerVerifyAndSignIn, workerFetch } from "./helpers";
 
 describe("P1 Endpoint Guard, /admin/* Headers and Capabilities (workerd + D1)", () => {
@@ -87,12 +87,12 @@ describe("P1 Endpoint Guard, /admin/* Headers and Capabilities (workerd + D1)", 
       expect(res.headers.get("referrer-policy")).toBe("no-referrer");
 
       const html = await res.text();
-      expect(html).toContain("Zeph Auth 管理平台");
+      expect(html).toContain("Band Auth 管理平台");
     }
   });
 
   it("TC-P1-20: disabling multiSession returns 404 while full migration mode stays unchanged", async () => {
-    const disabledEnv = { ...env, ZEPH_DISABLED_CAPABILITIES: "multiSession" };
+    const disabledEnv = { ...env, DISABLED_CAPABILITIES: "multiSession" };
     const res = await workerFetch(disabledEnv, "/multi-session/list-device-sessions", {
       method: "GET",
     });

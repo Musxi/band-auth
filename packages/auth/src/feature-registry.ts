@@ -1,5 +1,5 @@
 /**
- * Zeph Auth Feature Registry（PRD v2.4.0 §4.2 / §5 / FR-B58）
+ * Platform Feature Registry（PRD v2.4.0 §4.2 / §5 / FR-B58）
  *
  * 规则：
  * 1. 能力接入完成 != 生产默认开启；
@@ -59,7 +59,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryEntry[] = [
   },
   {
     capability: "platform.mailer",
-    officialPackage: "@zeph/mailer",
+    officialPackage: "@idp/mailer",
     pluginFactory: "resolveMailer",
     platformDefault: "config-required",
     tenantOverride: "deny",
@@ -171,7 +171,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryEntry[] = [
   },
   {
     capability: "social.wechat_qr",
-    officialPackage: "@zeph/zeph-auth-plugin",
+    officialPackage: "@idp/governance",
     pluginFactory: "wechatProvider + unionidGuard",
     platformDefault: "config-required",
     tenantOverride: "allow",
@@ -327,7 +327,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryEntry[] = [
   },
   {
     capability: "oidc.backchannel_outbox",
-    officialPackage: "@zeph/events",
+    officialPackage: "@idp/events",
     pluginFactory: "logoutTokenPolicy + outbox",
     platformDefault: "on",
     tenantOverride: "deny",

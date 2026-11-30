@@ -23,7 +23,7 @@ import {
   deliverSingleOutboxEvent,
   generateTotpCode,
   runScheduledMaintenance,
-} from "@zeph/auth";
+} from "@idp/auth";
 import worker, { type Env } from "../src/index";
 import {
   CookieJar,
@@ -53,7 +53,7 @@ async function createSuperAdminWith2FA(env: Env, email: string) {
 
   const setupRes = await workerFetch(
     env,
-    "/zeph/admin/2fa/setup",
+    "/platform/admin/2fa/setup",
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
     admin.jar,
   );
@@ -63,7 +63,7 @@ async function createSuperAdminWith2FA(env: Env, email: string) {
   const code = await generateTotpCode(secret);
   const verifyRes = await workerFetch(
     env,
-    "/zeph/admin/2fa/verify",
+    "/platform/admin/2fa/verify",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -90,7 +90,7 @@ async function createTenantAndSite(
 ) {
   const tRes = await workerFetch(
     env,
-    "/zeph/tenants",
+    "/platform/tenants",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -103,7 +103,7 @@ async function createTenantAndSite(
 
   const sRes = await workerFetch(
     env,
-    "/zeph/sites",
+    "/platform/sites",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -219,8 +219,8 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     // TC-P3-01: 禁止注册保留域（含大小写与空白变体）
     for (const badEmail of [
-      "attacker@no-reply.zeph-auth.internal",
-      "  ATTACKER@NO-REPLY.ZEPH-AUTH.INTERNAL ",
+      "attacker@no-reply.idp.internal",
+      "  ATTACKER@NO-REPLY.IDP.INTERNAL ",
     ]) {
       const res = await workerFetch(env, "/sign-up/email", {
         method: "POST",
@@ -362,7 +362,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       password: "SyntheticTemp#2026!",
       name: "WeChat User",
     });
-    const syntheticEmail = "wx_union_8899@no-reply.zeph-auth.internal";
+    const syntheticEmail = "wx_union_8899@no-reply.idp.internal";
     await env.DB.prepare(`UPDATE "user" SET "email" = ?, "emailVerified" = 0 WHERE "id" = ?`)
       .bind(syntheticEmail, synUser.userId)
       .run();
@@ -434,7 +434,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // TC-P3-06: 改密 -> 设备 2 会话立即失效、设备 1 仍有效、写 password_changed outbox（省略 sid）、发通知邮件
     const chgRes = await workerFetch(
       env,
-      "/zeph/account/change-password",
+      "/platform/account/change-password",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -451,9 +451,9 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(chgBody.outboxEventsEnqueued).toBe(1);
 
     // 设备 2 立即 401，设备 1 仍 200
-    const dev2Profile = await workerFetch(env, "/zeph/account/profile", { method: "GET" }, device2Jar);
+    const dev2Profile = await workerFetch(env, "/platform/account/profile", { method: "GET" }, device2Jar);
     expect(dev2Profile.status).toBe(401);
-    const dev1Profile = await workerFetch(env, "/zeph/account/profile", { method: "GET" }, user.jar);
+    const dev1Profile = await workerFetch(env, "/platform/account/profile", { method: "GET" }, user.jar);
     expect(dev1Profile.status).toBe(200);
 
     // 核对 outbox 中 password_changed 事件 payload 省略 sid
@@ -469,7 +469,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(profJson.methods.length).toBe(1);
     const unlinkDenied = await workerFetch(
       env,
-      "/zeph/account/methods/unlink",
+      "/platform/account/methods/unlink",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -489,7 +489,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       .run();
     const unlinkOk = await workerFetch(
       env,
-      "/zeph/account/methods/unlink",
+      "/platform/account/methods/unlink",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -503,7 +503,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     sink.clear();
     const reqChange = await workerFetch(
       env,
-      "/zeph/account/email/request-change",
+      "/platform/account/email/request-change",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -519,7 +519,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const confirmChange = await workerFetch(
       env,
-      "/zeph/account/email/confirm-change",
+      "/platform/account/email/confirm-change",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -546,7 +546,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     sink.clear();
     const conflictReq = await workerFetch(
       env,
-      "/zeph/account/email/request-change",
+      "/platform/account/email/request-change",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -572,7 +572,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeMissingCheck = await workerFetch(
       env,
-      "/zeph/account/email/confirm-merge",
+      "/platform/account/email/confirm-merge",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -584,7 +584,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeOk = await workerFetch(
       env,
-      "/zeph/account/email/confirm-merge",
+      "/platform/account/email/confirm-merge",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -643,7 +643,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // TC-P3-10: 申请冷静期并撤销
     const delReq = await workerFetch(
       env,
-      "/zeph/account/deletion/request",
+      "/platform/account/deletion/request",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -656,7 +656,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const cancelReq = await workerFetch(
       env,
-      "/zeph/account/deletion/cancel",
+      "/platform/account/deletion/cancel",
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
       victim.jar,
     );
@@ -666,7 +666,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // 重新申请注销并推进时间至冷静期到期（+8 天）触发 Cron 执行永久删除
     const delReq2 = await workerFetch(
       env,
-      "/zeph/account/deletion/request",
+      "/platform/account/deletion/request",
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "确认注销" }) },
       victim.jar,
     );
@@ -716,7 +716,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // 管理员墓碑核验 API 命中
     const probeRes = await workerFetch(
       env,
-      `/zeph/tombstones?identifierType=email&value=${encodeURIComponent(targetEmail)}`,
+      `/platform/tombstones?identifierType=email&value=${encodeURIComponent(targetEmail)}`,
       { method: "GET" },
       admin.jar,
     );
@@ -773,7 +773,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // TC-P3-15: 自助中心资料更新 + 撤销已授权站点 Site B
     const patchProf = await workerFetch(
       env,
-      "/zeph/account/profile",
+      "/platform/account/profile",
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -785,7 +785,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const revokeGrant = await workerFetch(
       env,
-      `/zeph/account/grants/${encodeURIComponent(siteB.siteId)}/revoke`,
+      `/platform/account/grants/${encodeURIComponent(siteB.siteId)}/revoke`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
       endUser.jar,
     );
@@ -796,7 +796,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     const totp = await generateTotpCode(admin.totpSecret);
     const blockRes = await workerFetch(
       env,
-      `/zeph/users/${encodeURIComponent(endUser.userId)}/tenant-block`,
+      `/platform/users/${encodeURIComponent(endUser.userId)}/tenant-block`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -823,7 +823,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     );
     const sessionsRes = await workerFetch(
       env,
-      `/zeph/sessions?userId=${encodeURIComponent(endUser.userId)}`,
+      `/platform/sessions?userId=${encodeURIComponent(endUser.userId)}`,
       { method: "GET" },
       admin.jar,
     );
@@ -833,7 +833,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const forceRevoke = await workerFetch(
       env,
-      `/zeph/sessions/${encodeURIComponent(targetSid)}/revoke`,
+      `/platform/sessions/${encodeURIComponent(targetSid)}/revoke`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -850,7 +850,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // TC-P3-13b: 管理员全局封禁 -> 必须带原因 + step-up，踢全部会话并写 account_banned outbox（省略 sid）
     const banRes = await workerFetch(
       env,
-      `/zeph/users/${encodeURIComponent(endUser.userId)}/ban`,
+      `/platform/users/${encodeURIComponent(endUser.userId)}/ban`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -860,7 +860,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     );
     expect(banRes.status).toBe(200);
 
-    const afterBanProfile = await workerFetch(env, "/zeph/account/profile", { method: "GET" }, endUser.jar);
+    const afterBanProfile = await workerFetch(env, "/platform/account/profile", { method: "GET" }, endUser.jar);
     expect(afterBanProfile.status).toBe(401);
 
     const banOutbox = await env.DB.prepare(
@@ -897,13 +897,13 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       .first<{ id: string }>();
     await workerFetch(
       env,
-      `/zeph/sessions/${encodeURIComponent(sessRow!.id)}/revoke`,
+      `/platform/sessions/${encodeURIComponent(sessRow!.id)}/revoke`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "single" }) },
       admin.jar,
     );
     await workerFetch(
       env,
-      `/zeph/users/${encodeURIComponent(user.userId)}/ban`,
+      `/platform/users/${encodeURIComponent(user.userId)}/ban`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -999,14 +999,14 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(r4.attempts).toBe(4);
     expect(r4.status).toBe("dead_letter");
 
-    // TC-P3-19: 手动一键重投 API（通过 /zeph/events/outbox/:id/redeliver）
+    // TC-P3-19: 手动一键重投 API（通过 /platform/events/outbox/:id/redeliver）
     const envWithOkOutbox = testEnv({
       MAILER: sink.mailer,
       OUTBOX_FETCH: async () => new Response("ok", { status: 200 }),
     });
     const redeliverRes = await workerFetch(
       envWithOkOutbox,
-      `/zeph/events/outbox/${encodeURIComponent(retryEventId)}/redeliver`,
+      `/platform/events/outbox/${encodeURIComponent(retryEventId)}/redeliver`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "恢复重投" }) },
       admin.jar,
     );
@@ -1111,7 +1111,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       Array.from({ length: 6 }, (_, i) =>
         workerFetch(
           env,
-          `/zeph/sites/${encodeURIComponent(site.siteId)}/blind-match`,
+          `/platform/sites/${encodeURIComponent(site.siteId)}/blind-match`,
           {
             method: "POST",
             headers: {
@@ -1165,7 +1165,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const blkRes = await workerFetch(
       env,
-      `/zeph/users/${encodeURIComponent(student.userId)}/tenant-block`,
+      `/platform/users/${encodeURIComponent(student.userId)}/tenant-block`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1245,7 +1245,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     });
     const banVictimRes = await workerFetch(
       env,
-      `/zeph/users/${encodeURIComponent(bannedVictim.userId)}/ban`,
+      `/platform/users/${encodeURIComponent(bannedVictim.userId)}/ban`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1257,7 +1257,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeIntoBanned = await workerFetch(
       env,
-      "/zeph/account/email/request-change",
+      "/platform/account/email/request-change",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1281,7 +1281,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeIntoTenantAdmin = await workerFetch(
       env,
-      "/zeph/account/email/request-change",
+      "/platform/account/email/request-change",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1310,7 +1310,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     const synVerifyDenied = await workerFetch(env, "/send-verification-email", {
       method: "POST",
       headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.92" },
-      body: JSON.stringify({ email: "wx_syn@no-reply.zeph-auth.internal" }),
+      body: JSON.stringify({ email: "wx_syn@no-reply.idp.internal" }),
     });
     expect(synVerifyDenied.status).toBe(403);
 

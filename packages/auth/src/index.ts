@@ -1,5 +1,5 @@
 /**
- * @zeph/auth — 唯一 createAuth(env) 入口（§5.8）
+ * @idp/auth — 唯一 createAuth(env) 入口（§5.8）
  * 业务代码不得直接 import Better Auth 类型或配置。
  * OAuth/OIDC 用官方 @better-auth/oauth-provider；pairwise、prompt=none 均原生，
  * 不在自有插件里重造协议层。
@@ -10,25 +10,25 @@ import { admin, jwt, multiSession, twoFactor } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { ZephError } from "@zeph/contracts";
+import { AppError, DEFAULT_APP_NAME } from "@idp/contracts";
 import {
   createFailClosedMailer,
   createResendMailer,
   isSyntheticEmail,
   withMailAudit,
   type Mailer,
-} from "@zeph/mailer";
+} from "@idp/mailer";
 import {
+  governancePlugin,
   sanitizeAuditSnapshot,
   sha256Base64Url,
   verifyStoredClientSecretValue,
-  zephAuthPlugin,
-} from "@zeph/zeph-auth-plugin";
+} from "@idp/governance";
 import { deliverSingleOutboxEvent, runScheduledMaintenance } from "./cron.ts";
 import {
   PLATFORM_ADMIN_ROLES,
-  zephAccessControl,
-  zephRoles,
+  accessControl,
+  platformRoles,
 } from "./access.ts";
 import {
   ALL_CAPABILITIES_ENABLED,
@@ -37,10 +37,12 @@ import {
   type PlatformCapabilities,
 } from "./capabilities.ts";
 
-export interface ZephAuthEnv extends CapabilitiesEnv {
+export interface AuthEnv extends CapabilitiesEnv {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
+  /** 对外展示的应用名称（邮件、TOTP 发行方等），默认 DEFAULT_APP_NAME */
+  APP_NAME?: string;
   ENVIRONMENT?: "dev" | "staging" | "prod";
   /** 仅本地开发使用（如 Vite dev server）；生产与 staging 必须同域托管，禁止配置 */
   AUTH_UI_ORIGIN?: string;
@@ -96,18 +98,24 @@ async function recordMailFailureAudit(
   }
 }
 
-export function resolveMailer(env: ZephAuthEnv): Mailer {
+export function resolveAppName(env: Pick<AuthEnv, "APP_NAME">): string {
+  return env.APP_NAME?.trim() || DEFAULT_APP_NAME;
+}
+
+export function resolveMailer(env: AuthEnv): Mailer {
   let baseMailer: Mailer;
   if (env.MAILER) {
     baseMailer = env.MAILER;
   } else {
     const apiKey = env.RESEND_API_KEY?.trim();
     if (apiKey) {
+      const appName = resolveAppName(env);
       const devApiUrl =
         env.ENVIRONMENT === "dev" && env.MAIL_API_URL?.trim() ? env.MAIL_API_URL.trim() : undefined;
       baseMailer = createResendMailer({
         apiKey,
-        from: env.MAIL_FROM?.trim() || "Zeph Auth <no-reply@auth.api.band>",
+        from: env.MAIL_FROM?.trim() || `${appName} <no-reply@auth.api.band>`,
+        appName,
         ...(devApiUrl ? { apiUrl: devApiUrl } : {}),
       });
     } else {
@@ -140,11 +148,11 @@ export const OAUTH_SCOPES = ["openid", "profile", "email"] as const;
 /** 唯一开放的授权类型（FR-B41 / C03：禁用 refresh_token 与 client_credentials） */
 export const OAUTH_GRANT_TYPES = ["authorization_code"] as const;
 
-function uiOrigin(env: ZephAuthEnv): string {
+function uiOrigin(env: AuthEnv): string {
   return (env.AUTH_UI_ORIGIN?.trim() || env.BETTER_AUTH_URL).replace(/\/$/, "");
 }
 
-function resolveTrustedOrigins(env: ZephAuthEnv): string[] {
+function resolveTrustedOrigins(env: AuthEnv): string[] {
   const origins = new Set<string>();
   for (const candidate of [env.BETTER_AUTH_URL, env.AUTH_UI_ORIGIN, env.ADMIN_UI_ORIGIN]) {
     const trimmed = candidate?.trim();
@@ -165,10 +173,11 @@ function resolveTrustedOrigins(env: ZephAuthEnv): string[] {
  * 官方迁移生成器显式传入 ALL_CAPABILITIES_ENABLED 以保证表结构完整无漂移。
  */
 export function buildAuthOptions(
-  env: ZephAuthEnv,
+  env: AuthEnv,
   config?: BuildAuthOptionsConfig,
 ): BetterAuthOptions {
   const ui = uiOrigin(env);
+  const appName = resolveAppName(env);
   const capabilities = resolveCapabilities(env, config?.capabilities);
 
   const plugins: BetterAuthPlugin[] = [];
@@ -217,8 +226,8 @@ export function buildAuthOptions(
     // 官方 admin + access 四层角色插件；内置危险端点（impersonate / removeUser）由 allowlist 严格禁用（FR-B46 / FR-B63）
     plugins.push(
       admin({
-        ac: zephAccessControl,
-        roles: zephRoles,
+        ac: accessControl,
+        roles: platformRoles,
         adminRoles: [...PLATFORM_ADMIN_ROLES],
       }),
     );
@@ -228,12 +237,12 @@ export function buildAuthOptions(
     // 官方双因素认证插件（TOTP / 备份码，FR-B31 / FR-B33）
     plugins.push(
       twoFactor({
-        issuer: "Zeph Auth",
+        issuer: appName,
       }),
     );
   }
 
-  if (capabilities.zephGovernance) {
+  if (capabilities.governance) {
     const trustedOrigins = resolveTrustedOrigins(env);
     const parsedQuota = Number(env.BLIND_MATCH_DAILY_QUOTA);
     const parsedCoolingDays = Number(env.DELETION_COOLING_OFF_DAYS);
@@ -241,7 +250,8 @@ export function buildAuthOptions(
     const mailer = resolveMailer(env);
     // 平台治理差异：租户注册表、站点管理员、三层策略、预演票据、盲匹配、审计与高危 step-up、生命周期与事件重投
     plugins.push(
-      zephAuthPlugin({
+      governancePlugin({
+        appName,
         baseUrl: env.BETTER_AUTH_URL,
         environment: env.ENVIRONMENT ?? "prod",
         pairwiseSecret: env.PAIRWISE_SECRET,
@@ -259,12 +269,12 @@ export function buildAuthOptions(
             }),
         },
         deliverOutboxById: (outboxId, opts) => deliverSingleOutboxEvent(env, outboxId, opts),
-        // 注入 Better Auth 官方对称加解密器，确保 /zeph/admin/2fa/* 与官方 /two-factor/* 100% 互通
+        // 注入 Better Auth 官方对称加解密器，确保 /platform/admin/2fa/* 与官方 /two-factor/* 100% 互通
         twoFactorCrypto: {
           encrypt: (data) => symmetricEncrypt({ key: env.BETTER_AUTH_SECRET, data }),
           decrypt: (data) => symmetricDecrypt({ key: env.BETTER_AUTH_SECRET, data }),
         },
-        // 注入 D1 实例供 /zeph/audit-logs 真 SQL 复合游标分页与盲匹配配额原子自增下推
+        // 注入 D1 实例供 /platform/audit-logs 真 SQL 复合游标分页与盲匹配配额原子自增下推
         ...(env.DB && typeof env.DB.prepare === "function" ? { db: env.DB } : {}),
         trustedOrigins,
         capabilities: { ...capabilities },
@@ -283,7 +293,7 @@ export function buildAuthOptions(
   }
 
   return {
-    appName: "Zeph Auth",
+    appName,
     baseURL: env.BETTER_AUTH_URL,
     // 根路径挂载：issuer 必须是 https://auth.api.band（FR-B41）。
     // Better Auth 默认 basePath=/api/auth 会让 issuer 变成 .../api/auth，不符合 OIDC 要求。
@@ -305,7 +315,7 @@ export function buildAuthOptions(
       maxPasswordLength: 128,
       async sendResetPassword({ user, url }) {
         if (isSyntheticEmail(user.email)) {
-          throw new ZephError("forbidden", "该账号不支持通过邮箱找回密码");
+          throw new AppError("forbidden", "该账号不支持通过邮箱找回密码");
         }
         const mailer = resolveMailer(env);
         await mailer.send({
@@ -356,7 +366,7 @@ export function buildAuthOptions(
   };
 }
 
-export function createAuth(env: ZephAuthEnv, config?: BuildAuthOptionsConfig) {
+export function createAuth(env: AuthEnv, config?: BuildAuthOptionsConfig) {
   return betterAuth(buildAuthOptions(env, config));
 }
 
@@ -373,9 +383,9 @@ export {
 } from "./capabilities.ts";
 export {
   PLATFORM_ADMIN_ROLES,
-  zephAccessControl,
-  zephAccessStatements,
-  zephRoles,
+  accessControl,
+  accessStatements,
+  platformRoles,
 } from "./access.ts";
 export {
   computeTombstoneHmac,
@@ -385,9 +395,9 @@ export {
   sanitizeAuditSnapshot,
   validateOptionalHttpsUrl,
   validateRedirectUris,
-} from "@zeph/zeph-auth-plugin";
-export { isSyntheticEmail } from "@zeph/mailer";
-export { BACKCHANNEL_LOGOUT_EVENT_URI, LOGOUT_TOKEN_TYP } from "@zeph/events";
+} from "@idp/governance";
+export { isSyntheticEmail } from "@idp/mailer";
+export { BACKCHANNEL_LOGOUT_EVENT_URI, LOGOUT_TOKEN_TYP } from "@idp/events";
 export {
   AUTH_ENDPOINT_ALLOWLIST,
   FORBIDDEN_CLIENT_MANAGEMENT_PATHS,

@@ -1,4 +1,4 @@
-# Zeph Auth 项目概览
+# Band Auth 项目概览
 
 > 面向第一次打开本仓库的读者。本文回答三件事：**这个项目做什么、边界在哪、目前做到哪一步**。细节以文末「文档地图」中的基线文档为准。
 > 最后更新：2026-11-30
@@ -7,13 +7,13 @@
 
 ## 1. 一句话定位
 
-**Zeph Auth 是部署在 Cloudflare 上的多租户中央身份平台（Central Identity Platform）**，以 OIDC 授权服务器的形式，为同一机构的多个网站提供统一登录。
+**Band Auth 是部署在 Cloudflare 上的多租户中央身份平台（Central Identity Platform）**，以 OIDC 授权服务器的形式，为同一机构的多个网站提供统一登录。
 
 核心边界一句话：**平台回答「你是谁」，租户回答「你能做什么」。**
 
 | 项 | 内容 |
 |---|---|
-| 内部名 / 仓库 | `zeph-auth` / `Musxi/zeph-auth` |
+| 内部名 / 仓库 | `band-auth` / `Musxi/band-auth` |
 | 本地目录 | `auth-api-band/`（`auth.api.band` 是预期部署域名，不作目录名；macOS 会把 `.band` 目录识别为库乐队项目） |
 | Issuer | `https://auth.api.band` |
 | 技术栈 | Cloudflare Workers + D1，Better Auth 1.7.29（跟随上游，不 fork 核心） |
@@ -40,7 +40,7 @@
 
 | 角色 | 负责 | 不负责 |
 |---|---|---|
-| **平台（Zeph Auth）** | 全局用户池与身份主键 `user_id`；所有登录方式的注册与策略；OIDC 授权服务器（discovery / JWKS / code + PKCE / ID token / UserInfo / introspection / revocation / end-session / back-channel logout）；租户与站点治理、审计、事件回执、墓碑；邮件验证/找回密码/OTP 闭环；升级门禁 | 入学申请、录取、课程、成绩等业务；租户自己的角色与授权体系；业务 profile |
+| **平台（Band Auth）** | 全局用户池与身份主键 `user_id`；所有登录方式的注册与策略；OIDC 授权服务器（discovery / JWKS / code + PKCE / ID token / UserInfo / introspection / revocation / end-session / back-channel logout）；租户与站点治理、审计、事件回执、墓碑；邮件验证/找回密码/OTP 闭环；升级门禁 | 入学申请、录取、课程、成绩等业务；租户自己的角色与授权体系；业务 profile |
 | **租户（机构）** | 在平台登记的 `client_id`、回调地址、域名、登录方式配置、管理员资格；本站 RBAC、业务流程与业务数据；本站用户页 | 身份真实性判定；口令存储；跨站身份合并策略 |
 | **站点** | 机构下的一个网站，关联一个 `oauthClient`；可覆盖租户级策略（如 `subScope`、静默 SSO） | 独立的用户池 |
 | **最终用户** | 选择登录方式、绑定/解绑标识符、完成验证与 2FA | 绕过验证直接获得授权 |
@@ -74,7 +74,7 @@
 - 租户/站点注册与一键接入向导；`cidTenant` / `cidTenantSite` 及成员关系
 - 登录方式策略三层开关（平台 ∧ 租户 ∧ 用户）；服务端强制，前端隐藏不是安全边界
 - 盲匹配与认领：同邮箱不同 provider 不隐式合并，只回命中与 `sub`，不回 PII
-- 合成邮箱规则：保留域 `@no-reply.zeph-auth.internal`，不进 token/UserInfo、不可找回、不可作关联键、**零发信**
+- 合成邮箱规则：保留域 `@no-reply.idp.internal`，不进 token/UserInfo、不可找回、不可作关联键、**零发信**
 - 多标识符墓碑与冷静期：身份删除可撤销，墓碑保留 365 天，备份恢复后必须重放
 - 事件 outbox、投递重试与租户回执；统一审计
 - 邮件模板与发信服务、SSRF 出站守卫、SDK（Next.js / Workers）
@@ -108,7 +108,7 @@ TLPU 是第一个业务租户。其原有的匿名申请、录取创号、学号
 ## 6. 架构底线
 
 1. **不 fork Better Auth 核心**：不 vendored 源码、不用 `patch-package`、不改 `node_modules`。差异只通过官方插件契约、自有插件、平台服务、自有 UI 与防腐适配层承接，保证跟随上游无损升级。
-2. **四层落点**：官方核心/插件层（`packages/auth/src/index.ts` 唯一配置入口）、自有插件层（`packages/zeph-auth-plugin`）、平台服务层（events / 发信 / 密钥 / 守卫）、自有 UI 与 SDK 层。
+2. **四层落点**：官方核心/插件层（`packages/auth/src/index.ts` 唯一配置入口）、自有插件层（`packages/governance`）、平台服务层（events / 发信 / 密钥 / 守卫）、自有 UI 与 SDK 层。
 3. **Feature Registry**：上游能力逐项登记；「已接入」必须有依赖、代码、schema、开关、测试、文档与审计，禁止只建表的「假接入」。
 4. **三层开关**：平台级 ∧ 租户级 ∧ 用户级决定生产启用；代码接入不等于默认暴露，危险能力默认关。
 5. **全局用户池 + pairwise `sub`**：内部 `user_id` 与外部 `sub` 分离；`subScope=tenant` 为默认。

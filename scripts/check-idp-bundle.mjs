@@ -31,7 +31,7 @@ const customDomainRegion =
 template = template
   .replace(customDomainRegion, "")
   .replaceAll("__DEPLOY_D1_DATABASE_ID__", "00000000-0000-0000-0000-000000000000")
-  .replaceAll("__DEPLOY_D1_DATABASE_NAME__", "zeph-auth-dry-run")
+  .replaceAll("__DEPLOY_D1_DATABASE_NAME__", "idp-dry-run")
   .replace('"main": "src/index.ts"', `"main": ${JSON.stringify(mainEntry)}`)
   .replace('"directory": ".assets"', `"directory": ${JSON.stringify(assetsDir)}`);
 
@@ -39,7 +39,7 @@ if (template.includes("__DEPLOY_")) {
   fail("模板存在未替换占位符");
 }
 
-const workDir = await mkdtemp(join(tmpdir(), "zeph-idp-bundle-"));
+const workDir = await mkdtemp(join(tmpdir(), "idp-bundle-"));
 const configPath = join(workDir, "wrangler.dry-run.jsonc");
 const outDir = join(workDir, "out");
 
@@ -57,7 +57,7 @@ try {
 
   const result = existsSync(wranglerBin)
     ? spawnSync(wranglerBin, args, { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 })
-    : spawnSync("pnpm", ["--filter", "@zeph/idp", "exec", "wrangler", ...args], {
+    : spawnSync("pnpm", ["--filter", "@idp/worker", "exec", "wrangler", ...args], {
         cwd: repoRoot,
         env,
         encoding: "utf8",

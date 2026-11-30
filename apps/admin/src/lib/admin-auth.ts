@@ -1,5 +1,5 @@
 /**
- * 管理台同源会话与 /zeph/* 治理 API 客户端（PLAN v1.6 P1/P2）。
+ * 管理台同源会话与 /platform/* 治理 API 客户端（PLAN v1.6 P1/P2）。
  *
  * 与登录页同源挂在 auth.api.band（/admin/*），直接复用平台会话 Cookie，
  * 写操作自动携带同源 Cookie 与 JSON 头，不需要第三方 Cookie 或额外 CORS。
@@ -327,7 +327,7 @@ export function buildAdminLoginUrl(currentHref?: string): string {
   return `${API_BASE}/login?return_to=${encodeURIComponent(returnTo)}`;
 }
 
-export async function zephFetch<T>(
+export async function apiFetch<T>(
   path: string,
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
@@ -384,7 +384,7 @@ export async function fetchAdminSession(): Promise<SessionCheckResult> {
       return { status: "unauthenticated" };
     }
 
-    const meRes = await fetch(`${API_BASE}/zeph/me`, {
+    const meRes = await fetch(`${API_BASE}/platform/me`, {
       method: "GET",
       credentials: "include",
       headers: { Accept: "application/json" },
@@ -457,58 +457,58 @@ export const POLICY_SOURCE_LABELS: Record<PolicySource, string> = {
 };
 
 export const adminApi = {
-  me: () => zephFetch<AdminMeResponse>("/zeph/me"),
-  overview: () => zephFetch<OverviewResponse>("/zeph/overview"),
+  me: () => apiFetch<AdminMeResponse>("/platform/me"),
+  overview: () => apiFetch<OverviewResponse>("/platform/overview"),
   setup2fa: () =>
-    zephFetch<{ secret: string; otpauthUri: string; backupCodes: string[] }>("/zeph/admin/2fa/setup", {
+    apiFetch<{ secret: string; otpauthUri: string; backupCodes: string[] }>("/platform/admin/2fa/setup", {
       method: "POST",
       body: {},
     }),
   verify2fa: (code: string) =>
-    zephFetch<{ twoFactorEnabled: boolean; stepUpExpiresAt: string }>("/zeph/admin/2fa/verify", {
+    apiFetch<{ twoFactorEnabled: boolean; stepUpExpiresAt: string }>("/platform/admin/2fa/verify", {
       method: "POST",
       body: { code },
     }),
   stepUp: (code: string) =>
-    zephFetch<{ stepUpActive: boolean; verifiedAt: string; expiresAt: string }>("/zeph/admin/step-up", {
+    apiFetch<{ stepUpActive: boolean; verifiedAt: string; expiresAt: string }>("/platform/admin/step-up", {
       method: "POST",
       body: { code },
     }),
   getPlatformPolicy: () =>
-    zephFetch<{
+    apiFetch<{
       policy: PlatformPolicyData;
       allLoginMethods: string[];
       capabilities: Record<string, boolean>;
-    }>("/zeph/platform/policy"),
+    }>("/platform/policy"),
   updatePlatformPolicy: (body: Record<string, unknown>) =>
-    zephFetch<{ policy: PlatformPolicyData }>("/zeph/platform/policy", {
+    apiFetch<{ policy: PlatformPolicyData }>("/platform/policy", {
       method: "PUT",
       body,
     }),
   listTenants: (q?: string) =>
-    zephFetch<{ tenants: TenantListItem[] }>(
-      q ? `/zeph/tenants?q=${encodeURIComponent(q)}` : "/zeph/tenants",
+    apiFetch<{ tenants: TenantListItem[] }>(
+      q ? `/platform/tenants?q=${encodeURIComponent(q)}` : "/platform/tenants",
     ),
   createTenant: (body: { name: string; slug: string; subScope?: string; silentSso?: string }) =>
-    zephFetch<{ tenant: { id: string; name: string; slug: string; status: string } }>("/zeph/tenants", {
+    apiFetch<{ tenant: { id: string; name: string; slug: string; status: string } }>("/platform/tenants", {
       method: "POST",
       body,
     }),
   getTenantDetail: (tenantId: string) =>
-    zephFetch<{
+    apiFetch<{
       tenant: { id: string; name: string; slug: string; status: string; createdAt: string; updatedAt: string };
       policy: Partial<PlatformPolicyData> | null;
       effectivePolicy: EffectivePolicyData;
       sites: SiteItem[];
-    }>(`/zeph/tenants/${encodeURIComponent(tenantId)}`),
+    }>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
   updateTenant: (tenantId: string, body: Record<string, unknown>) =>
-    zephFetch<{ tenant: { id: string; name: string; status: string } }>(
-      `/zeph/tenants/${encodeURIComponent(tenantId)}`,
+    apiFetch<{ tenant: { id: string; name: string; status: string } }>(
+      `/platform/tenants/${encodeURIComponent(tenantId)}`,
       { method: "PATCH", body },
     ),
   updateTenantPolicy: (tenantId: string, body: Record<string, unknown>) =>
-    zephFetch<{ tenantId: string; effectivePolicy: EffectivePolicyData }>(
-      `/zeph/tenants/${encodeURIComponent(tenantId)}/policy`,
+    apiFetch<{ tenantId: string; effectivePolicy: EffectivePolicyData }>(
+      `/platform/tenants/${encodeURIComponent(tenantId)}/policy`,
       { method: "PUT", body },
     ),
   listSites: (params?: { tenantId?: string; q?: string }) => {
@@ -516,37 +516,37 @@ export const adminApi = {
     if (params?.tenantId) qs.set("tenantId", params.tenantId);
     if (params?.q) qs.set("q", params.q);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return zephFetch<{ sites: SiteItem[] }>(`/zeph/sites${suffix}`);
+    return apiFetch<{ sites: SiteItem[] }>(`/platform/sites${suffix}`);
   },
   createSite: (body: Record<string, unknown>) =>
-    zephFetch<{
+    apiFetch<{
       site: SiteItem;
       credentials: { clientId: string; clientSecret: string; shownOnce: boolean };
-    }>("/zeph/sites", { method: "POST", body }),
+    }>("/platform/sites", { method: "POST", body }),
   getSiteDetail: (siteId: string) =>
-    zephFetch<SiteDetailResponse>(`/zeph/sites/${encodeURIComponent(siteId)}`),
+    apiFetch<SiteDetailResponse>(`/platform/sites/${encodeURIComponent(siteId)}`),
   updateSite: (siteId: string, body: Record<string, unknown>) =>
-    zephFetch<{ site: SiteItem }>(`/zeph/sites/${encodeURIComponent(siteId)}`, {
+    apiFetch<{ site: SiteItem }>(`/platform/sites/${encodeURIComponent(siteId)}`, {
       method: "PATCH",
       body,
     }),
   updateSitePolicy: (siteId: string, body: Record<string, unknown>) =>
-    zephFetch<{ siteId: string; sitePolicy: Partial<PlatformPolicyData> | null; effectivePolicy: EffectivePolicyData }>(
-      `/zeph/sites/${encodeURIComponent(siteId)}/policy`,
+    apiFetch<{ siteId: string; sitePolicy: Partial<PlatformPolicyData> | null; effectivePolicy: EffectivePolicyData }>(
+      `/platform/sites/${encodeURIComponent(siteId)}/policy`,
       { method: "PUT", body },
     ),
   rotateSiteSecret: (siteId: string, body: { overlapHours?: number; reason?: string; totpCode?: string }) =>
-    zephFetch<{
+    apiFetch<{
       clientId: string;
       clientSecret: string;
       shownOnce: boolean;
       overlapExpiresAt: string | null;
-    }>(`/zeph/sites/${encodeURIComponent(siteId)}/rotate-secret`, {
+    }>(`/platform/sites/${encodeURIComponent(siteId)}/rotate-secret`, {
       method: "POST",
       body,
     }),
   createPreviewTicket: (siteId: string, redirectUri?: string) =>
-    zephFetch<{
+    apiFetch<{
       ticket: {
         id: string;
         issuer: string;
@@ -555,7 +555,7 @@ export const adminApi = {
         status: string;
         expiresAt: string;
       };
-    }>(`/zeph/sites/${encodeURIComponent(siteId)}/preview-tickets`, {
+    }>(`/platform/sites/${encodeURIComponent(siteId)}/preview-tickets`, {
       method: "POST",
       body: redirectUri ? { redirectUri } : {},
     }),
@@ -564,25 +564,25 @@ export const adminApi = {
     ticketId: string,
     actualConfig: { issuer: string; clientId: string; redirectUri: string },
   ) =>
-    zephFetch<{
+    apiFetch<{
       verified: boolean;
       checks: Array<{ name: string; passed: boolean; value: string }>;
     }>(
-      `/zeph/sites/${encodeURIComponent(siteId)}/preview-tickets/${encodeURIComponent(ticketId)}/verify`,
+      `/platform/sites/${encodeURIComponent(siteId)}/preview-tickets/${encodeURIComponent(ticketId)}/verify`,
       { method: "POST", body: { actualConfig } },
     ),
   blindMatch: (siteId: string, body: { identifierType: "email" | "phone"; value: string }) =>
-    zephFetch<{
+    apiFetch<{
       matched: boolean;
       sub?: string;
       authorizedAt?: string;
       quota: { used: number; limit: number; dayKey: string };
-    }>(`/zeph/sites/${encodeURIComponent(siteId)}/blind-match`, {
+    }>(`/platform/sites/${encodeURIComponent(siteId)}/blind-match`, {
       method: "POST",
       body,
     }),
   listSiteUsers: (siteId: string) =>
-    zephFetch<{
+    apiFetch<{
       siteId: string;
       subStrategy: string;
       subScope: string;
@@ -594,12 +594,12 @@ export const adminApi = {
         email?: string;
         name?: string;
       }>;
-    }>(`/zeph/sites/${encodeURIComponent(siteId)}/users`),
-  listAdmins: () => zephFetch<AdminsListResponse>("/zeph/admins"),
+    }>(`/platform/sites/${encodeURIComponent(siteId)}/users`),
+  listAdmins: () => apiFetch<AdminsListResponse>("/platform/admins"),
   grantAdmin: (body: Record<string, unknown>) =>
-    zephFetch<{ granted: boolean }>("/zeph/admins", { method: "POST", body }),
+    apiFetch<{ granted: boolean }>("/platform/admins", { method: "POST", body }),
   revokeAdmin: (grantId: string, body: { reason?: string; totpCode?: string }) =>
-    zephFetch<{ revoked: boolean }>(`/zeph/admins/${encodeURIComponent(grantId)}`, {
+    apiFetch<{ revoked: boolean }>(`/platform/admins/${encodeURIComponent(grantId)}`, {
       method: "DELETE",
       body,
     }),
@@ -610,32 +610,32 @@ export const adminApi = {
     if (params?.q) qs.set("q", params.q);
     if (params?.result) qs.set("result", params.result);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return zephFetch<AuditLogsResponse>(`/zeph/audit-logs${suffix}`);
+    return apiFetch<AuditLogsResponse>(`/platform/audit-logs${suffix}`);
   },
   listUsers: (params?: { q?: string; status?: string }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set("q", params.q);
     if (params?.status) qs.set("status", params.status);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return zephFetch<{ users: PlatformUserItem[]; total: number }>(`/zeph/users${suffix}`);
+    return apiFetch<{ users: PlatformUserItem[]; total: number }>(`/platform/users${suffix}`);
   },
   banUser: (userId: string, body: { reason: string; totpCode?: string }) =>
-    zephFetch<{ banned: boolean; revokedSessions: number; outboxEventsEnqueued: number }>(
-      `/zeph/users/${encodeURIComponent(userId)}/ban`,
+    apiFetch<{ banned: boolean; revokedSessions: number; outboxEventsEnqueued: number }>(
+      `/platform/users/${encodeURIComponent(userId)}/ban`,
       { method: "POST", body },
     ),
   unbanUser: (userId: string, body: { reason: string; totpCode?: string }) =>
-    zephFetch<{ banned: boolean }>(`/zeph/users/${encodeURIComponent(userId)}/unban`, {
+    apiFetch<{ banned: boolean }>(`/platform/users/${encodeURIComponent(userId)}/unban`, {
       method: "POST",
       body,
     }),
   tenantBlockUser: (userId: string, body: { tenantId: string; reason: string; totpCode?: string }) =>
-    zephFetch<{ blocked: boolean; affectedSites: number; outboxEventsEnqueued: number }>(
-      `/zeph/users/${encodeURIComponent(userId)}/tenant-block`,
+    apiFetch<{ blocked: boolean; affectedSites: number; outboxEventsEnqueued: number }>(
+      `/platform/users/${encodeURIComponent(userId)}/tenant-block`,
       { method: "POST", body },
     ),
   tenantUnblockUser: (userId: string, body: { tenantId: string; reason: string; totpCode?: string }) =>
-    zephFetch<{ blocked: boolean }>(`/zeph/users/${encodeURIComponent(userId)}/tenant-unblock`, {
+    apiFetch<{ blocked: boolean }>(`/platform/users/${encodeURIComponent(userId)}/tenant-unblock`, {
       method: "POST",
       body,
     }),
@@ -644,26 +644,26 @@ export const adminApi = {
     if (params?.identifierType) qs.set("identifierType", params.identifierType);
     if (params?.value) qs.set("value", params.value);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return zephFetch<{
+    return apiFetch<{
       tombstones: TombstoneItem[];
       probe: { matched: boolean; identifierType: string; expiresAt?: string } | null;
-    }>(`/zeph/tombstones${suffix}`);
+    }>(`/platform/tombstones${suffix}`);
   },
   listSessions: (params?: { q?: string; userId?: string }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set("q", params.q);
     if (params?.userId) qs.set("userId", params.userId);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return zephFetch<{ sessions: ActiveSessionItem[]; total: number }>(`/zeph/sessions${suffix}`);
+    return apiFetch<{ sessions: ActiveSessionItem[]; total: number }>(`/platform/sessions${suffix}`);
   },
   forceRevokeSession: (sessionId: string, body: { reason?: string } = {}) =>
-    zephFetch<{ revoked: boolean; outboxEventsEnqueued: number }>(
-      `/zeph/sessions/${encodeURIComponent(sessionId)}/revoke`,
+    apiFetch<{ revoked: boolean; outboxEventsEnqueued: number }>(
+      `/platform/sessions/${encodeURIComponent(sessionId)}/revoke`,
       { method: "POST", body },
     ),
   revokeAllUserSessions: (userId: string, body: { reason?: string; totpCode?: string }) =>
-    zephFetch<{ revoked: boolean; revokedCount: number; outboxEventsEnqueued: number }>(
-      `/zeph/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
+    apiFetch<{ revoked: boolean; revokedCount: number; outboxEventsEnqueued: number }>(
+      `/platform/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
       { method: "POST", body },
     ),
   listEventOutbox: (params?: {
@@ -678,10 +678,10 @@ export const adminApi = {
     if (params?.q) qs.set("q", params.q);
     if (params?.minLatencyMs) qs.set("minLatencyMs", params.minLatencyMs);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return zephFetch<OutboxQueueResponse>(`/zeph/events/outbox${suffix}`);
+    return apiFetch<OutboxQueueResponse>(`/platform/events/outbox${suffix}`);
   },
   redeliverOutboxEvent: (outboxId: string, body: { reason?: string } = {}) =>
-    zephFetch<{
+    apiFetch<{
       redelivered: boolean;
       outboxId: string;
       status: string;
@@ -689,7 +689,7 @@ export const adminApi = {
       latencyMs?: number;
       attempts?: number;
       errorReason?: string;
-    }>(`/zeph/events/outbox/${encodeURIComponent(outboxId)}/redeliver`, {
+    }>(`/platform/events/outbox/${encodeURIComponent(outboxId)}/redeliver`, {
       method: "POST",
       body,
     }),

@@ -1,9 +1,9 @@
 {
-  "name": "zeph-auth",
+  "name": "band-auth",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@10.15.0",
-  "description": "Zeph Auth — central identity platform, base service",
+  "description": "Band Auth — central identity platform, base service",
   "scripts": {
     "build": "corepack pnpm@10.15.0 -r --if-present build",
     "typecheck": "corepack pnpm@10.15.0 -r typecheck",
@@ -15,14 +15,14 @@
     "assets:assemble": "node scripts/assemble-assets.mjs",
     "verify": "corepack pnpm@10.15.0 -r typecheck && corepack pnpm@10.15.0 -r --if-present build && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs && node scripts/check-guardrails.mjs && node scripts/check-migration.mjs && node scripts/check-fr-catalog.mjs && node scripts/generate-fr-matrix.mjs --check && node --test tests/regression/*.test.mjs tests/infra.test.mjs && node scripts/smoke.mjs --offline",
     "test": "node --test tests/regression/*.test.mjs tests/infra.test.mjs",
-    "test:idp": "corepack pnpm@10.15.0 --filter @zeph/idp test",
+    "test:idp": "corepack pnpm@10.15.0 --filter @idp/worker test",
     "test:e2e": "corepack pnpm@10.15.0 exec playwright test",
-    "db:sql": "corepack pnpm@10.15.0 --filter @zeph/auth db:sql",
+    "db:sql": "corepack pnpm@10.15.0 --filter @idp/auth db:sql",
     "cf:config": "node scripts/render-wrangler.mjs",
-    "deploy:idp": "node scripts/render-wrangler.mjs && corepack pnpm@10.15.0 --filter @zeph/idp exec wrangler deploy -c wrangler.deploy.jsonc",
-    "dev:idp": "corepack pnpm@10.15.0 --filter @zeph/idp dev",
-    "dev:admin": "corepack pnpm@10.15.0 --filter @zeph/admin dev",
-    "dev:auth-ui": "corepack pnpm@10.15.0 --filter @zeph/auth-ui dev"
+    "deploy:idp": "node scripts/render-wrangler.mjs && corepack pnpm@10.15.0 --filter @idp/worker exec wrangler deploy -c wrangler.deploy.jsonc",
+    "dev:idp": "corepack pnpm@10.15.0 --filter @idp/worker dev",
+    "dev:admin": "corepack pnpm@10.15.0 --filter @idp/admin dev",
+    "dev:auth-ui": "corepack pnpm@10.15.0 --filter @idp/auth-ui dev"
   },
   "engines": {
     "node": ">=22.5"

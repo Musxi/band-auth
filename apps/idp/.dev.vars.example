@@ -4,6 +4,6 @@ BETTER_AUTH_SECRET=replace-with-at-least-32-random-chars
 PAIRWISE_SECRET=replace-with-at-least-32-random-chars
 
 # 本地先生成 wrangler.deploy.jsonc：
-#   DEPLOY_D1_DATABASE_ID=local-dev pnpm --filter @zeph/idp cf:config
+#   DEPLOY_D1_DATABASE_ID=local-dev pnpm --filter @idp/worker cf:config
 # 再启动：
-#   pnpm --filter @zeph/idp dev
+#   pnpm --filter @idp/worker dev

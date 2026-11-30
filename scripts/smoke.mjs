@@ -30,7 +30,7 @@ check("迁移文件存在", await exists("apps/idp/migrations/0001_init.sql"));
 check("CI workflow 存在", await exists(".github/workflows/ci.yml"));
 check("Renovate 配置存在", await exists("renovate.json"));
 check("契约包存在", await exists("packages/contracts/src/index.ts"));
-check("自有插件存在", await exists("packages/zeph-auth-plugin/src/index.ts"));
+check("自有插件存在", await exists("packages/governance/src/index.ts"));
 
 const migration = await readFile(join(repoRoot, "apps/idp/migrations/0001_init.sql"), "utf8");
 for (const table of [

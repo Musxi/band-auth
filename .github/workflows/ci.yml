@@ -74,7 +74,7 @@ jobs:
         run: node --test tests/regression/*.test.mjs tests/infra.test.mjs
 
       - name: Cloudflare Workers runtime integration (workerd + D1)
-        run: pnpm --filter @zeph/idp exec vitest run
+        run: pnpm --filter @idp/worker exec vitest run
 
       - name: Offline smoke
         run: node scripts/smoke.mjs --offline

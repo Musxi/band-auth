@@ -3,7 +3,7 @@
  *
  * 覆盖 FR-B01, FR-B02, FR-B05, FR-B09, FR-B37a, FR-B42, FR-B43, FR-B47, FR-B51, FR-B57。
  */
-import type { LoginMethod, PlatformPolicy, TombstoneIdentifierType } from "@zeph/contracts";
+import type { LoginMethod, PlatformPolicy, TombstoneIdentifierType } from "@idp/contracts";
 import { writeAuditLog } from "./audit.ts";
 import {
   computeTombstoneHmac,
@@ -17,7 +17,7 @@ import {
   safeParseJsonObject,
   toEpochMs,
   type GenericAdapter,
-  type ZephAuthPluginOptions,
+  type GovernancePluginOptions,
 } from "./security.ts";
 
 export const TOMBSTONE_RETENTION_DAYS = 365;
@@ -26,7 +26,7 @@ export const MIN_AUDIT_RETENTION_DAYS = 180;
 export const MAX_AUDIT_RETENTION_DAYS = 400;
 export const DEFAULT_AUDIT_RETENTION_DAYS = 365;
 
-export function getTombstoneSecret(options: ZephAuthPluginOptions, fallbackSecret: string): string {
+export function getTombstoneSecret(options: GovernancePluginOptions, fallbackSecret: string): string {
   return options.tombstoneSecret || options.appSecret || fallbackSecret;
 }
 
@@ -508,7 +508,7 @@ export async function executePermanentUserDeletion(
     tombstoneSecret: string;
     pairwiseSecret: string;
     reason?: string | null;
-    mailer?: ZephAuthPluginOptions["mailer"];
+    mailer?: GovernancePluginOptions["mailer"];
     extraIdentifiers?: Array<{ type: TombstoneIdentifierType; value: string }>;
     nowMs?: number;
   },

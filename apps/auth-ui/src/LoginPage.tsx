@@ -12,6 +12,7 @@ import {
   verifyTwoFactorBackupCode,
   verifyTwoFactorTotp,
 } from "@/lib/auth-api";
+import { APP_NAME } from "@/lib/app-config";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 /**
@@ -98,7 +99,7 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      title="登录 Zeph Auth"
+      title={`登录 ${APP_NAME}`}
       pageTitle="登录"
       footer={
         <div className="space-y-2">
@@ -115,7 +116,7 @@ export default function LoginPage() {
           </p>
           {showTerms && (
             <div className="rounded-md border border-border bg-background p-3 text-left text-[11px] leading-relaxed text-muted-foreground">
-              Zeph Auth 仅作为统一身份认证平台，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
+              {APP_NAME} 仅作为统一身份认证平台，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
             </div>
           )}
         </div>

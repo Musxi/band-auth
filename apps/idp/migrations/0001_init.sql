@@ -1,6 +1,6 @@
 -- 由 packages/auth/scripts/generate-d1-sql.ts 生成，请勿手改。
 -- Better Auth schema 以 packages/auth 安装的版本为准（better-auth 1.7.29 + @better-auth/oauth-provider 1.7.29）。
--- 应用：wrangler d1 migrations apply zeph-auth --remote
+-- 应用：wrangler d1 migrations apply band-auth --remote
 
 create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text, "banned" integer, "banReason" text, "banExpires" date, "twoFactorEnabled" integer);
 

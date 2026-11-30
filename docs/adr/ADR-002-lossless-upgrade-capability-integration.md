@@ -28,9 +28,9 @@
 采用四层落点：
 
 1. **官方核心/插件层**：`packages/auth/src/index.ts` 的 `buildAuthOptions(env)` 是唯一配置入口。所有官方插件、provider、配置项在此集中注册。
-2. **自有插件层**：`packages/zeph-auth-plugin` 只使用官方 `BetterAuthPlugin` 契约提供 `schema` / `endpoints` / `hooks`，承载平台治理差异。
+2. **自有插件层**：`packages/governance` 只使用官方 `BetterAuthPlugin` 契约提供 `schema` / `endpoints` / `hooks`，承载平台治理差异。
 3. **平台服务层**：outbox、回执、审计、密钥、发信、SSRF 守卫、迁移与恢复演练放平台服务，不放进认证核心。
-4. **自有 UI / 防腐层**：`apps/auth-ui`、`apps/admin`、`packages/contracts`、`@zeph/sdk-*` 承载页面、租户向导、DTO 与 SDK，不让业务代码直接 import Better Auth 内部类型。
+4. **自有 UI / 防腐层**：`apps/auth-ui`、`apps/admin`、`packages/contracts`、`@idp/sdk-*` 承载页面、租户向导、DTO 与 SDK，不让业务代码直接 import Better Auth 内部类型。
 
 同时引入 **feature registry**：
 

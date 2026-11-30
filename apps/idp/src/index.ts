@@ -1,5 +1,5 @@
 /**
- * Zeph Auth IdP — 唯一对外部署单元（P0-2 / PLAN v1.6 P1）
+ * Central Identity Provider Worker — 唯一对外部署单元（P0-2 / PLAN v1.6 P1）
  *
  * 暴露：
  *   /  /login  /consent  /select-account  /forgot-password  /reset-password  /verify-email
@@ -8,7 +8,7 @@
  *   /sign-in/*  /sign-up/*           Better Auth 认证端点（受 allowlist 与能力开关约束）
  *   /oauth2/*                        OAuth 2.1 / OIDC 授权服务器（禁用用户端 client 管理端点 A-2）
  *   /.well-known/openid-configuration  /jwks
- *   /zeph/*                          自有插件治理端点（P2+）
+ *   /platform/*                      自有插件治理端点（P2+）
  */
 import {
   canonicalizeSecurityPathname,
@@ -17,10 +17,10 @@ import {
   isForbiddenClientManagementPath,
   resolveCapabilities,
   runScheduledMaintenance,
-  type ZephAuthEnv,
-} from "@zeph/auth";
+  type AuthEnv,
+} from "@idp/auth";
 
-export interface Env extends ZephAuthEnv {
+export interface Env extends AuthEnv {
   ENVIRONMENT: "dev" | "staging" | "prod";
   ASSETS?: Fetcher;
 }
@@ -186,7 +186,7 @@ export default {
 
     if (url.pathname === "/health") {
       return withSecurityHeaders(
-        Response.json({ ok: true, service: "zeph-auth-idp" }),
+        Response.json({ ok: true, service: "idp" }),
         false,
       );
     }

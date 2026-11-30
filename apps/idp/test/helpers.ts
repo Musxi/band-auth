@@ -1,5 +1,5 @@
-import { createAuth, isSyntheticEmail } from "@zeph/auth";
-import type { MailMessage, Mailer } from "@zeph/mailer";
+import { createAuth, isSyntheticEmail } from "@idp/auth";
+import type { MailMessage, Mailer } from "@idp/mailer";
 import worker, { type Env } from "../src/index";
 
 export const IDP_ORIGIN = "https://auth.api.band";

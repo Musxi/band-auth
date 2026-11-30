@@ -13,11 +13,11 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "paths": {
-      "@zeph/contracts": ["./packages/contracts/src/index.ts"],
-      "@zeph/auth": ["./packages/auth/src/index.ts"],
-      "@zeph/zeph-auth-plugin": ["./packages/zeph-auth-plugin/src/index.ts"],
-      "@zeph/events": ["./packages/events/src/index.ts"],
-      "@zeph/mailer": ["./packages/mailer/src/index.ts"]
+      "@idp/contracts": ["./packages/contracts/src/index.ts"],
+      "@idp/auth": ["./packages/auth/src/index.ts"],
+      "@idp/governance": ["./packages/governance/src/index.ts"],
+      "@idp/events": ["./packages/events/src/index.ts"],
+      "@idp/mailer": ["./packages/mailer/src/index.ts"]
     }
   }
 }

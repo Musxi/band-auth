@@ -20,14 +20,14 @@ function fail(message) {
   process.exit(1);
 }
 
-const dir = await mkdtemp(join(tmpdir(), "zeph-migration-"));
+const dir = await mkdtemp(join(tmpdir(), "idp-migration-"));
 const generatedPath = join(dir, "generated.sql");
 
 try {
-  const args = ["--filter", "@zeph/auth", "exec", "tsx", "scripts/generate-d1-sql.ts"];
+  const args = ["--filter", "@idp/auth", "exec", "tsx", "scripts/generate-d1-sql.ts"];
   const options = {
     cwd: repoRoot,
-    env: { ...process.env, ZEPH_SQL_OUTPUT: generatedPath },
+    env: { ...process.env, SQL_OUTPUT: generatedPath },
     encoding: "utf8",
     timeout: 120_000,
   };

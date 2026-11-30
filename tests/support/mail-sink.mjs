@@ -1,6 +1,6 @@
 // Wave 0 邮件 outbox sink：FR-B57 邮件闭环的合成邮箱零发信断言入口。
-// 合成邮箱保留域与 PRD v2.4 §B37a 一致：@no-reply.zeph-auth.internal。
-export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.zeph-auth.internal";
+// 合成邮箱保留域与 PRD v2.4 §B37a 一致：@no-reply.idp.internal。
+export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.idp.internal";
 
 export function isSyntheticEmail(email) {
   return String(email ?? "").trim().toLowerCase().endsWith(SYNTHETIC_EMAIL_DOMAIN);

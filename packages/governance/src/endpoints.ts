@@ -1,22 +1,23 @@
 /**
- * /zeph/* 平台治理 API 端点集（PLAN v1.6 P2）。
+ * /platform/* 平台治理 API 端点集（PLAN v1.6 P2）。
  *
  * 覆盖 FR-B19~B31、FR-B44、FR-B50、FR-B54、FR-C01、FR-C10、FR-C11、FR-C13。
  */
 import { createAuthEndpoint, NO_STORE_HEADERS } from "@better-auth/core/api";
 import {
+  DEFAULT_APP_NAME,
   assertPreviewRequestedBy,
-  isZephError,
+  isAppError,
   resolveActorUserId,
-  ZephError,
+  AppError,
   type BlindMatchResult,
   type LoginMethod,
   type PlatformPolicy,
   type PreviewTicket,
   type SilentSso,
   type SubScope,
-  type ZephErrorCode,
-} from "@zeph/contracts";
+  type AppErrorCode,
+} from "@idp/contracts";
 import {
   decodeAuditCursor,
   encodeAuditCursor,
@@ -69,7 +70,7 @@ import {
   type ActorAccess,
   type AuthenticatedContext,
   type GenericAdapter,
-  type ZephAuthPluginOptions,
+  type GovernancePluginOptions,
 } from "./security.ts";
 import { buildLifecycleEndpoints } from "./lifecycle-endpoints.ts";
 
@@ -77,7 +78,7 @@ import { buildLifecycleEndpoints } from "./lifecycle-endpoints.ts";
 // 通用响应与输入解析工具
 // ---------------------------------------------------------------------------
 
-const ERROR_STATUS_MAP: Record<ZephErrorCode, number> = {
+const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   invalid_request: 400,
   invalid_redirect_uri: 400,
   preview_config_mismatch: 400,
@@ -113,11 +114,11 @@ function jsonResponse(body: unknown, status = 200, noStore = true): Response {
 }
 
 function errorResponse(err: unknown): Response {
-  if (isZephError(err)) {
+  if (isAppError(err)) {
     const status = ERROR_STATUS_MAP[err.code] ?? 500;
     return jsonResponse(err.toBody(), status, true);
   }
-  const fallback = new ZephError("internal_error", "平台治理接口内部错误");
+  const fallback = new AppError("internal_error", "平台治理接口内部错误");
   return jsonResponse(fallback.toBody(), 500, true);
 }
 
@@ -128,15 +129,15 @@ function getAdapter(ctx: AnyEndpointCtx): GenericAdapter {
   return ctx.context.adapter as GenericAdapter;
 }
 
-function getAppSecret(ctx: AnyEndpointCtx, options: ZephAuthPluginOptions): string {
+function getAppSecret(ctx: AnyEndpointCtx, options: GovernancePluginOptions): string {
   return options.appSecret || String(ctx.context.secret || "");
 }
 
-function getPairwiseSecret(options: ZephAuthPluginOptions): string {
+function getPairwiseSecret(options: GovernancePluginOptions): string {
   return options.pairwiseSecret || "";
 }
 
-function getBaseUrl(ctx: AnyEndpointCtx, options: ZephAuthPluginOptions): string {
+function getBaseUrl(ctx: AnyEndpointCtx, options: GovernancePluginOptions): string {
   return (options.baseUrl || String(ctx.context.baseURL || "https://auth.api.band")).replace(/\/$/, "");
 }
 
@@ -176,7 +177,7 @@ function readQueryParam(ctx: AnyEndpointCtx, key: string): string | null {
 function readParam(ctx: AnyEndpointCtx, key: string): string {
   const val = ctx.params?.[key];
   if (typeof val !== "string" || !val.trim()) {
-    throw new ZephError("invalid_request", `缺少路径参数 ${key}`);
+    throw new AppError("invalid_request", `缺少路径参数 ${key}`);
   }
   return decodeURIComponent(val.trim());
 }
@@ -346,19 +347,19 @@ async function loadSiteBundle(adapter: GenericAdapter, siteIdOrClientId: string)
       where: [{ field: "clientId", value: siteIdOrClientId }],
     });
   }
-  if (!site) throw new ZephError("not_found", "站点不存在");
+  if (!site) throw new AppError("not_found", "站点不存在");
 
   const tenant = await adapter.findOne<TenantRow>({
     model: "cidTenant",
     where: [{ field: "id", value: site.tenantId }],
   });
-  if (!tenant) throw new ZephError("not_found", "站点所属租户不存在");
+  if (!tenant) throw new AppError("not_found", "站点所属租户不存在");
 
   const client = await adapter.findOne<OAuthClientRow>({
     model: "oauthClient",
     where: [{ field: "clientId", value: site.clientId }],
   });
-  if (!client) throw new ZephError("not_found", "站点关联的 OAuth Client 不存在");
+  if (!client) throw new AppError("not_found", "站点关联的 OAuth Client 不存在");
 
   const [platformPolicy, tenantPolicyRow, sitePolicyRow] = await Promise.all([
     loadPlatformPolicy(adapter),
@@ -505,7 +506,7 @@ async function requireSessionAndActor(ctx: AnyEndpointCtx): Promise<{
 }> {
   const authCtx = await resolveAuthenticatedSession(ctx);
   if (!authCtx) {
-    throw new ZephError("unauthorized", "请先登录后再访问平台治理接口");
+    throw new AppError("unauthorized", "请先登录后再访问平台治理接口");
   }
   const actor = await resolveActorAccess(getAdapter(ctx), authCtx.user);
   return { authCtx, actor };
@@ -513,7 +514,7 @@ async function requireSessionAndActor(ctx: AnyEndpointCtx): Promise<{
 
 async function guardWriteRequest(params: {
   ctx: AnyEndpointCtx;
-  options: ZephAuthPluginOptions;
+  options: GovernancePluginOptions;
   action: string;
   targetType: string;
   targetId?: string | null;
@@ -541,7 +542,7 @@ async function guardWriteRequest(params: {
       reason: originCheck.reason,
       ipAddress,
     });
-    throw new ZephError("invalid_origin", "写请求来源校验失败（Origin / Sec-Fetch-Site 不被信任）");
+    throw new AppError("invalid_origin", "写请求来源校验失败（Origin / Sec-Fetch-Site 不被信任）");
   }
 
   // 2. 会话校验
@@ -557,7 +558,7 @@ async function guardWriteRequest(params: {
       reason: "unauthenticated",
       ipAddress,
     });
-    throw new ZephError("unauthorized", "请先登录后再执行写操作");
+    throw new AppError("unauthorized", "请先登录后再执行写操作");
   }
 
   const actor = await resolveActorAccess(adapter, authCtx.user);
@@ -576,7 +577,7 @@ async function guardWriteRequest(params: {
       reason: "rbac_forbidden",
       ipAddress,
     });
-    throw new ZephError("forbidden", "当前角色无权执行此操作");
+    throw new AppError("forbidden", "当前角色无权执行此操作");
   }
 
   // 4. 管理员强制 2FA + 高危 Step-Up 校验
@@ -599,7 +600,7 @@ async function guardWriteRequest(params: {
       targetType: params.targetType,
       targetId: params.targetId ?? null,
       result: "denied",
-      reason: isZephError(err) ? err.code : "security_check_failed",
+      reason: isAppError(err) ? err.code : "security_check_failed",
       ipAddress,
     });
     throw err;
@@ -609,20 +610,20 @@ async function guardWriteRequest(params: {
 }
 
 // ---------------------------------------------------------------------------
-// 构建全部 /zeph/* 端点
+// 构建全部 /platform/* 端点
 // ---------------------------------------------------------------------------
 
-export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
+export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) {
   const allowHttpLocalhost = (options.environment ?? "prod") === "dev";
   const dailyBlindQuota = options.blindMatchDailyQuota ?? 200;
   const defaultOverlapHours = options.defaultSecretOverlapHours ?? 24;
 
   return {
     // =========================================================================
-    // 1. 当前管理员身份与权限视角（GET /zeph/me）
+    // 1. 当前管理员身份与权限视角（GET /platform/me）
     // =========================================================================
-    zephMe: createAuthEndpoint(
-      "/zeph/me",
+    getMe: createAuthEndpoint(
+      "/platform/me",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -688,19 +689,19 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     // =========================================================================
     // 2. 管理员 2FA 绑定与 5 分钟 Step-Up（FR-B31 / FR-B33）
     // =========================================================================
-    zephAdmin2faSetup: createAuthEndpoint(
-      "/zeph/admin/2fa/setup",
+    setupAdmin2fa: createAuthEndpoint(
+      "/platform/admin/2fa/setup",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const headers = getRequestHeaders(ctx);
           const originCheck = validateWriteOrigin(headers, options, ctx.request?.url);
           if (!originCheck.ok) {
-            throw new ZephError("invalid_origin", "写请求来源不被信任");
+            throw new AppError("invalid_origin", "写请求来源不被信任");
           }
           const { authCtx, actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "仅管理员可初始化后台 2FA");
+            throw new AppError("forbidden", "仅管理员可初始化后台 2FA");
           }
 
           const adapter = getAdapter(ctx);
@@ -725,7 +726,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 targetType: "user",
                 targetId: authCtx.user.id,
                 result: "denied",
-                reason: isZephError(err) ? err.code : "step_up_required",
+                reason: isAppError(err) ? err.code : "step_up_required",
                 ipAddress: getClientIp(headers),
               });
               throw err;
@@ -788,7 +789,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           return jsonResponse({
             secret: plainSecret,
             otpauthUri: buildTotpUri({
-              issuer: "Zeph Auth",
+              issuer: options.appName?.trim() || DEFAULT_APP_NAME,
               accountName: authCtx.user.email,
               secret: plainSecret,
             }),
@@ -800,25 +801,25 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAdmin2faVerify: createAuthEndpoint(
-      "/zeph/admin/2fa/verify",
+    verifyAdmin2fa: createAuthEndpoint(
+      "/platform/admin/2fa/verify",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const headers = getRequestHeaders(ctx);
           const originCheck = validateWriteOrigin(headers, options, ctx.request?.url);
           if (!originCheck.ok) {
-            throw new ZephError("invalid_origin", "写请求来源不被信任");
+            throw new AppError("invalid_origin", "写请求来源不被信任");
           }
           const { authCtx, actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "仅管理员可完成后台 2FA 绑定");
+            throw new AppError("forbidden", "仅管理员可完成后台 2FA 绑定");
           }
 
           const body = await readJsonBody(ctx);
           const code = typeof body.code === "string" ? body.code.trim() : "";
           if (!/^\d{6}$/.test(code)) {
-            throw new ZephError("invalid_request", "请输入 6 位 TOTP 验证码");
+            throw new AppError("invalid_request", "请输入 6 位 TOTP 验证码");
           }
 
           const adapter = getAdapter(ctx);
@@ -837,7 +838,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               reason: "invalid_totp",
               ipAddress: getClientIp(headers),
             });
-            throw new ZephError("invalid_request", "TOTP 验证码错误或已过期");
+            throw new AppError("invalid_request", "TOTP 验证码错误或已过期");
           }
 
           await adapter.update({
@@ -872,22 +873,22 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAdminStepUp: createAuthEndpoint(
-      "/zeph/admin/step-up",
+    verifyAdminStepUp: createAuthEndpoint(
+      "/platform/admin/step-up",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const headers = getRequestHeaders(ctx);
           const originCheck = validateWriteOrigin(headers, options, ctx.request?.url);
           if (!originCheck.ok) {
-            throw new ZephError("invalid_origin", "写请求来源不被信任");
+            throw new AppError("invalid_origin", "写请求来源不被信任");
           }
           const { authCtx, actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "仅管理员可执行 step-up 验证");
+            throw new AppError("forbidden", "仅管理员可执行 step-up 验证");
           }
           if (!authCtx.user.twoFactorEnabled) {
-            throw new ZephError("two_factor_required", "请先启用 2FA 后再执行 step-up 验证");
+            throw new AppError("two_factor_required", "请先启用 2FA 后再执行 step-up 验证");
           }
 
           const body = await readJsonBody(ctx);
@@ -914,7 +915,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               reason: "invalid_totp",
               ipAddress: getClientIp(headers),
             });
-            throw new ZephError("step_up_required", "TOTP 验证码错误或已过期");
+            throw new AppError("step_up_required", "TOTP 验证码错误或已过期");
           }
 
           const stepUp = await recordStepUp(adapter, authCtx.session.id, authCtx.user.id);
@@ -940,16 +941,16 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 3. 总览指标（GET /zeph/overview，FR-B27）
+    // 3. 总览指标（GET /platform/overview，FR-B27）
     // =========================================================================
-    zephOverview: createAuthEndpoint(
-      "/zeph/overview",
+    getOverview: createAuthEndpoint(
+      "/platform/overview",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const { actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "无权查看管理总览");
+            throw new AppError("forbidden", "无权查看管理总览");
           }
           const adapter = getAdapter(ctx);
 
@@ -1041,16 +1042,16 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 4. 平台级基线策略（GET/PUT /zeph/platform/policy）
+    // 4. 平台级基线策略（GET/PUT /platform/policy）
     // =========================================================================
-    zephPlatformPolicyGet: createAuthEndpoint(
-      "/zeph/platform/policy",
+    getPlatformPolicy: createAuthEndpoint(
+      "/platform/policy",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const { actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "无权读取平台策略");
+            throw new AppError("forbidden", "无权读取平台策略");
           }
           const policy = await loadPlatformPolicy(getAdapter(ctx));
           return jsonResponse({
@@ -1064,8 +1065,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephPlatformPolicyPut: createAuthEndpoint(
-      "/zeph/platform/policy",
+    updatePlatformPolicy: createAuthEndpoint(
+      "/platform/policy",
       { method: "PUT", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1089,7 +1090,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               ? normalizeLoginMethods(body.loginMethods)
               : [...current.loginMethods];
           if (loginMethods.length === 0) {
-            throw new ZephError("invalid_request", "平台级至少必须开启一种登录方式");
+            throw new AppError("invalid_request", "平台级至少必须开启一种登录方式");
           }
 
           const requireRealEmail =
@@ -1102,7 +1103,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               : body.sessionTtl === undefined
                 ? current.sessionTtl
                 : (() => {
-                    throw new ZephError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
+                    throw new AppError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
                   })();
 
           const silentSso: SilentSso =
@@ -1110,7 +1111,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               ? isSilentSso(body.silentSso)
                 ? body.silentSso
                 : (() => {
-                    throw new ZephError("invalid_request", "silentSso 仅允许 off / on / ask");
+                    throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask");
                   })()
               : current.silentSso;
 
@@ -1119,7 +1120,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               ? isSubScope(body.subScope)
                 ? body.subScope
                 : (() => {
-                    throw new ZephError("invalid_request", "subScope 仅允许 tenant / site");
+                    throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
                   })()
               : current.subScope;
 
@@ -1179,14 +1180,14 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     // =========================================================================
     // 5. 租户 CRUD 与租户级策略（FR-B20 / FR-B22 / FR-C10 / FR-C13）
     // =========================================================================
-    zephTenantsList: createAuthEndpoint(
-      "/zeph/tenants",
+    listTenants: createAuthEndpoint(
+      "/platform/tenants",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const { actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "无权查看租户列表");
+            throw new AppError("forbidden", "无权查看租户列表");
           }
           const adapter = getAdapter(ctx);
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
@@ -1231,8 +1232,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephTenantsCreate: createAuthEndpoint(
-      "/zeph/tenants",
+    createTenant: createAuthEndpoint(
+      "/platform/tenants",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1249,10 +1250,10 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           const name = typeof body.name === "string" ? body.name.trim() : "";
           const slug = typeof body.slug === "string" ? body.slug.trim().toLowerCase() : "";
           if (name.length < 2 || name.length > 80) {
-            throw new ZephError("invalid_request", "租户名称长度需在 2~80 个字符之间");
+            throw new AppError("invalid_request", "租户名称长度需在 2~80 个字符之间");
           }
           if (!/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(slug)) {
-            throw new ZephError("invalid_request", "租户 slug 仅允许小写字母、数字与连字符（3~50 字符）");
+            throw new AppError("invalid_request", "租户 slug 仅允许小写字母、数字与连字符（3~50 字符）");
           }
 
           const adapter = getAdapter(ctx);
@@ -1261,7 +1262,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "slug", value: slug }],
           });
           if (dup) {
-            throw new ZephError("conflict", `租户 slug "${slug}" 已存在`);
+            throw new AppError("conflict", `租户 slug "${slug}" 已存在`);
           }
 
           const platformPolicy = await loadPlatformPolicy(adapter);
@@ -1270,7 +1271,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               ? isSubScope(body.subScope)
                 ? body.subScope
                 : (() => {
-                    throw new ZephError("invalid_request", "subScope 仅允许 tenant / site");
+                    throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
                   })()
               : platformPolicy.subScope;
           const silentSso: SilentSso =
@@ -1278,7 +1279,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               ? isSilentSso(body.silentSso)
                 ? body.silentSso
                 : (() => {
-                    throw new ZephError("invalid_request", "silentSso 仅允许 off / on / ask");
+                    throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask");
                   })()
               : platformPolicy.silentSso;
 
@@ -1371,15 +1372,15 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephTenantDetail: createAuthEndpoint(
-      "/zeph/tenants/:tenantId",
+    getTenantDetail: createAuthEndpoint(
+      "/platform/tenants/:tenantId",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const tenantId = readParam(ctx, "tenantId");
           const { actor } = await requireSessionAndActor(ctx);
           if (!canAccessTenant(actor, tenantId, "read")) {
-            throw new ZephError("forbidden", "无权查看该租户详情");
+            throw new AppError("forbidden", "无权查看该租户详情");
           }
 
           const adapter = getAdapter(ctx);
@@ -1387,7 +1388,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             model: "cidTenant",
             where: [{ field: "id", value: tenantId }],
           });
-          if (!tenant) throw new ZephError("not_found", "租户不存在");
+          if (!tenant) throw new AppError("not_found", "租户不存在");
 
           const [platformPolicy, tenantPolicyRow, sites] = await Promise.all([
             loadPlatformPolicy(adapter),
@@ -1458,8 +1459,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephTenantUpdate: createAuthEndpoint(
-      "/zeph/tenants/:tenantId",
+    updateTenant: createAuthEndpoint(
+      "/platform/tenants/:tenantId",
       { method: "PATCH", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1484,23 +1485,23 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             model: "cidTenant",
             where: [{ field: "id", value: tenantId }],
           });
-          if (!tenant) throw new ZephError("not_found", "租户不存在");
+          if (!tenant) throw new AppError("not_found", "租户不存在");
 
           let nextName = tenant.name;
           if (body.name !== undefined) {
             if (typeof body.name !== "string") {
-              throw new ZephError("invalid_request", "租户名称必须为字符串");
+              throw new AppError("invalid_request", "租户名称必须为字符串");
             }
             const trimmedName = body.name.trim();
             if (trimmedName.length < 2 || trimmedName.length > 80) {
-              throw new ZephError("invalid_request", "租户名称长度需在 2~80 个字符之间");
+              throw new AppError("invalid_request", "租户名称长度需在 2~80 个字符之间");
             }
             nextName = trimmedName;
           }
           const nextStatus =
             typeof body.status === "string" ? body.status.trim() : tenant.status;
           if (!["active", "suspended", "deleted"].includes(nextStatus)) {
-            throw new ZephError("invalid_request", "租户状态仅允许 active / suspended / deleted");
+            throw new AppError("invalid_request", "租户状态仅允许 active / suspended / deleted");
           }
 
           const now = new Date();
@@ -1595,22 +1596,22 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephTenantPolicyGet: createAuthEndpoint(
-      "/zeph/tenants/:tenantId/policy",
+    getTenantPolicy: createAuthEndpoint(
+      "/platform/tenants/:tenantId/policy",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const tenantId = readParam(ctx, "tenantId");
           const { actor } = await requireSessionAndActor(ctx);
           if (!canAccessTenant(actor, tenantId, "read")) {
-            throw new ZephError("forbidden", "无权查看该租户策略");
+            throw new AppError("forbidden", "无权查看该租户策略");
           }
           const adapter = getAdapter(ctx);
           const tenant = await adapter.findOne<TenantRow>({
             model: "cidTenant",
             where: [{ field: "id", value: tenantId }],
           });
-          if (!tenant) throw new ZephError("not_found", "租户不存在");
+          if (!tenant) throw new AppError("not_found", "租户不存在");
 
           const [platformPolicy, row] = await Promise.all([
             loadPlatformPolicy(adapter),
@@ -1634,8 +1635,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephTenantPolicyPut: createAuthEndpoint(
-      "/zeph/tenants/:tenantId/policy",
+    updateTenantPolicy: createAuthEndpoint(
+      "/platform/tenants/:tenantId/policy",
       { method: "PUT", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -1656,7 +1657,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             model: "cidTenant",
             where: [{ field: "id", value: tenantId }],
           });
-          if (!tenant) throw new ZephError("not_found", "租户不存在");
+          if (!tenant) throw new AppError("not_found", "租户不存在");
 
           const platformPolicy = await loadPlatformPolicy(adapter);
           const existing = await adapter.findOne<TenantPolicyRow>({
@@ -1688,7 +1689,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               body.sessionTtl < 60 ||
               body.sessionTtl > 86400
             ) {
-              throw new ZephError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
+              throw new AppError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
             }
             sessionTtl = Math.floor(body.sessionTtl);
           }
@@ -1698,7 +1699,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             claimPolicyJson = null;
           } else if (body.claimPolicy !== undefined) {
             if (typeof body.claimPolicy !== "object" || Array.isArray(body.claimPolicy)) {
-              throw new ZephError("invalid_request", "claimPolicy 必须为对象");
+              throw new AppError("invalid_request", "claimPolicy 必须为对象");
             }
             claimPolicyJson = JSON.stringify(body.claimPolicy);
           }
@@ -1706,7 +1707,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           let silentSso = existing?.silentSso ?? platformPolicy.silentSso;
           if (body.silentSso !== undefined) {
             if (!isSilentSso(body.silentSso)) {
-              throw new ZephError("invalid_request", "silentSso 仅允许 off / on / ask");
+              throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask");
             }
             silentSso = body.silentSso;
           }
@@ -1714,7 +1715,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           let subScope = existing?.subScope ?? platformPolicy.subScope;
           if (body.subScope !== undefined) {
             if (!isSubScope(body.subScope)) {
-              throw new ZephError("invalid_request", "subScope 仅允许 tenant / site");
+              throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
             }
             subScope = body.subScope;
           }
@@ -1784,14 +1785,14 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     // =========================================================================
     // 6. 站点（OIDC Client）CRUD、四字段直写与三层策略（FR-B19/B20/B23/B25/B50/C13）
     // =========================================================================
-    zephSitesList: createAuthEndpoint(
-      "/zeph/sites",
+    listSites: createAuthEndpoint(
+      "/platform/sites",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const { actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "无权查看站点列表");
+            throw new AppError("forbidden", "无权查看站点列表");
           }
 
           const adapter = getAdapter(ctx);
@@ -1855,15 +1856,15 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSitesCreate: createAuthEndpoint(
-      "/zeph/sites",
+    createSite: createAuthEndpoint(
+      "/platform/sites",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const body = await readJsonBody(ctx);
           const tenantId = typeof body.tenantId === "string" ? body.tenantId.trim() : "";
           if (!tenantId) {
-            throw new ZephError("invalid_request", "缺少 tenantId");
+            throw new AppError("invalid_request", "缺少 tenantId");
           }
 
           const { authCtx, actor } = await guardWriteRequest({
@@ -1881,7 +1882,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             body.clientType === "public" ||
             body.tokenEndpointAuthMethod === "none"
           ) {
-            throw new ZephError("invalid_request", "禁止注册 public client，所有站点必须为 confidential client");
+            throw new AppError("invalid_request", "禁止注册 public client，所有站点必须为 confidential client");
           }
 
           const adapter = getAdapter(ctx);
@@ -1889,24 +1890,24 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             model: "cidTenant",
             where: [{ field: "id", value: tenantId }],
           });
-          if (!tenant) throw new ZephError("not_found", "目标租户不存在");
+          if (!tenant) throw new AppError("not_found", "目标租户不存在");
           if (tenant.status !== "active") {
-            throw new ZephError("forbidden", "已停用或删除的租户不能创建新站点");
+            throw new AppError("forbidden", "已停用或删除的租户不能创建新站点");
           }
 
           const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
           if (displayName.length < 2 || displayName.length > 80) {
-            throw new ZephError("invalid_request", "站点名称长度需在 2~80 个字符之间");
+            throw new AppError("invalid_request", "站点名称长度需在 2~80 个字符之间");
           }
 
           // FR-B23：默认 pairwise；仅 Super Admin 可显式配置 global
           let subStrategy: "pairwise" | "global" = "pairwise";
           if (body.subStrategy !== undefined) {
             if (body.subStrategy !== "pairwise" && body.subStrategy !== "global") {
-              throw new ZephError("invalid_request", "subStrategy 仅允许 pairwise / global");
+              throw new AppError("invalid_request", "subStrategy 仅允许 pairwise / global");
             }
             if (body.subStrategy === "global" && actor.platformRole !== "super_admin") {
-              throw new ZephError("forbidden", "仅 Super Admin 允许将站点设为 global sub 策略");
+              throw new AppError("forbidden", "仅 Super Admin 允许将站点设为 global sub 策略");
             }
             subStrategy = body.subStrategy;
           }
@@ -1951,7 +1952,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           let siteSilentSso: SilentSso | null = null;
           if (body.silentSso !== undefined && body.silentSso !== null && body.silentSso !== "") {
             if (!isSilentSso(body.silentSso)) {
-              throw new ZephError("invalid_request", "silentSso 仅允许 off / on / ask");
+              throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask");
             }
             siteSilentSso = body.silentSso;
           }
@@ -1959,7 +1960,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           let siteSubScope: SubScope | null = null;
           if (body.subScope !== undefined && body.subScope !== null && body.subScope !== "") {
             if (!isSubScope(body.subScope)) {
-              throw new ZephError("invalid_request", "subScope 仅允许 tenant / site");
+              throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
             }
             siteSubScope = body.subScope;
           }
@@ -1993,16 +1994,16 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           const clientId =
             typeof body.clientId === "string" && /^[a-zA-Z0-9._-]{4,64}$/.test(body.clientId.trim())
               ? body.clientId.trim()
-              : generateRandomId("zeph", 12);
+              : generateRandomId("client", 12);
           const dupClient = await adapter.findOne<{ id: string }>({
             model: "oauthClient",
             where: [{ field: "clientId", value: clientId }],
           });
           if (dupClient) {
-            throw new ZephError("conflict", `clientId "${clientId}" 已存在`);
+            throw new AppError("conflict", `clientId "${clientId}" 已存在`);
           }
 
-          const plainClientSecret = generateHighEntropySecret("zcs", 32);
+          const plainClientSecret = generateHighEntropySecret("cs", 32);
           const hashedClientSecret = await sha256Base64Url(plainClientSecret);
           const now = new Date();
 
@@ -2154,8 +2155,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSiteDetail: createAuthEndpoint(
-      "/zeph/sites/:siteId",
+    getSiteDetail: createAuthEndpoint(
+      "/platform/sites/:siteId",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2175,7 +2176,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               "read",
             )
           ) {
-            throw new ZephError("forbidden", "无权查看该站点详情");
+            throw new AppError("forbidden", "无权查看该站点详情");
           }
 
           const claimDefs = await adapter.findMany<{
@@ -2218,8 +2219,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSiteUpdate: createAuthEndpoint(
-      "/zeph/sites/:siteId",
+    updateSite: createAuthEndpoint(
+      "/platform/sites/:siteId",
       { method: "PATCH", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2310,21 +2311,21 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           let nextDisplayName = bundle.site.displayName;
           if (body.displayName !== undefined) {
             if (typeof body.displayName !== "string") {
-              throw new ZephError("invalid_request", "站点名称必须为字符串");
+              throw new AppError("invalid_request", "站点名称必须为字符串");
             }
             const trimmedDisplayName = body.displayName.trim();
             if (trimmedDisplayName.length < 2 || trimmedDisplayName.length > 80) {
-              throw new ZephError("invalid_request", "站点名称长度需在 2~80 个字符之间");
+              throw new AppError("invalid_request", "站点名称长度需在 2~80 个字符之间");
             }
             nextDisplayName = trimmedDisplayName;
           }
           let nextStatus = bundle.site.status;
           if (body.status !== undefined) {
             if (body.status !== "active" && body.status !== "disabled") {
-              throw new ZephError("invalid_request", "站点状态仅允许 active / disabled");
+              throw new AppError("invalid_request", "站点状态仅允许 active / disabled");
             }
             if (body.status === "active" && bundle.tenant.status !== "active") {
-              throw new ZephError("conflict", "所属租户未处于 active 状态，不能恢复站点");
+              throw new AppError("conflict", "所属租户未处于 active 状态，不能恢复站点");
             }
             nextStatus = body.status;
           }
@@ -2464,8 +2465,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSitePolicyGet: createAuthEndpoint(
-      "/zeph/sites/:siteId/policy",
+    getSitePolicy: createAuthEndpoint(
+      "/platform/sites/:siteId/policy",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2483,7 +2484,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               "read",
             )
           ) {
-            throw new ZephError("forbidden", "无权查看该站点策略");
+            throw new AppError("forbidden", "无权查看该站点策略");
           }
 
           return jsonResponse({
@@ -2499,8 +2500,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSitePolicyPut: createAuthEndpoint(
-      "/zeph/sites/:siteId/policy",
+    updateSitePolicy: createAuthEndpoint(
+      "/platform/sites/:siteId/policy",
       { method: "PUT", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2560,7 +2561,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               body.sessionTtl < 60 ||
               body.sessionTtl > 86400
             ) {
-              throw new ZephError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
+              throw new AppError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
             }
             sessionTtl = Math.floor(body.sessionTtl);
           }
@@ -2570,7 +2571,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             claimPolicyJson = null;
           } else if (body.claimPolicy !== undefined) {
             if (typeof body.claimPolicy !== "object" || Array.isArray(body.claimPolicy)) {
-              throw new ZephError("invalid_request", "claimPolicy 必须为对象");
+              throw new AppError("invalid_request", "claimPolicy 必须为对象");
             }
             claimPolicyJson = JSON.stringify(body.claimPolicy);
           }
@@ -2580,7 +2581,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             silentSso = null;
           } else if (body.silentSso !== undefined) {
             if (!isSilentSso(body.silentSso)) {
-              throw new ZephError("invalid_request", "silentSso 仅允许 off / on / ask 或 null（继承租户）");
+              throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask 或 null（继承租户）");
             }
             silentSso = body.silentSso;
           }
@@ -2590,7 +2591,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             subScope = null;
           } else if (body.subScope !== undefined) {
             if (!isSubScope(body.subScope)) {
-              throw new ZephError("invalid_request", "subScope 仅允许 tenant / site 或 null（继承租户）");
+              throw new AppError("invalid_request", "subScope 仅允许 tenant / site 或 null（继承租户）");
             }
             subScope = body.subScope;
           }
@@ -2655,10 +2656,10 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 7. client_secret 非破坏性重叠窗口轮换（POST /zeph/sites/:siteId/rotate-secret，FR-B21）
+    // 7. client_secret 非破坏性重叠窗口轮换（POST /platform/sites/:siteId/rotate-secret，FR-B21）
     // =========================================================================
-    zephSiteRotateSecret: createAuthEndpoint(
-      "/zeph/sites/:siteId/rotate-secret",
+    rotateSiteSecret: createAuthEndpoint(
+      "/platform/sites/:siteId/rotate-secret",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2693,17 +2694,17 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           let overlapMs = defaultOverlapHours * 3600_000;
           if (typeof body.overlapSeconds === "number" && Number.isFinite(body.overlapSeconds)) {
             if (body.overlapSeconds < 0 || body.overlapSeconds > 168 * 3600) {
-              throw new ZephError("invalid_request", "overlapSeconds 必须在 0~604800 秒之间");
+              throw new AppError("invalid_request", "overlapSeconds 必须在 0~604800 秒之间");
             }
             overlapMs = Math.floor(body.overlapSeconds * 1000);
           } else if (typeof body.overlapHours === "number" && Number.isFinite(body.overlapHours)) {
             if (body.overlapHours < 0 || body.overlapHours > 168) {
-              throw new ZephError("invalid_request", "overlapHours 必须在 0~168 小时之间");
+              throw new AppError("invalid_request", "overlapHours 必须在 0~168 小时之间");
             }
             overlapMs = Math.floor(body.overlapHours * 3600_000);
           }
 
-          const newPlainSecret = generateHighEntropySecret("zcs", 32);
+          const newPlainSecret = generateHighEntropySecret("cs", 32);
           const newHash = await sha256Base64Url(newPlainSecret);
           const now = new Date();
 
@@ -2763,8 +2764,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     // =========================================================================
     // 8. 6 步接入向导预演 Ticket 落 D1 与配置一致性守卫（FR-C11）
     // =========================================================================
-    zephPreviewTicketCreate: createAuthEndpoint(
-      "/zeph/sites/:siteId/preview-tickets",
+    createPreviewTicket: createAuthEndpoint(
+      "/platform/sites/:siteId/preview-tickets",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2798,7 +2799,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               ? body.redirectUri.trim()
               : redirectUris[0] ?? "";
           if (!redirectUris.includes(requestedRedirectUri)) {
-            throw new ZephError("invalid_redirect_uri", "预演 redirectUri 必须在站点已登记的 redirectUris 列表中");
+            throw new AppError("invalid_redirect_uri", "预演 redirectUri 必须在站点已登记的 redirectUris 列表中");
           }
 
           const issuer = getBaseUrl(ctx, options);
@@ -2864,8 +2865,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephPreviewTicketVerify: createAuthEndpoint(
-      "/zeph/sites/:siteId/preview-tickets/:ticketId/verify",
+    verifyPreviewTicket: createAuthEndpoint(
+      "/platform/sites/:siteId/preview-tickets/:ticketId/verify",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -2911,7 +2912,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "id", value: ticketId }],
           });
           if (!row || row.siteId !== bundle.site.id) {
-            throw new ZephError("not_found", "预演票据不存在");
+            throw new AppError("not_found", "预演票据不存在");
           }
 
           const ticket: PreviewTicket = {
@@ -2932,7 +2933,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               where: [{ field: "id", value: ticketId }],
               update: { status: "failed" },
             });
-            throw new ZephError("preview_not_verified", "预演票据已过期，请重新生成");
+            throw new AppError("preview_not_verified", "预演票据已过期，请重新生成");
           }
 
           const actualRaw =
@@ -2976,7 +2977,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               snapshot: { mismatches, expected, actual },
               ipAddress: getClientIp(getRequestHeaders(ctx)),
             });
-            throw new ZephError(
+            throw new AppError(
               "preview_config_mismatch",
               `预演配置与落盘生效配置不一致：${mismatches.join(", ")}`,
             );
@@ -3024,10 +3025,10 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 9. 盲匹配（POST /zeph/sites/:siteId/blind-match，FR-B24）
+    // 9. 盲匹配（POST /platform/sites/:siteId/blind-match，FR-B24）
     // =========================================================================
-    zephSiteBlindMatch: createAuthEndpoint(
-      "/zeph/sites/:siteId/blind-match",
+    blindMatchSiteUser: createAuthEndpoint(
+      "/platform/sites/:siteId/blind-match",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -3057,7 +3058,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 reason: "cross_client_basic_auth",
                 ipAddress,
               });
-              throw new ZephError("forbidden", "Basic 凭据与目标站点不匹配");
+              throw new AppError("forbidden", "Basic 凭据与目标站点不匹配");
             }
             const secretOk = await verifyStoredClientSecretValue(
               basic.clientSecret,
@@ -3076,7 +3077,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 reason: bundle.client.disabled ? "client_disabled" : "invalid_client_secret",
                 ipAddress,
               });
-              throw new ZephError("unauthorized", "客户端凭据无效或站点已停用");
+              throw new AppError("unauthorized", "客户端凭据无效或站点已停用");
             }
             const actorSub = typeof body.actorSub === "string" ? body.actorSub.trim() : "";
             if (!actorSub) {
@@ -3092,7 +3093,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 reason: "missing_actor_sub",
                 ipAddress,
               });
-              throw new ZephError("unauthorized", "机对机调用盲匹配必须提供 actorSub");
+              throw new AppError("unauthorized", "机对机调用盲匹配必须提供 actorSub");
             }
             // 使用 P0-1 候选集全量常量时间反查 actorSub 对应管理员（聚合站点管理员与租户管理员）
             const [grants, tenantAdmins] = await Promise.all([
@@ -3165,7 +3166,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                     : "actor_sub_not_authorized",
                 ipAddress,
               });
-              throw new ZephError("forbidden", "actorSub 未被授予该站点管理员权限");
+              throw new AppError("forbidden", "actorSub 未被授予该站点管理员权限");
             }
             auditActorId = resolvedUserId;
             auditActorRole = "site_admin";
@@ -3196,7 +3197,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           const identifierType = body.identifierType === "phone" ? "phone" : "email";
           const value = typeof body.value === "string" ? body.value.trim() : "";
           if (!value) {
-            throw new ZephError("invalid_request", "请提供待匹配的邮箱或手机号");
+            throw new AppError("invalid_request", "请提供待匹配的邮箱或手机号");
           }
 
           // 每日配额原子自增与检查（默认 200 次/天，FR-B24；优先走 D1 SQL 原子 UPSERT 防并发超额）
@@ -3239,7 +3240,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 snapshot: { dayKey, count: dailyBlindQuota, limit: dailyBlindQuota },
                 ipAddress,
               });
-              throw new ZephError("rate_limited", "该站点今日盲匹配查询已达每日配额上限");
+              throw new AppError("rate_limited", "该站点今日盲匹配查询已达每日配额上限");
             }
             usedQuota = row.count;
           } else {
@@ -3265,7 +3266,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 snapshot: { dayKey, count: currentCount, limit: dailyBlindQuota },
                 ipAddress,
               });
-              throw new ZephError("rate_limited", "该站点今日盲匹配查询已达每日配额上限");
+              throw new AppError("rate_limited", "该站点今日盲匹配查询已达每日配额上限");
             }
             if (quotaRow) {
               await adapter.update({
@@ -3376,10 +3377,10 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 10. 站点授权用户脱敏视图（GET /zeph/sites/:siteId/users，FR-B24）
+    // 10. 站点授权用户脱敏视图（GET /platform/sites/:siteId/users，FR-B24）
     // =========================================================================
-    zephSiteUsersList: createAuthEndpoint(
-      "/zeph/sites/:siteId/users",
+    listSiteUsers: createAuthEndpoint(
+      "/platform/sites/:siteId/users",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -3399,7 +3400,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               "read",
             )
           ) {
-            throw new ZephError("forbidden", "无权查看该站点授权用户");
+            throw new AppError("forbidden", "无权查看该站点授权用户");
           }
 
           const [grants, consents, allClaims] = await Promise.all([
@@ -3510,10 +3511,10 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 11. subScope 派生与候选集反查验证（POST /zeph/sites/:siteId/sub-resolve，FR-B54 / P0-1）
+    // 11. subScope 派生与候选集反查验证（POST /platform/sites/:siteId/sub-resolve，FR-B54 / P0-1）
     // =========================================================================
-    zephSiteSubResolve: createAuthEndpoint(
-      "/zeph/sites/:siteId/sub-resolve",
+    resolveSiteSubject: createAuthEndpoint(
+      "/platform/sites/:siteId/sub-resolve",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -3534,7 +3535,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               "read",
             )
           ) {
-            throw new ZephError("forbidden", "无权访问该站点 sub 派生接口");
+            throw new AppError("forbidden", "无权访问该站点 sub 派生接口");
           }
 
           const redirectUris = safeParseJsonArray(bundle.client.redirectUris);
@@ -3543,7 +3544,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           if (typeof body.userId === "string" && body.userId.trim()) {
             // 仅平台管理员可按内部 userId 正向派生
             if (!actor.isPlatformAdmin) {
-              throw new ZephError("forbidden", "仅平台管理员允许按 userId 正向派生 sub");
+              throw new AppError("forbidden", "仅平台管理员允许按 userId 正向派生 sub");
             }
             const derived = await computeSubForSite({
               userId: body.userId.trim(),
@@ -3624,7 +3625,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             });
           }
 
-          throw new ZephError("invalid_request", "请提供 userId 或 actorSub");
+          throw new AppError("invalid_request", "请提供 userId 或 actorSub");
         } catch (err) {
           return errorResponse(err);
         }
@@ -3634,8 +3635,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     // =========================================================================
     // 12. 站点 Claim 定义与租户机对机读写接口（FR-B44）
     // =========================================================================
-    zephSiteClaimsDefine: createAuthEndpoint(
-      "/zeph/sites/:siteId/claims",
+    defineSiteClaim: createAuthEndpoint(
+      "/platform/sites/:siteId/claims",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -3658,11 +3659,11 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
 
           const claimName = typeof body.claimName === "string" ? body.claimName.trim() : "";
           if (!/^[a-z][a-z0-9_]{1,48}$/.test(claimName)) {
-            throw new ZephError("invalid_request", "claimName 必须为小写字母开头的字母/数字/下划线（2~49 字符）");
+            throw new AppError("invalid_request", "claimName 必须为小写字母开头的字母/数字/下划线（2~49 字符）");
           }
           const RESERVED = new Set(["sub", "iss", "aud", "exp", "iat", "nonce", "user_id", "email", "email_verified"]);
           if (RESERVED.has(claimName)) {
-            throw new ZephError("invalid_request", `claimName "${claimName}" 为协议保留字段`);
+            throw new AppError("invalid_request", `claimName "${claimName}" 为协议保留字段`);
           }
 
           const valueType =
@@ -3739,8 +3740,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSiteClaimsRead: createAuthEndpoint(
-      "/zeph/sites/:siteId/claims",
+    readSiteClaims: createAuthEndpoint(
+      "/platform/sites/:siteId/claims",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -3752,14 +3753,14 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
 
           if (basic) {
             if (basic.clientId !== bundle.site.clientId) {
-              throw new ZephError("forbidden", "跨 client 访问 claim 被拒绝");
+              throw new AppError("forbidden", "跨 client 访问 claim 被拒绝");
             }
             const ok = await verifyStoredClientSecretValue(
               basic.clientSecret,
               bundle.client.clientSecret ?? "",
             );
             if (!ok || bundle.client.disabled) {
-              throw new ZephError("unauthorized", "客户端凭据无效或站点已停用");
+              throw new AppError("unauthorized", "客户端凭据无效或站点已停用");
             }
           } else {
             const { actor } = await requireSessionAndActor(ctx);
@@ -3774,7 +3775,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 "read",
               )
             ) {
-              throw new ZephError("forbidden", "无权读取该站点 claim");
+              throw new AppError("forbidden", "无权读取该站点 claim");
             }
           }
 
@@ -3875,8 +3876,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephSiteClaimsWrite: createAuthEndpoint(
-      "/zeph/sites/:siteId/claims",
+    writeSiteClaims: createAuthEndpoint(
+      "/platform/sites/:siteId/claims",
       { method: "PUT", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -3905,7 +3906,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 reason: "cross_client_basic_auth",
                 ipAddress: getClientIp(headers),
               });
-              throw new ZephError("forbidden", "跨 client 写入 claim 被拒绝");
+              throw new AppError("forbidden", "跨 client 写入 claim 被拒绝");
             }
             const ok = await verifyStoredClientSecretValue(
               basic.clientSecret,
@@ -3924,7 +3925,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 reason: bundle.client.disabled ? "client_disabled" : "invalid_client_secret",
                 ipAddress: getClientIp(headers),
               });
-              throw new ZephError("unauthorized", "客户端凭据无效或站点已停用");
+              throw new AppError("unauthorized", "客户端凭据无效或站点已停用");
             }
             source = "tenant";
             actorId = `client:${bundle.site.clientId}`;
@@ -3956,7 +3957,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           const targetSub = typeof body.sub === "string" ? body.sub.trim() : "";
           const claimName = typeof body.claimName === "string" ? body.claimName.trim() : "";
           if (!targetSub || !claimName) {
-            throw new ZephError("invalid_request", "缺少 sub 或 claimName");
+            throw new AppError("invalid_request", "缺少 sub 或 claimName");
           }
 
           const def = await adapter.findOne<{
@@ -3972,32 +3973,32 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             ],
           });
           if (!def) {
-            throw new ZephError("forbidden", `claim "${claimName}" 未在该站点登记`);
+            throw new AppError("forbidden", `claim "${claimName}" 未在该站点登记`);
           }
           if (source === "tenant" && !def.tenantWritable) {
-            throw new ZephError("forbidden", `claim "${claimName}" 未开放 tenant_writable 权限`);
+            throw new AppError("forbidden", `claim "${claimName}" 未开放 tenant_writable 权限`);
           }
 
           // 校验值类型与大小限制（FR-B44：单值 <= 1KB，数组 <= 20 项）
           const val = body.value;
           if (def.valueType === "string") {
             if (typeof val !== "string" || new TextEncoder().encode(val).length > def.maxLength) {
-              throw new ZephError("invalid_request", `claim "${claimName}" 必须为字符串且不超过 ${def.maxLength} 字节`);
+              throw new AppError("invalid_request", `claim "${claimName}" 必须为字符串且不超过 ${def.maxLength} 字节`);
             }
           } else if (def.valueType === "boolean") {
             if (typeof val !== "boolean") {
-              throw new ZephError("invalid_request", `claim "${claimName}" 必须为布尔值`);
+              throw new AppError("invalid_request", `claim "${claimName}" 必须为布尔值`);
             }
           } else if (def.valueType === "number") {
             if (typeof val !== "number" || !Number.isFinite(val)) {
-              throw new ZephError("invalid_request", `claim "${claimName}" 必须为有效数字`);
+              throw new AppError("invalid_request", `claim "${claimName}" 必须为有效数字`);
             }
           } else if (def.valueType === "string[]") {
             if (!Array.isArray(val) || val.length > 20 || val.some((x) => typeof x !== "string")) {
-              throw new ZephError("invalid_request", `claim "${claimName}" 必须为不超过 20 项的字符串数组`);
+              throw new AppError("invalid_request", `claim "${claimName}" 必须为不超过 20 项的字符串数组`);
             }
             if (new TextEncoder().encode(JSON.stringify(val)).length > def.maxLength) {
-              throw new ZephError("invalid_request", `claim "${claimName}" 总大小超过 ${def.maxLength} 字节`);
+              throw new AppError("invalid_request", `claim "${claimName}" 总大小超过 ${def.maxLength} 字节`);
             }
           }
 
@@ -4038,7 +4039,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             }
           }
           if (!matchedUserId) {
-            throw new ZephError("not_found", "未找到该 sub 对应的本站授权用户");
+            throw new AppError("not_found", "未找到该 sub 对应的本站授权用户");
           }
 
           const now = new Date();
@@ -4100,16 +4101,16 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 13. 管理员与四层 RBAC 授权管理（GET/POST/DELETE /zeph/admins，FR-B30）
+    // 13. 管理员与四层 RBAC 授权管理（GET/POST/DELETE /platform/admins，FR-B30）
     // =========================================================================
-    zephAdminsList: createAuthEndpoint(
-      "/zeph/admins",
+    listAdmins: createAuthEndpoint(
+      "/platform/admins",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const { actor } = await requireSessionAndActor(ctx);
           if (!actor.isPlatformAdmin) {
-            throw new ZephError("forbidden", "仅平台角色可查看管理员与角色目录");
+            throw new AppError("forbidden", "仅平台角色可查看管理员与角色目录");
           }
           const adapter = getAdapter(ctx);
           const [users, tenantAdmins, tenants, sites] = await Promise.all([
@@ -4182,8 +4183,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAdminsGrant: createAuthEndpoint(
-      "/zeph/admins",
+    grantAdmin: createAuthEndpoint(
+      "/platform/admins",
       { method: "POST", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -4216,7 +4217,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               : null;
 
           if (!targetUser) {
-            throw new ZephError("not_found", "未找到目标用户，请先确保该用户已注册");
+            throw new AppError("not_found", "未找到目标用户，请先确保该用户已注册");
           }
 
           const now = new Date();
@@ -4234,7 +4235,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 (u) => u.role === "super_admin" || u.role === "admin",
               ).length;
               if (superCount <= 1) {
-                throw new ZephError("conflict", "不能降级平台最后一名 Super Admin");
+                throw new AppError("conflict", "不能降级平台最后一名 Super Admin");
               }
             }
 
@@ -4263,25 +4264,25 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             const tenantId = typeof body.tenantId === "string" ? body.tenantId.trim() : "";
             const siteId = typeof body.siteId === "string" && body.siteId.trim() ? body.siteId.trim() : null;
             if (!tenantId) {
-              throw new ZephError("invalid_request", "授予租户或站点角色必须提供 tenantId");
+              throw new AppError("invalid_request", "授予租户或站点角色必须提供 tenantId");
             }
             const tenant = await adapter.findOne<TenantRow>({
               model: "cidTenant",
               where: [{ field: "id", value: tenantId }],
             });
-            if (!tenant) throw new ZephError("not_found", "目标租户不存在");
+            if (!tenant) throw new AppError("not_found", "目标租户不存在");
 
             let siteRow: SiteRow | null = null;
             if (role === "site_admin") {
               if (!siteId) {
-                throw new ZephError("invalid_request", "授予 site_admin 必须提供 siteId");
+                throw new AppError("invalid_request", "授予 site_admin 必须提供 siteId");
               }
               siteRow = await adapter.findOne<SiteRow>({
                 model: "cidTenantSite",
                 where: [{ field: "id", value: siteId }],
               });
               if (!siteRow || siteRow.tenantId !== tenantId) {
-                throw new ZephError("site_mismatch", "目标站点不存在或不属于指定租户");
+                throw new AppError("site_mismatch", "目标站点不存在或不属于指定租户");
               }
               // P0-1 约束：单站管理员候选集上限 10 人（含 tenant_admin + 本站 site_admin），防止反查超上限失效
               const [existingClientGrants, existingTenantAdmins] = await Promise.all([
@@ -4315,7 +4316,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 }
               }
               if (!activeCandidates.has(targetUser.id) && activeCandidates.size >= 10) {
-                throw new ZephError(
+                throw new AppError(
                   "conflict",
                   "该站点有效管理员候选集已达上限（10 人），请先撤销旧授权后再添加",
                 );
@@ -4385,7 +4386,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             );
           }
 
-          throw new ZephError(
+          throw new AppError(
             "invalid_request",
             "role 仅允许 super_admin / operator / auditor / tenant_admin / site_admin / user",
           );
@@ -4395,8 +4396,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
       },
     ),
 
-    zephAdminsRevoke: createAuthEndpoint(
-      "/zeph/admins/:grantId",
+    revokeAdmin: createAuthEndpoint(
+      "/platform/admins/:grantId",
       { method: "DELETE", metadata: { noStore: true } },
       async (ctx) => {
         try {
@@ -4425,7 +4426,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             where: [{ field: "id", value: grantId }],
           });
           if (!grant) {
-            throw new ZephError("not_found", "授权记录不存在");
+            throw new AppError("not_found", "授权记录不存在");
           }
 
           const now = new Date();
@@ -4474,16 +4475,16 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
     ),
 
     // =========================================================================
-    // 14. 审计日志只读游标分页（GET /zeph/audit-logs，FR-B29）
+    // 14. 审计日志只读游标分页（GET /platform/audit-logs，FR-B29）
     // =========================================================================
-    zephAuditLogsList: createAuthEndpoint(
-      "/zeph/audit-logs",
+    listAuditLogs: createAuthEndpoint(
+      "/platform/audit-logs",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
         try {
           const { actor } = await requireSessionAndActor(ctx);
           if (!actor.isAnyAdmin) {
-            throw new ZephError("forbidden", "无权查看审计日志");
+            throw new AppError("forbidden", "无权查看审计日志");
           }
 
           const adapter = getAdapter(ctx);

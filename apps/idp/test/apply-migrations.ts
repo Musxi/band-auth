@@ -6,8 +6,8 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 // workerd V8 微任务调度仍会触发瞬态 unhandledRejection。
 // 此处仅忽略 3xx/4xx 控制流 APIError；任何 5xx APIError 或其他未处理异常均记录到队列中，
 // 在 afterEach / afterAll 中显式抛出，确保真实 bug 100% 导致对应测试失败且 vitest 以非 0 退出。
-const FILTER_KEY = "__zephBetterAuthApiErrorFilterInstalled";
-const QUEUE_KEY = "__zephUnexpectedRejections";
+const FILTER_KEY = "__idpBetterAuthApiErrorFilterInstalled";
+const QUEUE_KEY = "__idpUnexpectedRejections";
 const g = globalThis as Record<string, unknown>;
 
 function getUnexpectedQueue(): unknown[] {

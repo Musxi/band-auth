@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { generateTotpCode, zephAccessControl, zephRoles } from "@zeph/auth";
+import { generateTotpCode, accessControl, platformRoles } from "@idp/auth";
 import {
   CookieJar,
   IDP_ORIGIN,
@@ -37,7 +37,7 @@ async function promoteAndEnable2fa(
 
   const setupRes = await workerFetch(
     env,
-    "/zeph/admin/2fa/setup",
+    "/platform/admin/2fa/setup",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -51,7 +51,7 @@ async function promoteAndEnable2fa(
   const code = await generateTotpCode(setupBody.secret);
   const verifyRes = await workerFetch(
     env,
-    "/zeph/admin/2fa/verify",
+    "/platform/admin/2fa/verify",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -124,7 +124,7 @@ async function issueAccessTokenViaAuthCode(params: {
   return { status: tokenRes.status, body };
 }
 
-describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (workerd + D1)", () => {
+describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 404 (workerd + D1)", () => {
   it("TC-P2-01/03/04/05/06: tenant & site CRUD, confidential-only, 4-field direct write, full-field readback & redirect URI validation", async () => {
     const superAdmin = await promoteAndEnable2fa(await createUser("super"), "super_admin");
 
@@ -132,7 +132,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const slug = `acme-${Date.now()}`;
     const createTenantRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -151,7 +151,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const dupTenantRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -164,7 +164,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-03: 禁止 public client
     const publicClientRes = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -190,7 +190,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     for (const redirectUris of badRedirectCases) {
       const badRes = await workerFetch(
         env,
-        "/zeph/sites",
+        "/platform/sites",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -210,7 +210,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-03/04/05: 合法全字段创建站点 + 四字段直写 + 一次性 secret
     const createSiteRes = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -251,7 +251,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       credentials: { clientId: string; clientSecret: string; shownOnce: boolean };
     };
     expect(createdSite.credentials.shownOnce).toBe(true);
-    expect(createdSite.credentials.clientSecret.startsWith("zcs_")).toBe(true);
+    expect(createdSite.credentials.clientSecret.startsWith("cs_")).toBe(true);
 
     // 验证 D1 oauthClient 四字段直写且仅存哈希（绝不存明文 secret）
     const oauthRow = await env.DB.prepare(
@@ -274,7 +274,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     expect(oauthRow!.requirePKCE).toBe(1);
 
     // 后续 GET 详情全字段一致且绝不返回 clientSecret
-    const detailRes = await workerFetch(env, `/zeph/sites/${createdSite.site.id}`, {}, superAdmin.jar);
+    const detailRes = await workerFetch(env, `/platform/sites/${createdSite.site.id}`, {}, superAdmin.jar);
     expect(detailRes.status).toBe(200);
     const detailText = await detailRes.text();
     expect(detailText).not.toContain(createdSite.credentials.clientSecret);
@@ -297,7 +297,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const tRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -310,7 +310,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const redirectUri = "https://life.example.com/callback";
     const sRes = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -340,7 +340,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 停用租户（高危操作，step-up 在 2FA 刚绑定后有效）
     const suspendRes = await workerFetch(
       env,
-      `/zeph/tenants/${tenant.id}`,
+      `/platform/tenants/${tenant.id}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -388,7 +388,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 4. 恢复 active 后无需重新注册即可正常授权换 token
     const resumeRes = await workerFetch(
       env,
-      `/zeph/tenants/${tenant.id}`,
+      `/platform/tenants/${tenant.id}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -414,7 +414,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const tRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -427,7 +427,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const redirectUri = "https://rotate.example.com/callback";
     const sRes = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -448,7 +448,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-08: Operator 无权轮换 secret（403）
     const opRotRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/rotate-secret`,
+      `/platform/sites/${site.id}/rotate-secret`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -462,7 +462,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     await clearStepUp(superAdmin.userId);
     const noStepUpRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/rotate-secret`,
+      `/platform/sites/${site.id}/rotate-secret`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -478,7 +478,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const totpCode = await generateTotpCode(superAdmin.totpSecret);
     const rotRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/rotate-secret`,
+      `/platform/sites/${site.id}/rotate-secret`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -546,7 +546,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 平台开启 email_password + username_password
     const platRes = await workerFetch(
       env,
-      "/zeph/platform/policy",
+      "/platform/policy",
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -564,7 +564,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 建租户并设租户级策略 silentSso=on, subScope=site
     const tRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -576,7 +576,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const tpRes = await workerFetch(
       env,
-      `/zeph/tenants/${tenant.id}/policy`,
+      `/platform/tenants/${tenant.id}/policy`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -589,7 +589,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 建站点不设覆盖 → 继承租户 silentSso=on/subScope=site/sessionTtl=600 与平台 loginMethods
     const sRes = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -603,7 +603,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     );
     const { site } = (await sRes.json()) as { site: { id: string } };
 
-    const g1 = await workerFetch(env, `/zeph/sites/${site.id}/policy`, {}, superAdmin.jar);
+    const g1 = await workerFetch(env, `/platform/sites/${site.id}/policy`, {}, superAdmin.jar);
     const p1 = (await g1.json()) as {
       effectivePolicy: {
         silentSso: string;
@@ -621,7 +621,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 站点覆盖 silentSso=ask → 来源变为 site，其余保持 tenant
     const spRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/policy`,
+      `/platform/sites/${site.id}/policy`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -641,7 +641,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-10: 禁止关闭最后一个登录方式（400）
     const emptyMethodsRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/policy`,
+      `/platform/sites/${site.id}/policy`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -654,7 +654,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-10: 禁止开启平台级未开放的登录方式（如 wechat_qr → 403）
     const forbiddenMethodRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/policy`,
+      `/platform/sites/${site.id}/policy`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -671,7 +671,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const tRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -683,7 +683,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const sRes = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -700,7 +700,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 生成预演票据
     const ptRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/preview-tickets`,
+      `/platform/sites/${site.id}/preview-tickets`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -716,7 +716,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-12: 其他管理员尝试核验他人票据 → 403
     const foreignRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/preview-tickets/${ticket.id}/verify`,
+      `/platform/sites/${site.id}/preview-tickets/${ticket.id}/verify`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -735,7 +735,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-12: 篡改 redirectUri → 400 preview_config_mismatch 并标 failed
     const mismatchRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/preview-tickets/${ticket.id}/verify`,
+      `/platform/sites/${site.id}/preview-tickets/${ticket.id}/verify`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -756,7 +756,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-11: 正常一致核验通过并落盘 verified
     const ptRes2 = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/preview-tickets`,
+      `/platform/sites/${site.id}/preview-tickets`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -769,7 +769,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     };
     const okRes = await workerFetch(
       env,
-      `/zeph/sites/${site.id}/preview-tickets/${ticket2.id}/verify`,
+      `/platform/sites/${site.id}/preview-tickets/${ticket2.id}/verify`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -798,7 +798,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 创建两个租户（Tenant A 下两个站点，Tenant B 下一个站点）
     const tARes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -810,7 +810,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const tBRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -822,7 +822,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const sA1Res = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -841,7 +841,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const sA2Res = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -860,7 +860,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const sB1Res = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -877,7 +877,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 授予 siteAdminUser 对 Site A1 的 site_admin 权限并启用 2FA
     const grantRes = await workerFetch(
       env,
-      "/zeph/admins",
+      "/platform/admins",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -905,7 +905,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const subA1 = (await (
       await workerFetch(
         env,
-        `/zeph/sites/${sA1.site.id}/sub-resolve`,
+        `/platform/sites/${sA1.site.id}/sub-resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -917,7 +917,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const subA2 = (await (
       await workerFetch(
         env,
-        `/zeph/sites/${sA2.site.id}/sub-resolve`,
+        `/platform/sites/${sA2.site.id}/sub-resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -929,7 +929,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const subB1 = (await (
       await workerFetch(
         env,
-        `/zeph/sites/${sB1.site.id}/sub-resolve`,
+        `/platform/sites/${sB1.site.id}/sub-resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -946,7 +946,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 将 Site A2 覆盖为 subScope=site 后，A2 与 A1 派生出不同 sub
     await workerFetch(
       env,
-      `/zeph/sites/${sA2.site.id}/policy`,
+      `/platform/sites/${sA2.site.id}/policy`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -957,7 +957,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const subA2SiteScope = (await (
       await workerFetch(
         env,
-        `/zeph/sites/${sA2.site.id}/sub-resolve`,
+        `/platform/sites/${sA2.site.id}/sub-resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -973,7 +973,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const siteAdminSubRes = (await (
       await workerFetch(
         env,
-        `/zeph/sites/${sA1.site.id}/sub-resolve`,
+        `/platform/sites/${sA1.site.id}/sub-resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -985,7 +985,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const revOk = (await (
       await workerFetch(
         env,
-        `/zeph/sites/${sA1.site.id}/sub-resolve`,
+        `/platform/sites/${sA1.site.id}/sub-resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1000,7 +1000,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const revMiss = (await (
       await workerFetch(
         env,
-        `/zeph/sites/${sA1.site.id}/sub-resolve`,
+        `/platform/sites/${sA1.site.id}/sub-resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1012,7 +1012,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     expect(revMiss.matched).toBe(false);
 
     // TC-P2-15: pairwise 站点对 site_admin 列表严格脱敏（无 email/userId）
-    const usersRes = await workerFetch(env, `/zeph/sites/${sA1.site.id}/users`, {}, siteAdmin.jar);
+    const usersRes = await workerFetch(env, `/platform/sites/${sA1.site.id}/users`, {}, siteAdmin.jar);
     expect(usersRes.status).toBe(200);
     const usersBody = (await usersRes.json()) as {
       masked: boolean;
@@ -1028,7 +1028,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const quotaEnv = { ...env, BLIND_MATCH_DAILY_QUOTA: "2" };
     const bmHit = await workerFetch(
       quotaEnv,
-      `/zeph/sites/${sA1.site.id}/blind-match`,
+      `/platform/sites/${sA1.site.id}/blind-match`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1045,7 +1045,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const bmMiss = await workerFetch(
       quotaEnv,
-      `/zeph/sites/${sA1.site.id}/blind-match`,
+      `/platform/sites/${sA1.site.id}/blind-match`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1058,7 +1058,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const bmQuotaExceeded = await workerFetch(
       quotaEnv,
-      `/zeph/sites/${sA1.site.id}/blind-match`,
+      `/platform/sites/${sA1.site.id}/blind-match`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1071,7 +1071,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-17: FR-B44 Claim 定义与租户 HTTP Basic 读写
     const defWritable = await workerFetch(
       env,
-      `/zeph/sites/${sA1.site.id}/claims`,
+      `/platform/sites/${sA1.site.id}/claims`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1088,7 +1088,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const defReadonly = await workerFetch(
       env,
-      `/zeph/sites/${sA1.site.id}/claims`,
+      `/platform/sites/${sA1.site.id}/claims`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1106,7 +1106,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const basicA2 = btoa(`${sA2.credentials.clientId}:${sA2.credentials.clientSecret}`);
 
     // 本站 Basic 写入 tenant_writable claim 成功
-    const writeOk = await workerFetch(env, `/zeph/sites/${sA1.site.id}/claims`, {
+    const writeOk = await workerFetch(env, `/platform/sites/${sA1.site.id}/claims`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -1120,14 +1120,14 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 本站 Basic 读回一致
     const readOk = await workerFetch(
       env,
-      `/zeph/sites/${sA1.site.id}/claims?sub=${encodeURIComponent(subA1.sub)}`,
+      `/platform/sites/${sA1.site.id}/claims?sub=${encodeURIComponent(subA1.sub)}`,
       { method: "GET", headers: { Authorization: `Basic ${basicA1}` } },
     );
     expect(readOk.status).toBe(200);
     expect(((await readOk.json()) as { claims: Record<string, unknown> }).claims.campus_tier).toBe("vip");
 
     // 写入不可写 claim → 403
-    const writeDenied = await workerFetch(env, `/zeph/sites/${sA1.site.id}/claims`, {
+    const writeDenied = await workerFetch(env, `/platform/sites/${sA1.site.id}/claims`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -1138,7 +1138,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     expect(writeDenied.status).toBe(403);
 
     // 跨 client Basic 写入 → 403
-    const crossClient = await workerFetch(env, `/zeph/sites/${sA1.site.id}/claims`, {
+    const crossClient = await workerFetch(env, `/platform/sites/${sA1.site.id}/claims`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -1161,7 +1161,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-21: 未启用 2FA 的管理员调用写接口返回 403 two_factor_required
     const no2faRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1176,7 +1176,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     await promoteAndEnable2fa(unverifiedAdmin);
     const after2faRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1190,7 +1190,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const t1 = ((await (
       await workerFetch(
         env,
-        "/zeph/tenants",
+        "/platform/tenants",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1202,7 +1202,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const t2 = ((await (
       await workerFetch(
         env,
-        "/zeph/tenants",
+        "/platform/tenants",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1215,7 +1215,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const s1a = ((await (
       await workerFetch(
         env,
-        "/zeph/sites",
+        "/platform/sites",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1232,7 +1232,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const s1b = ((await (
       await workerFetch(
         env,
-        "/zeph/sites",
+        "/platform/sites",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1247,12 +1247,12 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     ).json()) as { site: { id: string } });
 
     // TC-P2-18: Operator 可读总览/更新非敏感站点配置，但创建租户 / 改全局角色 返回 403
-    expect((await workerFetch(env, "/zeph/overview", {}, operator.jar)).status).toBe(200);
+    expect((await workerFetch(env, "/platform/overview", {}, operator.jar)).status).toBe(200);
     expect(
       (
         await workerFetch(
           env,
-          "/zeph/tenants",
+          "/platform/tenants",
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1266,7 +1266,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       (
         await workerFetch(
           env,
-          "/zeph/admins",
+          "/platform/admins",
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1278,13 +1278,13 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     ).toBe(403);
 
     // TC-P2-18: Auditor 可读总览/审计，但任何写操作均 403
-    expect((await workerFetch(env, "/zeph/overview", {}, auditor.jar)).status).toBe(200);
-    expect((await workerFetch(env, "/zeph/audit-logs", {}, auditor.jar)).status).toBe(200);
+    expect((await workerFetch(env, "/platform/overview", {}, auditor.jar)).status).toBe(200);
+    expect((await workerFetch(env, "/platform/audit-logs", {}, auditor.jar)).status).toBe(200);
     expect(
       (
         await workerFetch(
           env,
-          `/zeph/sites/${s1a.site.id}/policy`,
+          `/platform/sites/${s1a.site.id}/policy`,
           {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
@@ -1300,7 +1300,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const saUser = await createUser("sa-sec");
     await workerFetch(
       env,
-      "/zeph/admins",
+      "/platform/admins",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1310,7 +1310,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     );
     await workerFetch(
       env,
-      "/zeph/admins",
+      "/platform/admins",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1327,13 +1327,13 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const siteAdmin = await promoteAndEnable2fa(saUser);
 
     // tenant_admin 可看 T1，跨看/改 T2 均 403
-    expect((await workerFetch(env, `/zeph/tenants/${t1.id}`, {}, tenantAdmin.jar)).status).toBe(200);
-    expect((await workerFetch(env, `/zeph/tenants/${t2.id}`, {}, tenantAdmin.jar)).status).toBe(403);
+    expect((await workerFetch(env, `/platform/tenants/${t1.id}`, {}, tenantAdmin.jar)).status).toBe(200);
+    expect((await workerFetch(env, `/platform/tenants/${t2.id}`, {}, tenantAdmin.jar)).status).toBe(403);
     expect(
       (
         await workerFetch(
           env,
-          `/zeph/tenants/${t2.id}/policy`,
+          `/platform/tenants/${t2.id}/policy`,
           {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
@@ -1345,13 +1345,13 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     ).toBe(403);
 
     // site_admin 可看/改 S1A，访问同租户另一站 S1B 均 403，改租户策略 / 轮换 secret 均 403
-    expect((await workerFetch(env, `/zeph/sites/${s1a.site.id}`, {}, siteAdmin.jar)).status).toBe(200);
-    expect((await workerFetch(env, `/zeph/sites/${s1b.site.id}`, {}, siteAdmin.jar)).status).toBe(403);
+    expect((await workerFetch(env, `/platform/sites/${s1a.site.id}`, {}, siteAdmin.jar)).status).toBe(200);
+    expect((await workerFetch(env, `/platform/sites/${s1b.site.id}`, {}, siteAdmin.jar)).status).toBe(403);
     expect(
       (
         await workerFetch(
           env,
-          `/zeph/sites/${s1b.site.id}/policy`,
+          `/platform/sites/${s1b.site.id}/policy`,
           {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
@@ -1365,7 +1365,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       (
         await workerFetch(
           env,
-          `/zeph/sites/${s1a.site.id}/rotate-secret`,
+          `/platform/sites/${s1a.site.id}/rotate-secret`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1379,7 +1379,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // TC-P2-20: 写请求 Origin / Sec-Fetch-Site 校验（跨源、缺失 Origin、cross-site 均 403 invalid_origin 并写审计）
     const crossOriginRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: {
@@ -1395,7 +1395,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const crossSiteFetchRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: {
@@ -1411,7 +1411,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     expect(((await crossSiteFetchRes.json()) as { error: string }).error).toBe("invalid_origin");
 
     // TC-P2-22: 审计日志游标分页稳定、脱敏不含明文 secret、无删除入口
-    const page1Res = await workerFetch(env, "/zeph/audit-logs?limit=5", {}, superAdmin.jar);
+    const page1Res = await workerFetch(env, "/platform/audit-logs?limit=5", {}, superAdmin.jar);
     expect(page1Res.status).toBe(200);
     const page1Text = await page1Res.text();
     expect(page1Text).not.toContain(s1a.credentials.clientSecret);
@@ -1426,7 +1426,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const page2Res = await workerFetch(
       env,
-      `/zeph/audit-logs?limit=5&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+      `/platform/audit-logs?limit=5&cursor=${encodeURIComponent(page1.nextCursor!)}`,
       {},
       superAdmin.jar,
     );
@@ -1441,7 +1441,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 确认审计日志存在被拒的 origin_check 记录且无删除入口
     const deniedAuditRes = await workerFetch(
       env,
-      "/zeph/audit-logs?limit=50&result=denied",
+      "/platform/audit-logs?limit=50&result=denied",
       {},
       superAdmin.jar,
     );
@@ -1450,15 +1450,15 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const deleteAuditRes = await workerFetch(
       env,
-      "/zeph/audit-logs",
+      "/platform/audit-logs",
       { method: "DELETE" },
       superAdmin.jar,
     );
     expect(deleteAuditRes.status).toBe(404);
 
     // TC-P2-23: 官方 admin + access 插件角色声明生效，危险内置端点仍返回 404
-    expect(zephAccessControl).toBeTruthy();
-    expect(Object.keys(zephRoles)).toEqual(
+    expect(accessControl).toBeTruthy();
+    expect(Object.keys(platformRoles)).toEqual(
       expect.arrayContaining(["super_admin", "operator", "auditor", "tenant_admin", "site_admin"]),
     );
     for (const dangerous of [
@@ -1517,7 +1517,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const setupRes = await workerFetch(
       env,
-      "/zeph/admin/2fa/setup",
+      "/platform/admin/2fa/setup",
       { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
       adminUser.jar,
     );
@@ -1527,7 +1527,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const verifyRes = await workerFetch(
       env,
-      "/zeph/admin/2fa/verify",
+      "/platform/admin/2fa/verify",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1544,13 +1544,13 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       .bind(adminUser.userId)
       .first<{ secret: string; backupCodes: string }>();
     expect(tfRow?.backupCodes.includes(setup.backupCodes[0]!)).toBe(false);
-    expect(tfRow?.secret.startsWith("zeph-aes:")).toBe(false);
+    expect(tfRow?.secret.startsWith("idp-aes:")).toBe(false);
 
     // 清除 step-up 后尝试覆写已启用的 2FA 必须被拒绝（403 step_up_required）
     await clearStepUp(adminUser.userId);
     const overwriteDenied = await workerFetch(
       env,
-      "/zeph/admin/2fa/setup",
+      "/platform/admin/2fa/setup",
       { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
       adminUser.jar,
     );
@@ -1583,7 +1583,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       reloginJar1,
     );
     expect(officialTotp.status).toBe(200);
-    expect((await workerFetch(env, "/zeph/me", {}, reloginJar1)).status).toBe(200);
+    expect((await workerFetch(env, "/platform/me", {}, reloginJar1)).status).toBe(200);
 
     // 再次通过官方 /two-factor/verify-backup-code 使用一次性备份码重登成功
     const reloginJar2 = new CookieJar();
@@ -1609,12 +1609,12 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       reloginJar2,
     );
     expect(officialBackup.status).toBe(200);
-    expect((await workerFetch(env, "/zeph/me", {}, reloginJar2)).status).toBe(200);
+    expect((await workerFetch(env, "/platform/me", {}, reloginJar2)).status).toBe(200);
 
     // 显式传入错误 totpCode 时，即使 5 分钟 step-up 窗口已激活也必须拒绝
     const validStepUp = await workerFetch(
       env,
-      "/zeph/admin/step-up",
+      "/platform/admin/step-up",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1625,7 +1625,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     expect(validStepUp.status).toBe(200);
     const badTotpEvenActive = await workerFetch(
       env,
-      "/zeph/platform/policy",
+      "/platform/policy",
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -1639,7 +1639,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 2. SSRF / IPv4-mapped IPv6 / 非法状态拦截 + 停用租户下禁止单独恢复站点
     const tRes = await workerFetch(
       env,
-      "/zeph/tenants",
+      "/platform/tenants",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1671,7 +1671,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     ]) {
       const r = await workerFetch(
         env,
-        "/zeph/sites",
+        "/platform/sites",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1684,7 +1684,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     const okSiteRes = await workerFetch(
       env,
-      "/zeph/sites",
+      "/platform/sites",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1707,7 +1707,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       (
         await workerFetch(
           env,
-          `/zeph/sites/${okSite.site.id}`,
+          `/platform/sites/${okSite.site.id}`,
           {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -1721,7 +1721,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       (
         await workerFetch(
           env,
-          `/zeph/sites/${okSite.site.id}`,
+          `/platform/sites/${okSite.site.id}`,
           {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -1735,7 +1735,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 3. M2M HTTP Basic 在重叠窗口内新旧密钥均可读写 claims + tenant_admin actorSub 盲匹配 + 失败写审计
     const defRes = await workerFetch(
       env,
-      `/zeph/sites/${okSite.site.id}/claims`,
+      `/platform/sites/${okSite.site.id}/claims`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1749,7 +1749,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const taUser = await createUser("m2m-ta");
     await workerFetch(
       env,
-      "/zeph/admins",
+      "/platform/admins",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1767,7 +1767,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       (await (
         await workerFetch(
           env,
-          `/zeph/sites/${okSite.site.id}/sub-resolve`,
+          `/platform/sites/${okSite.site.id}/sub-resolve`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1781,7 +1781,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       (await (
         await workerFetch(
           env,
-          `/zeph/sites/${okSite.site.id}/sub-resolve`,
+          `/platform/sites/${okSite.site.id}/sub-resolve`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1795,7 +1795,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 轮换密钥（保留 24h 重叠窗口）
     const rotRes = await workerFetch(
       env,
-      `/zeph/sites/${okSite.site.id}/rotate-secret`,
+      `/platform/sites/${okSite.site.id}/rotate-secret`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1809,7 +1809,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 重叠窗口内：用旧密钥调 M2M blind-match（tenant_admin actorSub）和 claims 写入均成功
     const oldBasic = btoa(`${okSite.credentials.clientId}:${okSite.credentials.clientSecret}`);
     const newBasic = btoa(`${okSite.credentials.clientId}:${newSecret}`);
-    const bmWithOld = await workerFetch(env, `/zeph/sites/${okSite.site.id}/blind-match`, {
+    const bmWithOld = await workerFetch(env, `/platform/sites/${okSite.site.id}/blind-match`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Basic ${oldBasic}` },
       body: JSON.stringify({
@@ -1821,7 +1821,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     expect(bmWithOld.status).toBe(200);
     expect(((await bmWithOld.json()) as { matched: boolean }).matched).toBe(true);
 
-    const claimWithOld = await workerFetch(env, `/zeph/sites/${okSite.site.id}/claims`, {
+    const claimWithOld = await workerFetch(env, `/platform/sites/${okSite.site.id}/claims`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", Authorization: `Basic ${oldBasic}` },
       body: JSON.stringify({ sub: endUserSub, claimName: "tier", value: "gold" }),
@@ -1840,7 +1840,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
 
     expect(
       (
-        await workerFetch(env, `/zeph/sites/${okSite.site.id}/claims`, {
+        await workerFetch(env, `/platform/sites/${okSite.site.id}/claims`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", Authorization: `Basic ${oldBasic}` },
           body: JSON.stringify({ sub: endUserSub, claimName: "tier", value: "fail" }),
@@ -1849,7 +1849,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     ).toBe(401);
     expect(
       (
-        await workerFetch(env, `/zeph/sites/${okSite.site.id}/claims`, {
+        await workerFetch(env, `/platform/sites/${okSite.site.id}/claims`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", Authorization: `Basic ${newBasic}` },
           body: JSON.stringify({ sub: endUserSub, claimName: "tier", value: "platinum" }),
@@ -1862,7 +1862,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
       const cand = await createUser(`cap-sa-${i}`);
       const r = await workerFetch(
         env,
-        "/zeph/admins",
+        "/platform/admins",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1880,7 +1880,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     const eleventh = await createUser("cap-sa-11");
     const capRes = await workerFetch(
       env,
-      "/zeph/admins",
+      "/platform/admins",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1919,7 +1919,7 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     // 按 action 过滤可穿透 >1000 条新记录精准命中最旧记录
     const filteredOld = await workerFetch(
       env,
-      `/zeph/audit-logs?action=sql.cursor.marker&limit=5`,
+      `/platform/audit-logs?action=sql.cursor.marker&limit=5`,
       {},
       reloginJar1,
     );
@@ -1933,8 +1933,8 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     let totalFetched = 0;
     for (let pageIdx = 0; pageIdx < 12; pageIdx++) {
       const url = cursor
-        ? `/zeph/audit-logs?action=sql.cursor.flood&limit=100&cursor=${encodeURIComponent(cursor)}`
-        : `/zeph/audit-logs?action=sql.cursor.flood&limit=100`;
+        ? `/platform/audit-logs?action=sql.cursor.flood&limit=100&cursor=${encodeURIComponent(cursor)}`
+        : `/platform/audit-logs?action=sql.cursor.flood&limit=100`;
       const pRes = await workerFetch(env, url, {}, reloginJar1);
       expect(pRes.status).toBe(200);
       const pBody = (await pRes.json()) as {

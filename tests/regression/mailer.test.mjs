@@ -43,7 +43,7 @@ test("TC-FR-B57-resend: 真实邮箱发信成功，HTTP 500 失败 fail closed�
   let fetchCalls = 0;
   const okMailer = createResendMailer({
     apiKey: "re_test_key",
-    from: "Zeph Auth <no-reply@auth.api.band>",
+    from: "Band Auth <no-reply@auth.api.band>",
     fetchImpl: async () => {
       fetchCalls++;
       return new Response(JSON.stringify({ id: "msg_123" }), { status: 200 });
@@ -51,7 +51,7 @@ test("TC-FR-B57-resend: 真实邮箱发信成功，HTTP 500 失败 fail closed�
   });
 
   const skipped = await okMailer.send({
-    to: "u123@no-reply.zeph-auth.internal",
+    to: "u123@no-reply.idp.internal",
     template: "verify_email",
     data: { url: "https://auth.api.band/verify-email?token=t1" },
   });
@@ -69,7 +69,7 @@ test("TC-FR-B57-resend: 真实邮箱发信成功，HTTP 500 失败 fail closed�
 
   const failingMailer = createResendMailer({
     apiKey: "re_test_key",
-    from: "Zeph Auth <no-reply@auth.api.band>",
+    from: "Band Auth <no-reply@auth.api.band>",
     fetchImpl: async () => new Response("server error", { status: 500 }),
   });
   await assert.rejects(
@@ -87,7 +87,7 @@ test("TC-FR-B57-fail-closed: 未配置发信密钥时真实邮箱 fail closed，
   const mailer = createFailClosedMailer();
   assert.deepEqual(
     await mailer.send({
-      to: "user@no-reply.zeph-auth.internal",
+      to: "user@no-reply.idp.internal",
       template: "verify_email",
       data: { url: "https://auth.api.band/verify-email?token=1" },
     }),
@@ -120,7 +120,7 @@ test("TC-FR-B57-hooks: buildAuthOptions 验证与重置钩子接线且合成邮�
   assert.equal(typeof sendReset, "function");
 
   // 1. 合成邮箱验证豁免：不发信
-  const syntheticAddr = "wx_open_1@no-reply.zeph-auth.internal";
+  const syntheticAddr = "wx_open_1@no-reply.idp.internal";
   assert.equal(isSyntheticEmail(syntheticAddr), true);
   await sendVerify(
     {

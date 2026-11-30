@@ -1,15 +1,15 @@
 /**
- * @zeph/mailer — 平台发信服务层（FR-B57 / PLAN v1.6 P3）
+ * @idp/mailer — 平台发信服务层（FR-B57 / PLAN v1.6 P3）
  *
  * 职责：
- * - 统一拦截合成邮箱（@no-reply.zeph-auth.internal），保证零发信、不进外部 provider；
+ * - 统一拦截合成邮箱（@no-reply.idp.internal），保证零发信、不进外部 provider；
  * - 提供 10 类标准事务邮件模板（中英双语 + HTML / 纯文本，严格 HTML 转义，正文严禁包含明文密码）；
  * - 生产走 Resend HTTP API（Workers 原生 fetch），开发/测试走 OutboxSink，未配置时 fail closed；
  * - 支持 withMailAudit 包装：发信失败严格 fail closed 并落不可篡改审计。
  */
-import { ZephError } from "@zeph/contracts";
+import { AppError, DEFAULT_APP_NAME } from "@idp/contracts";
 
-export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.zeph-auth.internal";
+export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.idp.internal";
 
 export function isSyntheticEmail(email: unknown): boolean {
   if (typeof email !== "string") return false;
@@ -46,6 +46,7 @@ export interface MailTemplateData {
   conflictMerge?: boolean;
   expiresMinutes?: number;
   locale?: MailLocale;
+  appName?: string;
 }
 
 export interface MailMessage {
@@ -97,11 +98,11 @@ function resolveLocale(data: MailTemplateData, explicit?: MailLocale): MailLocal
   return candidate === "en-US" ? "en-US" : "zh-CN";
 }
 
-function wrapHtml(title: string, bodyHtml: string, locale: MailLocale): string {
+function wrapHtml(title: string, bodyHtml: string, locale: MailLocale, appName: string): string {
   const footer =
     locale === "en-US"
-      ? "Sent by Zeph Auth Central Identity Platform. If you did not initiate this request, you can safely ignore this message."
-      : "此邮件由 Zeph Auth 统一身份平台发送，如非本人操作请忽略或立即联系管理员。";
+      ? `Sent by ${appName} Central Identity Platform. If you did not initiate this request, you can safely ignore this message.`
+      : `此邮件由 ${appName} 统一身份平台发送，如非本人操作请忽略或立即联系管理员。`;
   return `<!doctype html>
 <html lang="${locale}">
 <body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#18181b;">
@@ -125,6 +126,7 @@ export function renderMailTemplate(
   explicitLocale?: MailLocale,
 ): RenderedMail {
   const locale = resolveLocale(data, explicitLocale);
+  const appName = data.appName?.trim() || DEFAULT_APP_NAME;
   const isEn = locale === "en-US";
   const cleanName = data.userName?.trim() || "";
   const greeting = isEn
@@ -141,9 +143,9 @@ export function renderMailTemplate(
   switch (template) {
     case "verify_email": {
       if (!safeUrl) {
-        throw new ZephError("invalid_request", "验证邮件缺少合法链接");
+        throw new AppError("invalid_request", "验证邮件缺少合法链接");
       }
-      const subject = isEn ? "Verify your Zeph Auth email" : "验证你的 Zeph Auth 邮箱";
+      const subject = isEn ? `Verify your ${appName} email` : `验证你的 ${appName} 邮箱`;
       const text = isEn
         ? `${greeting}\n\nPlease open the link below to verify your email address:\n${safeUrl}\n`
         : `${greeting}\n\n请打开以下链接完成邮箱验证：\n${safeUrl}\n`;
@@ -157,16 +159,17 @@ export function renderMailTemplate(
          }</p>
          ${renderButtonHtml(safeUrl, isEn ? "Verify Email" : "验证邮箱")}`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
 
     case "reset_password": {
       if (!safeUrl) {
-        throw new ZephError("invalid_request", "重置密码邮件缺少合法链接");
+        throw new AppError("invalid_request", "重置密码邮件缺少合法链接");
       }
       const ttl = data.expiresMinutes ?? 60;
-      const subject = isEn ? "Reset your Zeph Auth password" : "重置你的 Zeph Auth 登录密码";
+      const subject = isEn ? `Reset your ${appName} password` : `重置你的 ${appName} 登录密码`;
       const text = isEn
         ? `${greeting}\n\nWe received a request to reset your password (valid for ${ttl} minutes):\n${safeUrl}\n`
         : `${greeting}\n\n你请求了重置密码（链接 ${ttl} 分钟内有效）：\n${safeUrl}\n`;
@@ -180,6 +183,7 @@ export function renderMailTemplate(
          }</p>
          ${renderButtonHtml(safeUrl, isEn ? "Reset Password" : "重置密码")}`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
@@ -187,10 +191,10 @@ export function renderMailTemplate(
     case "two_factor_otp": {
       const code = data.code?.trim();
       if (!code) {
-        throw new ZephError("invalid_request", "二次验证邮件缺少验证码");
+        throw new AppError("invalid_request", "二次验证邮件缺少验证码");
       }
       const ttl = data.expiresMinutes ?? 5;
-      const subject = isEn ? "Your Zeph Auth verification code" : "你的 Zeph Auth 安全验证码";
+      const subject = isEn ? `Your ${appName} verification code` : `你的 ${appName} 安全验证码`;
       const text = isEn
         ? `${greeting}\n\nYour security verification code is: ${code} (valid for ${ttl} minutes; do not share it with anyone).\n`
         : `${greeting}\n\n你的验证码为：${code}（${ttl} 分钟内有效，请勿告知他人）。\n`;
@@ -204,21 +208,22 @@ export function renderMailTemplate(
          }</p>
          <div style="padding:12px 16px;background:#f4f4f5;border-radius:6px;font-size:22px;font-weight:700;letter-spacing:4px;text-align:center;">${escapeHtml(code)}</div>`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
 
     case "tenant_invite": {
       if (!safeUrl) {
-        throw new ZephError("invalid_request", "邀请邮件缺少合法链接");
+        throw new AppError("invalid_request", "邀请邮件缺少合法链接");
       }
       const org = data.tenantName?.trim() || (isEn ? "Partner Organization" : "合作机构");
       const subject = isEn
-        ? `Access invitation from ${org} via Zeph Auth`
+        ? `Access invitation from ${org} via ${appName}`
         : `来自 ${org} 的统一身份访问邀请`;
       const text = isEn
-        ? `${greeting}\n\n${org} invited you to confirm your access via Zeph Auth:\n${safeUrl}\n`
-        : `${greeting}\n\n${org} 邀请你通过 Zeph Auth 确认访问权限：\n${safeUrl}\n`;
+        ? `${greeting}\n\n${org} invited you to confirm your access via ${appName}:\n${safeUrl}\n`
+        : `${greeting}\n\n${org} 邀请你通过 ${appName} 确认访问权限：\n${safeUrl}\n`;
       const html = wrapHtml(
         subject,
         `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${safeGreeting}</p>
@@ -229,6 +234,7 @@ export function renderMailTemplate(
          }</p>
          ${renderButtonHtml(safeUrl, isEn ? "Accept Invitation" : "接受邀请")}`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
@@ -236,24 +242,24 @@ export function renderMailTemplate(
     case "email_change_verify": {
       const code = data.code?.trim();
       if (!safeUrl && !code) {
-        throw new ZephError("invalid_request", "更改邮箱验证邮件缺少合法链接或确认口令");
+        throw new AppError("invalid_request", "更改邮箱验证邮件缺少合法链接或确认口令");
       }
       const targetEmail = data.newEmail?.trim() || "";
       const ttl = data.expiresMinutes ?? 30;
       const isMerge = Boolean(data.conflictMerge);
       const subject = isEn
         ? isMerge
-          ? "Confirm email ownership and account merge on Zeph Auth"
-          : "Confirm your new email address on Zeph Auth"
+          ? `Confirm email ownership and account merge on ${appName}`
+          : `Confirm your new email address on ${appName}`
         : isMerge
-          ? "确认 Zeph Auth 邮箱归属与账号合并"
-          : "验证你的新 Zeph Auth 邮箱地址";
+          ? `确认 ${appName} 邮箱归属与账号合并`
+          : `验证你的新 ${appName} 邮箱地址`;
       const introText = isEn
         ? isMerge
-          ? `A Zeph Auth account requested changing its email to ${targetEmail || "this address"}, which is already linked to an existing account. No automatic overwrite was performed. Use the confirmation token below within ${ttl} minutes ONLY if you own both accounts and agree to merge:`
+          ? `A ${appName} account requested changing its email to ${targetEmail || "this address"}, which is already linked to an existing account. No automatic overwrite was performed. Use the confirmation token below within ${ttl} minutes ONLY if you own both accounts and agree to merge:`
           : `You requested changing your email address to ${targetEmail || "this address"}. Confirm within ${ttl} minutes:`
         : isMerge
-          ? `有 Zeph Auth 账号申请将邮箱更改为 ${targetEmail || "此邮箱"}，该邮箱已关联现有账号。平台未做静默覆盖；仅当确认两个账号均归属本人且同意合并时，请在 ${ttl} 分钟内使用以下凭据确认：`
+          ? `有 ${appName} 账号申请将邮箱更改为 ${targetEmail || "此邮箱"}，该邮箱已关联现有账号。平台未做静默覆盖；仅当确认两个账号均归属本人且同意合并时，请在 ${ttl} 分钟内使用以下凭据确认：`
           : `你申请将账号邮箱更改为 ${targetEmail || "此邮箱"}，请在 ${ttl} 分钟内完成确认：`;
       const actionText = [safeUrl ? `Link: ${safeUrl}` : "", code ? `Token: ${code}` : ""]
         .filter(Boolean)
@@ -284,37 +290,40 @@ export function renderMailTemplate(
          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">${escapeHtml(introText)}</p>
          ${actionHtml}`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
 
     case "email_changed_notice": {
       const nextAddr = data.newEmail?.trim() || (isEn ? "a new email address" : "新邮箱");
-      const subject = isEn ? "Your Zeph Auth email was updated" : "你的 Zeph Auth 邮箱已变更通知";
+      const subject = isEn ? `Your ${appName} email was updated` : `你的 ${appName} 邮箱已变更通知`;
       const bodyText = isEn
-        ? `Your Zeph Auth account email has been changed to ${nextAddr}. If you did not make this change, contact your platform administrator immediately.`
-        : `你的 Zeph Auth 账号邮箱已变更为 ${nextAddr}。如非本人操作，请立即联系平台管理员冻结账号。`;
+        ? `Your ${appName} account email has been changed to ${nextAddr}. If you did not make this change, contact your platform administrator immediately.`
+        : `你的 ${appName} 账号邮箱已变更为 ${nextAddr}。如非本人操作，请立即联系平台管理员冻结账号。`;
       const text = `${greeting}\n\n${bodyText}\n`;
       const html = wrapHtml(
         subject,
         `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${safeGreeting}</p>
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
 
     case "password_changed_notice": {
-      const subject = isEn ? "Your Zeph Auth password was changed" : "你的 Zeph Auth 登录密码已修改";
+      const subject = isEn ? `Your ${appName} password was changed` : `你的 ${appName} 登录密码已修改`;
       const bodyText = isEn
-        ? "Your Zeph Auth password was recently changed. For your security, all other active device sessions have been signed out and connected sites have been notified."
-        : "你的 Zeph Auth 登录密码刚刚已修改。为保障账号安全，其他设备上的活跃会话已全部失效并已通知关联站点。";
+        ? `Your ${appName} password was recently changed. For your security, all other active device sessions have been signed out and connected sites have been notified.`
+        : `你的 ${appName} 登录密码刚刚已修改。为保障账号安全，其他设备上的活跃会话已全部失效并已通知关联站点。`;
       const text = `${greeting}\n\n${bodyText}\n`;
       const html = wrapHtml(
         subject,
         `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${safeGreeting}</p>
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
@@ -323,9 +332,9 @@ export function renderMailTemplate(
       const deleteAt = data.scheduledDeleteAt?.trim() || (isEn ? "7 days from now" : "7 天后");
       const subject = isEn
         ? "Account deletion cooling-off period started"
-        : "你的 Zeph Auth 账号已进入注销冷静期";
+        : `你的 ${appName} 账号已进入注销冷静期`;
       const bodyText = isEn
-        ? `We received your request to delete your Zeph Auth account. Permanent deletion is scheduled for ${deleteAt}. During this cooling-off period, you can cancel the request at any time in your Account Center.`
+        ? `We received your request to delete your ${appName} account. Permanent deletion is scheduled for ${deleteAt}. During this cooling-off period, you can cancel the request at any time in your Account Center.`
         : `我们已收到你的账号注销申请。账号将于 ${deleteAt} 永久删除并写入 365 天防复活墓碑记录。在冷静期到期前，你可随时在自助中心撤销注销申请。`;
       const text = `${greeting}\n\n${bodyText}${safeCancelUrl ? `\n${safeCancelUrl}` : ""}\n`;
       const html = wrapHtml(
@@ -334,6 +343,7 @@ export function renderMailTemplate(
          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>
          ${safeCancelUrl ? renderButtonHtml(safeCancelUrl, isEn ? "Cancel Deletion" : "前往撤销注销") : ""}`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
@@ -341,31 +351,33 @@ export function renderMailTemplate(
     case "account_deletion_cancelled": {
       const subject = isEn
         ? "Account deletion request cancelled"
-        : "你的 Zeph Auth 账号注销申请已撤销";
+        : `你的 ${appName} 账号注销申请已撤销`;
       const bodyText = isEn
         ? "Your pending account deletion request has been cancelled during the cooling-off period. Your account remains active."
-        : "你已在冷静期内成功撤销账号注销申请，你的 Zeph Auth 账号将继续正常保留使用。";
+        : `你已在冷静期内成功撤销账号注销申请，你的 ${appName} 账号将继续正常保留使用。`;
       const text = `${greeting}\n\n${bodyText}\n`;
       const html = wrapHtml(
         subject,
         `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${safeGreeting}</p>
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
 
     case "account_deleted_notice": {
-      const subject = isEn ? "Your Zeph Auth account has been deleted" : "你的 Zeph Auth 账号已永久注销";
+      const subject = isEn ? `Your ${appName} account has been deleted` : `你的 ${appName} 账号已永久注销`;
       const bodyText = isEn
-        ? "Your Zeph Auth account has reached the end of its cooling-off period and has been permanently deleted. Associated sessions were revoked and anti-resurrection tombstones remain active for 365 days."
-        : "你的 Zeph Auth 账号冷静期已届满并完成永久删除。全部会话已失效并已向关联站点广播注销事件，标识防复活墓碑将保留 365 天。";
+        ? `Your ${appName} account has reached the end of its cooling-off period and has been permanently deleted. Associated sessions were revoked and anti-resurrection tombstones remain active for 365 days.`
+        : `你的 ${appName} 账号冷静期已届满并完成永久删除。全部会话已失效并已向关联站点广播注销事件，标识防复活墓碑将保留 365 天。`;
       const text = `${greeting}\n\n${bodyText}\n`;
       const html = wrapHtml(
         subject,
         `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${safeGreeting}</p>
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
+        appName,
       );
       return { subject, text, html, locale };
     }
@@ -375,6 +387,7 @@ export function renderMailTemplate(
 export interface ResendMailerOptions {
   apiKey: string;
   from: string;
+  appName?: string;
   fetchImpl?: typeof fetch;
   apiUrl?: string;
 }
@@ -390,10 +403,16 @@ export function createResendMailer(options: ResendMailerOptions): Mailer {
         return { ok: false, skipped: "synthetic" };
       }
       if (!to) {
-        throw new ZephError("invalid_request", "收件人邮箱不能为空");
+        throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
-      const rendered = renderMailTemplate(message.template, message.data, message.locale);
+      const rendered = renderMailTemplate(
+        message.template,
+        options.appName && !message.data.appName
+          ? { ...message.data, appName: options.appName }
+          : message.data,
+        message.locale,
+      );
       const headers: Record<string, string> = {
         Authorization: `Bearer ${options.apiKey}`,
         "Content-Type": "application/json",
@@ -416,11 +435,11 @@ export function createResendMailer(options: ResendMailerOptions): Mailer {
           }),
         });
       } catch {
-        throw new ZephError("internal_error", "邮件服务请求失败");
+        throw new AppError("internal_error", "邮件服务请求失败");
       }
 
       if (!response.ok) {
-        throw new ZephError("internal_error", `邮件发送失败（HTTP ${response.status}）`);
+        throw new AppError("internal_error", `邮件发送失败（HTTP ${response.status}）`);
       }
 
       const body = (await response.json().catch(() => null)) as { id?: string } | null;
@@ -441,7 +460,10 @@ export interface OutboxMailEntry {
   sentAt: number;
 }
 
-export function createOutboxSinkMailer({ now = () => Date.now() }: { now?: () => number } = {}) {
+export function createOutboxSinkMailer({
+  now = () => Date.now(),
+  appName,
+}: { now?: () => number; appName?: string } = {}) {
   const messages: OutboxMailEntry[] = [];
   let calls = 0;
 
@@ -452,10 +474,14 @@ export function createOutboxSinkMailer({ now = () => Date.now() }: { now?: () =>
         return { ok: false, skipped: "synthetic" };
       }
       if (!to) {
-        throw new ZephError("invalid_request", "收件人邮箱不能为空");
+        throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
-      const rendered = renderMailTemplate(message.template, message.data, message.locale);
+      const rendered = renderMailTemplate(
+        message.template,
+        appName && !message.data.appName ? { ...message.data, appName } : message.data,
+        message.locale,
+      );
       calls++;
       const entry: OutboxMailEntry = {
         id: `mail-${messages.length + 1}`,
@@ -508,7 +534,7 @@ export function createFailClosedMailer(): Mailer {
       if (isSyntheticEmail(message.to)) {
         return { ok: false, skipped: "synthetic" };
       }
-      throw new ZephError("internal_error", "发信服务未配置，无法投递邮件");
+      throw new AppError("internal_error", "发信服务未配置，无法投递邮件");
     },
   };
 }

@@ -18,8 +18,10 @@ import {
   Trash2,
   User,
 } from "lucide-react";
+import { APP_NAME } from "@/lib/app-config";
 import {
   AccountApiError,
+  SYNTHETIC_EMAIL_DOMAIN,
   accountApi,
   getAuthBaseUrl,
   isReservedSyntheticEmail,
@@ -84,7 +86,7 @@ export default function AccountPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
-    document.title = "账号自助中心 · Zeph Auth";
+    document.title = `账号自助中心 · ${APP_NAME}`;
     if (window.location.hash === "#deletion") {
       setActiveTab("deletion");
     }
@@ -149,7 +151,7 @@ export default function AccountPage() {
     if (isReservedSyntheticEmail(trimmed)) {
       setBanner({
         type: "error",
-        text: "禁止使用平台保留合成邮箱域（@no-reply.zeph-auth.internal）",
+        text: `禁止使用平台保留合成邮箱域（${SYNTHETIC_EMAIL_DOMAIN}）`,
       });
       return;
     }
@@ -396,7 +398,7 @@ export default function AccountPage() {
             <div className="min-w-0">
               <h1 className="truncate text-base font-semibold tracking-tight">账号自助中心</h1>
               <p className="truncate text-xs text-muted-foreground">
-                {profile?.user.name || "Zeph Auth 统一身份"} ·{" "}
+                {profile?.user.name || `${APP_NAME} 统一身份`} ·{" "}
                 {profile?.user.isSyntheticEmail
                   ? "合成占位邮箱（零发信）"
                   : profile?.user.email || "auth.api.band"}

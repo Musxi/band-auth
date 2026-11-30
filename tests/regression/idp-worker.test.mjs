@@ -125,7 +125,7 @@ test("TC-FR-B48-health: /health 不泄露环境标识并带安全头", async () 
   const res = await worker.fetch(new Request("https://auth.api.band/health"), baseEnv());
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.deepEqual(body, { ok: true, service: "zeph-auth-idp" });
+  assert.deepEqual(body, { ok: true, service: "idp" });
   assert.equal("env" in body, false);
   assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
 });
@@ -318,14 +318,14 @@ test("TC-P1-trustedOrigins: buildAuthOptions 包含 BETTER_AUTH_URL、AUTH_UI_OR
 test("TC-P1-20: 能力开关关闭 multiSession 后端点返回 404 且全开模式保持完整插件", async () => {
   const res = await worker.fetch(
     new Request("https://auth.api.band/multi-session/list-device-sessions"),
-    baseEnv({ ZEPH_DISABLED_CAPABILITIES: "multiSession" }),
+    baseEnv({ DISABLED_CAPABILITIES: "multiSession" }),
   );
   assert.equal(res.status, 404);
 
-  const disabledCaps = resolveCapabilities({ ZEPH_DISABLED_CAPABILITIES: "multiSession" });
+  const disabledCaps = resolveCapabilities({ DISABLED_CAPABILITIES: "multiSession" });
   assert.equal(disabledCaps.multiSession, false);
-  const partialOpts = buildAuthOptions(baseEnv({ ZEPH_DISABLED_CAPABILITIES: "multiSession" }));
-  const fullOpts = buildAuthOptions(baseEnv({ ZEPH_DISABLED_CAPABILITIES: "multiSession" }), {
+  const partialOpts = buildAuthOptions(baseEnv({ DISABLED_CAPABILITIES: "multiSession" }));
+  const fullOpts = buildAuthOptions(baseEnv({ DISABLED_CAPABILITIES: "multiSession" }), {
     capabilities: ALL_CAPABILITIES_ENABLED,
   });
   assert.equal(partialOpts.plugins.length + 1, fullOpts.plugins.length);

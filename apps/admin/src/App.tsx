@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
+import { APP_NAME } from "@/lib/app-config";
 import {
   Sheet,
   SheetContent,
@@ -174,7 +175,7 @@ function SidebarNavContent({
       <div className="flex h-14 items-center gap-2 border-b border-sidebar-border px-4">
         <ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden="true" />
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold tracking-tight">Zeph Auth</div>
+          <div className="truncate text-sm font-semibold tracking-tight">{APP_NAME}</div>
           <div className="truncate text-[11px] text-muted-foreground">统一身份管理台</div>
         </div>
       </div>
@@ -294,7 +295,7 @@ export default function App() {
   const currentNav = NAV_ITEMS.find((item) => item.id === effectiveModule) ?? NAV_ITEMS[0];
 
   useEffect(() => {
-    document.title = `${currentNav.label} · Zeph Auth 管理平台`;
+    document.title = `${currentNav.label} · ${APP_NAME} 管理平台`;
   }, [currentNav.label]);
 
   function navigate(next: ModuleKey) {
@@ -431,7 +432,7 @@ export default function App() {
         <SheetContent side="left" className="w-64 p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>导航菜单</SheetTitle>
-            <SheetDescription>切换 Zeph Auth 后台管理模块</SheetDescription>
+            <SheetDescription>切换 {APP_NAME} 后台管理模块</SheetDescription>
           </SheetHeader>
           <SidebarNavContent
             items={visibleNavItems}

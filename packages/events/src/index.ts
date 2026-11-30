@@ -1,5 +1,5 @@
 /**
- * @zeph/events — 安全事件可靠传播层（FR-B16 / FR-B42 / FR-B43 / PLAN v1.6 P3）
+ * @idp/events — 安全事件可靠传播层（FR-B16 / FR-B42 / FR-B43 / PLAN v1.6 P3）
  *
  * Better Auth 原生 back-channel：5s 超时、不重试、无回执、无 outbox。
  * 本包补齐：

@@ -48,20 +48,20 @@ const P3_BAN_TARGET_EMAIL = process.env.E2E_P3_BAN_TARGET_EMAIL || "target-p3@ex
 const E2E_SECRET = "e2e-workerd-high-entropy-secret-92837465!";
 const E2E_PAIRWISE_SECRET = "e2e-workerd-pairwise-hmac-secret-19283746!";
 
-const RP_CLIENT_ID = process.env.RP_CLIENT_ID || "zeph-reference-rp";
-const RP_CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "zeph-reference-rp-secret-for-e2e-only";
+const RP_CLIENT_ID = process.env.RP_CLIENT_ID || "reference-rp";
+const RP_CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "reference-rp-secret-for-e2e-only";
 
 if (!existsSync(join(assetsDir, "index.html")) || !existsSync(join(assetsDir, "admin/index.html"))) {
   console.error("[e2e-harness] apps/idp/.assets 不完整，请先运行 pnpm build && node scripts/assemble-assets.mjs");
   process.exit(1);
 }
 
-const workDir = await mkdtemp(join(tmpdir(), "zeph-e2e-"));
+const workDir = await mkdtemp(join(tmpdir(), "idp-e2e-"));
 const persistDir = join(workDir, "state");
 const wranglerConfigPath = join(workDir, "wrangler.e2e.jsonc");
 
 const wranglerConfig = {
-  name: "zeph-auth-idp-e2e",
+  name: "idp-e2e",
   main: mainEntry,
   compatibility_date: "2025-11-18",
   compatibility_flags: ["nodejs_compat"],
@@ -82,7 +82,7 @@ const wranglerConfig = {
   d1_databases: [
     {
       binding: "DB",
-      database_name: "zeph-auth-e2e",
+      database_name: "idp-e2e",
       database_id: "00000000-0000-0000-0000-000000000000",
       migrations_dir: migrationsDir,
     },
@@ -94,7 +94,7 @@ const wranglerConfig = {
     PAIRWISE_SECRET: E2E_PAIRWISE_SECRET,
     RESEND_API_KEY: "e2e-mock-resend-key",
     MAIL_API_URL: `${RP_URL}/mock-mail/emails`,
-    MAIL_FROM: "Zeph Auth <no-reply@auth.api.band>",
+    MAIL_FROM: "Band Auth <no-reply@auth.api.band>",
   },
 };
 
@@ -115,7 +115,7 @@ const migrateRes = spawnSync(
     "d1",
     "migrations",
     "apply",
-    "zeph-auth-e2e",
+    "idp-e2e",
     "--local",
     "--persist-to",
     persistDir,
@@ -299,7 +299,7 @@ db.prepare(
 ).run(RP_CLIENT_ID, nowIso);
 
 const seededTombstoneEmail = "deleted-seed@example.com";
-const seededTombstoneHmac = createHmac("sha256", `zeph-tombstone:${E2E_SECRET}`)
+const seededTombstoneHmac = createHmac("sha256", `idp-tombstone:${E2E_SECRET}`)
   .update(`email:${seededTombstoneEmail}`)
   .digest("hex");
 const expires365Iso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();

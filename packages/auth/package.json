@@ -1,5 +1,5 @@
 {
-  "name": "@zeph/auth",
+  "name": "@idp/auth",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,10 +16,10 @@
     "better-auth": "1.7.29",
     "@better-auth/core": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
-    "@zeph/contracts": "workspace:*",
-    "@zeph/zeph-auth-plugin": "workspace:*",
-    "@zeph/events": "workspace:*",
-    "@zeph/mailer": "workspace:*"
+    "@idp/contracts": "workspace:*",
+    "@idp/governance": "workspace:*",
+    "@idp/events": "workspace:*",
+    "@idp/mailer": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

@@ -1,4 +1,4 @@
-# 中央身份平台（Zeph Auth）PRD v2.4.0（全量能力接入整合版）
+# 中央身份平台（Band Auth）PRD v2.4.0（全量能力接入整合版）
 
 > **本版定位**：v2.4.0 是对 v2.3.1c 的**范围整合与口径重置**，不是小修订。v2.3.1c 及更早版本保留供追溯；凡本版与旧版冲突，**一律以本版为准**。
 >
@@ -19,11 +19,11 @@
 | 文档版本 | **v2.4.0（社交登录必做 + 原项目全量接入 + 无损升级架构）** |
 | 作者 | 司南（资深产品经理 Agent） |
 | 日期 | 2026-11-30 |
-| 项目名称 | Zeph Auth（内部名 `zeph-auth`；本地目录 `auth-api-band/`；预期部署域名 `auth.api.band`） |
+| 项目名称 | Band Auth（项目名 `band-auth`；本地目录 `auth-api-band/`；预期部署域名 `auth.api.band`） |
 | 项目定位 | 多租户、多网站的中央身份平台。平台负责“你是谁”，租户负责“你能做什么”。TLPU 是第一个业务租户，不是平台本体。 |
 | 上一基线 | `docs/PRD-中央身份平台-v2.3.1.md`（v2.3.1c，84 条 FR） |
 | 本版 FR 数 | **92 条**：保留 v2.3.1c 的 84 条，新增 FR-B56 ~ FR-B63；旧 FR 中冲突条款按 §九 作废或改写 |
-| 架构红线 | 不 fork Better Auth 核心；跟随上游版本；差异只放 `packages/zeph-auth-plugin`、`packages/auth` 的 feature registry、平台服务、自有 UI、防腐适配层 |
+| 架构红线 | 不 fork Better Auth 核心；跟随上游版本；差异只放 `packages/governance`、`packages/auth` 的 feature registry、平台服务、自有 UI、防腐适配层 |
 | “原项目”定义 | 本版特指两条能力来源：① `reference/better-auth` 官方 demo/核心能力面；② TLPU 既有身份相关能力（匿名申请、录取创号、用户名/学号、临时密码、封禁、会话等）。业务功能仍归租户，不进平台。 |
 | 能力面基准 | `reference/better-auth` 当前参考副本 @ `e5a6c24`；施工时必须按项目锁定版本 `better-auth@1.7.29` 逐项核对插件可用性；上游有而 1.7.29 没有的能力进入升级队列，**不得通过 fork 提前实现**。 |
 
@@ -79,9 +79,9 @@
 | 层 | 位置 | 允许做什么 | 禁止做什么 |
 |---|---|---|---|
 | 官方核心/插件层 | `packages/auth/src/index.ts` 的 `buildAuthOptions(env)` | 注册官方插件、官方 provider、官方配置项；跟随上游升级 | fork、patch-package、改 `node_modules`、复制核心源码到仓库 |
-| 自有插件层 | `packages/zeph-auth-plugin` | 只用官方 `BetterAuthPlugin` 契约提供 `schema` / `endpoints` / `hooks`；承载平台治理差异 | 重造 OIDC 协议、直接改上游表语义、依赖上游内部私有函数 |
+| 自有插件层 | `packages/governance` | 只用官方 `BetterAuthPlugin` 契约提供 `schema` / `endpoints` / `hooks`；承载平台治理差异 | 重造 OIDC 协议、直接改上游表语义、依赖上游内部私有函数 |
 | 平台服务层 | `packages/events`、后台服务、Cloudflare secrets/D1 | outbox、回执、审计、密钥、发信、SSRF 守卫、迁移与回滚 | 把密钥写仓库；把外部回调写成无约束 fetch |
-| 自有 UI / 适配层 | `apps/auth-ui`、`apps/admin`、`packages/contracts`、`@zeph/sdk-*` | 页面、租户向导、SDK、DTO、防腐映射 | 让业务代码直接 import Better Auth 内部类型；把 provider 差异泄漏给租户 |
+| 自有 UI / 适配层 | `apps/auth-ui`、`apps/admin`、`packages/contracts`、`@idp/sdk-*` | 页面、租户向导、SDK、DTO、防腐映射 | 让业务代码直接 import Better Auth 内部类型；把 provider 差异泄漏给租户 |
 
 ### 4.2 Feature Registry
 
@@ -176,16 +176,16 @@ testSuite         // FR/TC 编号
 
 | 能力 | 落点 | 说明 |
 |---|---|---|
-| 租户/站点注册与一键接入 | `packages/zeph-auth-plugin` + `apps/admin` | `cidTenant`、`cidTenantSite`、client 三字段直写 |
-| 全局用户池 + membership | `packages/zeph-auth-plugin` | 官方 `organization` 不能替代 |
-| 登录方式策略三层开关 | `packages/zeph-auth-plugin` hooks | FR-B50/B58 |
+| 租户/站点注册与一键接入 | `packages/governance` + `apps/admin` | `cidTenant`、`cidTenantSite`、client 三字段直写 |
+| 全局用户池 + membership | `packages/governance` | 官方 `organization` 不能替代 |
+| 登录方式策略三层开关 | `packages/governance` hooks | FR-B50/B58 |
 | 盲匹配、认领、冲突消解 | 自有 endpoints + 自有 UI | 防止同邮箱错误合并 |
 | 合成邮箱规则 | token/UserInfo 钩子 | 合成邮箱不进 token、不找回、不关联 |
 | 多标识符墓碑与冷静期 | `cidDeletedIdentityTombstone` + 删除 hook | email/phone/unionid 分别 HMAC，365 天 |
 | 事件投递与回执 | `packages/events` | outbox、重试、租户回执 |
 | 邮件模板与发信服务 | 平台服务 | 验证/重置/OTP/邀请/安全通知 |
 | SSRF 出站守卫 | `lib/url-guard.mjs` | https-only、DNS 解析校验、IPv6 私网拒绝 |
-| SDK | `@zeph/sdk-nextjs`、`@zeph/sdk-workers` | state/nonce/PKCE cookie 绑定、JWKS 冷却、back-channel 验签 |
+| SDK | `@idp/sdk-nextjs`、`@idp/sdk-workers` | state/nonce/PKCE cookie 绑定、JWKS 冷却、back-channel 验签 |
 
 ### 5.5 TLPU 存量身份能力迁移
 
@@ -258,7 +258,7 @@ testSuite         // FR/TC 编号
 ### 6.7 新增 FR-B62：账号关联、合成邮箱与解绑防锁死
 
 - **优先级**：Must / P0。
-- **GWT**：社交账号与邮箱账号不得因同邮箱隐式合并；合成邮箱使用保留域 `@no-reply.zeph-auth.internal`，不进入 token/UserInfo，不可找回密码；用户不得解绑最后一个可用登录方式。
+- **GWT**：社交账号与邮箱账号不得因同邮箱隐式合并；合成邮箱使用保留域 `@no-reply.idp.internal`，不进入 token/UserInfo，不可找回密码；用户不得解绑最后一个可用登录方式。
 - **关系**：B62 是 FR-B37a 的验收别名，不新增独立行为；测试并入 `account-core` 套件，避免重复计数。
 
 ### 6.8 新增 FR-B63：危险端点 allowlist

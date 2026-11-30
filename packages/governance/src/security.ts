@@ -5,7 +5,7 @@
  * 3. 四层 RBAC + 租户/站点复合键隔离（FR-B30 / FR-C10）
  * 4. 管理员强制 2FA 与 5 分钟 TOTP Step-Up 守卫（FR-B31 / FR-B33）
  */
-import { ZephError, type PlatformRole, type TenantRole } from "@zeph/contracts";
+import { AppError, type PlatformRole, type TenantRole } from "@idp/contracts";
 import {
   decodeTwoFactorSecretMaterial,
   decryptTotpSecret,
@@ -44,7 +44,9 @@ export interface OutboxRedeliverResult {
   errorReason?: string;
 }
 
-export interface ZephAuthPluginOptions {
+export interface GovernancePluginOptions {
+  /** 展示给用户的应用名称（用于 TOTP issuer 等展示，默认 DEFAULT_APP_NAME） */
+  appName?: string;
   /** IdP issuer / baseURL，如 https://auth.api.band */
   baseUrl?: string;
   /** 运行环境：dev 允许 localhost HTTP 回调与同站调试 */
@@ -225,7 +227,7 @@ export function getClientIp(headers: Headers | undefined): string | null {
   return headers.get("cf-connecting-ip")?.trim() || null;
 }
 
-export function resolveAllowedOrigins(options: ZephAuthPluginOptions, requestUrl?: string): Set<string> {
+export function resolveAllowedOrigins(options: GovernancePluginOptions, requestUrl?: string): Set<string> {
   const allowed = new Set<string>();
   const candidates = [options.baseUrl, ...(options.trustedOrigins ?? [])];
   for (const raw of candidates) {
@@ -254,7 +256,7 @@ export function resolveAllowedOrigins(options: ZephAuthPluginOptions, requestUrl
  */
 export function validateWriteOrigin(
   headers: Headers,
-  options: ZephAuthPluginOptions,
+  options: GovernancePluginOptions,
   requestUrl?: string,
 ): { ok: true } | { ok: false; reason: string } {
   const secFetchSite = headers.get("sec-fetch-site")?.trim().toLowerCase();
@@ -569,11 +571,11 @@ export async function verifyUserTotp(
         return verifyTotpCode(material, totpCode);
       }
     } catch {
-      // 回退到历史 zeph-aes / Base32 兼容路径
+      // 回退到兼容 idp-aes / Base32 路径
     }
   }
 
-  // 2. 兼容历史 zeph-aes 与测试种子直接写入的 Base32 密钥
+  // 2. 兼容 idp-aes 与测试种子直接写入的 Base32 密钥
   const plainSecret = await decryptTotpSecret(tf.secret, appSecret);
   if (!plainSecret) return false;
   return verifyTotpCode(plainSecret, totpCode);
@@ -587,7 +589,7 @@ export async function verifyUserTotp(
 export async function assertAdminWriteSecurity(params: {
   adapter: GenericAdapter;
   authCtx: AuthenticatedContext;
-  options: ZephAuthPluginOptions;
+  options: GovernancePluginOptions;
   requireStepUp: boolean;
   totpCode?: string;
   appSecret: string;
@@ -596,7 +598,7 @@ export async function assertAdminWriteSecurity(params: {
   const require2FA = options.requireAdmin2FA !== false;
 
   if (require2FA && !authCtx.user.twoFactorEnabled) {
-    throw new ZephError("two_factor_required", "管理员必须先启用 2FA（TOTP）才能执行写操作");
+    throw new AppError("two_factor_required", "管理员必须先启用 2FA（TOTP）才能执行写操作");
   }
 
   if (!requireStepUp) return;
@@ -608,7 +610,7 @@ export async function assertAdminWriteSecurity(params: {
       twoFactorCrypto: options.twoFactorCrypto,
     });
     if (!valid) {
-      throw new ZephError("step_up_required", "TOTP 验证码无效或已过期，高危操作已拒绝");
+      throw new AppError("step_up_required", "TOTP 验证码无效或已过期，高危操作已拒绝");
     }
     await recordStepUp(adapter, authCtx.session.id, authCtx.user.id);
     return;
@@ -617,7 +619,7 @@ export async function assertAdminWriteSecurity(params: {
   const active = await getActiveStepUp(adapter, authCtx.session.id);
   if (active) return;
 
-  throw new ZephError("step_up_required", "高危操作需要 5 分钟内完成 TOTP 二次认证（step-up）");
+  throw new AppError("step_up_required", "高危操作需要 5 分钟内完成 TOTP 二次认证（step-up）");
 }
 
 /** 解析 HTTP Basic 凭据（供 FR-B44 租户机对机调用） */

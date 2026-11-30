@@ -1,7 +1,7 @@
 // 专供 @cloudflare/vitest-pool-workers 使用的测试运行态配置。
 // 不包含任何生产 D1 ID 或生产密钥；数据库由 Miniflare 隔离实例承载。
 {
-  "name": "zeph-auth-idp-test",
+  "name": "idp-test",
   "main": "src/index.ts",
   "compatibility_date": "2025-11-18",
   "compatibility_flags": ["nodejs_compat"],
@@ -17,7 +17,7 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "zeph-auth-test",
+      "database_name": "idp-test",
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }

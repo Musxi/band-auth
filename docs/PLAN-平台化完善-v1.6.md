@@ -1,4 +1,4 @@
-# Zeph Auth 平台化完善实施计划（对接租户前）
+# Band Auth 平台化完善实施计划（对接租户前）
 
 > 版本：v1.6（2026-11-30）｜状态：**已确认执行**
 > 目标：在 **Cloudflare（Workers + D1 + Static Assets + Cron）** 上，把**登录**与**管理**做到可生产；**Better Auth 1.7.29 的全部官方能力都以代码级接入**；**上游升级通道不受影响**。完成后进入下一阶段：对接租户（SDK + TLPU 联调）。
@@ -13,14 +13,14 @@
 |---|---|
 | 登录 | 用户端完整页面集：登录、注册、找回/重置密码、邮箱验证、2FA、Passkey、社交/微信、授权同意、选号、自助中心 |
 | 管理 | `auth.api.band/admin/*` 后台：总览、租户与站点、用户、会话与事件回执、平台策略与通道、审计、管理员与角色 |
-| 平台治理 | `/zeph/*` 治理 API、三层登录策略服务端强制、盲匹配、墓碑与冷静期、事件 outbox（Cron 投递）、审计 |
+| 平台治理 | `/platform/*` 治理 API、三层登录策略服务端强制、盲匹配、墓碑与冷静期、事件 outbox（Cron 投递）、审计 |
 | 原项目能力 | Better Auth 1.7.29 全部官方插件与官方扩展包，逐项登记 Feature Registry，代码接入 + 测试 + 开关 |
 | 升级通道 | 零 fork、精确版本锁定、官方生成器产出 schema、升级演练脚本 |
 | 生产就绪 | OIDC Conformance、安全回归、备份恢复/回滚演练、Cloudflare 部署配置 |
 
 ### 本计划不做什么（下一阶段：对接租户）
 
-- `@zeph/sdk-workers` / `@zeph/sdk-nextjs` 正式 SDK 发布（本计划只做测试用的**参考 RP**，用来验证协议）
+- `@idp/sdk-workers` / `@idp/sdk-nextjs` 正式 SDK 发布（本计划只做测试用的**参考 RP**，用来验证协议）
 - TLPU 业务侧改造与联调（FR-L01~L10、B37b）
 - 存量账号迁移
 
@@ -54,7 +54,7 @@
 | 阶段 | 核心内容 | 状态 |
 |---|---|---|
 | **P1** | Cloudflare 运行态与测试栈（`vitest` + `@cloudflare/vitest-pool-workers` + Playwright + 参考 RP）、能力开关框架、危险端点 allowlist 与用户端 client 禁用、合并 `/admin/*` 静态资源、`reference/shadcn-admin` 7 模块后台外壳、`scrypt` 基准 | 已完成 |
-| **P2** | `/zeph/*` 平台治理 API（租户/站点/三层策略/接入向导预演/RBAC/审计/盲匹配）、管理员安全中间件、后台 7 模块接入真实 API | 已完成 |
+| **P2** | `/platform/*` 平台治理 API（租户/站点/三层策略/接入向导预演/RBAC/审计/盲匹配）、管理员安全中间件、后台 7 模块接入真实 API | 已完成 |
 | **P3** | 账号生命周期（注册/跨租户复用/冷静期/多标识符墓碑）、合成邮箱隔离、`scheduled()` Cron Outbox 投递与回执、`/sign-up` 与 `/account` 自助中心、10 类双语事务邮件模板 | 已完成 |
 | **P4** | 全量登录能力（9 社交 + One Tap + OAuth Proxy + 微信 unionid 严格拒登 + 用户名 + 手机 OTP + Email OTP/Magic Link + 2FA + Passkey + Turnstile + HIBP）与三层策略服务端强制 | 待实施 |
 | **P5** | 管理（admin + 冒充受控）、组织（organization 与 cidTenant 边界 ADR-003）、联邦（SSO/SCIM）、扩展（api-key/stripe/electron/device/bearer/openAPI/oneTimeToken/customSession）、Feature Registry 全量门禁 | 待实施 |
@@ -75,7 +75,7 @@ node scripts/check-guardrails.mjs
 node scripts/check-migration.mjs
 node scripts/check-fr-catalog.mjs && node scripts/generate-fr-matrix.mjs --check
 node --test tests/regression/*.test.mjs tests/infra.test.mjs
-pnpm --filter @zeph/idp exec vitest run
+pnpm --filter @idp/worker exec vitest run
 pnpm exec playwright test
 node scripts/smoke.mjs --offline
 ```

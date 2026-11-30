@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { APP_NAME } from "@/lib/app-config";
 import { getAuthBaseUrl } from "@/lib/auth-api";
 import { safeNavigate } from "@/lib/safe-navigate";
 
@@ -59,7 +60,7 @@ export default function HomePage() {
   }
 
   return (
-    <AuthShell title="Zeph Auth" pageTitle="账号状态">
+    <AuthShell title={APP_NAME} pageTitle="账号状态">
       <Card>
         <CardHeader className="pb-2">
           <div className="text-sm font-medium">账号状态</div>

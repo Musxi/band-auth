@@ -63,7 +63,7 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 }
 
 async function signIn(page: Page, email: string, password = PASSWORD) {
-  await expect(page.getByRole("heading", { name: "登录 Zeph Auth" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录 Band Auth" })).toBeVisible();
   await page.getByLabel("邮箱").fill(email);
   await page.getByLabel("密码", { exact: true }).fill(password);
   await page.getByRole("button", { name: "登录" }).click();
@@ -78,15 +78,15 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.goto(`${IDP_URL}/sign-up`);
-    await expect(page.getByRole("heading", { name: "注册 Zeph Auth 账号" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "注册 Band Auth 账号" })).toBeVisible();
     await assertNoHorizontalOverflow(page, "P3 注册页桌面端");
 
-    // 1. 保留域 @no-reply.zeph-auth.internal 拦截提示
+    // 1. 保留域 @no-reply.idp.internal 拦截提示
     await page.getByLabel("显示名称").fill("恶意测试");
-    await page.getByLabel("邮箱").fill("fake@no-reply.zeph-auth.internal");
+    await page.getByLabel("邮箱").fill("fake@no-reply.idp.internal");
     await page.getByLabel("密码", { exact: true }).fill("ValidSignupPass#2026!");
     await page.getByLabel("确认密码").fill("ValidSignupPass#2026!");
-    await expect(page.getByText("不允许注册保留域名 @no-reply.zeph-auth.internal")).toBeVisible();
+    await expect(page.getByText("不允许注册保留域名 @no-reply.idp.internal")).toBeVisible();
     await page.getByRole("button", { name: "注册并发送验证邮件" }).click();
     await expect(page.getByText(/禁止使用平台保留合成邮箱域/)).toBeVisible();
 

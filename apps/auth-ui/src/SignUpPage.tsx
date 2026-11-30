@@ -5,7 +5,9 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CheckCircle2, Eye, EyeOff, Mail, UserPlus } from "lucide-react";
+import { APP_NAME } from "@/lib/app-config";
 import {
+  SYNTHETIC_EMAIL_DOMAIN,
   isReservedSyntheticEmail,
   resendVerificationEmail,
   signUpWithEmail,
@@ -14,7 +16,7 @@ import { safeNavigate } from "@/lib/safe-navigate";
 
 /**
  * 统一身份注册页（/sign-up，FR-B01 / FR-B02 / FR-B57）。
- * 禁止注册平台保留合成邮箱域 @no-reply.zeph-auth.internal；
+ * 禁止注册平台保留合成邮箱域 @no-reply.idp.internal；
  * 注册完成后引导邮箱验证并提供重发验证邮件入口。
  */
 export default function SignUpPage() {
@@ -43,7 +45,7 @@ export default function SignUpPage() {
       return;
     }
     if (isReservedSyntheticEmail(cleanEmail)) {
-      setError("禁止使用平台保留合成邮箱域（@no-reply.zeph-auth.internal）注册");
+      setError(`禁止使用平台保留合成邮箱域（${SYNTHETIC_EMAIL_DOMAIN}）注册`);
       return;
     }
     if (password.length < 12 || password.length > 128) {
@@ -88,7 +90,7 @@ export default function SignUpPage() {
 
   return (
     <AuthShell
-      title="注册 Zeph Auth 账号"
+      title={`注册 ${APP_NAME} 账号`}
       pageTitle="注册账号"
       icon={<UserPlus className="size-5" aria-hidden="true" />}
       footer={
@@ -169,7 +171,7 @@ export default function SignUpPage() {
             <CardHeader className="pb-2">
               <div className="text-sm font-medium">创建真实邮箱账号</div>
               <p className="text-xs text-muted-foreground">
-                一个 Zeph Auth 账号可安全访问全部已接入的机构与站点
+                一个 {APP_NAME} 账号可安全访问全部已接入的机构与站点
               </p>
             </CardHeader>
             <CardContent>
@@ -203,7 +205,7 @@ export default function SignUpPage() {
                   />
                   {isReservedSyntheticEmail(email) && (
                     <p role="alert" className="text-[11px] text-destructive">
-                      不允许注册保留域名 @no-reply.zeph-auth.internal
+                      不允许注册保留域名 {SYNTHETIC_EMAIL_DOMAIN}
                     </p>
                   )}
                 </div>

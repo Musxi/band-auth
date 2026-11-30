@@ -1,4 +1,4 @@
-# Zeph Auth 威胁模型 v1
+# Band Auth 威胁模型 v1
 
 - 日期：2026-11-30
 - 范围：平台（IdP Worker + 自有插件 + 后台）与租户接入链路
@@ -10,7 +10,7 @@
 | 边界 | 入口 | 可信输入 | 不可信输入 |
 |---|---|---|---|
 | B1 浏览器 → IdP | `/sign-in/*`、`/oauth2/*`、`/login`、`/consent` | Cookie（`__Host-` 前缀）、CSRF token | 所有 query/body、`returnTo`、OAuth 参数 |
-| B2 租户后端 → IdP | `/zeph/*` 管理 API | `client_id + client_secret` + `actor_sub` | 调用方传来的租户/站点 ID、配置草稿 |
+| B2 租户后端 → IdP | `/platform/*` 管理 API | `client_id + client_secret` + `actor_sub` | 调用方传来的租户/站点 ID、配置草稿 |
 | B3 IdP → 外部 IdP / 租户 | discovery、JWKS、back-channel | 平台白名单内的 issuer | discovery 返回的端点、`jwks_uri`、回调 URL |
 | B4 管理员 → 后台 | `/admin/*` | 管理员会话（2FA 通过）、Origin 头 | 配置表单、预演结果、模式开关 |
 
@@ -20,7 +20,7 @@
 |---|---|---|---|
 | Spoofing | 管理员会话、租户 client | 口令暴破、login CSRF、品牌钓鱼 | 强制 2FA；OIDC 模式默认禁口令（FR-C14）；state/nonce/PKCE 绑 httpOnly cookie；用户端 client 管理端点全禁（FR-B55） |
 | Tampering | 配置、JWT、审计 | 草稿/落盘不一致、JWT 伪造 | 预演 ticket 绑定 env 合并后的生效配置；守卫校验清洗后落盘值（FR-C11）；JWKS 验签 + `kty`/`alg` 对照 + 强制刷新冷却 |
-| Repudiation | 租户配置变更、登录事件 | 管理员越权无痕 | 所有 `/zeph/*` 写操作写审计（含 `actor_sub`）；preflight/切换记录 ticket 状态 |
+| Repudiation | 租户配置变更、登录事件 | 管理员越权无痕 | 所有 `/platform/*` 写操作写审计（含 `actor_sub`）；preflight/切换记录 ticket 状态 |
 | Information disclosure | `user_id`、邮箱、sub | pairwise 被反推、盲匹配泄露 PII | `subScope` 默认 `tenant`；`user_id` 永不作为 claim；盲匹配只回命中与 sub；token 为 opaque |
 | Denial of service | 认证端点、JWKS | 无鉴权 back-channel 放大 JWKS、注册洪泛 | JWKS 冷却（30s 内 ≤1 次强制刷新）；Turnstile；按 IP 失败限流；rateLimit 表 |
 | Elevation of privilege | 租户/站点权限 | `tenant_admin` 改全局 banned、跨站读策略 | 每次 API 校验 `tenant_id + site_id` 复合键；`site_admin` 只能看单站；四层权限矩阵验收 |
@@ -36,7 +36,7 @@
 | B-3 | 守卫校验未清洗草稿，落盘被清空 | 导出 `sanitizeExternalAuth`，先清洗再过守卫 | 单测：`allowedSubjects` 传字符串被拒；超长/超量截断前后一致 |
 | B-4 | revoke-all 不清 OIDC 会话 | `clearAllOidcSessions()` 纳入 revoke-all 与模式切换 | 集成测试：吊销后旧 cookie 立即失效 |
 | B-5 | state 未与浏览器绑定（login CSRF） | SDK 下发 `bql_oidc_tx` httpOnly 临时 cookie，回调比对 | SDK 测试：跨浏览器回放 callback 被拒 |
-| B-6 | 信任 `X-Forwarded-Host/Proto` 推导 redirect_uri | 生产强制 `ZEPH_OIDC_REDIRECT_URI`；pending 保存并在换 token 时复用 | 单测：伪造头不改变 redirect_uri |
+| B-6 | 信任 `X-Forwarded-Host/Proto` 推导 redirect_uri | 生产强制 `OIDC_REDIRECT_URI`；pending 保存并在换 token 时复用 | 单测：伪造头不改变 redirect_uri |
 | B-7 | OIDC 模式口令通道无限流 | 默认 403，仅 `BQL_AUTH_FORCE_MODE` 开放；按 IP 限流 + 审计 | 集成测试：强制模式下失败 5 次被限 |
 | B-8 | cookie 鉴权带来 CSRF / GET logout | 写请求校验 `Origin`/`Sec-Fetch-Site`；logout 仅 POST | 集成测试：跨站 POST 与 GET logout 均 403 |
 | B-9 | 无鉴权 back-channel 放大 JWKS | 强制刷新冷却（30s ≤1 次） | 单测：连续陌生 kid 只触发一次远端拉取 |

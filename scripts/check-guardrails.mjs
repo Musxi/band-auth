@@ -23,7 +23,7 @@ const read = (relative) => readFile(join(repoRoot, relative), "utf8");
 const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ---------- 1. schema 外键（P0） ----------
-const pluginSource = await read("packages/zeph-auth-plugin/src/index.ts");
+const pluginSource = await read("packages/governance/src/index.ts");
 ok(
   "schema 不出现单数 reference: { model",
   !/^\s*reference:\s*\{\s*model:/m.test(pluginSource),
@@ -31,9 +31,9 @@ ok(
 );
 
 const pluginModule = await import(
-  pathToFileURL(join(repoRoot, "packages/zeph-auth-plugin/src/index.ts")).href
+  pathToFileURL(join(repoRoot, "packages/governance/src/index.ts")).href
 );
-const schema = pluginModule.zephSchema;
+const schema = pluginModule.governanceSchema;
 const ddl = await read("apps/idp/migrations/0001_init.sql");
 const expectedRefs = [];
 for (const [table, definition] of Object.entries(schema)) {
@@ -48,7 +48,7 @@ for (const [table, definition] of Object.entries(schema)) {
     }
   }
 }
-ok("zephSchema 声明了外键", expectedRefs.length >= 14, `count=${expectedRefs.length}`);
+ok("governanceSchema 声明了外键", expectedRefs.length >= 14, `count=${expectedRefs.length}`);
 
 for (const ref of expectedRefs) {
   const line = ddl
@@ -170,7 +170,7 @@ for (const notAllowed of [
   const decision = authModule.evaluateEndpointGuard(notAllowed[0], notAllowed[1], defaultCaps);
   ok(`网关拦截 allowlist 外路径 ${notAllowed[0]} ${notAllowed[1]}`, decision.allowed === false && decision.status === 404);
 }
-const disabledMultiCaps = authModule.resolveCapabilities({ ZEPH_DISABLED_CAPABILITIES: "multiSession" });
+const disabledMultiCaps = authModule.resolveCapabilities({ DISABLED_CAPABILITIES: "multiSession" });
 ok(
   "能力开关关闭 multiSession 后网关拒绝其端点",
   authModule.evaluateEndpointGuard("GET", "/multi-session/list-device-sessions", disabledMultiCaps).allowed === false,
@@ -179,7 +179,7 @@ ok(
 // ---------- 4. 零 fork 与版本一致（FR-B59） ----------
 const rootPkg = JSON.parse(await read("package.json"));
 const authPkg = JSON.parse(await read("packages/auth/package.json"));
-const pluginPkg = JSON.parse(await read("packages/zeph-auth-plugin/package.json"));
+const pluginPkg = JSON.parse(await read("packages/governance/package.json"));
 
 ok("不存在 patches 目录", !existsSync(join(repoRoot, "patches")));
 ok(

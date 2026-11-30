@@ -16,7 +16,7 @@
 
 1. **读上游 release notes**，确认 `better-auth` / `@better-auth/core` / `@better-auth/oauth-provider`
    三个包版本一致（当前 `1.7.29`）。
-2. Renovate 提 `better-auth-upstream` PR（或手工 `pnpm --filter @zeph/auth add ...`）。
+2. Renovate 提 `better-auth-upstream` PR（或手工 `pnpm --filter @idp/auth add ...`）。
 3. 本地执行：
    ```bash
    pnpm install --frozen-lockfile
@@ -29,7 +29,7 @@
    - 上游新增表/字段 → 审阅后更新 `apps/idp/migrations/0001_init.sql`，并写 ADR 说明影响；
    - 内部配置变更（插件 schema / `buildAuthOptions`）→ 确认符合预期再更新迁移；
    - 非预期漂移 → 停在 PR，回退依赖升级。
-5. **插件契约回归**：`packages/zeph-auth-plugin` 对上游 `BetterAuthPlugin` 类型敏感；
+5. **插件契约回归**：`packages/governance` 对上游 `BetterAuthPlugin` 类型敏感；
    typecheck 失败优先检查 `schema` 字段声明与 `endpoints` 签名。
 6. **行为回归**：按 PRD §13.3 跑 discovery / JWKS / authorize / token / UserInfo /
    introspection / back-channel；重跑开放重定向 Tab 绕过与 SSRF 出站校验用例。

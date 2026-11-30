@@ -137,7 +137,7 @@ export function OverviewModule({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-medium">实时能力开关（/zeph/overview）</CardTitle>
+            <CardTitle className="text-sm font-medium">实时能力开关（/platform/overview）</CardTitle>
             <CardDescription>关闭任意能力后对应插件不注册且网关拒绝访问</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">

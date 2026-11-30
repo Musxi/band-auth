@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
+import { APP_NAME } from "@/lib/app-config";
 
 interface AuthShellProps {
   title: string;
@@ -22,7 +23,7 @@ export function AuthShell({
   children,
 }: AuthShellProps) {
   useEffect(() => {
-    document.title = `${pageTitle ?? title} · Zeph Auth`;
+    document.title = `${pageTitle ?? title} · ${APP_NAME}`;
   }, [pageTitle, title]);
 
   return (

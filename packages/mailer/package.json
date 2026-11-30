@@ -1,5 +1,5 @@
 {
-  "name": "@zeph/mailer",
+  "name": "@idp/mailer",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@zeph/contracts": "workspace:*"
+    "@idp/contracts": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

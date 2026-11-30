@@ -68,7 +68,7 @@ export function generateRandomId(prefix: string, byteLength = 12): string {
   return `${prefix}_${toBase64Url(buf)}`;
 }
 
-export function generateHighEntropySecret(prefix = "zcs", byteLength = 32): string {
+export function generateHighEntropySecret(prefix = "cs", byteLength = 32): string {
   const buf = new Uint8Array(byteLength);
   crypto.getRandomValues(buf);
   return `${prefix}_${toBase64Url(buf)}`;
@@ -152,7 +152,7 @@ export function resolveSectorIdentifier(params: {
   return new URL(params.redirectUri).host;
 }
 
-export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.zeph-auth.internal";
+export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.idp.internal";
 
 /** 判定邮箱是否属于平台保留合成邮箱域（不区分大小写与前后空白） */
 export function isSyntheticEmailAddress(email: unknown): boolean {
@@ -180,7 +180,7 @@ export async function computeTombstoneHmac(
   const normalized = normalizeTombstoneIdentifier(identifierType, rawValue);
   const key = await crypto.subtle.importKey(
     "raw",
-    textEncoder.encode(`zeph-tombstone:${secret}`),
+    textEncoder.encode(`idp-tombstone:${secret}`),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
@@ -314,7 +314,7 @@ export async function verifyTotpCode(
   return matched;
 }
 
-const TOTP_CIPHER_PREFIX = "zeph-aes:";
+const TOTP_CIPHER_PREFIX = "idp-aes:";
 const BETTER_AUTH_BASE32_PREFIX = "base32:";
 
 export interface TwoFactorCryptoProvider {
@@ -341,7 +341,7 @@ export function formatBase32TwoFactorSecret(plainBase32Secret: string): string {
 }
 
 async function deriveAesKey(masterSecret: string): Promise<CryptoKey> {
-  const hash = await crypto.subtle.digest("SHA-256", textEncoder.encode(`zeph-totp:${masterSecret}`));
+  const hash = await crypto.subtle.digest("SHA-256", textEncoder.encode(`idp-totp:${masterSecret}`));
   return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 

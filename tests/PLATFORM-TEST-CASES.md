@@ -1,4 +1,4 @@
-# Zeph Auth 平台化测试用例清单（P1–P6）
+# Band Auth 平台化测试用例清单（P1–P6）
 
 > 关联计划：[docs/PLAN-平台化完善-v1.6.md](../docs/PLAN-平台化完善-v1.6.md)
 > 关联 FR 单一真相源：[tests/fr-catalog.json](./fr-catalog.json)
@@ -58,7 +58,7 @@
 | TC-P2-18 | 四层 RBAC 矩阵（Super Admin / Operator / Auditor） | 集成 | FR-B30 | Operator 禁止建租户/轮换 secret/改平台角色；Auditor 全部写操作 403 | `apps/idp/test/p2-governance.test.ts` |
 | TC-P2-19 | 租户/站点复合键越权隔离 | 集成 | FR-B24, FR-B30, FR-C10 | `tenant_admin` 跨租户 403；`site_admin` 同租户跨站/改租户策略/轮换 secret 403 | `apps/idp/test/p2-governance.test.ts` |
 | TC-P2-20 | 写请求 `Origin` / `Sec-Fetch-Site` 校验 | 集成 | FR-B25, FR-B48 | 跨源 `Origin` 或 `Sec-Fetch-Site: cross-site` 写请求返回 403 `invalid_origin` 并记审计 | `apps/idp/test/p2-governance.test.ts` |
-| TC-P2-21 | 管理员写操作强制 2FA 校验 | 集成 | FR-B31, FR-B33 | 未绑 2FA 写接口返回 403 `two_factor_required`；经 `/zeph/admin/2fa/setup` + `verify` 绑定后放行 | `apps/idp/test/p2-governance.test.ts` |
+| TC-P2-21 | 管理员写操作强制 2FA 校验 | 集成 | FR-B31, FR-B33 | 未绑 2FA 写接口返回 403 `two_factor_required`；经 `/platform/admin/2fa/setup` + `verify` 绑定后放行 | `apps/idp/test/p2-governance.test.ts` |
 | TC-P2-22 | 审计日志落库、脱敏与只读游标分页 | 单元/集成 | FR-B29, FR-B63 | 全量写审计落 `cidAuditLog`；快照不含明文 secret/PII；游标分页无重漏且无删除入口 | `apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs` |
 | TC-P2-23 | 官方 `admin` + `access` 集成与危险端点隔离 | 集成 | FR-B30, FR-B46, FR-B63 | 角色经 `createAccessControl` 定义；`/admin/impersonate-user`、`/admin/remove-user` 等仍被网关拦为 404 | `apps/idp/test/p2-governance.test.ts` |
 | TC-P2-24 | `/admin/assets/*` 与 `/assets/*` 缺失资源精确 404 | 单元/集成 | FR-B48 | 缺失静态资源不回落 200 HTML，精确返回 404；有效资源返回 200 + 正确 MIME + 安全头 | `apps/idp/test/p2-governance.test.ts`、`tests/regression/idp-worker.test.mjs` |
@@ -72,7 +72,7 @@
 
 | 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
 |---|---|---|---|---|---|
-| TC-P3-01 | 真实邮箱注册与保留域拦截 | 集成 | FR-B01, FR-B05, FR-B37a | 禁止注册 `@no-reply.zeph-auth.internal`（含大小写/空白变体），返回 400 `RESERVED_EMAIL_DOMAIN` 并写审计 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-01 | 真实邮箱注册与保留域拦截 | 集成 | FR-B01, FR-B05, FR-B37a | 禁止注册 `@no-reply.idp.internal`（含大小写/空白变体），返回 400 `RESERVED_EMAIL_DOMAIN` 并写审计 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
 | TC-P3-02 | 邮箱验证闭环与重发验证邮件 | 集成 | FR-B02, FR-B57 | 未验证邮箱禁止登录与授权；支持 `/send-verification-email` 重发；点击验证链接后解锁登录 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
 | TC-P3-03 | 跨租户复用全局 `user` 与 `cidTenantMembership` | 集成 | FR-B02, FR-B51 | 注册关联租户时未验证前 `membership=pending`，验证后自动转 `active`；访问新租户自动复用同一 `user` 并写新租户 `membership` | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
 | TC-P3-04 | 站点邮箱域白名单两层策略 | 集成 | FR-B05 | 非 `allowedEmailDomains` 白名单邮箱在注册与授权时均被拒绝（403 `EMAIL_DOMAIN_NOT_ALLOWED`） | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
@@ -90,7 +90,7 @@
 | TC-P3-16 | Cron Outbox 投递与真 JWKS 验签 `logout+jwt` | 集成 | FR-B16, FR-B42, FR-B43 | `scheduled()` 签发 `typ="logout+jwt"`、`iss`/`aud`/`sub`/`events`/`jti` 且无 `nonce` 的令牌（`/jwks` 验签通过），写 `cidEventReceipt`（状态 `delivered` + 时延） | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
 | TC-P3-17 | Logout Token `sid` 语义严格区分 | 单元/集成 | FR-B42 | 单会话撤销携带 `sid`；全局封禁、删号、改密、租户阻断严格省略 `sid` | `apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs` |
 | TC-P3-18 | Outbox 指数退避重试与死信队列 | 单元/集成 | FR-B43 | 连续投递失败严格按 `0 → 1m → 5m → 25m → dead_letter` 推进 `attempts` 与 `nextAttemptAt` 并留存每次回执 | `apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs` |
-| TC-P3-19 | Outbox 一键手动重投 API | 集成 | FR-B43, FR-B29 | `POST /zeph/events/outbox/:id/redeliver` 可重投 `dead_letter`/`failed` 事件，成功后更新状态与回执并记审计 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P3-19 | Outbox 一键手动重投 API | 集成 | FR-B43, FR-B29 | `POST /platform/events/outbox/:id/redeliver` 可重投 `dead_letter`/`failed` 事件，成功后更新状态与回执并记审计 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |
 | TC-P3-20 | Outbox 出站 SSRF 防护与 302 跳转私网拦截 | 单元/集成 | FR-B43, FR-B48 | 经 `lib/url-guard.mjs` 阻断私网/非 HTTPS 目标，且强制 `redirect: "manual"` 拦截 302 跳转至内网/元数据地址 | `apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs` |
 | TC-P3-21 | 10 类中英双语事务邮件模板与 fail closed 审计 | 单元/集成 | FR-B57 | 全部 10 类模板支持 `zh-CN`/`en-US` + HTML/纯文本 + XSS 转义 + 非法 URL 拦截；发信失败 fail closed 并写 `cidAuditLog` | `tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts` |
 | TC-P3-22 | Cron 定时清理超留存期审计日志与过期墓碑 | 集成 | FR-B09, FR-B29 | 清理超 180–400 天留存期的审计记录与过期墓碑，保留区间内记录完整不受影响 | `apps/idp/test/p3-lifecycle-outbox.test.ts` |

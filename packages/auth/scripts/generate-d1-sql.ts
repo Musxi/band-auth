@@ -5,7 +5,7 @@
  * migration 编译器生成，避免“配置改了、迁移没改”的漂移。
  *
  * 用法：
- *   pnpm --filter @zeph/auth db:sql
+ *   pnpm --filter @idp/auth db:sql
  *
  * 说明：
  * - 用 node:sqlite 的内存库做空库内省，不连接生产 D1。
@@ -21,14 +21,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ALL_CAPABILITIES_ENABLED,
   buildAuthOptions,
-  type ZephAuthEnv,
+  type AuthEnv,
 } from "../src/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// 默认写回已提交的迁移文件；CI 的 migration diff 通过 ZEPH_SQL_OUTPUT
+// 默认写回已提交的迁移文件；CI 的 migration diff 通过 SQL_OUTPUT
 // 指到临时文件，避免污染工作区。
 const outFile =
-  process.env.ZEPH_SQL_OUTPUT?.trim() ||
+  process.env.SQL_OUTPUT?.trim() ||
   join(here, "../../../apps/idp/migrations/0001_init.sql");
 
 const fakeD1 = {
@@ -41,7 +41,7 @@ const fakeD1 = {
   }),
 };
 
-const env: ZephAuthEnv = {
+const env: AuthEnv = {
   DB: fakeD1 as unknown as D1Database,
   BETTER_AUTH_SECRET: "schema-generation-only-secret-32chars",
   BETTER_AUTH_URL: "https://auth.api.band",
@@ -66,7 +66,7 @@ async function main() {
 
   const header = `-- 由 packages/auth/scripts/generate-d1-sql.ts 生成，请勿手改。
 -- Better Auth schema 以 packages/auth 安装的版本为准（better-auth 1.7.29 + @better-auth/oauth-provider 1.7.29）。
--- 应用：wrangler d1 migrations apply zeph-auth --remote
+-- 应用：wrangler d1 migrations apply band-auth --remote
 `;
 
   await mkdir(dirname(outFile), { recursive: true });

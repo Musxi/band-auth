@@ -97,8 +97,8 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["POST"], pattern: "/two-factor/verify-backup-code", capability: "twoFactor" },
   { methods: ["POST"], pattern: "/two-factor/generate-backup-codes", capability: "twoFactor" },
 
-  // ---------- Zeph 治理端点（P2+） ----------
-  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/zeph\/.+$/, capability: "zephGovernance" },
+  // ---------- 平台治理端点（P2+） ----------
+  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/.+$/, capability: "governance" },
 ] as const;
 
 const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;

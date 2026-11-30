@@ -3,14 +3,14 @@ import { isSafeNavigateUrl } from "./safe-navigate.ts";
 /**
  * 浏览器侧认证与自助中心适配层。
  *
- * 只调用平台公开的 HTTP 端点，不 import 服务端 @zeph/auth。
+ * 只调用平台公开的 HTTP 端点，不 import 服务端 @idp/auth。
  */
 const AUTH_BASE_URL = (
   import.meta.env?.VITE_AUTH_BASE_URL ||
   (typeof window !== "undefined" ? window.location.origin : "")
 ).replace(/\/$/, "");
 
-export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.zeph-auth.internal";
+export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.idp.internal";
 
 export interface ApiSuccess {
   ok: true;
@@ -44,8 +44,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   TWO_FACTOR_NOT_ENABLED: "该账号尚未启用双因素认证",
   TOTP_NOT_ENABLED: "该账号尚未启用 TOTP 认证",
   TOO_MANY_ATTEMPTS: "验证失败次数过多，账号双因素校验已临时锁定，请稍后再试",
-  RESERVED_EMAIL_DOMAIN: "禁止使用平台保留合成邮箱域（@no-reply.zeph-auth.internal）",
-  reserved_email_domain: "禁止使用平台保留合成邮箱域（@no-reply.zeph-auth.internal）",
+  RESERVED_EMAIL_DOMAIN: `禁止使用平台保留合成邮箱域（${SYNTHETIC_EMAIL_DOMAIN}）`,
+  reserved_email_domain: `禁止使用平台保留合成邮箱域（${SYNTHETIC_EMAIL_DOMAIN}）`,
   IDENTITY_TOMBSTONED: "该邮箱处于 365 天注销墓碑保护期，禁止重新注册复活",
   identity_tombstoned: "该邮箱处于 365 天注销墓碑保护期，禁止重新注册复活",
   EMAIL_DOMAIN_NOT_ALLOWED: "当前站点仅允许指定域名邮箱注册或访问",
@@ -249,7 +249,7 @@ export function getAuthBaseUrl(): string {
 }
 
 // ---------------------------------------------------------------------------
-// 终端用户自助中心 API（/zeph/account/*，FR-B45）
+// 终端用户自助中心 API（/platform/account/*，FR-B45）
 // ---------------------------------------------------------------------------
 
 export interface AccountProfileResponse {
@@ -330,7 +330,7 @@ export class AccountApiError extends Error {
   }
 }
 
-async function zephAccountFetch<T>(
+async function accountFetch<T>(
   path: string,
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
@@ -357,69 +357,69 @@ async function zephAccountFetch<T>(
 }
 
 export const accountApi = {
-  getProfile: () => zephAccountFetch<AccountProfileResponse>("/zeph/account/profile"),
+  getProfile: () => accountFetch<AccountProfileResponse>("/platform/account/profile"),
   updateProfile: (name: string) =>
-    zephAccountFetch<{ updated: boolean; user: { id: string; name: string } }>("/zeph/account/profile", {
+    accountFetch<{ updated: boolean; user: { id: string; name: string } }>("/platform/account/profile", {
       method: "PATCH",
       body: { name },
     }),
   changePassword: (currentPassword: string, newPassword: string) =>
-    zephAccountFetch<{ changed: boolean; revokedOtherSessions: number; outboxEventsEnqueued: number }>(
-      "/zeph/account/change-password",
+    accountFetch<{ changed: boolean; revokedOtherSessions: number; outboxEventsEnqueued: number }>(
+      "/platform/account/change-password",
       { method: "POST", body: { currentPassword, newPassword } },
     ),
   requestEmailChange: (newEmail: string) =>
-    zephAccountFetch<{ status: string; requestId: string; expiresAt: string }>(
-      "/zeph/account/email/request-change",
+    accountFetch<{ status: string; requestId: string; expiresAt: string }>(
+      "/platform/account/email/request-change",
       { method: "POST", body: { newEmail } },
     ),
   confirmEmailChange: (token: string) =>
-    zephAccountFetch<{ changed: boolean; email: string }>("/zeph/account/email/confirm-change", {
+    accountFetch<{ changed: boolean; email: string }>("/platform/account/email/confirm-change", {
       method: "POST",
       body: { token },
     }),
   confirmEmailMerge: (token: string, confirmMerge: boolean) =>
-    zephAccountFetch<{ merged: boolean; email: string }>("/zeph/account/email/confirm-merge", {
+    accountFetch<{ merged: boolean; email: string }>("/platform/account/email/confirm-merge", {
       method: "POST",
       body: { token, confirmMerge },
     }),
   unlinkMethod: (accountId: string) =>
-    zephAccountFetch<{ unlinked: boolean; remainingMethods: number }>("/zeph/account/methods/unlink", {
+    accountFetch<{ unlinked: boolean; remainingMethods: number }>("/platform/account/methods/unlink", {
       method: "POST",
       body: { accountId },
     }),
   revokeSession: (sessionId: string) =>
-    zephAccountFetch<{ revoked: boolean }>(`/zeph/account/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+    accountFetch<{ revoked: boolean }>(`/platform/account/sessions/${encodeURIComponent(sessionId)}/revoke`, {
       method: "POST",
       body: {},
     }),
   revokeGrant: (siteId: string) =>
-    zephAccountFetch<{ revoked: boolean }>(`/zeph/account/grants/${encodeURIComponent(siteId)}/revoke`, {
+    accountFetch<{ revoked: boolean }>(`/platform/account/grants/${encodeURIComponent(siteId)}/revoke`, {
       method: "POST",
       body: {},
     }),
   requestDeletion: (reason?: string) =>
-    zephAccountFetch<{ status: string; scheduledDeleteAt: string; coolingOffDays: number }>(
-      "/zeph/account/deletion/request",
+    accountFetch<{ status: string; scheduledDeleteAt: string; coolingOffDays: number }>(
+      "/platform/account/deletion/request",
       { method: "POST", body: { reason } },
     ),
   cancelDeletion: () =>
-    zephAccountFetch<{ status: string; cancelledAt: string }>("/zeph/account/deletion/cancel", {
+    accountFetch<{ status: string; cancelledAt: string }>("/platform/account/deletion/cancel", {
       method: "POST",
       body: {},
     }),
   setup2fa: (totpCode?: string) =>
-    zephAccountFetch<{ secret: string; otpauthUri: string; backupCodes: string[] }>(
-      "/zeph/account/2fa/setup",
+    accountFetch<{ secret: string; otpauthUri: string; backupCodes: string[] }>(
+      "/platform/account/2fa/setup",
       { method: "POST", body: totpCode ? { totpCode } : {} },
     ),
   verify2fa: (code: string) =>
-    zephAccountFetch<{ twoFactorEnabled: boolean }>("/zeph/account/2fa/verify", {
+    accountFetch<{ twoFactorEnabled: boolean }>("/platform/account/2fa/verify", {
       method: "POST",
       body: { code },
     }),
   disable2fa: (code: string) =>
-    zephAccountFetch<{ twoFactorEnabled: boolean }>("/zeph/account/2fa/disable", {
+    accountFetch<{ twoFactorEnabled: boolean }>("/platform/account/2fa/disable", {
       method: "POST",
       body: { code },
     }),

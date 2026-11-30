@@ -3,8 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ZephError,
-  isZephError,
+  AppError,
+  isAppError,
   assertPreviewRequestedBy,
   resolveActorUserId,
 } from "../../packages/contracts/src/index.ts";
@@ -26,7 +26,7 @@ import {
   sanitizeAuditSnapshot,
   validateOptionalHttpsUrl,
   validateRedirectUris,
-} from "../../packages/zeph-auth-plugin/src/index.ts";
+} from "../../packages/governance/src/index.ts";
 
 // ---------------------------------------------------------------------------
 // pairwise 反查（P0-1）
@@ -77,19 +77,19 @@ test("TC-CONTRACT-backchannel: 只有会话级撤销带 sid", () => {
 // ---------------------------------------------------------------------------
 // 错误与预演身份守卫（P2）
 // ---------------------------------------------------------------------------
-test("TC-CONTRACT-error: isZephError 跨包实例可识别", () => {
-  const real = new ZephError("forbidden", "no access");
-  assert.equal(isZephError(real), true);
+test("TC-CONTRACT-error: isAppError 跨包实例可识别", () => {
+  const real = new AppError("forbidden", "no access");
+  assert.equal(isAppError(real), true);
   // 模拟另一份打包产物：instanceof 会失败，但结构守卫仍能识别
   const foreign = Object.assign(new Error("no access"), {
-    name: "ZephError",
+    name: "AppError",
     code: "forbidden",
     toBody: () => ({ error: "forbidden", errorDescription: "no access" }),
   });
-  assert.equal(foreign instanceof ZephError, false);
-  assert.equal(isZephError(foreign), true);
-  assert.equal(isZephError(new Error("plain")), false);
-  assert.equal(isZephError(null), false);
+  assert.equal(foreign instanceof AppError, false);
+  assert.equal(isAppError(foreign), true);
+  assert.equal(isAppError(new Error("plain")), false);
+  assert.equal(isAppError(null), false);
 });
 
 test("TC-CONTRACT-preview: requestedBy 与 actorSub 必须一致", () => {
@@ -103,8 +103,8 @@ test("TC-CONTRACT-preview: requestedBy 与 actorSub 必须一致", () => {
     createdAt: "2026-11-30T00:00:00.000Z",
   };
   assert.doesNotThrow(() => assertPreviewRequestedBy(ticket, "admin-1"));
-  assert.throws(() => assertPreviewRequestedBy(ticket, "admin-2"), ZephError);
-  assert.throws(() => assertPreviewRequestedBy(ticket, ""), ZephError);
+  assert.throws(() => assertPreviewRequestedBy(ticket, "admin-2"), AppError);
+  assert.throws(() => assertPreviewRequestedBy(ticket, ""), AppError);
   const legacy = { ...ticket, requestedBy: undefined };
   assert.doesNotThrow(() => assertPreviewRequestedBy(legacy, "admin-2"));
 });
@@ -163,7 +163,7 @@ test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment �
   ]) {
     assert.throws(
       () => validateRedirectUris(bad, { allowHttpLocalhost: false, requireSameHost: true }),
-      ZephError,
+      AppError,
     );
   }
 
@@ -181,7 +181,7 @@ test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment �
         allowHttpLocalhost: false,
         fieldLabel: "backchannelLogoutUri",
       }),
-    ZephError,
+    AppError,
   );
   assert.throws(
     () =>
@@ -189,7 +189,7 @@ test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment �
         allowHttpLocalhost: true,
         fieldLabel: "backchannelLogoutUri",
       }),
-    ZephError,
+    AppError,
   );
   assert.throws(
     () =>
@@ -197,7 +197,7 @@ test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment �
         allowHttpLocalhost: false,
         fieldLabel: "backchannelLogoutUri",
       }),
-    ZephError,
+    AppError,
   );
   assert.equal(isPrivateOrReservedHost("::ffff:7f00:1"), true);
   assert.equal(isPrivateOrReservedHost("172.16.0.5"), true);
@@ -207,7 +207,7 @@ test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment �
 
 test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据、camelCase 邮箱与数组裸邮箱", async () => {
   const json = await sanitizeAuditSnapshot({
-    clientSecret: "zcs_plain_secret_value",
+    clientSecret: "cs_plain_secret_value",
     email: "alice@example.com",
     userEmail: "camel@corp.example",
     value: "raw@corp.example",
@@ -218,7 +218,7 @@ test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据
     displayName: "Acme Portal",
   });
   assert.ok(json);
-  assert.equal(json.includes("zcs_plain_secret_value"), false);
+  assert.equal(json.includes("cs_plain_secret_value"), false);
   assert.equal(json.includes("alice@example.com"), false);
   assert.equal(json.includes("camel@corp.example"), false);
   assert.equal(json.includes("raw@corp.example"), false);

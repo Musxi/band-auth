@@ -22,8 +22,8 @@ export interface PlatformCapabilities {
   admin: boolean;
   /** 官方双因素认证插件（TOTP / 备份码，FR-B31 / FR-B33） */
   twoFactor: boolean;
-  /** Zeph 平台治理插件（/zeph/*） */
-  zephGovernance: boolean;
+  /** 平台治理插件（/platform/*） */
+  governance: boolean;
 }
 
 export type CapabilityKey = keyof PlatformCapabilities;
@@ -36,7 +36,7 @@ export const CAPABILITY_KEYS: readonly CapabilityKey[] = [
   "oauthProvider",
   "admin",
   "twoFactor",
-  "zephGovernance",
+  "governance",
 ] as const;
 
 /** 生产默认开关（P2 基线） */
@@ -48,7 +48,7 @@ export const DEFAULT_PLATFORM_CAPABILITIES: Readonly<PlatformCapabilities> = Obj
   oauthProvider: true,
   admin: true,
   twoFactor: true,
-  zephGovernance: true,
+  governance: true,
 });
 
 /** 全开模式：专供官方迁移生成器 packages/auth/scripts/generate-d1-sql.ts 使用 */
@@ -60,7 +60,7 @@ export const ALL_CAPABILITIES_ENABLED: Readonly<PlatformCapabilities> = Object.f
   oauthProvider: true,
   admin: true,
   twoFactor: true,
-  zephGovernance: true,
+  governance: true,
 });
 
 export interface CapabilitiesEnv {
@@ -68,12 +68,12 @@ export interface CapabilitiesEnv {
    * 可选 JSON 对象覆盖，例如 '{"multiSession":false}'。
    * 未识别的键会被忽略，保证 fail-safe。
    */
-  ZEPH_CAPABILITIES?: string;
+  PLATFORM_CAPABILITIES?: string;
   /**
    * 逗号分隔的禁用能力列表，例如 'multiSession'。
-   * 优先级高于 ZEPH_CAPABILITIES，便于紧急熔断关闭单项能力。
+   * 优先级高于 PLATFORM_CAPABILITIES，便于紧急熔断关闭单项能力。
    */
-  ZEPH_DISABLED_CAPABILITIES?: string;
+  DISABLED_CAPABILITIES?: string;
 }
 
 function isCapabilityKey(value: string): value is CapabilityKey {
@@ -82,7 +82,7 @@ function isCapabilityKey(value: string): value is CapabilityKey {
 
 /**
  * 解析当前生效的平台能力开关。
- * 优先级：overrides > ZEPH_DISABLED_CAPABILITIES > ZEPH_CAPABILITIES > DEFAULT_PLATFORM_CAPABILITIES
+ * 优先级：overrides > DISABLED_CAPABILITIES > PLATFORM_CAPABILITIES > DEFAULT_PLATFORM_CAPABILITIES
  */
 export function resolveCapabilities(
   env?: CapabilitiesEnv,
@@ -90,7 +90,7 @@ export function resolveCapabilities(
 ): PlatformCapabilities {
   const result: PlatformCapabilities = { ...DEFAULT_PLATFORM_CAPABILITIES };
 
-  const rawJson = env?.ZEPH_CAPABILITIES?.trim();
+  const rawJson = env?.PLATFORM_CAPABILITIES?.trim();
   if (rawJson) {
     try {
       const parsed: unknown = JSON.parse(rawJson);
@@ -106,7 +106,7 @@ export function resolveCapabilities(
     }
   }
 
-  const disabledRaw = env?.ZEPH_DISABLED_CAPABILITIES?.trim();
+  const disabledRaw = env?.DISABLED_CAPABILITIES?.trim();
   if (disabledRaw) {
     for (const token of disabledRaw.split(",")) {
       const key = token.trim();

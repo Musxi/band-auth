@@ -1,4 +1,4 @@
-# Zeph Auth
+# Band Auth
 
 中央身份平台（Central Identity Platform）：为多个网站/租户提供统一 OIDC 身份认证。平台回答「你是谁」，租户回答「你能做什么」。
 

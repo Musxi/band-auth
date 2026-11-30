@@ -1,5 +1,5 @@
 {
-  "name": "@zeph/idp",
+  "name": "@idp/worker",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,9 +11,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@zeph/auth": "workspace:*",
-    "@zeph/events": "workspace:*",
-    "@zeph/contracts": "workspace:*"
+    "@idp/auth": "workspace:*",
+    "@idp/events": "workspace:*",
+    "@idp/contracts": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.12.14",
