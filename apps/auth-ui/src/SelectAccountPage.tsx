@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Users } from "lucide-react";
 import { getAuthBaseUrl } from "@/lib/auth-api";
+import { safeNavigate } from "@/lib/safe-navigate";
 
 interface DeviceSession {
   session: { id: string; token: string };
@@ -63,8 +64,9 @@ export default function SelectAccountPage() {
       const payload = (await continued.json().catch(() => null)) as
         | { redirect?: boolean; url?: string }
         | null;
-      if (!continued.ok || !payload?.url) throw new Error("continue failed");
-      window.location.assign(payload.url);
+      if (!continued.ok || !payload?.url || !safeNavigate(payload.url)) {
+        throw new Error("continue failed");
+      }
     } catch {
       setError("选择账号失败，请重试或使用其他账号登录");
       setBusy(null);
@@ -129,7 +131,7 @@ export default function SelectAccountPage() {
             <Button
               variant="ghost"
               className="w-full"
-              onClick={() => window.location.assign(`/login${window.location.search}`)}
+              onClick={() => safeNavigate(`/login${window.location.search}`)}
             >
               使用其他账号
             </Button>

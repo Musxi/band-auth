@@ -5,7 +5,7 @@
 // 生成文件已被 .gitignore 忽略。
 //
 // Dashboard 负责：
-// - Runtime 变量：BETTER_AUTH_URL / AUTH_UI_ORIGIN / ENVIRONMENT
+// - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（生产与 staging 同域托管 auth-ui，禁止配置 AUTH_UI_ORIGIN）
 // - Secrets：BETTER_AUTH_SECRET / PAIRWISE_SECRET
 // - D1 绑定名：DB（与下方 binding 一致）
 // - 自定义域：auth.api.band（由 DEPLOY_CUSTOM_DOMAIN 控制是否写入配置）
@@ -14,6 +14,14 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-11-18",
   "compatibility_flags": ["nodejs_compat"],
+
+  // 同域托管 apps/auth-ui 构建产物，关闭威胁 A-1（third-party cookie 与 302 死循环）
+  "assets": {
+    "directory": "../auth-ui/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/*", "!/login", "!/consent", "!/select-account", "!/assets/*"]
+  },
 
   // 保留 Dashboard 上配置的普通变量；Secrets 本身不会被部署覆盖
   "keep_vars": true,

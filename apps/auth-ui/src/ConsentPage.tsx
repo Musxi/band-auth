@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { ShieldCheck } from "lucide-react";
 import { getAuthBaseUrl } from "@/lib/auth-api";
+import { safeNavigate } from "@/lib/safe-navigate";
 
 interface ConsentResult {
   redirect?: boolean;
@@ -14,7 +15,6 @@ const SCOPE_LABELS: Record<string, string> = {
   openid: "确认你的身份",
   profile: "读取你的姓名与头像",
   email: "读取你的邮箱地址",
-  offline_access: "在你离线时保持登录状态",
 };
 
 export default function ConsentPage() {
@@ -36,12 +36,11 @@ export default function ConsentPage() {
         body: JSON.stringify({ accept, oauth_query: window.location.search.replace(/^\?/, "") }),
       });
       const payload = (await response.json().catch(() => null)) as ConsentResult | null;
-      if (!response.ok || !payload?.url) {
-        setError(payload?.message ?? "授权处理失败，请返回重试");
+      if (!response.ok || !payload?.url || !safeNavigate(payload.url)) {
+        setError(payload?.message ?? "授权处理失败或跳转地址无效，请返回重试");
         setSubmitting(null);
         return;
       }
-      window.location.assign(payload.url);
     } catch {
       setError("无法连接认证服务，请检查网络");
       setSubmitting(null);

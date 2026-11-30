@@ -14,17 +14,20 @@ export interface ZephAuthEnv {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
-  /** 登录页/同意页所在静态站点；未配置时与 IdP 同源 */
+  /** 仅本地开发使用（如 Vite dev server）；生产与 staging 必须同域托管，禁止配置 */
   AUTH_UI_ORIGIN?: string;
   /** OIDC pairwise subject 的 HMAC 密钥，换值会使所有 sub 失效 */
   PAIRWISE_SECRET: string;
 }
 
-/** OIDC 只开放这些 scope；access token 保持 opaque（见 PRD FR-B23） */
-export const OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
+/** OIDC 只开放这些 scope；禁用 offline_access，access token 保持 opaque（见 PRD FR-B23 / FR-B41） */
+export const OAUTH_SCOPES = ["openid", "profile", "email"] as const;
+
+/** 唯一开放的授权类型（FR-B41 / C03：禁用 refresh_token 与 client_credentials） */
+export const OAUTH_GRANT_TYPES = ["authorization_code"] as const;
 
 function uiOrigin(env: ZephAuthEnv): string {
-  return (env.AUTH_UI_ORIGIN ?? env.BETTER_AUTH_URL).replace(/\/$/, "");
+  return (env.AUTH_UI_ORIGIN?.trim() || env.BETTER_AUTH_URL).replace(/\/$/, "");
 }
 
 /**
@@ -96,7 +99,8 @@ export function buildAuthOptions(env: ZephAuthEnv): BetterAuthOptions {
           shouldRedirect: async () => false,
         },
         scopes: [...OAUTH_SCOPES],
-        // pairwise sub = HMAC-SHA256(pairwiseSecret, sector + user_id)，原生能力
+        grantTypes: [...OAUTH_GRANT_TYPES],
+        // pairwise sub = HMAC-SHA256(pairwiseSecret, `${sector}.${user_id}`)，原生能力
         pairwiseSecret: env.PAIRWISE_SECRET,
         // client_secret 只存哈希；浏览器永远拿不到明文
         storeClientSecret: "hashed",

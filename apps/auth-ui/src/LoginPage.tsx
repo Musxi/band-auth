@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ShieldCheck } from "lucide-react";
 import { resolvePostLoginUrl, signInWithEmail } from "@/lib/auth-api";
+import { safeNavigate } from "@/lib/safe-navigate";
 
 /**
  * 平台登录页（阶段 1：邮箱 + 密码）。
@@ -29,7 +30,10 @@ export default function LoginPage() {
       setSubmitting(false);
       return;
     }
-    window.location.assign(resolvePostLoginUrl());
+    if (!safeNavigate(resolvePostLoginUrl())) {
+      setError("跳转地址无效，请返回重试");
+      setSubmitting(false);
+    }
   }
 
   return (

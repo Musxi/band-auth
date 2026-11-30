@@ -7,17 +7,73 @@
  *   /.well-known/openid-configuration 等 discovery 端点
  *   /zeph/*                          自有插件治理端点（后续接入）
  *
- * 登录页与同意页是独立静态站点（apps/auth-ui），本 Worker 只做跳转，
- * 不把 React 构建产物塞进 Worker。
+ * 生产与 staging 通过 Workers Static Assets 同域托管 apps/auth-ui，避免 third-party cookie 与 302 环（威胁 A-1）。
  */
 import { createAuth, type ZephAuthEnv } from "@zeph/auth";
 
 export interface Env extends ZephAuthEnv {
   ENVIRONMENT: "dev" | "staging" | "prod";
+  ASSETS?: Fetcher;
 }
 
-function uiBase(env: Env): string {
-  return (env.AUTH_UI_ORIGIN ?? env.BETTER_AUTH_URL).replace(/\/$/, "");
+const UI_PAGE_PATHS = new Set(["/", "/login", "/consent", "/select-account"]);
+
+function validateEnv(env: Env): boolean {
+  if (typeof env.BETTER_AUTH_SECRET !== "string" || env.BETTER_AUTH_SECRET.length < 32) {
+    return false;
+  }
+  if (typeof env.PAIRWISE_SECRET !== "string" || env.PAIRWISE_SECRET.length < 32) {
+    return false;
+  }
+  if (typeof env.BETTER_AUTH_URL !== "string" || !env.BETTER_AUTH_URL) {
+    return false;
+  }
+  try {
+    const base = new URL(env.BETTER_AUTH_URL);
+    const environment = env.ENVIRONMENT ?? "dev";
+    if (environment !== "dev" && base.protocol !== "https:") {
+      return false;
+    }
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function withSecurityHeaders(response: Response, isHtml: boolean): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+
+  const contentType = headers.get("Content-Type") ?? "";
+  if (isHtml || contentType.includes("text/html")) {
+    headers.set("X-Frame-Options", "DENY");
+    headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function devUiOrigin(env: Env, requestOrigin: string): string | null {
+  if ((env.ENVIRONMENT ?? "dev") !== "dev") return null;
+  const raw = env.AUTH_UI_ORIGIN?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.origin === requestOrigin) return null;
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 export default {
@@ -25,20 +81,46 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/health") {
-      return Response.json({ ok: true, service: "zeph-auth-idp", env: env.ENVIRONMENT ?? "dev" });
+      return withSecurityHeaders(
+        Response.json({ ok: true, service: "zeph-auth-idp" }),
+        false,
+      );
     }
 
-    // 登录页/同意页/账号选择页在独立站点；保留 OAuth 查询参数，选号后可继续原授权流程
-    if (["/login", "/consent", "/select-account"].includes(url.pathname)) {
-      return Response.redirect(`${uiBase(env)}${url.pathname}${url.search}`, 302);
+    if (UI_PAGE_PATHS.has(url.pathname)) {
+      const devOrigin = devUiOrigin(env, url.origin);
+      if (devOrigin) {
+        return withSecurityHeaders(
+          Response.redirect(`${devOrigin}${url.pathname}${url.search}`, 302),
+          false,
+        );
+      }
+      if (env.ASSETS) {
+        const assetResponse = await env.ASSETS.fetch(request);
+        return withSecurityHeaders(assetResponse, true);
+      }
+      return withSecurityHeaders(
+        Response.json(
+          { error: "internal_error", errorDescription: "前端静态资源未挂载" },
+          { status: 503 },
+        ),
+        false,
+      );
     }
 
-    if (url.pathname === "/") {
-      return Response.redirect(`${uiBase(env)}/login`, 302);
+    if (!validateEnv(env)) {
+      return withSecurityHeaders(
+        Response.json(
+          { error: "internal_error", errorDescription: "服务配置异常" },
+          { status: 500 },
+        ),
+        false,
+      );
     }
 
     // Better Auth 统一分发认证端点、/oauth2/* 与 discovery
     const auth = createAuth(env);
-    return auth.handler(request);
+    const response = await auth.handler(request);
+    return withSecurityHeaders(response, false);
   },
 };

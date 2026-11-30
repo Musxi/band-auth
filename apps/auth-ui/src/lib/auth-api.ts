@@ -4,7 +4,10 @@
  * 只调用平台公开的 HTTP 端点，不 import 服务端 @zeph/auth。
  * 端点契约来自 Better Auth：POST /sign-in/email。
  */
-const AUTH_BASE_URL = (import.meta.env.VITE_AUTH_BASE_URL ?? "https://auth.api.band").replace(/\/$/, "");
+const AUTH_BASE_URL = (
+  import.meta.env.VITE_AUTH_BASE_URL ||
+  (typeof window !== "undefined" ? window.location.origin : "")
+).replace(/\/$/, "");
 
 export interface SignInSuccess {
   ok: true;
@@ -71,7 +74,7 @@ export function resolvePostLoginUrl(): string {
   if (search && new URLSearchParams(search).has("client_id")) {
     return `${AUTH_BASE_URL}/oauth2/authorize${search}`;
   }
-  return `${AUTH_BASE_URL}/`;
+  return "/";
 }
 
 export function getAuthBaseUrl(): string {
