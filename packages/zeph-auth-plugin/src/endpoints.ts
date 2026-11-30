@@ -24,10 +24,12 @@ import {
 } from "./audit.ts";
 import {
   buildTotpUri,
+  constantTimeEqual,
   derivePairwiseSub,
   encodeDualSecret,
   encryptTotpSecret,
   extractPrimarySecretHash,
+  formatBase32TwoFactorSecret,
   generateBackupCodes,
   generateHighEntropySecret,
   generateRandomId,
@@ -35,7 +37,6 @@ import {
   resolveSectorIdentifier,
   sha256Base64Url,
   verifyStoredClientSecretValue,
-  verifyTotpCode,
 } from "./crypto.ts";
 import {
   ALL_LOGIN_METHODS,
@@ -649,6 +650,12 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               clientGrants: actor.clientGrants,
               visibleModules,
               canWriteTenants: actor.platformRole === "super_admin",
+              canManageTenantPolicy:
+                actor.platformRole === "super_admin" ||
+                actor.tenantGrants.some((g) => g.role === "tenant_admin" && g.siteId === null),
+              canCreateSites:
+                actor.platformRole === "super_admin" ||
+                actor.tenantGrants.some((g) => g.role === "tenant_admin" && g.siteId === null),
               canWriteSites:
                 actor.platformRole === "super_admin" ||
                 actor.platformRole === "operator" ||
@@ -691,9 +698,46 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           }
 
           const adapter = getAdapter(ctx);
+          const body = await readJsonBody(ctx);
+
+          // 安全防护：若管理员已启用 2FA，严禁未完成 step-up 就重置或覆写 TOTP 密钥
+          if (authCtx.user.twoFactorEnabled) {
+            try {
+              await assertAdminWriteSecurity({
+                adapter,
+                authCtx,
+                options,
+                requireStepUp: true,
+                totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
+                appSecret: getAppSecret(ctx, options),
+              });
+            } catch (err) {
+              await writeAuditLog(adapter, {
+                actorId: actor.userId,
+                actorRole: actor.effectiveRole,
+                action: "admin.2fa.setup",
+                targetType: "user",
+                targetId: authCtx.user.id,
+                result: "denied",
+                reason: isZephError(err) ? err.code : "step_up_required",
+                ipAddress: getClientIp(headers),
+              });
+              throw err;
+            }
+          }
+
           const plainSecret = generateTotpSecret();
           const backupCodes = generateBackupCodes(8);
-          const encryptedSecret = await encryptTotpSecret(plainSecret, getAppSecret(ctx, options));
+          const appSecret = getAppSecret(ctx, options);
+
+          // 使用 Better Auth 官方 symmetricEncrypt 加密存储（base32:<secret> 与加密 backupCodes），
+          // 确保与官方 /two-factor/verify-totp 及 /two-factor/verify-backup-code 100% 互通。
+          const encryptedSecret = options.twoFactorCrypto
+            ? await options.twoFactorCrypto.encrypt(formatBase32TwoFactorSecret(plainSecret))
+            : await encryptTotpSecret(plainSecret, appSecret);
+          const encryptedBackupCodes = options.twoFactorCrypto
+            ? await options.twoFactorCrypto.encrypt(JSON.stringify(backupCodes))
+            : await encryptTotpSecret(JSON.stringify(backupCodes), appSecret);
 
           const existing = await adapter.findOne<{ id: string }>({
             model: "twoFactor",
@@ -705,7 +749,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               where: [{ field: "id", value: existing.id }],
               update: {
                 secret: encryptedSecret,
-                backupCodes: JSON.stringify(backupCodes),
+                backupCodes: encryptedBackupCodes,
                 verified: false,
                 failedVerificationCount: 0,
                 lockedUntil: null,
@@ -717,7 +761,7 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               data: {
                 userId: authCtx.user.id,
                 secret: encryptedSecret,
-                backupCodes: JSON.stringify(backupCodes),
+                backupCodes: encryptedBackupCodes,
                 verified: false,
                 failedVerificationCount: 0,
                 lockedUntil: null,
@@ -772,7 +816,10 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           }
 
           const adapter = getAdapter(ctx);
-          const ok = await verifyUserTotp(adapter, authCtx.user.id, code, getAppSecret(ctx, options));
+          const ok = await verifyUserTotp(adapter, authCtx.user.id, code, getAppSecret(ctx, options), {
+            requireVerified: false,
+            twoFactorCrypto: options.twoFactorCrypto,
+          });
           if (!ok) {
             await writeAuditLog(adapter, {
               actorId: actor.userId,
@@ -840,7 +887,16 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           const body = await readJsonBody(ctx);
           const code = typeof body.code === "string" ? body.code.trim() : "";
           const adapter = getAdapter(ctx);
-          const valid = await verifyUserTotp(adapter, authCtx.user.id, code, getAppSecret(ctx, options));
+          const valid = await verifyUserTotp(
+            adapter,
+            authCtx.user.id,
+            code,
+            getAppSecret(ctx, options),
+            {
+              requireVerified: true,
+              twoFactorCrypto: options.twoFactorCrypto,
+            },
+          );
           if (!valid) {
             await writeAuditLog(adapter, {
               actorId: actor.userId,
@@ -1396,10 +1452,17 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           });
           if (!tenant) throw new ZephError("not_found", "租户不存在");
 
-          const nextName =
-            typeof body.name === "string" && body.name.trim().length >= 2
-              ? body.name.trim()
-              : tenant.name;
+          let nextName = tenant.name;
+          if (body.name !== undefined) {
+            if (typeof body.name !== "string") {
+              throw new ZephError("invalid_request", "租户名称必须为字符串");
+            }
+            const trimmedName = body.name.trim();
+            if (trimmedName.length < 2 || trimmedName.length > 80) {
+              throw new ZephError("invalid_request", "租户名称长度需在 2~80 个字符之间");
+            }
+            nextName = trimmedName;
+          }
           const nextStatus =
             typeof body.status === "string" ? body.status.trim() : tenant.status;
           if (!["active", "suspended", "deleted"].includes(nextStatus)) {
@@ -2210,14 +2273,27 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
                 })
               : (bundle.site.logoUrl ?? null);
 
-          const nextDisplayName =
-            typeof body.displayName === "string" && body.displayName.trim().length >= 2
-              ? body.displayName.trim()
-              : bundle.site.displayName;
-          const nextStatus =
-            body.status === "active" || body.status === "disabled"
-              ? body.status
-              : bundle.site.status;
+          let nextDisplayName = bundle.site.displayName;
+          if (body.displayName !== undefined) {
+            if (typeof body.displayName !== "string") {
+              throw new ZephError("invalid_request", "站点名称必须为字符串");
+            }
+            const trimmedDisplayName = body.displayName.trim();
+            if (trimmedDisplayName.length < 2 || trimmedDisplayName.length > 80) {
+              throw new ZephError("invalid_request", "站点名称长度需在 2~80 个字符之间");
+            }
+            nextDisplayName = trimmedDisplayName;
+          }
+          let nextStatus = bundle.site.status;
+          if (body.status !== undefined) {
+            if (body.status !== "active" && body.status !== "disabled") {
+              throw new ZephError("invalid_request", "站点状态仅允许 active / disabled");
+            }
+            if (body.status === "active" && bundle.tenant.status !== "active") {
+              throw new ZephError("conflict", "所属租户未处于 active 状态，不能恢复站点");
+            }
+            nextStatus = body.status;
+          }
           const nextDomain =
             body.domain !== undefined
               ? typeof body.domain === "string" && body.domain.trim()
@@ -2299,6 +2375,22 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               model: "oauthAccessToken",
               where: [{ field: "clientId", value: bundle.site.clientId }],
               update: { revoked: now },
+            });
+            await adapter.create({
+              model: "cidEventOutbox",
+              data: {
+                eventType: "site_disabled",
+                clientId: bundle.site.clientId,
+                payloadJson: JSON.stringify({
+                  tenantId: bundle.site.tenantId,
+                  siteId: bundle.site.id,
+                  status: nextStatus,
+                }),
+                attempts: 0,
+                nextAttemptAt: now,
+                status: "pending",
+                createdAt: now,
+              },
             });
           }
 
@@ -2919,6 +3011,18 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           const basic = parseBasicCredentials(headers);
           if (basic) {
             if (basic.clientId !== bundle.site.clientId) {
+              await writeAuditLog(adapter, {
+                actorId: `client:${basic.clientId}`,
+                actorRole: "tenant_client",
+                action: "site.blind_match",
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                targetType: "site",
+                targetId: bundle.site.id,
+                result: "denied",
+                reason: "cross_client_basic_auth",
+                ipAddress,
+              });
               throw new ZephError("forbidden", "Basic 凭据与目标站点不匹配");
             }
             const secretOk = await verifyStoredClientSecretValue(
@@ -2926,19 +3030,68 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               bundle.client.clientSecret ?? "",
             );
             if (!secretOk || bundle.client.disabled) {
+              await writeAuditLog(adapter, {
+                actorId: `client:${bundle.site.clientId}`,
+                actorRole: "tenant_client",
+                action: "site.blind_match",
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                targetType: "site",
+                targetId: bundle.site.id,
+                result: "denied",
+                reason: bundle.client.disabled ? "client_disabled" : "invalid_client_secret",
+                ipAddress,
+              });
               throw new ZephError("unauthorized", "客户端凭据无效或站点已停用");
             }
             const actorSub = typeof body.actorSub === "string" ? body.actorSub.trim() : "";
             if (!actorSub) {
+              await writeAuditLog(adapter, {
+                actorId: `client:${bundle.site.clientId}`,
+                actorRole: "tenant_client",
+                action: "site.blind_match",
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                targetType: "site",
+                targetId: bundle.site.id,
+                result: "denied",
+                reason: "missing_actor_sub",
+                ipAddress,
+              });
               throw new ZephError("unauthorized", "机对机调用盲匹配必须提供 actorSub");
             }
-            // 使用 P0-1 候选集全量常量时间反查 actorSub 对应管理员
-            const grants = await adapter.findMany<{ userId: string; revokedAt?: Date | string | null }>({
-              model: "cidClientAdminGrant",
-              where: [{ field: "clientId", value: bundle.site.clientId }],
-              limit: 20,
-            });
-            const activeUserIds = [...new Set(grants.filter((g) => !g.revokedAt).map((g) => g.userId))];
+            // 使用 P0-1 候选集全量常量时间反查 actorSub 对应管理员（聚合站点管理员与租户管理员）
+            const [grants, tenantAdmins] = await Promise.all([
+              adapter.findMany<{ userId: string; revokedAt?: Date | string | null }>({
+                model: "cidClientAdminGrant",
+                where: [{ field: "clientId", value: bundle.site.clientId }],
+                limit: 20,
+              }),
+              adapter.findMany<{
+                userId: string;
+                siteId?: string | null;
+                role: string;
+                revokedAt?: Date | string | null;
+              }>({
+                model: "cidTenantAdmin",
+                where: [{ field: "tenantId", value: bundle.tenant.id }],
+                limit: 20,
+              }),
+            ]);
+            const candidateSet = new Set<string>();
+            for (const g of grants) {
+              if (!g.revokedAt) candidateSet.add(g.userId);
+            }
+            for (const ta of tenantAdmins) {
+              if (
+                !ta.revokedAt &&
+                ((ta.role === "tenant_admin" && !ta.siteId) ||
+                  (ta.role === "site_admin" && ta.siteId === bundle.site.id))
+              ) {
+                candidateSet.add(ta.userId);
+              }
+            }
+            const activeUserIds = [...candidateSet];
             const redirectUris = safeParseJsonArray(bundle.client.redirectUris);
             const sector = resolveSectorIdentifier({
               tenantSlug: bundle.tenant.slug,
@@ -2964,13 +3117,18 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             );
             if (!resolvedUserId) {
               await writeAuditLog(adapter, {
+                actorId: `client:${bundle.site.clientId}`,
+                actorRole: "tenant_client",
                 action: "site.blind_match",
                 tenantId: bundle.site.tenantId,
                 siteId: bundle.site.id,
                 targetType: "site",
                 targetId: bundle.site.id,
                 result: "denied",
-                reason: "actor_sub_not_authorized",
+                reason:
+                  activeUserIds.length > 10
+                    ? "actor_candidates_exceed_limit"
+                    : "actor_sub_not_authorized",
                 ipAddress,
               });
               throw new ZephError("forbidden", "actorSub 未被授予该站点管理员权限");
@@ -3567,8 +3725,12 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             });
           }
 
-          // 通过本站授权用户集合定位 sub 对应 userId
-          const grants = await adapter.findMany<{ userId: string }>({
+          // 通过本站有效授权用户集合定位 sub 对应 userId（排除已撤销的 cidSiteGrant，常量时间全量扫描）
+          const grants = await adapter.findMany<{
+            userId: string;
+            status: string;
+            revokedAt?: Date | string | null;
+          }>({
             model: "cidSiteGrant",
             where: [{ field: "siteId", value: bundle.site.id }],
             limit: 500,
@@ -3579,7 +3741,9 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             limit: 500,
           });
           const candidateIds = new Set<string>();
-          for (const g of grants) candidateIds.add(g.userId);
+          for (const g of grants) {
+            if (g.status === "active" && !g.revokedAt) candidateIds.add(g.userId);
+          }
           for (const c of consents) if (c.userId) candidateIds.add(c.userId);
 
           const redirectUris = safeParseJsonArray(bundle.client.redirectUris);
@@ -3593,9 +3757,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               subScope: bundle.effectivePolicy.subScope,
               pairwiseSecret: getPairwiseSecret(options),
             });
-            if (sub === targetSub) {
+            if (constantTimeEqual(sub, targetSub) && matchedUserId === null) {
               matchedUserId = uid;
-              break;
             }
           }
 
@@ -3654,6 +3817,18 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
 
           if (basic) {
             if (basic.clientId !== bundle.site.clientId) {
+              await writeAuditLog(adapter, {
+                actorId: `client:${basic.clientId}`,
+                actorRole: "tenant_client",
+                action: "site.claim.write",
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                targetType: "user_site_claim",
+                targetId: bundle.site.clientId,
+                result: "denied",
+                reason: "cross_client_basic_auth",
+                ipAddress: getClientIp(headers),
+              });
               throw new ZephError("forbidden", "跨 client 写入 claim 被拒绝");
             }
             const ok = await verifyStoredClientSecretValue(
@@ -3661,6 +3836,18 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               bundle.client.clientSecret ?? "",
             );
             if (!ok || bundle.client.disabled) {
+              await writeAuditLog(adapter, {
+                actorId: `client:${bundle.site.clientId}`,
+                actorRole: "tenant_client",
+                action: "site.claim.write",
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                targetType: "user_site_claim",
+                targetId: bundle.site.clientId,
+                result: "denied",
+                reason: bundle.client.disabled ? "client_disabled" : "invalid_client_secret",
+                ipAddress: getClientIp(headers),
+              });
               throw new ZephError("unauthorized", "客户端凭据无效或站点已停用");
             }
             source = "tenant";
@@ -3738,8 +3925,12 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             }
           }
 
-          // 定位 sub 对应的 userId
-          const grants = await adapter.findMany<{ userId: string }>({
+          // 定位 sub 对应的有效授权 userId（排除已撤销的 cidSiteGrant，常量时间全量扫描）
+          const grants = await adapter.findMany<{
+            userId: string;
+            status: string;
+            revokedAt?: Date | string | null;
+          }>({
             model: "cidSiteGrant",
             where: [{ field: "siteId", value: bundle.site.id }],
             limit: 500,
@@ -3750,7 +3941,9 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             limit: 500,
           });
           const candidateIds = new Set<string>();
-          for (const g of grants) candidateIds.add(g.userId);
+          for (const g of grants) {
+            if (g.status === "active" && !g.revokedAt) candidateIds.add(g.userId);
+          }
           for (const c of consents) if (c.userId) candidateIds.add(c.userId);
 
           const redirectUris = safeParseJsonArray(bundle.client.redirectUris);
@@ -3764,9 +3957,8 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               subScope: bundle.effectivePolicy.subScope,
               pairwiseSecret: getPairwiseSecret(options),
             });
-            if (sub === targetSub) {
+            if (constantTimeEqual(sub, targetSub) && matchedUserId === null) {
               matchedUserId = uid;
-              break;
             }
           }
           if (!matchedUserId) {
@@ -4015,6 +4207,43 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
               if (!siteRow || siteRow.tenantId !== tenantId) {
                 throw new ZephError("site_mismatch", "目标站点不存在或不属于指定租户");
               }
+              // P0-1 约束：单站管理员候选集上限 10 人（含 tenant_admin + 本站 site_admin），防止反查超上限失效
+              const [existingClientGrants, existingTenantAdmins] = await Promise.all([
+                adapter.findMany<{ userId: string; revokedAt?: Date | string | null }>({
+                  model: "cidClientAdminGrant",
+                  where: [{ field: "clientId", value: siteRow.clientId }],
+                  limit: 20,
+                }),
+                adapter.findMany<{
+                  userId: string;
+                  siteId?: string | null;
+                  role: string;
+                  revokedAt?: Date | string | null;
+                }>({
+                  model: "cidTenantAdmin",
+                  where: [{ field: "tenantId", value: tenantId }],
+                  limit: 20,
+                }),
+              ]);
+              const activeCandidates = new Set<string>();
+              for (const g of existingClientGrants) {
+                if (!g.revokedAt) activeCandidates.add(g.userId);
+              }
+              for (const ta of existingTenantAdmins) {
+                if (
+                  !ta.revokedAt &&
+                  ((ta.role === "tenant_admin" && !ta.siteId) ||
+                    (ta.role === "site_admin" && ta.siteId === siteRow.id))
+                ) {
+                  activeCandidates.add(ta.userId);
+                }
+              }
+              if (!activeCandidates.has(targetUser.id) && activeCandidates.size >= 10) {
+                throw new ZephError(
+                  "conflict",
+                  "该站点有效管理员候选集已达上限（10 人），请先撤销旧授权后再添加",
+                );
+              }
             }
 
             const createdGrant = await adapter.create<{ id: string }>({
@@ -4192,7 +4421,22 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
           const siteFilter = readQueryParam(ctx, "siteId")?.trim() || null;
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
 
-          const allRows = await adapter.findMany<{
+          const allowedTenantIds = [
+            ...new Set(
+              actor.tenantGrants
+                .filter((g) => g.role === "tenant_admin" && g.siteId === null)
+                .map((g) => g.tenantId),
+            ),
+          ];
+          const allowedSiteIds = [
+            ...new Set(
+              actor.tenantGrants
+                .filter((g) => g.role === "site_admin" && g.siteId)
+                .map((g) => g.siteId!),
+            ),
+          ];
+
+          type AuditRow = {
             id: string;
             actorId?: string | null;
             actorRole?: string | null;
@@ -4205,64 +4449,137 @@ export function buildZephEndpoints(options: ZephAuthPluginOptions = {}) {
             reason?: string | null;
             targetSnapshotJson?: string | null;
             createdAt: Date | string;
-          }>({
-            model: "cidAuditLog",
-            limit: 1000,
-            sortBy: { field: "createdAt", direction: "desc" },
-          });
+          };
 
-          // 稳定降序排序：(createdAtMs DESC, id DESC)
-          const sorted = [...allRows].sort((a, b) => {
-            const diff = toEpochMs(b.createdAt) - toEpochMs(a.createdAt);
-            if (diff !== 0) return diff;
-            return b.id.localeCompare(a.id);
-          });
+          let page: AuditRow[] = [];
+          let hasMore = false;
 
-          const allowedTenantIds = new Set(
-            actor.tenantGrants.filter((g) => g.role === "tenant_admin").map((g) => g.tenantId),
-          );
-          const allowedSiteIds = new Set(
-            actor.tenantGrants.filter((g) => g.role === "site_admin" && g.siteId).map((g) => g.siteId!),
-          );
+          if (options.db) {
+            // 真数据库参数化游标分页下推（支持任意数据规模，不截断历史记录）
+            const whereClauses: string[] = [];
+            const bindings: unknown[] = [];
 
-          const filtered = sorted.filter((row) => {
-            // 按角色范围裁剪可见审计记录（FR-B29 / §11.1）
             if (!actor.isPlatformAdmin) {
-              const okByTenant = Boolean(row.tenantId && allowedTenantIds.has(row.tenantId));
-              const okBySite = Boolean(row.siteId && allowedSiteIds.has(row.siteId));
-              if (!okByTenant && !okBySite) return false;
+              const scopeParts: string[] = [];
+              if (allowedTenantIds.length > 0) {
+                scopeParts.push(`"tenantId" IN (${allowedTenantIds.map(() => "?").join(", ")})`);
+                bindings.push(...allowedTenantIds);
+              }
+              if (allowedSiteIds.length > 0) {
+                scopeParts.push(`"siteId" IN (${allowedSiteIds.map(() => "?").join(", ")})`);
+                bindings.push(...allowedSiteIds);
+              }
+              if (scopeParts.length === 0) {
+                return jsonResponse({ items: [], nextCursor: null, hasMore: false, limit });
+              }
+              whereClauses.push(`(${scopeParts.join(" OR ")})`);
             }
-            if (actionFilter && row.action !== actionFilter) return false;
-            if (resultFilter && row.result !== resultFilter) return false;
-            if (tenantFilter && row.tenantId !== tenantFilter) return false;
-            if (siteFilter && row.siteId !== siteFilter) return false;
+
+            if (actionFilter) {
+              whereClauses.push(`"action" = ?`);
+              bindings.push(actionFilter);
+            }
+            if (resultFilter) {
+              whereClauses.push(`"result" = ?`);
+              bindings.push(resultFilter);
+            }
+            if (tenantFilter) {
+              whereClauses.push(`"tenantId" = ?`);
+              bindings.push(tenantFilter);
+            }
+            if (siteFilter) {
+              whereClauses.push(`"siteId" = ?`);
+              bindings.push(siteFilter);
+            }
             if (q) {
-              const hay = [
-                row.action,
-                row.actorId ?? "",
-                row.actorRole ?? "",
-                row.targetType,
-                row.targetId ?? "",
-                row.reason ?? "",
-                row.targetSnapshotJson ?? "",
-              ]
-                .join(" ")
-                .toLowerCase();
-              if (!hay.includes(q)) return false;
+              const likePattern = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+              whereClauses.push(
+                `(lower("action") LIKE ? ESCAPE '\\' OR lower(coalesce("actorId", '')) LIKE ? ESCAPE '\\' OR lower(coalesce("actorRole", '')) LIKE ? ESCAPE '\\' OR lower("targetType") LIKE ? ESCAPE '\\' OR lower(coalesce("targetId", '')) LIKE ? ESCAPE '\\' OR lower(coalesce("reason", '')) LIKE ? ESCAPE '\\' OR lower(coalesce("targetSnapshotJson", '')) LIKE ? ESCAPE '\\')`,
+              );
+              bindings.push(
+                likePattern,
+                likePattern,
+                likePattern,
+                likePattern,
+                likePattern,
+                likePattern,
+                likePattern,
+              );
             }
             if (cursor) {
-              const rowMs = toEpochMs(row.createdAt);
-              if (rowMs > cursor.createdAtMs) return false;
-              if (rowMs === cursor.createdAtMs && row.id.localeCompare(cursor.id) >= 0) return false;
+              whereClauses.push(`("createdAt" < ? OR ("createdAt" = ? AND "id" < ?))`);
+              bindings.push(cursor.createdAtIso, cursor.createdAtIso, cursor.id);
             }
-            return true;
-          });
 
-          const page = filtered.slice(0, limit);
-          const hasMore = filtered.length > limit;
+            const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+            const sql = `SELECT "id", "actorId", "actorRole", "action", "tenantId", "siteId", "targetType", "targetId", "result", "reason", "targetSnapshotJson", "createdAt" FROM "cidAuditLog" ${whereSql} ORDER BY "createdAt" DESC, "id" DESC LIMIT ?`;
+            bindings.push(limit + 1);
+
+            const queryResult = await options.db.prepare(sql).bind(...bindings).all<AuditRow>();
+            const rows = queryResult.results ?? [];
+            hasMore = rows.length > limit;
+            page = rows.slice(0, limit);
+          } else {
+            const allRows = await adapter.findMany<AuditRow>({
+              model: "cidAuditLog",
+              limit: 1000,
+              sortBy: { field: "createdAt", direction: "desc" },
+            });
+
+            const sorted = [...allRows].sort((a, b) => {
+              const diff = toEpochMs(b.createdAt) - toEpochMs(a.createdAt);
+              if (diff !== 0) return diff;
+              return b.id.localeCompare(a.id);
+            });
+
+            const allowedTenantSet = new Set(allowedTenantIds);
+            const allowedSiteSet = new Set(allowedSiteIds);
+
+            const filtered = sorted.filter((row) => {
+              if (!actor.isPlatformAdmin) {
+                const okByTenant = Boolean(row.tenantId && allowedTenantSet.has(row.tenantId));
+                const okBySite = Boolean(row.siteId && allowedSiteSet.has(row.siteId));
+                if (!okByTenant && !okBySite) return false;
+              }
+              if (actionFilter && row.action !== actionFilter) return false;
+              if (resultFilter && row.result !== resultFilter) return false;
+              if (tenantFilter && row.tenantId !== tenantFilter) return false;
+              if (siteFilter && row.siteId !== siteFilter) return false;
+              if (q) {
+                const hay = [
+                  row.action,
+                  row.actorId ?? "",
+                  row.actorRole ?? "",
+                  row.targetType,
+                  row.targetId ?? "",
+                  row.reason ?? "",
+                  row.targetSnapshotJson ?? "",
+                ]
+                  .join(" ")
+                  .toLowerCase();
+                if (!hay.includes(q)) return false;
+              }
+              if (cursor) {
+                const rowIso = toIsoString(row.createdAt);
+                if (rowIso > cursor.createdAtIso) return false;
+                if (rowIso === cursor.createdAtIso && row.id.localeCompare(cursor.id) >= 0) return false;
+              }
+              return true;
+            });
+
+            page = filtered.slice(0, limit);
+            hasMore = filtered.length > limit;
+          }
+
           const last = page[page.length - 1];
           const nextCursor =
-            hasMore && last ? encodeAuditCursor(toEpochMs(last.createdAt), last.id) : null;
+            hasMore && last
+              ? encodeAuditCursor(
+                  toEpochMs(last.createdAt),
+                  last.id,
+                  typeof last.createdAt === "string" ? last.createdAt : toIsoString(last.createdAt),
+                )
+              : null;
 
           return jsonResponse({
             items: page.map((r) => ({

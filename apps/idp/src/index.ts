@@ -51,7 +51,15 @@ function isAdminPath(pathname: string): boolean {
 }
 
 function isAdminStaticAssetPath(pathname: string): boolean {
-  return pathname.startsWith("/admin/assets/") || ADMIN_ROOT_STATIC_FILE_RE.test(pathname);
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return false;
+  return canonical.startsWith("/admin/assets/") || ADMIN_ROOT_STATIC_FILE_RE.test(canonical);
+}
+
+function isUserStaticAssetPath(pathname: string): boolean {
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return false;
+  return canonical.startsWith("/assets/");
 }
 
 const HTML_EXT_RE = /\.html?$/i;
@@ -239,8 +247,8 @@ export default {
       return withSecurityHeaders(htmlResponse, true);
     }
 
-    // 3. 用户端静态资源直通（防止被 allowlist 误拦，同时缺失文件返回精确 404）
-    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/assets/")) {
+    // 3. 用户端静态资源直通（防止被 allowlist 误拦，同时缺失文件及大小写/双斜杠变体均返回精确 404）
+    if ((request.method === "GET" || request.method === "HEAD") && isUserStaticAssetPath(url.pathname)) {
       if (env.ASSETS) {
         const assetResponse = await fetchStrictStaticAsset(env.ASSETS, request, url.pathname);
         return withSecurityHeaders(assetResponse, false);

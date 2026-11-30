@@ -11,8 +11,10 @@ import {
 import { nextRetryDelay, logoutTokenPolicy } from "../../packages/events/src/index.ts";
 import {
   DEFAULT_PLATFORM_POLICY,
+  isPrivateOrReservedHost,
   resolveEffectivePolicy,
   sanitizeAuditSnapshot,
+  validateOptionalHttpsUrl,
   validateRedirectUris,
 } from "../../packages/zeph-auth-plugin/src/index.ts";
 
@@ -142,24 +144,77 @@ test("TC-P2-06-unit: Redirect URI 校验拒绝非 https、通配符、fragment �
     ["https://*.example.com/cb"],
     ["https://app.example.com/cb#hash"],
     ["https://a.example.com/cb", "https://b.example.com/cb"],
+    ["https://localhost/cb"],
+    ["https://127.0.0.1/cb"],
+    ["https://[::1]/cb"],
+    ["https://[::ffff:127.0.0.1]/cb"],
+    ["https://169.254.169.254/cb"],
+    ["https://10.0.0.1/cb"],
   ]) {
     assert.throws(
       () => validateRedirectUris(bad, { allowHttpLocalhost: false, requireSameHost: true }),
       ZephError,
     );
   }
+
+  // dev 放行 localhost，但依然拦截云元数据与非回环内网地址
+  assert.equal(
+    validateRedirectUris(["http://127.0.0.1:3000/cb"], {
+      allowHttpLocalhost: true,
+      requireSameHost: true,
+    }).uris[0],
+    "http://127.0.0.1:3000/cb",
+  );
+  assert.throws(
+    () =>
+      validateOptionalHttpsUrl("https://169.254.169.254/latest/meta-data", {
+        allowHttpLocalhost: false,
+        fieldLabel: "backchannelLogoutUri",
+      }),
+    ZephError,
+  );
+  assert.throws(
+    () =>
+      validateOptionalHttpsUrl("https://[::ffff:169.254.169.254]/hook", {
+        allowHttpLocalhost: true,
+        fieldLabel: "backchannelLogoutUri",
+      }),
+    ZephError,
+  );
+  assert.throws(
+    () =>
+      validateOptionalHttpsUrl("https://portal.example.com/hook*", {
+        allowHttpLocalhost: false,
+        fieldLabel: "backchannelLogoutUri",
+      }),
+    ZephError,
+  );
+  assert.equal(isPrivateOrReservedHost("::ffff:7f00:1"), true);
+  assert.equal(isPrivateOrReservedHost("172.16.0.5"), true);
+  assert.equal(isPrivateOrReservedHost("192.168.1.1"), true);
+  assert.equal(isPrivateOrReservedHost("app.example.com"), false);
 });
 
-test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret 与明文邮箱/手机号", async () => {
+test("TC-P2-22-unit: 审计快照自动脱敏 clientSecret、Basic/Bearer 凭据、camelCase 邮箱与数组裸邮箱", async () => {
   const json = await sanitizeAuditSnapshot({
     clientSecret: "zcs_plain_secret_value",
     email: "alice@example.com",
+    userEmail: "camel@corp.example",
+    value: "raw@corp.example",
+    note: "contact bob@corp.example please",
+    emails: ["arr@corp.example"],
+    authHeader: "Basic dXNlcjpzZWNyZXQ=",
     phone: "+8613800138000",
     displayName: "Acme Portal",
   });
   assert.ok(json);
   assert.equal(json.includes("zcs_plain_secret_value"), false);
   assert.equal(json.includes("alice@example.com"), false);
+  assert.equal(json.includes("camel@corp.example"), false);
+  assert.equal(json.includes("raw@corp.example"), false);
+  assert.equal(json.includes("bob@corp.example"), false);
+  assert.equal(json.includes("arr@corp.example"), false);
+  assert.equal(json.includes("dXNlcjpzZWNyZXQ="), false);
   assert.equal(json.includes("13800138000"), false);
   assert.equal(json.includes("Acme Portal"), true);
 });

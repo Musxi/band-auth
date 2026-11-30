@@ -143,6 +143,10 @@ export function TenantsModule({
   const [drawerPreviewRunning, setDrawerPreviewRunning] = useState(false);
 
   const canCreateTenant = me.access.canWriteTenants;
+  const canCreateSites =
+    (me.access.canCreateSites ??
+      (me.access.platformRole === "super_admin" || me.access.effectiveRole === "tenant_admin")) &&
+    !me.access.isReadOnly;
   const canWriteSites = me.access.canWriteSites && !me.access.isReadOnly;
   const canRotateSecret = me.access.canRotateSecret;
 
@@ -181,6 +185,14 @@ export function TenantsModule({
     () => tenants.find((t) => t.id === selectedTenantId) ?? null,
     [tenants, selectedTenantId],
   );
+
+  const canManageSelectedTenant = useMemo(() => {
+    if (!selectedTenant || me.access.isReadOnly) return false;
+    if (me.access.platformRole === "super_admin") return true;
+    return me.access.tenantGrants.some(
+      (g) => g.tenantId === selectedTenant.id && g.role === "tenant_admin" && g.siteId === null,
+    );
+  }, [selectedTenant, me.access]);
 
   useEffect(() => {
     if (!selectedTenant) return;
@@ -406,7 +418,7 @@ export function TenantsModule({
               新建租户
             </Button>
           )}
-          {canWriteSites && (
+          {canCreateSites && (
             <Button size="sm" onClick={() => setWizardOpen(true)}>
               <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
               6 步接入向导
@@ -538,7 +550,7 @@ export function TenantsModule({
                   </Label>
                   <select
                     id="tp-sub-scope"
-                    disabled={!canWriteSites}
+                    disabled={!canManageSelectedTenant}
                     value={tenantPolicySubScope}
                     onChange={(e) => setTenantPolicySubScope(e.target.value as "tenant" | "site")}
                     className="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
@@ -554,7 +566,7 @@ export function TenantsModule({
                   </Label>
                   <select
                     id="tp-silent-sso"
-                    disabled={!canWriteSites}
+                    disabled={!canManageSelectedTenant}
                     value={tenantPolicySilentSso}
                     onChange={(e) =>
                       setTenantPolicySilentSso(e.target.value as "off" | "on" | "ask")
@@ -571,14 +583,14 @@ export function TenantsModule({
                   <span className="text-xs">要求真实邮箱</span>
                   <Switch
                     checked={tenantPolicyRequireRealEmail}
-                    disabled={!canWriteSites}
+                    disabled={!canManageSelectedTenant}
                     aria-label="租户要求真实邮箱"
                     onCheckedChange={setTenantPolicyRequireRealEmail}
                   />
                 </div>
               </div>
 
-              {canWriteSites && (
+              {canManageSelectedTenant && (
                 <div className="flex justify-end">
                   <Button
                     size="sm"

@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CommandMenu, type CommandNavItem } from "@/components/command-menu";
+import { Admin2faDialog } from "@/components/admin-2fa-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ThemeSwitch } from "@/components/theme-switch";
 import {
@@ -238,6 +239,7 @@ export default function App() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [twoFactorDialogOpen, setTwoFactorDialogOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
 
@@ -506,6 +508,12 @@ export default function App() {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                {!me.access.isReadOnly && (
+                  <DropdownMenuItem onClick={() => setTwoFactorDialogOpen(true)}>
+                    <KeyRound className="mr-2 size-4" aria-hidden="true" />
+                    {me.security.twoFactorEnabled ? "刷新 Step-Up 认证" : "绑定 TOTP 2FA"}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <a href="/">返回用户端首页</a>
                 </DropdownMenuItem>
@@ -542,9 +550,13 @@ export default function App() {
                 <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
                 <span>您尚未启用管理员 TOTP 2FA，服务端将拦截全部管理写请求。</span>
               </div>
-              {visibleNavItems.some((i) => i.id === "admins") && (
+              {visibleNavItems.some((i) => i.id === "admins") ? (
                 <Button size="sm" variant="outline" onClick={() => navigate("admins")}>
                   立即前往绑定 2FA
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => setTwoFactorDialogOpen(true)}>
+                  立即绑定 TOTP 2FA
                 </Button>
               )}
             </div>
@@ -573,6 +585,13 @@ export default function App() {
         onSelectNav={(id) => {
           if (MODULE_SET.has(id)) navigate(id as ModuleKey);
         }}
+      />
+
+      <Admin2faDialog
+        open={twoFactorDialogOpen}
+        onOpenChange={setTwoFactorDialogOpen}
+        me={me}
+        onSuccess={() => void refreshMe()}
       />
 
       <ConfirmDialog

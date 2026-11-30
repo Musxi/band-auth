@@ -34,6 +34,8 @@ const P2_AUDITOR_ID = "e2e_p2_auditor_001";
 const P2_AUDITOR_EMAIL = process.env.E2E_P2_AUDITOR_EMAIL || "auditor@example.com";
 const P2_OPERATOR_ID = "e2e_p2_operator_001";
 const P2_OPERATOR_EMAIL = process.env.E2E_P2_OPERATOR_EMAIL || "operator@example.com";
+const P2_SITE_ADMIN_ID = "e2e_p2_site_admin_001";
+const P2_SITE_ADMIN_EMAIL = process.env.E2E_P2_SITE_ADMIN_EMAIL || "site-admin@example.com";
 
 const RP_CLIENT_ID = process.env.RP_CLIENT_ID || "zeph-reference-rp";
 const RP_CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "zeph-reference-rp-secret-for-e2e-only";
@@ -151,6 +153,7 @@ const seedUsers = [
   { id: P2_SUPER_ID, name: "P2 超级管理员", email: P2_SUPER_EMAIL, role: "super_admin" },
   { id: P2_AUDITOR_ID, name: "P2 只读审计员", email: P2_AUDITOR_EMAIL, role: "auditor" },
   { id: P2_OPERATOR_ID, name: "P2 运维专员", email: P2_OPERATOR_EMAIL, role: "operator" },
+  { id: P2_SITE_ADMIN_ID, name: "P2 站点管理员", email: P2_SITE_ADMIN_EMAIL, role: "user" },
 ];
 
 for (const u of seedUsers) {
@@ -230,6 +233,17 @@ db.prepare(
   `INSERT INTO "cidSiteGrant" ("id", "siteId", "userId", "status", "grantedAt")
    VALUES (?, ?, ?, 'active', ?)`,
 ).run(randomUUID(), demoSiteId, SEED_USER_ID, nowIso);
+
+// 授予 P2_SITE_ADMIN_ID 对示范站点的 site_admin 权限（用于浏览器端非平台管理员视角验收）
+db.prepare(
+  `INSERT INTO "cidTenantAdmin" ("id", "tenantId", "siteId", "userId", "role", "grantedBy", "revokedAt", "createdAt")
+   VALUES (?, ?, ?, ?, 'site_admin', ?, NULL, ?)`,
+).run(randomUUID(), demoTenantId, demoSiteId, P2_SITE_ADMIN_ID, SEED_USER_ID, nowIso);
+
+db.prepare(
+  `INSERT INTO "cidClientAdminGrant" ("id", "clientId", "userId", "grantedBy", "visibleFieldsJson", "revokedAt")
+   VALUES (?, ?, ?, ?, NULL, NULL)`,
+).run(randomUUID(), RP_CLIENT_ID, P2_SITE_ADMIN_ID, SEED_USER_ID);
 db.close();
 
 // 3. 启动 wrangler dev（真 workerd + D1 + Static Assets）和 Reference RP

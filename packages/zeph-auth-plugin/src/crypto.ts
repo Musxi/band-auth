@@ -223,8 +223,15 @@ export function buildTotpUri(params: {
   return `otpauth://totp/${label}?secret=${params.secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
 }
 
-export async function generateTotpCode(secret: string, timeMs = Date.now(), periodSec = 30): Promise<string> {
-  const keyBytes = base32Decode(secret);
+export async function generateTotpCode(
+  secret: string | Uint8Array,
+  timeMs = Date.now(),
+  periodSec = 30,
+): Promise<string> {
+  const keyBytes =
+    typeof secret === "string"
+      ? base32Decode(secret)
+      : new Uint8Array(secret.buffer.slice(secret.byteOffset, secret.byteOffset + secret.byteLength) as ArrayBuffer);
   const counter = Math.floor(timeMs / 1000 / periodSec);
   const counterBuf = new ArrayBuffer(8);
   const view = new DataView(counterBuf);
@@ -249,7 +256,7 @@ export async function generateTotpCode(secret: string, timeMs = Date.now(), peri
 }
 
 export async function verifyTotpCode(
-  secret: string,
+  secret: string | Uint8Array,
   code: string,
   timeMs = Date.now(),
   windowSteps = 1,
@@ -267,6 +274,30 @@ export async function verifyTotpCode(
 }
 
 const TOTP_CIPHER_PREFIX = "zeph-aes:";
+const BETTER_AUTH_BASE32_PREFIX = "base32:";
+
+export interface TwoFactorCryptoProvider {
+  encrypt(data: string): Promise<string>;
+  decrypt(data: string): Promise<string>;
+}
+
+/**
+ * 解析解密后的 Better Auth twoFactor.secret 字符串：
+ * - 若带 `base32:<secret>` 前缀（与 Better Auth 1.7.29 `decryptTOTPSecret` 一致），返回 Base32 解码后的密钥字节；
+ * - 若为标准 Base32 字符串且由兼容路径生成，按 Base32 解码；
+ * - 否则按 UTF-8 字节（与 Better Auth 原生 `generateRandomString(32)` 默认存储一致）。
+ */
+export function decodeTwoFactorSecretMaterial(decrypted: string): Uint8Array<ArrayBuffer> {
+  const trimmed = decrypted.trim();
+  if (trimmed.startsWith(BETTER_AUTH_BASE32_PREFIX)) {
+    return base32Decode(trimmed.slice(BETTER_AUTH_BASE32_PREFIX.length));
+  }
+  return new Uint8Array(textEncoder.encode(trimmed));
+}
+
+export function formatBase32TwoFactorSecret(plainBase32Secret: string): string {
+  return `${BETTER_AUTH_BASE32_PREFIX}${plainBase32Secret.toUpperCase()}`;
+}
 
 async function deriveAesKey(masterSecret: string): Promise<CryptoKey> {
   const hash = await crypto.subtle.digest("SHA-256", textEncoder.encode(`zeph-totp:${masterSecret}`));

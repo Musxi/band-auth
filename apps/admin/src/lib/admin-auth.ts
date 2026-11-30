@@ -31,6 +31,8 @@ export interface AdminAccessInfo {
   clientGrants: Array<{ id: string; clientId: string; userId: string }>;
   visibleModules: string[];
   canWriteTenants: boolean;
+  canManageTenantPolicy?: boolean;
+  canCreateSites?: boolean;
   canWriteSites: boolean;
   canRotateSecret: boolean;
   canManagePlatformPolicy: boolean;

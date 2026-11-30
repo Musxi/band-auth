@@ -12,6 +12,7 @@ const AUTH_BASE_URL = (
 
 export interface ApiSuccess {
   ok: true;
+  twoFactorRedirect?: boolean;
 }
 
 export interface ApiFailure {
@@ -34,6 +35,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   PASSWORD_TOO_LONG: "新密码长度不能超过 128 位",
   USER_NOT_FOUND: "账号不存在或链接已失效",
   RESET_PASSWORD_DISABLED: "当前未开启邮件重置密码功能",
+  INVALID_CODE: "双因素验证码不正确或已过期",
+  INVALID_BACKUP_CODE: "一次性备份码无效或已使用",
+  TWO_FACTOR_NOT_ENABLED: "该账号尚未启用双因素认证",
+  TOTP_NOT_ENABLED: "该账号尚未启用 TOTP 认证",
+  TOO_MANY_ATTEMPTS: "验证失败次数过多，账号双因素校验已临时锁定，请稍后再试",
 };
 
 export function translateAuthErrorCode(code?: string | null, fallback = "操作失败，请稍后再试"): string {
@@ -76,11 +82,32 @@ async function postAuthJson(
       code: payload && typeof payload === "object" ? (payload as { code?: string }).code : undefined,
     };
   }
-  return { ok: true };
+  const twoFactorRedirect = Boolean(
+    payload &&
+      typeof payload === "object" &&
+      (payload as { twoFactorRedirect?: unknown }).twoFactorRedirect === true,
+  );
+  return { ok: true, ...(twoFactorRedirect ? { twoFactorRedirect: true } : {}) };
 }
 
 export function signInWithEmail(email: string, password: string): Promise<ApiResult> {
   return postAuthJson("/sign-in/email", { email, password }, "登录失败，请稍后再试");
+}
+
+export function verifyTwoFactorTotp(code: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/two-factor/verify-totp",
+    { code: code.trim() },
+    "双因素验证码校验失败，请重试",
+  );
+}
+
+export function verifyTwoFactorBackupCode(code: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/two-factor/verify-backup-code",
+    { code: code.trim() },
+    "备份码校验失败，请检查后重试",
+  );
 }
 
 export function requestPasswordReset(email: string, redirectTo: string): Promise<ApiResult> {

@@ -5,6 +5,7 @@
  * 不在自有插件里重造协议层。
  */
 import { betterAuth } from "better-auth";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { admin, jwt, multiSession, twoFactor } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
 import type { BetterAuthPlugin } from "@better-auth/core";
@@ -193,6 +194,13 @@ export function buildAuthOptions(
         environment: env.ENVIRONMENT ?? "prod",
         pairwiseSecret: env.PAIRWISE_SECRET,
         appSecret: env.BETTER_AUTH_SECRET,
+        // 注入 Better Auth 官方对称加解密器，确保 /zeph/admin/2fa/* 与官方 /two-factor/* 100% 互通
+        twoFactorCrypto: {
+          encrypt: (data) => symmetricEncrypt({ key: env.BETTER_AUTH_SECRET, data }),
+          decrypt: (data) => symmetricDecrypt({ key: env.BETTER_AUTH_SECRET, data }),
+        },
+        // 注入 D1 实例供 /zeph/audit-logs 真 SQL 复合游标分页下推（迁移生成阶段 env.DB 可能为占位对象）
+        ...(env.DB && typeof env.DB.prepare === "function" ? { db: env.DB } : {}),
         trustedOrigins,
         capabilities: { ...capabilities },
         requireAdmin2FA: true,
@@ -300,8 +308,10 @@ export {
 } from "./access.ts";
 export {
   generateTotpCode,
+  isPrivateOrReservedHost,
   resolveEffectivePolicy,
   sanitizeAuditSnapshot,
+  validateOptionalHttpsUrl,
   validateRedirectUris,
 } from "@zeph/zeph-auth-plugin";
 export {

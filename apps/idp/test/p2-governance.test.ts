@@ -1480,11 +1480,14 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     }
   });
 
-  it("TC-P2-24: missing /admin/assets/* and /assets/* return exact 404 (closing P1 gap), while valid admin assets return 200", async () => {
+  it("TC-P2-24: missing /admin/assets/* and /assets/* (including case & double-slash variants) return exact 404, while valid admin assets return 200", async () => {
     for (const missing of [
       "/admin/assets/does-not-exist.js",
       "/admin/assets/missing-style.css",
+      "/ADMIN/assets/does-not-exist.js",
+      "/admin//assets/does-not-exist.js",
       "/assets/does-not-exist.js",
+      "/ASSETS/does-not-exist.js",
     ]) {
       const res = await workerFetch(env, missing, { method: "GET" });
       expect(res.status, `expected exact 404 for ${missing}`).toBe(404);
@@ -1503,5 +1506,450 @@ describe("P2 Platform Governance API (/zeph/*), RBAC, 2FA Step-Up, Audit & 404 (
     expect(assetRes.status).toBe(200);
     expect(assetRes.headers.get("content-type")).toContain("javascript");
     expect(assetRes.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("Hardening: official 2FA login interop (TOTP + backup code), 2FA overwrite guard, explicit bad TOTP rejection, SSRF block, >1000-row SQL audit cursor, M2M rotation overlap & 10-admin cap", async () => {
+    // 1. 2FA 互通 + 防未授权覆写 + 加密 backupCodes + 显式错码必拒
+    const adminUser = await createUser("super-2fa-interop");
+    await env.DB.prepare(`UPDATE "user" SET "role" = 'super_admin' WHERE "id" = ?`)
+      .bind(adminUser.userId)
+      .run();
+
+    const setupRes = await workerFetch(
+      env,
+      "/zeph/admin/2fa/setup",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+      adminUser.jar,
+    );
+    expect(setupRes.status).toBe(200);
+    const setup = (await setupRes.json()) as { secret: string; backupCodes: string[] };
+    expect(setup.backupCodes.length).toBe(8);
+
+    const verifyRes = await workerFetch(
+      env,
+      "/zeph/admin/2fa/verify",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: await generateTotpCode(setup.secret) }),
+      },
+      adminUser.jar,
+    );
+    expect(verifyRes.status).toBe(200);
+
+    // 验证 twoFactor.backupCodes 密文落库（不含明文备份码）
+    const tfRow = await env.DB.prepare(
+      `SELECT "secret", "backupCodes" FROM "twoFactor" WHERE "userId" = ?`,
+    )
+      .bind(adminUser.userId)
+      .first<{ secret: string; backupCodes: string }>();
+    expect(tfRow?.backupCodes.includes(setup.backupCodes[0]!)).toBe(false);
+    expect(tfRow?.secret.startsWith("zeph-aes:")).toBe(false);
+
+    // 清除 step-up 后尝试覆写已启用的 2FA 必须被拒绝（403 step_up_required）
+    await clearStepUp(adminUser.userId);
+    const overwriteDenied = await workerFetch(
+      env,
+      "/zeph/admin/2fa/setup",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+      adminUser.jar,
+    );
+    expect(overwriteDenied.status).toBe(403);
+    expect(((await overwriteDenied.json()) as { error: string }).error).toBe("step_up_required");
+
+    // 退出后通过官方 /sign-in/email -> /two-factor/verify-totp 重新登录成功
+    const reloginJar1 = new CookieJar();
+    const si1 = await workerFetch(
+      env,
+      "/sign-in/email",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: adminUser.email, password: adminUser.password }),
+      },
+      reloginJar1,
+    );
+    expect(si1.status).toBe(200);
+    expect(((await si1.json()) as { twoFactorRedirect?: boolean }).twoFactorRedirect).toBe(true);
+
+    const officialTotp = await workerFetch(
+      env,
+      "/two-factor/verify-totp",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: await generateTotpCode(setup.secret) }),
+      },
+      reloginJar1,
+    );
+    expect(officialTotp.status).toBe(200);
+    expect((await workerFetch(env, "/zeph/me", {}, reloginJar1)).status).toBe(200);
+
+    // 再次通过官方 /two-factor/verify-backup-code 使用一次性备份码重登成功
+    const reloginJar2 = new CookieJar();
+    const si2 = await workerFetch(
+      env,
+      "/sign-in/email",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: adminUser.email, password: adminUser.password }),
+      },
+      reloginJar2,
+    );
+    expect(si2.status).toBe(200);
+    const officialBackup = await workerFetch(
+      env,
+      "/two-factor/verify-backup-code",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: setup.backupCodes[0]! }),
+      },
+      reloginJar2,
+    );
+    expect(officialBackup.status).toBe(200);
+    expect((await workerFetch(env, "/zeph/me", {}, reloginJar2)).status).toBe(200);
+
+    // 显式传入错误 totpCode 时，即使 5 分钟 step-up 窗口已激活也必须拒绝
+    const validStepUp = await workerFetch(
+      env,
+      "/zeph/admin/step-up",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: await generateTotpCode(setup.secret) }),
+      },
+      reloginJar1,
+    );
+    expect(validStepUp.status).toBe(200);
+    const badTotpEvenActive = await workerFetch(
+      env,
+      "/zeph/platform/policy",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionTtl: 900, totpCode: "000000" }),
+      },
+      reloginJar1,
+    );
+    expect(badTotpEvenActive.status).toBe(403);
+    expect(((await badTotpEvenActive.json()) as { error: string }).error).toBe("step_up_required");
+
+    // 2. SSRF / IPv4-mapped IPv6 / 非法状态拦截 + 停用租户下禁止单独恢复站点
+    const tRes = await workerFetch(
+      env,
+      "/zeph/tenants",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Hardening Org", slug: `hard-${Date.now()}` }),
+      },
+      reloginJar1,
+    );
+    expect(tRes.status).toBe(201);
+    const { tenant } = (await tRes.json()) as { tenant: { id: string } };
+
+    for (const ssrfPayload of [
+      {
+        tenantId: tenant.id,
+        displayName: "Bad Mapped IPv6",
+        redirectUris: ["https://[::ffff:127.0.0.1]/cb"],
+      },
+      {
+        tenantId: tenant.id,
+        displayName: "Bad Metadata Backchannel",
+        redirectUris: ["https://ok.example.com/cb"],
+        backchannelLogoutUri: "https://169.254.169.254/latest/meta-data",
+      },
+      {
+        tenantId: tenant.id,
+        displayName: "Bad Private Backchannel",
+        redirectUris: ["https://ok.example.com/cb"],
+        backchannelLogoutUri: "https://10.0.0.5/hook",
+      },
+    ]) {
+      const r = await workerFetch(
+        env,
+        "/zeph/sites",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(ssrfPayload),
+        },
+        reloginJar1,
+      );
+      expect(r.status).toBe(400);
+    }
+
+    const okSiteRes = await workerFetch(
+      env,
+      "/zeph/sites",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantId: tenant.id,
+          displayName: "Hardening Site",
+          redirectUris: ["https://hard.example.com/cb"],
+        }),
+      },
+      reloginJar1,
+    );
+    expect(okSiteRes.status).toBe(201);
+    const okSite = (await okSiteRes.json()) as {
+      site: { id: string; clientId: string };
+      credentials: { clientId: string; clientSecret: string };
+    };
+
+    // 非法名称 / 非法状态必须返回 400 而非静默忽略
+    expect(
+      (
+        await workerFetch(
+          env,
+          `/zeph/sites/${okSite.site.id}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ displayName: "x" }),
+          },
+          reloginJar1,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await workerFetch(
+          env,
+          `/zeph/sites/${okSite.site.id}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "bogus" }),
+          },
+          reloginJar1,
+        )
+      ).status,
+    ).toBe(400);
+
+    // 3. M2M HTTP Basic 在重叠窗口内新旧密钥均可读写 claims + tenant_admin actorSub 盲匹配 + 失败写审计
+    const defRes = await workerFetch(
+      env,
+      `/zeph/sites/${okSite.site.id}/claims`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claimName: "tier", valueType: "string", tenantWritable: true }),
+      },
+      reloginJar1,
+    );
+    expect(defRes.status).toBe(201);
+
+    const endUser = await createUser("m2m-user");
+    const taUser = await createUser("m2m-ta");
+    await workerFetch(
+      env,
+      "/zeph/admins",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: taUser.userId, role: "tenant_admin", tenantId: tenant.id }),
+      },
+      reloginJar1,
+    );
+    await env.DB.prepare(
+      `INSERT INTO "cidSiteGrant" ("id", "siteId", "userId", "status", "grantedAt") VALUES (?, ?, ?, 'active', ?)`,
+    )
+      .bind(`sg_m2m_${Date.now()}`, okSite.site.id, endUser.userId, new Date().toISOString())
+      .run();
+
+    const endUserSub = (
+      (await (
+        await workerFetch(
+          env,
+          `/zeph/sites/${okSite.site.id}/sub-resolve`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userId: endUser.userId }),
+          },
+          reloginJar1,
+        )
+      ).json()) as { sub: string }
+    ).sub;
+    const taSub = (
+      (await (
+        await workerFetch(
+          env,
+          `/zeph/sites/${okSite.site.id}/sub-resolve`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userId: taUser.userId }),
+          },
+          reloginJar1,
+        )
+      ).json()) as { sub: string }
+    ).sub;
+
+    // 轮换密钥（保留 24h 重叠窗口）
+    const rotRes = await workerFetch(
+      env,
+      `/zeph/sites/${okSite.site.id}/rotate-secret`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ overlapHours: 24 }),
+      },
+      reloginJar1,
+    );
+    expect(rotRes.status).toBe(200);
+    const { clientSecret: newSecret } = (await rotRes.json()) as { clientSecret: string };
+
+    // 重叠窗口内：用旧密钥调 M2M blind-match（tenant_admin actorSub）和 claims 写入均成功
+    const oldBasic = btoa(`${okSite.credentials.clientId}:${okSite.credentials.clientSecret}`);
+    const newBasic = btoa(`${okSite.credentials.clientId}:${newSecret}`);
+    const bmWithOld = await workerFetch(env, `/zeph/sites/${okSite.site.id}/blind-match`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Basic ${oldBasic}` },
+      body: JSON.stringify({
+        actorSub: taSub,
+        identifierType: "email",
+        value: endUser.email,
+      }),
+    });
+    expect(bmWithOld.status).toBe(200);
+    expect(((await bmWithOld.json()) as { matched: boolean }).matched).toBe(true);
+
+    const claimWithOld = await workerFetch(env, `/zeph/sites/${okSite.site.id}/claims`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Basic ${oldBasic}` },
+      body: JSON.stringify({ sub: endUserSub, claimName: "tier", value: "gold" }),
+    });
+    expect(claimWithOld.status).toBe(200);
+
+    // 模拟重叠窗口过期后，旧密钥 M2M 返回 401 并记审计，新密钥继续 200
+    const secRow = await env.DB.prepare(
+      `SELECT "clientSecret" FROM "oauthClient" WHERE "clientId" = ?`,
+    )
+      .bind(okSite.site.clientId)
+      .first<{ clientSecret: string }>();
+    await env.DB.prepare(`UPDATE "oauthClient" SET "clientSecret" = ? WHERE "clientId" = ?`)
+      .bind(secRow!.clientSecret.replace(/\|\d+$/, `|${Date.now() - 1000}`), okSite.site.clientId)
+      .run();
+
+    expect(
+      (
+        await workerFetch(env, `/zeph/sites/${okSite.site.id}/claims`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Basic ${oldBasic}` },
+          body: JSON.stringify({ sub: endUserSub, claimName: "tier", value: "fail" }),
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await workerFetch(env, `/zeph/sites/${okSite.site.id}/claims`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Basic ${newBasic}` },
+          body: JSON.stringify({ sub: endUserSub, claimName: "tier", value: "platinum" }),
+        })
+      ).status,
+    ).toBe(200);
+
+    // 4. 单站管理员 10 人上限保护（含 1 名 tenant_admin，再加 9 名 site_admin 成功，第 11 人 409）
+    for (let i = 0; i < 9; i++) {
+      const cand = await createUser(`cap-sa-${i}`);
+      const r = await workerFetch(
+        env,
+        "/zeph/admins",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId: cand.userId,
+            role: "site_admin",
+            tenantId: tenant.id,
+            siteId: okSite.site.id,
+          }),
+        },
+        reloginJar1,
+      );
+      expect(r.status, `site_admin #${i + 2} should succeed`).toBe(201);
+    }
+    const eleventh = await createUser("cap-sa-11");
+    const capRes = await workerFetch(
+      env,
+      "/zeph/admins",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: eleventh.userId,
+          role: "site_admin",
+          tenantId: tenant.id,
+          siteId: okSite.site.id,
+        }),
+      },
+      reloginJar1,
+    );
+    expect(capRes.status).toBe(409);
+
+    // 5. 真 D1 SQL 游标分页（超过 1000 条记录后仍能精确过滤与翻页，零截断）
+    const oldestTs = new Date(Date.now() - 86_400_000).toISOString();
+    await env.DB.prepare(
+      `INSERT INTO "cidAuditLog" ("id", "action", "tenantId", "siteId", "targetType", "result", "createdAt")
+       VALUES (?, ?, ?, ?, 'site', 'success', ?)`,
+    )
+      .bind("audit_sql_oldest_001", "sql.cursor.marker", tenant.id, okSite.site.id, oldestTs)
+      .run();
+
+    const floodStmts = [];
+    const baseMs = Date.now() + 10_000;
+    for (let i = 0; i < 1005; i++) {
+      floodStmts.push(
+        env.DB.prepare(
+          `INSERT INTO "cidAuditLog" ("id", "action", "targetType", "result", "createdAt")
+           VALUES (?, 'sql.cursor.flood', 'site', 'success', ?)`,
+        ).bind(`audit_sql_flood_${String(i).padStart(4, "0")}`, new Date(baseMs + i).toISOString()),
+      );
+    }
+    await env.DB.batch(floodStmts);
+
+    // 按 action 过滤可穿透 >1000 条新记录精准命中最旧记录
+    const filteredOld = await workerFetch(
+      env,
+      `/zeph/audit-logs?action=sql.cursor.marker&limit=5`,
+      {},
+      reloginJar1,
+    );
+    expect(filteredOld.status).toBe(200);
+    const filteredOldBody = (await filteredOld.json()) as { items: Array<{ id: string }> };
+    expect(filteredOldBody.items.map((x) => x.id)).toContain("audit_sql_oldest_001");
+
+    // 连续 11 次 limit=100 游标翻页（共 >1005 条）可无重漏翻过第 1000 条边界
+    let cursor: string | null = null;
+    const seen = new Set<string>();
+    let totalFetched = 0;
+    for (let pageIdx = 0; pageIdx < 12; pageIdx++) {
+      const url = cursor
+        ? `/zeph/audit-logs?action=sql.cursor.flood&limit=100&cursor=${encodeURIComponent(cursor)}`
+        : `/zeph/audit-logs?action=sql.cursor.flood&limit=100`;
+      const pRes = await workerFetch(env, url, {}, reloginJar1);
+      expect(pRes.status).toBe(200);
+      const pBody = (await pRes.json()) as {
+        items: Array<{ id: string }>;
+        nextCursor: string | null;
+        hasMore: boolean;
+      };
+      for (const item of pBody.items) {
+        expect(seen.has(item.id)).toBe(false);
+        seen.add(item.id);
+      }
+      totalFetched += pBody.items.length;
+      cursor = pBody.nextCursor;
+      if (!pBody.hasMore) break;
+    }
+    expect(totalFetched).toBe(1005);
   });
 });

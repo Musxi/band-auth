@@ -10,8 +10,11 @@ import { sha256Hex, toBase64Url } from "./crypto.ts";
 
 const REDACTED_KEY_RE =
   /(secret|password|passwd|token|totp|backupcode|backup_code|authorization|cookie|privatekey|private_key)/i;
-const EMAIL_KEY_RE = /(^|_)email$|contactemail/i;
-const PHONE_KEY_RE = /(^|_)phone|mobile/i;
+const EMAIL_KEY_RE = /email/i;
+const PHONE_KEY_RE = /phone|mobile/i;
+const STANDALONE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const INLINE_EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const CREDENTIAL_PREFIX_RE = /^(?:zcs_|Bearer\s+|Basic\s+)/i;
 
 export async function maskEmail(email: string): Promise<string> {
   const trimmed = email.trim().toLowerCase();
@@ -40,17 +43,31 @@ async function sanitizeValue(value: unknown, keyHint = "", depth = 0): Promise<u
   }
 
   if (typeof value === "string") {
-    if (keyHint && EMAIL_KEY_RE.test(keyHint)) {
-      return maskEmail(value);
-    }
-    if (keyHint && PHONE_KEY_RE.test(keyHint)) {
-      return maskPhone(value);
-    }
-    // 兜底识别形如 zcs_ 的明文客户端密钥或标准邮箱格式
-    if (value.startsWith("zcs_") || value.startsWith("Bearer ")) {
+    const trimmed = value.trim();
+    if (CREDENTIAL_PREFIX_RE.test(trimmed)) {
       return "[REDACTED]";
     }
-    return value.length > 512 ? `${value.slice(0, 512)}…` : value;
+    if (keyHint && EMAIL_KEY_RE.test(keyHint)) {
+      return maskEmail(trimmed);
+    }
+    if (keyHint && PHONE_KEY_RE.test(keyHint)) {
+      return maskPhone(trimmed);
+    }
+    // 兜底识别标准邮箱格式（即使字段名不含 email，或嵌套在数组/句子中）
+    if (STANDALONE_EMAIL_RE.test(trimmed)) {
+      return maskEmail(trimmed);
+    }
+    let out = value;
+    if (INLINE_EMAIL_RE.test(out)) {
+      INLINE_EMAIL_RE.lastIndex = 0;
+      const matches = [...out.matchAll(INLINE_EMAIL_RE)];
+      for (const m of matches) {
+        const raw = m[0];
+        const masked = await maskEmail(raw);
+        out = out.replace(raw, masked);
+      }
+    }
+    return out.length > 512 ? `${out.slice(0, 512)}…` : out;
   }
 
   if (typeof value === "number" || typeof value === "boolean") {
@@ -134,21 +151,37 @@ export async function writeAuditLog(
   return created?.id ?? "";
 }
 
-export function encodeAuditCursor(createdAtMs: number, id: string): string {
-  const raw = JSON.stringify({ t: createdAtMs, i: id });
+export function encodeAuditCursor(createdAtMs: number, id: string, createdAtIso?: string): string {
+  const iso = createdAtIso || new Date(createdAtMs).toISOString();
+  const raw = JSON.stringify({ t: createdAtMs, s: iso, i: id });
   return toBase64Url(new TextEncoder().encode(raw));
 }
 
-export function decodeAuditCursor(cursor: string): { createdAtMs: number; id: string } | null {
+export function decodeAuditCursor(
+  cursor: string,
+): { createdAtMs: number; createdAtIso: string; id: string } | null {
   try {
     const b64 = cursor.replace(/-/g, "+").replace(/_/g, "/");
     const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { t?: unknown; i?: unknown };
-    if (typeof parsed.t === "number" && Number.isFinite(parsed.t) && typeof parsed.i === "string" && parsed.i) {
-      return { createdAtMs: parsed.t, id: parsed.i };
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
+      t?: unknown;
+      s?: unknown;
+      i?: unknown;
+    };
+    if (
+      typeof parsed.t === "number" &&
+      Number.isFinite(parsed.t) &&
+      typeof parsed.i === "string" &&
+      parsed.i
+    ) {
+      const createdAtIso =
+        typeof parsed.s === "string" && parsed.s.trim()
+          ? parsed.s.trim()
+          : new Date(parsed.t).toISOString();
+      return { createdAtMs: parsed.t, createdAtIso, id: parsed.i };
     }
     return null;
   } catch {

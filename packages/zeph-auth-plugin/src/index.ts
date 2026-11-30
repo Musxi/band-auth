@@ -471,8 +471,10 @@ export {
   ALL_LOGIN_METHODS,
   DEFAULT_PLATFORM_POLICY,
   assertValidLoginMethods,
+  isPrivateOrReservedHost,
   normalizePreviewConfig,
   resolveEffectivePolicy,
+  validateOptionalHttpsUrl,
   validateRedirectUris,
 } from "./policy.ts";
 export { sanitizeAuditSnapshot } from "./audit.ts";

@@ -6,7 +6,22 @@
  * 4. 管理员强制 2FA 与 5 分钟 TOTP Step-Up 守卫（FR-B31 / FR-B33）
  */
 import { ZephError, type PlatformRole, type TenantRole } from "@zeph/contracts";
-import { decryptTotpSecret, verifyTotpCode } from "./crypto.ts";
+import {
+  decodeTwoFactorSecretMaterial,
+  decryptTotpSecret,
+  verifyTotpCode,
+  type TwoFactorCryptoProvider,
+} from "./crypto.ts";
+
+export interface D1PreparedStatementLike {
+  bind(...values: unknown[]): {
+    all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
+  };
+}
+
+export interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
+}
 
 export interface ZephAuthPluginOptions {
   /** IdP issuer / baseURL，如 https://auth.api.band */
@@ -15,8 +30,12 @@ export interface ZephAuthPluginOptions {
   environment?: "dev" | "staging" | "prod";
   /** OIDC pairwise HMAC 密钥 */
   pairwiseSecret?: string;
-  /** 主应用密钥（用于加密存储 TOTP secret） */
+  /** 主应用密钥（用于兼容回退路径） */
   appSecret?: string;
+  /** Better Auth 官方 twoFactor 对称加解密器（确保与官方 /two-factor/* 100% 互通） */
+  twoFactorCrypto?: TwoFactorCryptoProvider;
+  /** 可选 D1 实例，用于真 SQL 游标分页与高效过滤下推 */
+  db?: D1DatabaseLike;
   /** 允许的浏览器 Origin 白名单 */
   trustedOrigins?: readonly string[];
   /** 当前平台能力开关快照 */
@@ -368,7 +387,11 @@ export function canAccessTenant(
   if (mode === "read" && (actor.platformRole === "operator" || actor.platformRole === "auditor")) {
     return true;
   }
-  if (actor.tenantGrants.some((g) => g.tenantId === tenantId && g.role === "tenant_admin")) {
+  if (
+    actor.tenantGrants.some(
+      (g) => g.tenantId === tenantId && g.role === "tenant_admin" && g.siteId === null,
+    )
+  ) {
     return true;
   }
   if (mode === "read" && actor.tenantGrants.some((g) => g.tenantId === tenantId && g.role === "site_admin")) {
@@ -460,25 +483,38 @@ export async function recordStepUp(
       update: { verifiedAt: now, expiresAt },
     });
   } else {
-    await adapter.create({
-      model: "cidAdminStepUp",
-      data: {
-        sessionId,
-        userId,
-        verifiedAt: now,
-        expiresAt,
-      },
-    });
+    try {
+      await adapter.create({
+        model: "cidAdminStepUp",
+        data: {
+          sessionId,
+          userId,
+          verifiedAt: now,
+          expiresAt,
+        },
+      });
+    } catch {
+      // 并发写入撞 UNIQUE(sessionId) 时回落更新
+      await adapter.update({
+        model: "cidAdminStepUp",
+        where: [{ field: "sessionId", value: sessionId }],
+        update: { verifiedAt: now, expiresAt },
+      });
+    }
   }
   return { verifiedAt: now.toISOString(), expiresAt: expiresAt.toISOString() };
 }
 
-/** 校验用户 TOTP 6 位动态码（从官方 twoFactor 表读取密钥） */
+/** 校验用户 TOTP 6 位动态码（从官方 twoFactor 表读取密钥，兼容 Better Auth 原生对称加密与历史格式） */
 export async function verifyUserTotp(
   adapter: GenericAdapter,
   userId: string,
   totpCode: string,
   appSecret: string,
+  opts: {
+    requireVerified?: boolean;
+    twoFactorCrypto?: TwoFactorCryptoProvider;
+  } = {},
 ): Promise<boolean> {
   const tf = await adapter.findOne<{
     id: string;
@@ -489,6 +525,22 @@ export async function verifyUserTotp(
     where: [{ field: "userId", value: userId }],
   });
   if (!tf || !tf.secret) return false;
+  if (opts.requireVerified && !tf.verified) return false;
+
+  // 1. 优先用 Better Auth 官方 symmetricDecrypt 解密（与 /two-factor/verify-totp 完全一致）
+  if (opts.twoFactorCrypto) {
+    try {
+      const decrypted = await opts.twoFactorCrypto.decrypt(tf.secret);
+      if (decrypted) {
+        const material = decodeTwoFactorSecretMaterial(decrypted);
+        return verifyTotpCode(material, totpCode);
+      }
+    } catch {
+      // 回退到历史 zeph-aes / Base32 兼容路径
+    }
+  }
+
+  // 2. 兼容历史 zeph-aes 与测试种子直接写入的 Base32 密钥
   const plainSecret = await decryptTotpSecret(tf.secret, appSecret);
   if (!plainSecret) return false;
   return verifyTotpCode(plainSecret, totpCode);
@@ -496,7 +548,8 @@ export async function verifyUserTotp(
 
 /**
  * 管理员写操作强制 2FA 与高危 Step-Up 守卫（FR-B31 / FR-B33）。
- * 若调用方携带有效 totpCode，可当次直接完成 step-up 校验并刷新 5 分钟窗口。
+ * - 若调用方显式传入 totpCode，始终严格核验该验证码（无效直接拒绝，不因旧窗口静默放行）；
+ * - 若未传入 totpCode，则复用 5 分钟内有效的 step-up 窗口。
  */
 export async function assertAdminWriteSecurity(params: {
   adapter: GenericAdapter;
@@ -515,17 +568,21 @@ export async function assertAdminWriteSecurity(params: {
 
   if (!requireStepUp) return;
 
-  const active = await getActiveStepUp(adapter, authCtx.session.id);
-  if (active) return;
-
-  if (typeof totpCode === "string" && totpCode.trim()) {
-    const valid = await verifyUserTotp(adapter, authCtx.user.id, totpCode.trim(), appSecret);
+  const trimmedCode = typeof totpCode === "string" ? totpCode.trim() : "";
+  if (trimmedCode) {
+    const valid = await verifyUserTotp(adapter, authCtx.user.id, trimmedCode, appSecret, {
+      requireVerified: true,
+      twoFactorCrypto: options.twoFactorCrypto,
+    });
     if (!valid) {
       throw new ZephError("step_up_required", "TOTP 验证码无效或已过期，高危操作已拒绝");
     }
     await recordStepUp(adapter, authCtx.session.id, authCtx.user.id);
     return;
   }
+
+  const active = await getActiveStepUp(adapter, authCtx.session.id);
+  if (active) return;
 
   throw new ZephError("step_up_required", "高危操作需要 5 分钟内完成 TOTP 二次认证（step-up）");
 }
