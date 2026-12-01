@@ -1,7 +1,7 @@
 // 容器内测试用 OIDC Reference RP（PLAN v1.6 P1）。
 // 用于在真实浏览器中端到端验证：
 //   PKCE S256 授权请求 -> IdP 同域登录 -> 回调换票 -> UserInfo -> RP-initiated end-session
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.RP_PORT || 8788);
@@ -16,6 +16,32 @@ const backchannelEvents = [];
 const mockMails = [];
 const mockSmsList = [];
 const mockWechatCodes = new Map();
+
+const oidcKeyPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const oidcPubJwk = {
+  ...oidcKeyPair.publicKey.export({ format: "jwk" }),
+  kid: "e2e-gh-oidc-1",
+  alg: "RS256",
+  use: "sig",
+};
+
+function createDefaultMockUpgradeState() {
+  return {
+    targetVersion: "1.7.30",
+    publishedAgeDays: 1,
+    remoteHeadSha: "e2e_sha_88",
+    renovatePr: {
+      number: 88,
+      html_url: `${RP_ORIGIN}/mock-github/pull/88`,
+      title: "chore(deps): update better-auth to 1.7.30",
+      head: { ref: "renovate/better-auth-1.7.30", sha: "e2e_sha_88" },
+      user: { login: "renovate[bot]" },
+    },
+    dispatches: [],
+    closedPrs: [],
+  };
+}
+let mockUpgradeState = createDefaultMockUpgradeState();
 
 async function readBody(req) {
   const chunks = [];
@@ -317,6 +343,124 @@ const server = createServer(async (req, res) => {
        <p><a href="/">返回 Reference RP 首页</a></p>`,
     );
     return;
+  }
+
+  // ---------- P6 管理后台一键升级与 OIDC 回调本地 Mock ----------
+  if (url.pathname === "/mock-upgrade/reset" && req.method === "POST") {
+    const raw = await readBody(req);
+    mockUpgradeState = createDefaultMockUpgradeState();
+    if (raw.trim()) {
+      try {
+        Object.assign(mockUpgradeState, JSON.parse(raw));
+      } catch {
+        // ignore invalid json
+      }
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  if (url.pathname === "/mock-upgrade/state" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        dispatches: mockUpgradeState.dispatches,
+        closedPrs: mockUpgradeState.closedPrs,
+      }),
+    );
+    return;
+  }
+
+  if (url.pathname === "/mock-oidc/.well-known/jwks" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ keys: [oidcPubJwk] }));
+    return;
+  }
+
+  if (url.pathname === "/mock-oidc/sign" && req.method === "POST") {
+    const raw = await readBody(req);
+    const claims = JSON.parse(raw || "{}");
+    const hdrSeg = b64url(Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: oidcPubJwk.kid })));
+    const paySeg = b64url(Buffer.from(JSON.stringify(claims)));
+    const signer = createSign("RSA-SHA256");
+    signer.update(`${hdrSeg}.${paySeg}`);
+    const sigSeg = b64url(signer.sign(oidcKeyPair.privateKey));
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ token: `${hdrSeg}.${paySeg}.${sigSeg}` }));
+    return;
+  }
+
+  if (url.pathname.startsWith("/mock-npm/") && req.method === "GET") {
+    const ver = mockUpgradeState.targetVersion;
+    const pubIso = new Date(
+      Date.now() - mockUpgradeState.publishedAgeDays * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        "dist-tags": { latest: ver },
+        versions: {
+          "1.7.29": {
+            version: "1.7.29",
+            dist: { attestations: { provenance: { predicateType: "https://slsa.dev/provenance/v1" } } },
+          },
+          [ver]: {
+            version: ver,
+            dist: { attestations: { provenance: { predicateType: "https://slsa.dev/provenance/v1" } } },
+          },
+        },
+        time: { "1.7.29": "2026-01-01T00:00:00.000Z", [ver]: pubIso },
+      }),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith("/mock-github/repos/")) {
+    const rest = url.pathname.slice("/mock-github/repos/".length);
+    if (rest.endsWith("/pulls") && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(mockUpgradeState.renovatePr ? [mockUpgradeState.renovatePr] : []));
+      return;
+    }
+    const pullMatch = rest.match(/\/pulls\/(\d+)$/);
+    if (pullMatch) {
+      const prNumber = Number(pullMatch[1]);
+      if (req.method === "PATCH") {
+        mockUpgradeState.closedPrs.push(prNumber);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ number: prNumber, state: "closed" }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          number: prNumber,
+          state: "open",
+          html_url: `${RP_ORIGIN}/mock-github/pull/${prNumber}`,
+          head: { sha: mockUpgradeState.remoteHeadSha },
+        }),
+      );
+      return;
+    }
+    if (rest.includes("/actions/workflows/") && rest.endsWith("/dispatches") && req.method === "POST") {
+      const wf = rest.includes("upgrade-release.yml") ? "upgrade-release.yml" : "upgrade-verify.yml";
+      const body = JSON.parse((await readBody(req)) || "{}");
+      mockUpgradeState.dispatches.push({ workflow: wf, body });
+      res.writeHead(201, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ workflow_run_id: `e2e_wfr_${mockUpgradeState.dispatches.length}` }));
+      return;
+    }
+    if (rest.includes("/actions/runs/") && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ head_sha: mockUpgradeState.remoteHeadSha, status: "completed" }));
+      return;
+    }
+    if (rest.includes("/check-runs") && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ check_runs: [] }));
+      return;
+    }
   }
 
   res.writeHead(404);

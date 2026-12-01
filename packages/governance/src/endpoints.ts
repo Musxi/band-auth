@@ -647,7 +647,16 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
 
           const visibleModules: string[] = [];
           if (actor.isPlatformAdmin) {
-            visibleModules.push("overview", "tenants", "users", "sessions", "policies", "audit", "admins");
+            visibleModules.push(
+              "overview",
+              "tenants",
+              "users",
+              "sessions",
+              "policies",
+              "audit",
+              "admins",
+              "upgrades",
+            );
           } else if (actor.effectiveRole === "tenant_admin" || actor.effectiveRole === "site_admin") {
             visibleModules.push("overview", "tenants", "audit");
           }

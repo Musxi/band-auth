@@ -98,6 +98,41 @@ export interface GovernancePluginOptions {
     adapter: GenericAdapter;
     secret: string;
   }) => Promise<{ id: string; alg: string; crv: string | null; createdAt: string }>;
+  /** P6: 当前锁定 Better Auth 核心版本（默认 1.7.29） */
+  upgradeCurrentVersion?: string;
+  /** P6: 必须保持版本齐平的官方包列表 */
+  upgradePackages?: readonly string[];
+  /** P6: 目标 GitHub 仓库（owner/repo） */
+  upgradeGithubRepo?: string;
+  /** P6: 最小权限 GitHub 令牌（仅限触发 workflow / 读 CheckRuns 与 PR / 关闭 PR） */
+  upgradeGithubToken?: string;
+  /** P6: npm 新版本发布后默认观察期天数（3-7 天，默认 5） */
+  upgradeCooldownDays?: number;
+  /** P6: GitHub Actions OIDC Issuer（默认 https://token.actions.githubusercontent.com） */
+  upgradeOidcIssuer?: string;
+  /** P6: GitHub Actions OIDC JWKS URL */
+  upgradeOidcJwksUrl?: string;
+  /** P6: npm registry 基地址 */
+  upgradeNpmRegistryUrl?: string;
+  /** P6: GitHub REST API 基地址 */
+  upgradeGithubApiUrl?: string;
+  /** P6: 允许 dev 测试模式下使用本地 Mock HTTP 地址 */
+  upgradeAllowDevLocalhost?: boolean;
+  /** P6: 可选出站 fetch 覆盖（测试注入） */
+  upgradeFetch?: typeof fetch;
+  /** P6: 可选 OIDC JWT 验签器覆盖（测试注入） */
+  verifyOidcJwt?: (token: string) => Promise<{
+    iss?: string;
+    aud?: string | string[];
+    sub?: string;
+    repository?: string;
+    workflow_ref?: string;
+    job_workflow_ref?: string;
+    run_id?: string | number;
+    sha?: string;
+    jti?: string;
+    ref?: string;
+  }>;
 }
 
 export interface SessionUser {

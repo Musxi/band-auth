@@ -1,0 +1,267 @@
+name: Better Auth Upgrade Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "控制面 D1 cidUpgradeRun 任务 ID（可选，手动调试可留空）"
+        required: false
+        default: ""
+      target_version:
+        description: "目标 Better Auth 精确版本号 (x.y.z)"
+        required: true
+      packages:
+        description: "需要齐平升级的包名列表（逗号分隔）"
+        required: false
+        default: ""
+      reuse_pr_number:
+        description: "需复用的现有开放 Renovate PR 编号（可选）"
+        required: false
+        default: ""
+
+concurrency:
+  group: better-auth-upgrade-verify
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+  checks: write
+
+jobs:
+  verify-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Validate target_version SemVer
+        run: |
+          if [[ ! "${{ inputs.target_version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid target_version: ${{ inputs.target_version }}"
+            exit 1
+          fi
+
+      - name: Prepare upgrade branch or checkout Renovate PR
+        id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TARGET="${{ inputs.target_version }}"
+          if [[ -n "${{ inputs.reuse_pr_number }}" ]]; then
+            PR_NUM="${{ inputs.reuse_pr_number }}"
+            BRANCH_NAME=$(gh pr view "$PR_NUM" --json headRefName --jq '.headRefName')
+            git fetch origin "$BRANCH_NAME"
+            git checkout "$BRANCH_NAME"
+            echo "branch_name=$BRANCH_NAME" >> "$GITHUB_OUTPUT"
+            echo "pr_number=$PR_NUM" >> "$GITHUB_OUTPUT"
+          else
+            BRANCH_NAME="upgrade/better-auth-${TARGET}"
+            git checkout -B "$BRANCH_NAME"
+            echo "branch_name=$BRANCH_NAME" >> "$GITHUB_OUTPUT"
+            echo "pr_number=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump locked Better Auth packages and sync constant
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const target = "${{ inputs.target_version }}";
+            const targets = [
+              "package.json",
+              "packages/auth/package.json",
+              "packages/governance/package.json",
+              "apps/idp/package.json",
+            ];
+            for (const rel of targets) {
+              if (!fs.existsSync(rel)) continue;
+              const raw = JSON.parse(fs.readFileSync(rel, "utf8"));
+              let changed = false;
+              for (const section of ["dependencies", "devDependencies", "peerDependencies"]) {
+                if (!raw[section]) continue;
+                for (const name of Object.keys(raw[section])) {
+                  if (name === "better-auth" || name.startsWith("@better-auth/")) {
+                    raw[section][name] = target;
+                    changed = true;
+                  }
+                }
+              }
+              if (changed) {
+                fs.writeFileSync(rel, JSON.stringify(raw, null, 2) + "\n", "utf8");
+              }
+            }
+            const authIndexPath = path.join("packages/auth/src/index.ts");
+            const src = fs.readFileSync(authIndexPath, "utf8");
+            const updated = src.replace(
+              /export const LOCKED_BETTER_AUTH_VERSION = "[^"]+" as const;/,
+              `export const LOCKED_BETTER_AUTH_VERSION = "${target}" as const;`,
+            );
+            fs.writeFileSync(authIndexPath, updated, "utf8");
+          '
+
+      - name: Install updated dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Auto-generate non-destructive incremental migration draft if schema changed
+        id: migration_gen
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const { execFileSync } = require("node:child_process");
+            const { DatabaseSync } = require("node:sqlite");
+            const { extractNormalizedSqliteSchema } = require("./lib/migration-lint.mjs");
+
+            const migrationsDir = "apps/idp/migrations";
+            const existingFiles = fs.readdirSync(migrationsDir).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
+            const prevDb = new DatabaseSync(":memory:");
+            for (const file of existingFiles) {
+              prevDb.exec(fs.readFileSync(path.join(migrationsDir, file), "utf8"));
+            }
+            const prevSchema = extractNormalizedSqliteSchema(prevDb);
+
+            const generatedSql = execFileSync("pnpm", ["--filter", "@idp/auth", "db:sql", "--stdout"], {
+              encoding: "utf8",
+              maxBuffer: 10 * 1024 * 1024,
+            });
+            const nextDb = new DatabaseSync(":memory:");
+            nextDb.exec(generatedSql);
+            const nextSchema = extractNormalizedSqliteSchema(nextDb);
+
+            const diffLines = [];
+            for (const [tbl, nextDef] of Object.entries(nextSchema)) {
+              if (!prevSchema[tbl]) {
+                const tblRow = nextDb.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(tbl);
+                if (tblRow?.sql) diffLines.push(tblRow.sql + ";");
+              } else {
+                const prevCols = new Set(prevSchema[tbl].columns.map((c) => c.name));
+                for (const col of nextDef.columns) {
+                  if (!prevCols.has(col.name)) {
+                    const notNullSuffix = !col.notnull ? "" : " not null default ''";
+                    diffLines.push(`alter table "${tbl}" add column "${col.name}" ${col.type || "text"}${notNullSuffix};`);
+                  }
+                }
+              }
+            }
+            const diffSql = diffLines.join("\n");
+            if (diffSql.trim()) {
+              const nextSeq = String(existingFiles.length + 1).padStart(4, "0");
+              const verSlug = "${{ inputs.target_version }}".replace(/\./g, "_");
+              const targetFile = path.join(migrationsDir, `${nextSeq}_upgrade_better_auth_${verSlug}.sql`);
+              fs.writeFileSync(targetFile, `-- Better Auth ${{ inputs.target_version }} incremental upgrade\n${diffSql}\n`, "utf8");
+            }
+            fs.writeFileSync("/tmp/schema_diff.sql", diffSql, "utf8");
+          '
+
+      - name: Run 8 mandatory verification gates
+        id: gates
+        run: |
+          set +e
+          mkdir -p /tmp/upgrade-checks
+          run_gate() {
+            local key="$1"
+            shift
+            local t0=$(date +%s%3N)
+            "$@"
+            local rc=$?
+            local t1=$(date +%s%3N)
+            local dur=$((t1 - t0))
+            if [ "$rc" -eq 0 ]; then
+              echo "{\"key\":\"$key\",\"status\":\"passed\",\"durationMs\":$dur}" > "/tmp/upgrade-checks/$key.json"
+            else
+              echo "{\"key\":\"$key\",\"status\":\"failed\",\"durationMs\":$dur,\"summary\":\"Exit code $rc\"}" > "/tmp/upgrade-checks/$key.json"
+              echo "GATE FAILED: $key"
+            fi
+          }
+
+          run_gate "guardrails" node scripts/check-guardrails.mjs
+          run_gate "typecheck" pnpm -r typecheck
+          run_gate "migration" node scripts/check-migration.mjs
+          run_gate "bundle" bash -c "pnpm build && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs"
+          run_gate "vitest" pnpm --filter @idp/worker exec vitest run
+          run_gate "coupling_regression" node scripts/upgrade-drill.mjs
+          run_gate "oidc_conformance" pnpm --filter @idp/worker exec vitest run test/p6-oidc-conformance.test.ts
+          run_gate "e2e" pnpm exec playwright test
+
+          node -e '
+            const fs = require("node:fs");
+            const keys = ["guardrails","typecheck","migration","bundle","vitest","coupling_regression","oidc_conformance","e2e"];
+            const results = keys.map((k) => JSON.parse(fs.readFileSync(`/tmp/upgrade-checks/${k}.json`, "utf8")));
+            fs.writeFileSync("/tmp/checks_summary.json", JSON.stringify(results), "utf8");
+            if (results.some((r) => r.status !== "passed")) process.exit(1);
+          '
+
+      - name: Commit and open or update Pull Request (never auto-merge)
+        id: pr
+        if: always() && steps.gates.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TARGET="${{ inputs.target_version }}"
+          BRANCH_NAME="${{ steps.branch.outputs.branch_name }}"
+          git config user.name "band-auth-bot"
+          git config user.email "bot@auth.api.band"
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git add package.json packages/ apps/ pnpm-lock.yaml
+            git commit -m "chore(deps): verify better-auth ${TARGET} upgrade"
+            git push origin "$BRANCH_NAME"
+          fi
+          EXISTING_PR="${{ steps.branch.outputs.pr_number }}"
+          if [[ -z "$EXISTING_PR" ]]; then
+            EXISTING_PR=$(gh pr list --head "$BRANCH_NAME" --state open --json number --jq '.[0].number // empty')
+          fi
+          if [[ -z "$EXISTING_PR" ]]; then
+            PR_URL=$(gh pr create --base main --head "$BRANCH_NAME" --title "chore(deps): upgrade better-auth to ${TARGET}" --body "Generated by upgrade-verify.yml for run_id=${{ inputs.run_id }}. Requires dual-admin approval via /admin/upgrades before merge & release.")
+            PR_NUM=$(gh pr view "$PR_URL" --json number --jq '.number')
+          else
+            PR_NUM="$EXISTING_PR"
+            PR_URL=$(gh pr view "$PR_NUM" --json url --jq '.url')
+          fi
+          echo "pr_number=$PR_NUM" >> "$GITHUB_OUTPUT"
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Sync verification status to Admin Control Plane via OIDC JWT
+        if: always() && inputs.run_id != '' && vars.IDP_CONTROL_URL != ''
+        run: |
+          OIDC_TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${{ vars.IDP_CONTROL_URL }}" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.value||"");')
+          if [[ -z "$OIDC_TOKEN" ]]; then
+            echo "Failed to acquire GitHub OIDC token"
+            exit 1
+          fi
+          PAYLOAD=$(node -e '
+            const fs = require("node:fs");
+            const checks = fs.existsSync("/tmp/checks_summary.json") ? JSON.parse(fs.readFileSync("/tmp/checks_summary.json", "utf8")) : [];
+            const diffSql = fs.existsSync("/tmp/schema_diff.sql") ? fs.readFileSync("/tmp/schema_diff.sql", "utf8") : "";
+            const outcome = "${{ steps.gates.outcome }}";
+            console.log(JSON.stringify({
+              status: outcome === "success" ? "awaiting_approval" : "failed",
+              branchName: "${{ steps.branch.outputs.branch_name }}",
+              prNumber: Number("${{ steps.pr.outputs.pr_number || 0 }}") || undefined,
+              prUrl: "${{ steps.pr.outputs.pr_url }}" || undefined,
+              workflowRunId: "${{ github.run_id }}",
+              headSha: "${{ github.sha }}",
+              checks,
+              schemaDiffSql: diffSql,
+            }));
+          ')
+          curl -fsS -X POST "${{ vars.IDP_CONTROL_URL }}/platform/upgrades/${{ inputs.run_id }}/sync" \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD"

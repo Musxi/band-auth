@@ -46,6 +46,7 @@ import {
   type GenericAdapter,
   type GovernancePluginOptions,
 } from "./security.ts";
+import { buildUpgradeEndpoints } from "./upgrade-endpoints.ts";
 
 const now = () => new Date();
 
@@ -530,9 +531,39 @@ export const governanceSchema = {
     },
     indexes: [{ fields: ["tenantId", "connectionId"] }],
   },
+  /** P6 管理后台一键升级与自动校验任务台账表 */
+  cidUpgradeRun: {
+    fields: {
+      fromVersion: { type: "string", required: true },
+      toVersion: { type: "string", required: true },
+      status: { type: "string", required: true, defaultValue: "queued" },
+      branchName: { type: "string", required: true },
+      prNumber: { type: "number", required: false },
+      prUrl: { type: "string", required: false },
+      reusedRenovatePr: { type: "boolean", required: true, defaultValue: false },
+      workflowRunId: { type: "string", required: false },
+      headSha: { type: "string", required: false },
+      triggeredBy: { type: "string", required: true },
+      triggeredReason: { type: "string", required: true },
+      bypassCooldown: { type: "boolean", required: true, defaultValue: false },
+      approvedBy: { type: "string", required: false },
+      approvedAt: { type: "date", required: false },
+      acknowledgedSchemaDiff: { type: "boolean", required: true, defaultValue: false },
+      checksJson: { type: "string", required: true },
+      schemaDiffSql: { type: "string", required: false },
+      hasDestructiveDdl: { type: "boolean", required: true, defaultValue: false },
+      oidcJtiUsed: { type: "string", required: false },
+      errorMessage: { type: "string", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+      expiresAt: { type: "date", required: true },
+    },
+    indexes: [{ fields: ["status", "createdAt"] }, { fields: ["toVersion", "createdAt"] }],
+  },
 } as const;
 
 const M2M_BASIC_PATHS_RE = /^\/platform\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
+const UPGRADE_OIDC_SYNC_PATH_RE = /^\/platform\/upgrades\/[^/]+\/sync\/?$/;
 
 interface ResolvedSiteInfo {
   id: string;
@@ -764,6 +795,7 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
     endpoints: {
       ...buildGovernanceEndpoints(options),
       ...buildP4PublicAndAdminEndpoints(options),
+      ...buildUpgradeEndpoints(options),
     },
     async onRequest(request, ctx) {
       const url = new URL(request.url);
@@ -774,6 +806,15 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
 
       // 机对机 HTTP Basic 认证端点（FR-B44 claims / FR-B24 blind-match）豁免浏览器 Origin 头
       if (M2M_BASIC_PATHS_RE.test(url.pathname) && parseBasicCredentials(request.headers)) {
+        return;
+      }
+
+      // GitHub Actions OIDC JWT 状态回写端点豁免浏览器 Origin 头（由端点内 RS256/ES256 验签 + jti 防重放守卫）
+      const authHeader = request.headers.get("authorization")?.trim() || "";
+      if (
+        UPGRADE_OIDC_SYNC_PATH_RE.test(url.pathname) &&
+        authHeader.toLowerCase().startsWith("bearer ")
+      ) {
         return;
       }
 

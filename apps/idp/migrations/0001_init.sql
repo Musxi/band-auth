@@ -94,6 +94,8 @@ create table "cidSsoTenantBinding" ("id" text not null primary key, "tenantId" t
 
 create table "cidScimTenantToken" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "connectionId" text not null, "tokenHash" text not null unique, "tokenPrefix" text not null, "scopesJson" text not null, "enabled" integer not null, "createdBy" text not null, "createdAt" date not null, "revokedAt" date);
 
+create table "cidUpgradeRun" ("id" text not null primary key, "fromVersion" text not null, "toVersion" text not null, "status" text not null, "branchName" text not null, "prNumber" integer, "prUrl" text, "reusedRenovatePr" integer not null, "workflowRunId" text, "headSha" text, "triggeredBy" text not null, "triggeredReason" text not null, "bypassCooldown" integer not null, "approvedBy" text, "approvedAt" date, "acknowledgedSchemaDiff" integer not null, "checksJson" text not null, "schemaDiffSql" text, "hasDestructiveDdl" integer not null, "oidcJtiUsed" text, "errorMessage" text, "createdAt" date not null, "updatedAt" date not null, "expiresAt" date not null);
+
 create table "scimManagedConnection" ("id" text not null primary key, "creationRequestId" text not null unique, "connectionId" text not null unique, "provisioningDomainId" text not null, "status" text not null, "revision" integer not null, "createdAt" date not null, "createdBy" text not null, "decommissionStartedAt" date, "decommissionStartedBy" text, "decommissionedAt" date, "decommissionedBy" text);
 
 create table "scimManagedCredential" ("id" text not null primary key, "connectionRecordId" text not null references "scimManagedConnection" ("id") on delete cascade, "credentialId" text not null unique, "tokenDigest" text not null, "hashVersion" text not null, "activeSlotKey" text not null unique, "status" text not null, "serializedScopes" text not null, "expiresAt" date not null, "createdAt" date not null, "createdBy" text not null, "lastUsedAt" date, "revokedAt" date, "revokedBy" text, "decommissionedAt" date);
@@ -271,3 +273,7 @@ create index "cidAccountClaim_userId_idx" on "cidAccountClaim" ("userId");
 create index "cidSsoTenantBinding_tenantId_idx" on "cidSsoTenantBinding" ("tenantId");
 
 create index "cidScimTenantToken_tenantId_connectionId_idx" on "cidScimTenantToken" ("tenantId", "connectionId");
+
+create index "cidUpgradeRun_status_createdAt_idx" on "cidUpgradeRun" ("status", "createdAt");
+
+create index "cidUpgradeRun_toVersion_createdAt_idx" on "cidUpgradeRun" ("toVersion", "createdAt");

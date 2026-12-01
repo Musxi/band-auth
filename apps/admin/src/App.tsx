@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   UserCog,
   Users,
+  ArrowUpCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ import {
   type AdminUser,
 } from "@/lib/admin-auth";
 import { AdminsModule } from "@/modules/admins";
+import { UpgradesModule } from "@/modules/upgrades";
 import { AuditModule } from "@/modules/audit";
 import { OverviewModule } from "@/modules/overview";
 import { PoliciesModule } from "@/modules/policies";
@@ -66,7 +68,8 @@ type ModuleKey =
   | "sessions"
   | "policies"
   | "audit"
-  | "admins";
+  | "admins"
+  | "upgrades";
 
 interface NavItem extends CommandNavItem {
   id: ModuleKey;
@@ -129,6 +132,14 @@ const NAV_ITEMS: readonly NavItem[] = [
     description: "平台与租户四层 RBAC 授权及强制 2FA 管理",
     keywords: "admin role rbac 2fa 权限",
     icon: UserCog,
+    group: "安全与治理",
+  },
+  {
+    id: "upgrades",
+    label: "系统升级",
+    description: "Better Auth 一键升级、供应链观察期、8 项校验与双人审批",
+    keywords: "upgrade better-auth renovate 升级 回滚",
+    icon: ArrowUpCircle,
     group: "安全与治理",
   },
 ] as const;
@@ -632,6 +643,9 @@ export default function App() {
           {effectiveModule === "audit" && <AuditModule />}
           {effectiveModule === "admins" && (
             <AdminsModule me={me} onSecurityRefresh={() => void refreshMe()} />
+          )}
+          {effectiveModule === "upgrades" && (
+            <UpgradesModule me={me} onSecurityRefresh={() => void refreshMe()} />
           )}
         </main>
       </div>

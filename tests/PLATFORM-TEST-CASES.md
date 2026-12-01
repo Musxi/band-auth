@@ -151,22 +151,35 @@
 
 ---
 
-## P6：协议认证、安全回归与生产就绪（待实施）
+## P6：协议认证、安全回归、一键升级控制面与生产就绪（已完成）
 
-| 编号 | 场景 | 层级 | 对应 FR | 预期 |
-|---|---|---|---|---|
-| TC-P6-01 ~ TC-P6-14 | OpenID Conformance 4 计划、威胁模型安全回归（B-2~B-12/A-1/A-2）、升级演练、D1 备份恢复与墓碑重放、回滚演练、冷启动与包体积、staging 冒烟、全页面浏览器审查 | Conformance/集成/运维/基准/浏览器 | FR-B10~B18, FR-B41, FR-B48, FR-B49, FR-B59 | 详见 `docs/PLAN-平台化完善-v1.6.md` P6 |
-| TC-P6-15 | 版本检测、provenance 校验、同大版本递进与观察期冷却策略 | 集成 | FR-B59 | `GET /platform/upgrades/status` 拦截跨大版本/降级/无 provenance/已废弃版本，默认执行 3–7 天观察期冷却（安全公告勾选豁免时写入审计放行） |
-| TC-P6-16 | 全 `@better-auth/*` 子包版本齐平校验 | 集成 | FR-B59 | 逐一核对全部已接入 `@better-auth/*` 包版本齐平，任意子包未发布对应版本时标为不可升级 |
-| TC-P6-17 | 一键升级触发权限、2FA step-up、SemVer 与并发锁 | 集成 | FR-B30, FR-B31, FR-B59 | 非 `super_admin`、无 2FA step-up 或跨源请求返回 403；非 `/^\d+\.\d+\.\d+$/` 返回 400；已有 `queued`/`running` 任务时并发触发返回 409 |
-| TC-P6-18 | 最小权限调度与 Renovate PR 去重复用 | 集成 | FR-B29, FR-B59 | Worker 仅以最小权限触发 `workflow_dispatch`（无直接代码写权限）；若同版本已有 Renovate PR 则关联复用，否则新建分支并落库 `cidUpgradeRun` 与审计 |
-| TC-P6-19 | 2 小时超时自动解锁与滞留状态清理 | 集成 | FR-B59 | 任务在 `queued`/`running` 超过 2 小时后自动转置为 `timed_out` 并释放 D1 并发锁，允许后续发起新升级任务 |
-| TC-P6-20 | Actions OIDC 验签与 Worker 主动拉取防伪造/防重放 | 集成 | FR-B59 | 伪造 JWT、`repository`/`workflow_ref`/`run_id`/`head_sha` 不匹配或重放均返回 401；Worker 主动向 Mock GitHub API 拉取 Check Runs 核验后更新 8 项校验状态 |
-| TC-P6-21 | 自动生成增量迁移草稿与非破坏性 DDL 门禁 | 集成 | FR-B59 | 发现结构差异时在 PR 生成 `000N_upgrade_better_auth_<ver>.sql` 并验证与新版全开基线一致；含 `DROP TABLE`/`DROP COLUMN` 等破坏性 DDL 时门禁阻断 |
-| TC-P6-22 | 8 项强制校验（含 5 耦合点与 OIDC Conformance）Fail-Closed | 集成 | FR-B59 | guardrails/typecheck/migration/bundle/vitest/耦合点/OIDC Conformance/e2e 任一失败时，`POST /platform/upgrades/:id/approve` 返回 409 拒绝批准 |
-| TC-P6-23 | Schema Diff 强制人工审阅确认门禁 | 集成 | FR-B59 | 存在增量迁移 SQL 时，请求未传 `acknowledgedSchemaDiff=true` 返回 400/409 拒绝批准；勾选确认后放行 |
-| TC-P6-24 | 生产双人审批隔离（发起人 ≠ 批准人） | 集成 | FR-B30, FR-B59 | 同一 `super_admin` 对自己触发的任务调用 `/approve` 返回 403/409 拒绝；另一名完成 2FA step-up 的 `super_admin` 批准成功 |
-| TC-P6-25 | 批准触发 `upgrade-release.yml` 与取消关闭 PR 全流程 | 集成 | FR-B29, FR-B59 | 批准后 Worker 仅触发 `upgrade-release.yml`（不直接调用 Merge PR）并记审计；取消调用关闭 PR API 并置任务为 `cancelled` |
-| TC-P6-26 | `upgrade-release.yml` 先迁移后灰度发布编排演练 | 集成/运维 | FR-B59 | 严格按「D1 Time Travel 书签 → 应用增量迁移 → staging 冒烟 → 生产灰度 10%→100%」执行，任一阶段失败自动终止并回滚 |
-| TC-P6-27 | 带外应急回滚演练（Worker + D1 Time Travel） | 运维 | FR-B59 | 不依赖被升级 Worker 后台，经 `wrangler rollback` 与 D1 Time Travel 书签在 `<5 分钟` 内完成版本与数据回退 |
-| TC-P6-28 | 后台「系统升级」控制台浏览器 E2E | 浏览器 | FR-B59 | 桌面与 375×812 移动端可查看候选版本/观察期提示/Renovate PR 关联、触发 2FA 弹窗、查看 8 项校验与增量 SQL、Schema Diff 勾选及双人审批状态，零横向溢出 |
+| 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
+|---|---|---|---|---|---|
+| TC-P6-01 | OpenID Conformance — Basic Profile（PKCE S256 / nonce / ID Token / UserInfo） | Conformance | FR-B10, FR-B16, FR-B41 | 授权码 + PKCE S256 严格执行；`nonce` 透传；ID Token/UserInfo pairwise `sub` 一致且无 `user_id`；Code 重放失败 | `apps/idp/test/p6-oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md` |
+| TC-P6-02 | OpenID Conformance — Config Profile（Discovery 与 JWKS 合规） | Conformance | FR-B16, FR-B41 | Discovery issuer=`https://auth.api.band`；仅 `authorization_code`、无 `offline_access`、无 `registration_endpoint`；`/jwks` 不泄露私钥参数 | `apps/idp/test/p6-oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md` |
+| TC-P6-03 | OpenID Conformance — Dynamic Profile（禁用动态注册及绕过变体） | Conformance | FR-B55, FR-B63 | `/oauth2/register`、`/oauth2/create-client`、双斜杠/大小写/编码绕过及 `/admin/oauth2/clients` 统一返回 `403` | `apps/idp/test/p6-oidc-conformance.test.ts`、`apps/idp/test/endpoint-guard.test.ts` |
+| TC-P6-04 | OpenID Conformance — RP-Initiated & Back-Channel Logout Profile | Conformance | FR-B42, FR-B43 | `end-session` 凭 `id_token_hint` 清空平台会话并 302 回跳；Back-Channel `logout+jwt` 无 `nonce` 且过 `url-guard` SSRF 防护 | `apps/idp/test/p6-oidc-conformance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts` |
+| TC-P6-05 | 威胁模型安全回归（B-8）：跨站 Origin 与非法 Sec-Fetch-Site 拦截 | 集成 | FR-B25, FR-B48 | 跨源 Origin 或 `Sec-Fetch-Site: cross-site` 对 `/platform/*`（含 `/platform/upgrades/trigger`）返回 `403` | `apps/idp/test/p6-security-regression.test.ts` |
+| TC-P6-06 | 威胁模型安全回归（B-7 / B-2）：redirect_uri 非法格式拦截与预演失效 | 集成 | FR-B14, FR-B20, FR-C11 | 拒绝 `http`/内网 IP（生产连环回也拒）/userinfo/通配 `redirectUri`；篡改预演配置返回 `400 preview_config_mismatch` | `apps/idp/test/p6-security-regression.test.ts` |
+| TC-P6-07 | 威胁模型安全回归（B-5 / B-10）：域名白名单与单站阻断隔离 | 集成 | FR-B05, FR-B47 | 非 `allowedEmailDomains` 邮箱在目标站点授权被拦；同用户在未受限站点仍可正常完成授权 | `apps/idp/test/p6-security-regression.test.ts` |
+| TC-P6-08 | 威胁模型安全回归（B-11 / B-12 / A-1）：OpenAPI 越权、错误脱敏与响应头 | 集成 | FR-B48, FR-B63 | OpenAPI 对匿名与普通用户返 403/401，仅平台管理员返 200；`/platform` 未知路径返干净 404 且响应含 `no-store` | `apps/idp/test/p6-security-regression.test.ts`、`scripts/check-guardrails.mjs` |
+| TC-P6-09 | Better Auth 5 大核心耦合点自动化回归与增量迁移演练 | 运维/演练 | FR-B59 | 5 耦合点回归 8/8 PASS + 合法 `ADD COLUMN` 与破坏性 DDL 拦截（含注释对抗）共 10/10 PASS（343 ms） | `scripts/upgrade-drill.mjs`、`docs/REPORT-Upgrade-Drill.md` |
+| TC-P6-10 | D1 全库导出恢复重建与外键完整性演练 | 运维/演练 | FR-B49 | 58 张表 SQL Dump 导出与全新库重建行数 100% 一致，`PRAGMA foreign_key_check` 零异常（12 ms < 5 分钟） | `scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md` |
+| TC-P6-11 | B09 恢复库多标识符墓碑重放防复活 | 运维/演练 | FR-B09, FR-B49 | 在恢复后新库上重放已注销 `email`、`phone`、`wechat_unionid` HMAC 墓碑 100% 命中阻断 | `scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md` |
+| TC-P6-12 | Worker 包体积与 `workerd` `scrypt` 耗时预算核验 | 基准 | FR-B48, FR-B49 | 实测 bundle `raw=7234.7 KiB, gzip=1263.1 KiB / 10240 KiB`；`scrypt` hash `51.0 ms` / verify `49.0 ms` | `scripts/check-idp-bundle.mjs`、`apps/idp/test/scrypt-bench.test.ts` |
+| TC-P6-13 | Cloudflare Workers Paid + D1 + 双流水线生产部署手册校验 | 文档 | FR-B49, FR-B59 | 提供 D1/Secret/Actions 权限、`limits.cpu_ms=30000` 及 `<5m` 带外 `wrangler rollback` 手册 | `docs/DEPLOY-cloudflare.md`、`apps/idp/wrangler.template.jsonc` |
+| TC-P6-14 | 全套离线冒烟与 FR 矩阵闭环核验 | 集成/门禁 | FR-B01~B63 | `smoke.mjs --offline`、`check-fr-catalog.mjs` 与 `generate-fr-matrix.mjs --check` 零失败通过 | `scripts/smoke.mjs`、`docs/FR-TEST-MATRIX.md` |
+| TC-P6-15 | 版本检测、provenance 校验、同大版本递进与观察期冷却策略 | 集成 | FR-B59 | `GET /platform/upgrades/status` 拦截跨大版本/降级/无 provenance/已废弃版本，默认执行 3–7 天观察期冷却（安全公告勾选豁免时写入审计放行） | `apps/idp/test/p6-upgrade-control.test.ts` |
+| TC-P6-16 | 全 `@better-auth/*` 子包版本齐平校验 | 集成 | FR-B59 | 逐一核对全部已接入 `@better-auth/*` 包版本齐平，任意子包未发布对应版本时标为不可升级 | `apps/idp/test/p6-upgrade-control.test.ts`、`scripts/check-guardrails.mjs` |
+| TC-P6-17 | 一键升级触发权限、2FA step-up、SemVer 与并发锁 | 集成 | FR-B30, FR-B31, FR-B59 | 非 `super_admin`、无 2FA step-up 或跨源请求返回 403；非 `/^\d+\.\d+\.\d+$/` 返回 400；已有 `queued`/`running` 任务时并发触发返回 409 | `apps/idp/test/p6-upgrade-control.test.ts` |
+| TC-P6-18 | 最小权限调度与 Renovate PR 去重复用 | 集成 | FR-B29, FR-B59 | Worker 仅以最小权限触发 `workflow_dispatch`（无直接代码写权限）；若同版本已有 Renovate PR 则关联复用，否则新建分支并落库 `cidUpgradeRun` 与审计 | `apps/idp/test/p6-upgrade-control.test.ts` |
+| TC-P6-19 | 2 小时超时自动解锁与滞留状态清理 | 集成 | FR-B59 | 任务在 `queued`/`running` 超过 2 小时后自动转置为 `timed_out` 并释放 D1 并发锁，允许后续发起新升级任务 | `apps/idp/test/p6-upgrade-control.test.ts` |
+| TC-P6-20 | Actions OIDC 验签与 Worker 主动拉取防伪造/防重放 | 集成 | FR-B59 | 伪造 JWT 返 401、`repository`/`workflow_ref` 不匹配返 403、`jti` 重放返 409；Worker 主动向 GitHub API 拉取 Check Runs 核验后更新 8 项校验状态 | `apps/idp/test/p6-upgrade-control.test.ts` |
+| TC-P6-21 | 自动生成增量迁移草稿与非破坏性 DDL 门禁 | 集成/工作流 | FR-B59 | 发现结构差异时在 PR 生成 `000N_upgrade_better_auth_<ver>.sql` 并验证与新版全开基线一致；含 `DROP TABLE`/`DROP COLUMN` 等破坏性 DDL 时门禁阻断 | `apps/idp/test/p6-upgrade-control.test.ts`、`.github/workflows/upgrade-verify.yml`、`scripts/check-migration.mjs` |
+| TC-P6-22 | 8 项强制校验（含 5 耦合点与 OIDC Conformance）Fail-Closed | 集成 | FR-B59 | guardrails/typecheck/migration/bundle/vitest/耦合点/OIDC Conformance/e2e 任一失败时，`POST /platform/upgrades/:id/approve` 返回 409 拒绝批准 | `apps/idp/test/p6-upgrade-control.test.ts` |
+| TC-P6-23 | Schema Diff 强制人工审阅确认门禁 | 集成/浏览器 | FR-B59 | 存在增量迁移 SQL 时，请求未传 `acknowledgedSchemaDiff=true` 返回 400 拒绝批准；勾选确认后放行 | `apps/idp/test/p6-upgrade-control.test.ts`、`tests/e2e/p6-upgrades-and-audit.spec.ts` |
+| TC-P6-24 | 生产双人审批隔离（发起人 ≠ 批准人） | 集成/浏览器 | FR-B30, FR-B59 | 同一 `super_admin` 对自己触发的任务调用 `/approve` 返回 403 拒绝；另一名完成 2FA step-up 的 `super_admin` 批准成功 | `apps/idp/test/p6-upgrade-control.test.ts`、`tests/e2e/p6-upgrades-and-audit.spec.ts` |
+| TC-P6-25 | 批准触发 `upgrade-release.yml` 与取消关闭 PR 全流程 | 集成 | FR-B29, FR-B59 | 批准后 Worker 仅触发 `upgrade-release.yml`（不直接调用 Merge PR）并记审计；取消调用关闭 PR API 并置任务为 `cancelled` | `apps/idp/test/p6-upgrade-control.test.ts` |
+| TC-P6-26 | `upgrade-release.yml` 先迁移后灰度发布编排校验 | 工作流/门禁 | FR-B59 | 严格按「D1 Time Travel 书签 → 应用增量迁移 → staging 冒烟 → 生产灰度 10%→100%」编排，失败自动终止并回滚 | `.github/workflows/upgrade-release.yml`、`scripts/check-guardrails.mjs` |
+| TC-P6-27 | 带外应急回滚演练（Worker + D1 Time Travel） | 运维 | FR-B49, FR-B59 | 不依赖被升级 Worker 后台，经 `wrangler rollback` 与 D1 Time Travel 书签实现 `<5 分钟` 带外回滚（演练库 12 ms 重建含墓碑） | `scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md` |
+| TC-P6-28 | 后台「系统升级」控制台浏览器 E2E | 浏览器 | FR-B59 | 桌面与 375×812 移动端可查看候选版本/观察期提示/Renovate PR 关联、触发 2FA 弹窗、查看 8 项校验与增量 SQL、Schema Diff 勾选及双人审批流转，零横向溢出 | `tests/e2e/p6-upgrades-and-audit.spec.ts` |

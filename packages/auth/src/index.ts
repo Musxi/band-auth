@@ -146,7 +146,43 @@ export interface AuthEnv extends CapabilitiesEnv {
   /** P5: Stripe Webhook 密钥与测试注入 client */
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_CLIENT?: unknown;
+  /** P6: 管理后台一键升级控制面配置 */
+  UPGRADE_GITHUB_REPO?: string;
+  UPGRADE_GITHUB_TOKEN?: string;
+  UPGRADE_COOLDOWN_DAYS?: string;
+  UPGRADE_OIDC_ISSUER?: string;
+  UPGRADE_OIDC_JWKS_URL?: string;
+  UPGRADE_NPM_REGISTRY_URL?: string;
+  UPGRADE_GITHUB_API_URL?: string;
+  UPGRADE_ALLOW_DEV_LOCALHOST?: string;
+  UPGRADE_FETCH?: typeof fetch;
+  UPGRADE_VERIFY_OIDC_JWT?: (token: string) => Promise<{
+    iss?: string;
+    aud?: string | string[];
+    sub?: string;
+    repository?: string;
+    workflow_ref?: string;
+    job_workflow_ref?: string;
+    run_id?: string | number;
+    sha?: string;
+    jti?: string;
+    ref?: string;
+  }>;
 }
+
+export const LOCKED_BETTER_AUTH_VERSION = "1.7.29" as const;
+
+export const INTEGRATED_OFFICIAL_PACKAGES = [
+  "better-auth",
+  "@better-auth/core",
+  "@better-auth/api-key",
+  "@better-auth/electron",
+  "@better-auth/oauth-provider",
+  "@better-auth/passkey",
+  "@better-auth/scim",
+  "@better-auth/sso",
+  "@better-auth/stripe",
+] as const;
 
 export interface BuildAuthOptionsConfig {
   capabilities?: Partial<PlatformCapabilities>;
@@ -918,6 +954,35 @@ export function buildAuthOptions(
         trustedOrigins,
         capabilities: { ...capabilities },
         requireAdmin2FA: true,
+        upgradeCurrentVersion: LOCKED_BETTER_AUTH_VERSION,
+        upgradePackages: INTEGRATED_OFFICIAL_PACKAGES,
+        ...(env.UPGRADE_GITHUB_REPO?.trim()
+          ? { upgradeGithubRepo: env.UPGRADE_GITHUB_REPO.trim() }
+          : {}),
+        ...(env.UPGRADE_GITHUB_TOKEN?.trim()
+          ? { upgradeGithubToken: env.UPGRADE_GITHUB_TOKEN.trim() }
+          : {}),
+        ...(env.UPGRADE_COOLDOWN_DAYS?.trim() &&
+        Number.isFinite(Number(env.UPGRADE_COOLDOWN_DAYS))
+          ? { upgradeCooldownDays: Number(env.UPGRADE_COOLDOWN_DAYS) }
+          : {}),
+        ...(env.UPGRADE_OIDC_ISSUER?.trim()
+          ? { upgradeOidcIssuer: env.UPGRADE_OIDC_ISSUER.trim() }
+          : {}),
+        ...(env.UPGRADE_OIDC_JWKS_URL?.trim()
+          ? { upgradeOidcJwksUrl: env.UPGRADE_OIDC_JWKS_URL.trim() }
+          : {}),
+        ...(env.UPGRADE_NPM_REGISTRY_URL?.trim()
+          ? { upgradeNpmRegistryUrl: env.UPGRADE_NPM_REGISTRY_URL.trim() }
+          : {}),
+        ...(env.UPGRADE_GITHUB_API_URL?.trim()
+          ? { upgradeGithubApiUrl: env.UPGRADE_GITHUB_API_URL.trim() }
+          : {}),
+        ...(env.ENVIRONMENT === "dev" && env.UPGRADE_ALLOW_DEV_LOCALHOST === "true"
+          ? { upgradeAllowDevLocalhost: true }
+          : {}),
+        ...(env.UPGRADE_FETCH ? { upgradeFetch: env.UPGRADE_FETCH } : {}),
+        ...(env.UPGRADE_VERIFY_OIDC_JWT ? { verifyOidcJwt: env.UPGRADE_VERIFY_OIDC_JWT } : {}),
         ...(Number.isFinite(parsedQuota) && parsedQuota > 0
           ? { blindMatchDailyQuota: Math.floor(parsedQuota) }
           : {}),

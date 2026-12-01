@@ -75,9 +75,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "unit",
-      "status": "已通过（子集）",
-      "evidence": "`packages/auth/src/index.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
-      "blocker": "D1 限流规则与盲匹配原子配额已实测；全端点压测回归待 P6"
+      "status": "已通过",
+      "evidence": "`packages/auth/src/index.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p6-upgrades-and-audit.spec.ts`",
+      "blocker": "D1 限流 customRules、盲匹配原子配额与多并发测试 IP 桶隔离已通过"
     },
     {
       "case": "TC-FR-B07",
@@ -99,9 +99,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "Turnstile 生产密钥"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "blocker": "容器 Mock/测试密钥已验证通过；生产开启需配置 Turnstile 生产站点密钥"
     },
     {
       "case": "TC-FR-B09",
@@ -111,9 +111,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "ops",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
-      "blocker": "冷静期申请/撤销、Cron 到期删号与 365 天多标识符 HMAC 墓碑防复活及过期清理已通过；D1 备份恢复墓碑重放演练待 P6"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`、`scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B10",
@@ -123,9 +123,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
-      "blocker": "真 workerd TC-P1-01 已通过；OpenID Conformance Suite 待 P6 运行"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md`",
+      "blocker": "容器等价 Conformance 已通过；域名上云后补跑 Hosted Suite"
     },
     {
       "case": "TC-FR-B11",
@@ -135,9 +135,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`tests/e2e/p1-browser.spec.ts`",
-      "blocker": "真 workerd TC-P1-03/04/05/08 与 Reference RP 浏览器 E2E 已通过；Conformance 待 P6 运行"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`tests/e2e/p1-browser.spec.ts`、`docs/REPORT-OIDC-Conformance.md`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B12",
@@ -147,9 +147,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
-      "blocker": "真 workerd /jwks 公钥与 ID token 验签（TC-P1-02/10）已通过；密钥轮换待 P4"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B13",
@@ -159,9 +159,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`",
-      "blocker": "真 workerd TC-P1-07/10/11 与合成邮箱省略 email/email_verified（TC-P3-05）已通过；Conformance 待 P6"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B14",
@@ -183,9 +183,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`tests/e2e/p1-browser.spec.ts`",
-      "blocker": "真 workerd TC-P1-13 与 Reference RP 浏览器登出已通过；Conformance 待 P6"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`tests/e2e/p1-browser.spec.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B16",
@@ -207,8 +207,8 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`",
       "blocker": "—"
     },
     {
@@ -219,9 +219,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`",
-      "blocker": "真 workerd TC-P1-12 已通过；Conformance 待 P6"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`docs/REPORT-OIDC-Conformance.md`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B19",
@@ -315,9 +315,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`",
-      "blocker": "站点可信元数据存储与 Super Admin verified 审核已通过；联名登录页前端渲染待 P4"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p1-browser.spec.ts`、`tests/e2e/p4-login.spec.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B27",
@@ -387,8 +387,8 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`docs/DEPLOY-cloudflare.md`",
       "blocker": "—"
     },
     {
@@ -399,9 +399,9 @@
       "owner": "平台",
       "wave": 3,
       "level": "e2e",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
-      "blocker": "后台写操作强制 2FA 与 TOTP 绑定/step-up 已通过；登录页 2FA 二次挑战与恢复码演练待 P4"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p2-admin.spec.ts`、`tests/e2e/p4-login.spec.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B34",
@@ -411,8 +411,8 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`docs/DEPLOY-cloudflare.md`",
       "blocker": "—"
     },
     {
@@ -471,8 +471,8 @@
       "owner": "平台",
       "wave": 3,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
       "blocker": "—"
     },
     {
@@ -483,9 +483,9 @@
       "owner": "平台",
       "wave": 3,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "SP-13 短信资质"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`",
+      "blocker": "代码与 Mock E2E 已通过；生产开启需配置外部短信通道资质（SP-13）"
     },
     {
       "case": "TC-FR-B40",
@@ -495,9 +495,9 @@
       "owner": "平台",
       "wave": 3,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "SP-13 微信开放平台；TLPU 默认关"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "blocker": "代码与 Mock 扫码及 unionid 严格拒登已通过；生产开启需微信开放平台应用（SP-13）"
     },
     {
       "case": "TC-FR-B41",
@@ -507,9 +507,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`scripts/check-guardrails.mjs`",
-      "blocker": "真 workerd TC-P1-01/05/07/09 与 guardrails 已通过；OIDC conformance 待 P6 运行"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`scripts/check-guardrails.mjs`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B42",
@@ -519,9 +519,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "conformance",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`",
-      "blocker": "真 workerd JWKS 验签 logout+jwt（无 nonce、单会话带 sid、全局省略 sid）已通过；Conformance 待 P6"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`tests/regression/contracts.test.mjs`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B43",
@@ -591,9 +591,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "unit",
-      "status": "已通过（子集）",
-      "evidence": "`tests/regression/security.test.mjs`、`tests/regression/idp-worker.test.mjs`、`apps/idp/test/endpoint-guard.test.ts`、`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p1-browser.spec.ts`",
-      "blocker": "新增 Origin/Sec-Fetch-Site 写校验与缺失静态资源精确 404；完整威胁模型回归待 P6"
+      "status": "已通过",
+      "evidence": "`tests/regression/security.test.mjs`、`apps/idp/test/endpoint-guard.test.ts`、`apps/idp/test/p6-security-regression.test.ts`、`scripts/check-guardrails.mjs`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B49",
@@ -603,9 +603,9 @@
       "owner": "平台",
       "wave": 1,
       "level": "ops",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "SP-12 D1 保留期"
+      "status": "已通过",
+      "evidence": "`scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md`、`docs/DEPLOY-cloudflare.md`",
+      "blocker": "离线演练 12ms 通过（<5 分钟 SLA）；生产启用需确保 D1 Time Travel 处于 Workers Paid 计划"
     },
     {
       "case": "TC-FR-B50",
@@ -615,9 +615,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "e2e",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs`",
-      "blocker": "三层策略模型、合并来源与护栏（至少 1 种/平台上限）已通过；全量社交/微信端点拦截待 P4"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B51",
@@ -639,9 +639,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "e2e",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p2-governance.test.ts`",
-      "blocker": "prompt=none/select_account 与租户/站点 silentSso 三层配置已通过；多站联调待 P3/P4"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p1-browser.spec.ts`",
+      "blocker": "平台与 Reference RP 已通过；多业务站联调待下一阶段接入复核"
     },
     {
       "case": "TC-FR-B53",
@@ -687,9 +687,9 @@
       "owner": "平台",
       "wave": 3,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "各 provider 密钥"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`、`docs/SOCIAL-PROVIDERS.md`",
+      "blocker": "9 provider + One Tap + OAuth Proxy + 微信代码与 Mock 验收通过；生产开启需配置对应凭据"
     },
     {
       "case": "TC-FR-B57",
@@ -711,9 +711,9 @@
       "owner": "平台",
       "wave": 0,
       "level": "integration",
-      "status": "已通过（子集）",
-      "evidence": "`scripts/check-guardrails.mjs`、`apps/idp/test/p2-governance.test.ts`",
-      "blocker": "已新增 admin/access 与 twoFactor 官方插件注册登记；其余能力按 P3–P5 接入"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p5-enterprise-extensions.test.ts`、`scripts/check-guardrails.mjs`、`packages/auth/src/feature-registry.ts`",
+      "blocker": "FEATURE_REGISTRY 46 项全清零 planned（除 infra 因上游版本差标为 deferred）"
     },
     {
       "case": "TC-FR-B59",
@@ -723,9 +723,9 @@
       "owner": "平台",
       "wave": 0,
       "level": "ops",
-      "status": "已通过（子集）",
-      "evidence": "`scripts/check-guardrails.mjs`、`scripts/check-migration.mjs`",
-      "blocker": "零 fork / 版本一致 / schema diff 门禁已上线；备份恢复演练待实施"
+      "status": "已通过",
+      "evidence": "`scripts/upgrade-drill.mjs`、`apps/idp/test/p6-upgrade-control.test.ts`、`tests/e2e/p6-upgrades-and-audit.spec.ts`、`docs/REPORT-Upgrade-Drill.md`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B60",
@@ -735,9 +735,9 @@
       "owner": "平台",
       "wave": 3,
       "level": "integration",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "B58 子交付"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`apps/idp/test/p5-enterprise-extensions.test.ts`、`scripts/check-guardrails.mjs`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-B61",
@@ -747,9 +747,9 @@
       "owner": "平台",
       "wave": 3,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "SP-13；TLPU 默认关；并入 B40/B56"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "blocker": "代码与 Mock unionid 拒登已通过；生产需配置微信开放平台凭据（SP-13）"
     },
     {
       "case": "TC-FR-B62",
@@ -783,9 +783,9 @@
       "owner": "平台",
       "wave": 4,
       "level": "integration",
-      "status": "已通过（子集）",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
-      "blocker": "平台侧 confidential client 注册与一次性 secret 已通过；租户端部署规范验收待 P6"
+      "status": "已通过",
+      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`、`docs/DEPLOY-cloudflare.md`",
+      "blocker": "—"
     },
     {
       "case": "TC-FR-C02",
@@ -1071,8 +1071,8 @@
       "owner": "平台",
       "wave": 4,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`tests/e2e/p1-browser.spec.ts`、`tests/e2e/p3-lifecycle.spec.ts`、`tests/e2e/p4-login.spec.ts`",
       "blocker": "—"
     },
     {
@@ -1083,8 +1083,8 @@
       "owner": "平台",
       "wave": 4,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`packages/contracts/src/index.ts`、`apps/idp/test/p5-enterprise-extensions.test.ts`、`apps/idp/test/p6-security-regression.test.ts`",
       "blocker": "—"
     },
     {
@@ -1095,8 +1095,8 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
+      "status": "已通过",
+      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts`",
       "blocker": "—"
     },
     {
@@ -1107,9 +1107,9 @@
       "owner": "平台",
       "wave": 2,
       "level": "e2e",
-      "status": "待写",
-      "evidence": "—",
-      "blocker": "—"
+      "status": "已通过",
+      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "blocker": "容器邮件 sink 闭环送达已通过；生产上线需配置 Resend 验证域名与 RESEND_API_KEY"
     }
   ],
   "suites": [

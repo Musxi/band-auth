@@ -44,6 +44,10 @@ const P4_SUPER_ID = "e2e_p4_super_001";
 const P4_SUPER_EMAIL = process.env.E2E_P4_SUPER_EMAIL || "p4-super@example.com";
 const P5_SUPER_ID = "e2e_p5_super_001";
 const P5_SUPER_EMAIL = process.env.E2E_P5_SUPER_EMAIL || "p5-super@example.com";
+const P6_SUPER_A_ID = "e2e_p6_super_a_001";
+const P6_SUPER_A_EMAIL = process.env.E2E_P6_SUPER_A_EMAIL || "p6-super-a@example.com";
+const P6_SUPER_B_ID = "e2e_p6_super_b_001";
+const P6_SUPER_B_EMAIL = process.env.E2E_P6_SUPER_B_EMAIL || "p6-super-b@example.com";
 const P5_TARGET_ID = "e2e_p5_target_001";
 const P5_TARGET_EMAIL = process.env.E2E_P5_TARGET_EMAIL || "p5-target@example.com";
 const P4_USER_ID = "e2e_p4_end_user_001";
@@ -120,6 +124,14 @@ const wranglerConfig = {
     WECHAT_MOCK_BASE_URL: `${RP_URL}/mock-wechat`,
     SMS_API_URL: `${RP_URL}/mock-sms/send`,
     PASSKEY_RP_ID: "localhost",
+    UPGRADE_GITHUB_REPO: "Musxi/band-auth",
+    UPGRADE_GITHUB_TOKEN: "mock-e2e-token",
+    UPGRADE_COOLDOWN_DAYS: "5",
+    UPGRADE_NPM_REGISTRY_URL: `${RP_URL}/mock-npm`,
+    UPGRADE_GITHUB_API_URL: `${RP_URL}/mock-github`,
+    UPGRADE_OIDC_ISSUER: `${RP_URL}/mock-oidc`,
+    UPGRADE_OIDC_JWKS_URL: `${RP_URL}/mock-oidc/.well-known/jwks`,
+    UPGRADE_ALLOW_DEV_LOCALHOST: "true",
   },
 };
 
@@ -199,6 +211,8 @@ const seedUsers = [
   { id: P3_SUPER_ID, name: "P3 超级管理员", email: P3_SUPER_EMAIL, role: "super_admin" },
   { id: P4_SUPER_ID, name: "P4 超级管理员", email: P4_SUPER_EMAIL, role: "super_admin" },
   { id: P5_SUPER_ID, name: "P5 超级管理员", email: P5_SUPER_EMAIL, role: "super_admin" },
+  { id: P6_SUPER_A_ID, name: "P6 升级发起超管 A", email: P6_SUPER_A_EMAIL, role: "super_admin" },
+  { id: P6_SUPER_B_ID, name: "P6 升级审批超管 B", email: P6_SUPER_B_EMAIL, role: "super_admin" },
   { id: P5_TARGET_ID, name: "P5 冒充目标用户", email: P5_TARGET_EMAIL, role: "user" },
   { id: P4_USER_ID, name: "P4 普通用户", email: P4_USER_EMAIL, role: "user" },
   { id: P3_USER_ID, name: "Alice P3 用户", email: P3_USER_EMAIL, role: "user" },

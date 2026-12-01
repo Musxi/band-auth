@@ -747,7 +747,128 @@ export const adminApi = {
       method: "POST",
       body: {},
     }),
+  getUpgradeStatus: (targetVersion?: string) => {
+    const qs = targetVersion ? `?targetVersion=${encodeURIComponent(targetVersion)}` : "";
+    return apiFetch<UpgradesStatusResponse>(`/platform/upgrades/status${qs}`);
+  },
+  triggerUpgrade: (body: {
+    targetVersion: string;
+    reason: string;
+    bypassCooldown?: boolean;
+    totpCode?: string;
+  }) =>
+    apiFetch<{ run: UpgradeRunItem }>("/platform/upgrades/trigger", {
+      method: "POST",
+      body,
+    }),
+  approveUpgrade: (
+    runId: string,
+    body: { acknowledgedSchemaDiff?: boolean; totpCode?: string },
+  ) =>
+    apiFetch<{ run: UpgradeRunItem }>(`/platform/upgrades/${encodeURIComponent(runId)}/approve`, {
+      method: "POST",
+      body,
+    }),
+  cancelUpgrade: (runId: string, body: { reason?: string; totpCode?: string }) =>
+    apiFetch<{ run: UpgradeRunItem }>(`/platform/upgrades/${encodeURIComponent(runId)}/cancel`, {
+      method: "POST",
+      body,
+    }),
 };
+
+export interface UpgradeCheckItem {
+  key: string;
+  label: string;
+  status: "pending" | "running" | "passed" | "failed" | "skipped";
+  summary?: string;
+  url?: string;
+  durationMs?: number;
+}
+
+export interface UpgradeRunItem {
+  id: string;
+  fromVersion: string;
+  toVersion: string;
+  status:
+    | "queued"
+    | "running"
+    | "awaiting_approval"
+    | "failed"
+    | "releasing"
+    | "released"
+    | "cancelled"
+    | "timed_out";
+  branchName: string;
+  prNumber: number | null;
+  prUrl: string | null;
+  reusedRenovatePr: boolean;
+  workflowRunId: string | null;
+  headSha: string | null;
+  triggeredBy: string;
+  triggeredReason: string;
+  bypassCooldown: boolean;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  acknowledgedSchemaDiff: boolean;
+  checks: UpgradeCheckItem[];
+  allChecksPassed: boolean;
+  schemaDiffSql: string;
+  hasSchemaDiff: boolean;
+  hasDestructiveDdl: boolean;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export interface UpgradeCandidateInfo {
+  available: boolean;
+  registryReachable: boolean;
+  currentVersion: string;
+  targetVersion: string | null;
+  sameMajor: boolean;
+  strictlyNewer: boolean;
+  packagesAligned: boolean;
+  missingOrMismatchedPackages: Array<{ pkg: string; reason: string }>;
+  deprecated: boolean;
+  deprecatedReason: string | null;
+  hasProvenance: boolean;
+  publishedAt: string | null;
+  cooldownDays: number;
+  cooldownEndsAt: string | null;
+  inCooldown: boolean;
+  cooldownRemainingHours: number;
+  canTriggerWithoutBypass: boolean;
+  canTriggerWithBypass: boolean;
+  blockers: string[];
+  renovatePr: {
+    prNumber: number;
+    prUrl: string;
+    branchName: string;
+    headSha: string | null;
+    title: string;
+  } | null;
+}
+
+export interface UpgradesStatusResponse {
+  currentVersion: string;
+  packages: string[];
+  cooldownDays: number;
+  githubRepo: string | null;
+  githubConfigured: boolean;
+  candidate: UpgradeCandidateInfo;
+  activeRun: UpgradeRunItem | null;
+  runs: UpgradeRunItem[];
+  permissions: {
+    canTrigger: boolean;
+    canApprove: boolean;
+    requiresFourEyes: boolean;
+  };
+  rollbackRunbook: {
+    maxRecoveryMinutes: number;
+    steps: string[];
+  };
+}
 
 export async function fetchImpersonatedBy(): Promise<string | null> {
   try {

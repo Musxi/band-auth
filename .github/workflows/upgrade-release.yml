@@ -1,0 +1,152 @@
+name: Better Auth Upgrade Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "已通过双人审批的 cidUpgradeRun ID"
+        required: true
+      target_version:
+        description: "目标 Better Auth 版本号"
+        required: true
+      pr_number:
+        description: "已校验通过的 Upgrade PR 编号"
+        required: true
+      head_sha:
+        description: "审批时锁定的 HEAD SHA（防止合入未审代码）"
+        required: true
+
+concurrency:
+  group: better-auth-upgrade-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+  deployments: write
+
+jobs:
+  release-upgrade:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify PR head SHA and merge PR safely
+        env:
+          GH_TOKEN: ${{ secrets.UPGRADE_PR_MERGE_TOKEN || github.token }}
+        run: |
+          PR_JSON=$(gh pr view "${{ inputs.pr_number }}" --json state,headRefOid,headRefName)
+          ACTUAL_STATE=$(echo "$PR_JSON" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.state);')
+          ACTUAL_SHA=$(echo "$PR_JSON" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.headRefOid);')
+          if [[ "$ACTUAL_STATE" != "OPEN" ]]; then
+            echo "PR #${{ inputs.pr_number }} state is $ACTUAL_STATE, expected OPEN"
+            exit 1
+          fi
+          if [[ -n "${{ inputs.head_sha }}" && "$ACTUAL_SHA" != "${{ inputs.head_sha }}" ]]; then
+            echo "PR head SHA drift: expected ${{ inputs.head_sha }}, got $ACTUAL_SHA"
+            exit 1
+          fi
+          gh pr merge "${{ inputs.pr_number }}" --squash --match-head-commit "${ACTUAL_SHA}"
+          git pull origin main
+
+      - name: Setup pnpm & Node 22
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Re-verify guardrails and non-destructive migration gates on main
+        run: |
+          pnpm install --frozen-lockfile
+          node scripts/check-guardrails.mjs
+          node scripts/check-migration.mjs
+          pnpm build && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs
+
+      - name: Record D1 Time Travel bookmark before migration
+        id: d1_bookmark
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          BOOKMARK=$(npx wrangler d1 time-travel info "${{ vars.CLOUDFLARE_D1_DB_NAME }}" --json | node -e '
+            const raw = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            console.log(raw.bookmark || raw.timestamp || new Date().toISOString());
+          ')
+          echo "bookmark=$BOOKMARK" >> "$GITHUB_OUTPUT"
+          echo "Recorded pre-migration D1 Time Travel bookmark: $BOOKMARK"
+
+      - name: Step 1 — Apply D1 incremental migrations first
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler d1 migrations apply "${{ vars.CLOUDFLARE_D1_DB_NAME }}" --remote
+
+      - name: Step 2 — Deploy staging & run online smoke verification
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler deploy --config apps/idp/wrangler.jsonc --env staging
+          if [[ -n "${{ vars.STAGING_IDP_URL }}" ]]; then
+            node scripts/smoke.mjs --url "${{ vars.STAGING_IDP_URL }}"
+          fi
+
+      - name: Step 3 — Progressive production rollout (10% -> 100%)
+        id: rollout
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          VERSION_ID=$(npx wrangler versions upload --config apps/idp/wrangler.jsonc --json | node -e '
+            const raw = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            console.log(raw.version_id || raw.id || "");
+          ')
+          if [[ -z "$VERSION_ID" ]]; then
+            echo "Failed to upload Worker version"
+            exit 1
+          fi
+          npx wrangler versions deploy "${VERSION_ID}@10" --yes --config apps/idp/wrangler.jsonc --message "Canary 10% for better-auth ${{ inputs.target_version }}"
+          if [[ -n "${{ vars.IDP_CONTROL_URL }}" ]]; then
+            node scripts/smoke.mjs --url "${{ vars.IDP_CONTROL_URL }}"
+          fi
+          npx wrangler versions deploy "${VERSION_ID}@100" --yes --config apps/idp/wrangler.jsonc --message "Full 100% rollout for better-auth ${{ inputs.target_version }}"
+
+      - name: Auto-rollback Worker on release failure
+        if: failure()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "::warning::Release failed! Rolling back Worker immediately and printing D1 bookmark ${{ steps.d1_bookmark.outputs.bookmark }}"
+          npx wrangler rollback --yes --config apps/idp/wrangler.jsonc || true
+          echo "If schema rollback is required (<5m OOB recovery), execute:"
+          echo "npx wrangler d1 time-travel restore ${{ vars.CLOUDFLARE_D1_DB_NAME }} --timestamp=${{ steps.d1_bookmark.outputs.bookmark }}"
+
+      - name: Sync final release state to Control Plane via OIDC JWT
+        if: always() && vars.IDP_CONTROL_URL != ''
+        run: |
+          OIDC_TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${{ vars.IDP_CONTROL_URL }}" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.value||"");')
+          FINAL_STATUS="released"
+          ERR_MSG=""
+          if [[ "${{ job.status }}" != "success" ]]; then
+            FINAL_STATUS="failed"
+            ERR_MSG="Release failed; worker rolled back. D1 bookmark=${{ steps.d1_bookmark.outputs.bookmark }}"
+          fi
+          curl -fsS -X POST "${{ vars.IDP_CONTROL_URL }}/platform/upgrades/${{ inputs.run_id }}/sync" \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "{\"status\":\"${FINAL_STATUS}\",\"workflowRunId\":\"${{ github.run_id }}\",\"headSha\":\"${{ github.sha }}\",\"errorMessage\":\"${ERR_MSG}\"}"

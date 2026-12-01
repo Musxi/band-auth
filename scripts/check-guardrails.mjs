@@ -329,6 +329,45 @@ ok("出站统一拒绝 IPv4-mapped IPv6（点分与十六进制）",
 );
 ok("出站放行 IPv6 全域单播 3fff::/3", guard.isSafePublicUrl("https://[3fff::1]/") === true);
 
+// ---------- 6. P6 一键升级控制面与精确版本常数门禁 ----------
+const authPkgDeps = {
+  ...(authPkg.dependencies ?? {}),
+  ...(authPkg.devDependencies ?? {}),
+};
+const actualBetterAuthPkgs = Object.keys(authPkgDeps)
+  .filter((name) => name === "better-auth" || name.startsWith("@better-auth/"))
+  .sort();
+ok(
+  "LOCKED_BETTER_AUTH_VERSION 与 package.json 精确一致",
+  authModule.LOCKED_BETTER_AUTH_VERSION === authPkgDeps["better-auth"],
+  `const=${authModule.LOCKED_BETTER_AUTH_VERSION}, pkg=${authPkgDeps["better-auth"]}`,
+);
+const exportedPkgs = Array.isArray(authModule.INTEGRATED_OFFICIAL_PACKAGES)
+  ? [...authModule.INTEGRATED_OFFICIAL_PACKAGES].sort()
+  : [];
+ok(
+  "INTEGRATED_OFFICIAL_PACKAGES 与 @idp/auth 全部官方依赖完全齐平",
+  JSON.stringify(exportedPkgs) === JSON.stringify(actualBetterAuthPkgs),
+  `expected=${actualBetterAuthPkgs.length}, exported=${exportedPkgs.length}`,
+);
+ok("governanceSchema 声明了 cidUpgradeRun", Boolean(schema.cidUpgradeRun));
+ok("迁移 DDL 包含 cidUpgradeRun 表", ddl.includes('create table "cidUpgradeRun"'));
+
+const verifyWf = await read(".github/workflows/upgrade-verify.yml");
+const releaseWf = await read(".github/workflows/upgrade-release.yml");
+ok(
+  "upgrade-verify.yml 含 OIDC 权限、8 项校验与禁止自动合并",
+  verifyWf.includes("id-token: write") &&
+    verifyWf.includes("check-migration.mjs") &&
+    verifyWf.includes("upgrade-drill.mjs"),
+);
+ok(
+  "upgrade-release.yml 含 Time Travel 书签、先迁移后灰度与回滚逻辑",
+  releaseWf.includes("time-travel") &&
+    releaseWf.includes("migrations apply") &&
+    releaseWf.includes("wrangler rollback"),
+);
+
 // ---------- 输出 ----------
 if (failures.length) {
   console.error(`[guardrails] FAIL — ${failures.length} 项未通过`);
