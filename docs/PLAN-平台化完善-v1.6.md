@@ -58,38 +58,47 @@
 | **P3** | 账号生命周期（注册/跨租户复用/冷静期/多标识符墓碑）、合成邮箱隔离、`scheduled()` Cron Outbox 投递与回执、`/sign-up` 与 `/account` 自助中心、10 类双语事务邮件模板 | 已完成 |
 | **P4** | 全量登录能力（9 社交 + One Tap + OAuth Proxy + 微信 unionid 严格拒登 + 用户名 + 手机 OTP + Email OTP/Magic Link + 2FA + Passkey + Turnstile + HIBP）与三层策略服务端强制 | 待实施 |
 | **P5** | 管理（admin + 冒充受控）、组织（organization 与 cidTenant 边界 ADR-003）、联邦（SSO/SCIM）、扩展（api-key/stripe/electron/device/bearer/openAPI/oneTimeToken/customSession）、Feature Registry 全量门禁 | 待实施 |
-| **P6** | OpenID Conformance Suite（4 计划）、威胁模型全量安全回归、升级演练脚本与**管理后台一键升级及自动校验**（`/platform/upgrades/*` + GitHub Actions 自动校验流水线 + 后台升级控制台）、D1 备份恢复与墓碑重放演练、Cloudflare 生产部署手册与冷启动/包体积实测 | 待实施 |
+| **P6** | OpenID Conformance Suite（4 计划）、威胁模型全量安全回归、升级演练脚本与**管理后台一键升级及自动校验**（`/platform/upgrades/*` + `upgrade-verify.yml` / `upgrade-release.yml` 双流水线 + 后台升级控制台 + 带外回滚）、D1 备份恢复与墓碑重放演练、Cloudflare 生产部署手册与冷启动/包体积实测 | 待实施 |
 
 ---
 
 ## 五、管理后台一键升级与自动校验方案（纳入 P6）
 
-由于运行态部署在 **Cloudflare Workers** 上（静态打包 bundle，无法在边缘运行 `pnpm install`、`vitest` 或 `Playwright`），后台一键升级采用 **「管理后台控制面 → GitHub Actions 自动校验流水线 → 签名回写报告 → 后台审批合并发布」** 的闭环架构，既不违背 Workers 运行边界，又实现零手工命令行操作与全自动回归验证：
+由于运行态部署在 **Cloudflare Workers** 上（静态打包 bundle，无法在边缘运行 `pnpm install`、`vitest` 或 `Playwright`），且管理后台本身亦运行在被升级的 Worker 中，后台一键升级采用 **「管理后台控制面（只读与调度）→ `upgrade-verify.yml` 校验 PR 与增量迁移生成 → OIDC/主动拉取核验 → 双人审批触发 `upgrade-release.yml` 安全发布」** 的纵深防御闭环架构：
 
-1. **版本检测与包对齐检查（`GET /platform/upgrades/status`）**
-   - 读取当前锁定版本与已接入官方 `@better-auth/*` 包列表，查询 npm registry 最新稳定版（经 `lib/url-guard.mjs` 守卫）并比对子包版本是否齐平（例如若某扩展包尚未发布对应版本，直接提示不可盲目升级）；
-   - 从 D1 `cidUpgradeRun` 表返回最近升级任务状态、校验明细、Schema Diff 与历史记录。
+1. **版本检测、供应链护栏与包对齐检查（`GET /platform/upgrades/status`）**
+   - 读取当前锁定版本与已接入官方 `@better-auth/*` 包列表，经 `lib/url-guard.mjs` 守卫查询 npm registry；
+   - **供应链与版本安全护栏**：仅允许同大版本 minor/patch 升级且版本号必须严格高于当前锁定版本；校验 npm `provenance` 签名且目标包非 `deprecated`；默认实施 **3–7 天观察期冷却**（针对上游安全公告，允许 `super_admin` 显式勾选豁免并记入 `cidAuditLog`）；
+   - **子包齐平校验**：逐一核对全部已接入的 `@better-auth/*` 子包是否已发布对齐的目标版本，缺包时直接标为不可升级；
+   - **与 Renovate 统一**：复用已有的 Renovate 上游升级 PR（同一目标版本存在开放 PR 时直接关联展示，避免后台触发与 Renovate 产生双套冲突 PR）；
+   - 从 D1 `cidUpgradeRun` 表返回最近升级任务状态、8 项校验明细、增量 DDL Schema Diff、超时状态与历史记录。
 
-2. **安全触发与并发锁（`POST /platform/upgrades/trigger`）**
-   - **权限与安全校验**：仅限 `super_admin` + 5 分钟 2FA step-up + `Origin`/`Sec-Fetch-Site` 校验 + 填写升级原因；
-   - **参数与锁护栏**：目标版本号强制匹配严格 SemVer 白名单 `/^\d+\.\d+\.\d+$/`；D1 同一时刻只允许存在 1 个 `queued` / `running` 升级任务（并发请求返回 `409`）；
-   - **最小权限凭据**：通过 Cloudflare Secrets 注入 `GITHUB_UPGRADE_TOKEN`（仅授予 `actions:write` / `pull_requests:write` / `contents:write` 的最小权限 PAT）与 `GITHUB_REPO`，绝不入库、绝不回传前端，触发 `.github/workflows/upgrade-verify.yml` 的 `workflow_dispatch`。
+2. **安全触发、并发锁与超时自愈（`POST /platform/upgrades/trigger`）**
+   - **权限与安全校验**：仅限 `super_admin` + 5 分钟 2FA step-up + `Origin`/`Sec-Fetch-Site` 同源校验 + 填写升级原因；
+   - **参数、并发锁与 2 小时超时解锁**：目标版本号强制匹配严格 SemVer 白名单 `/^\d+\.\d+\.\d+$/` 且满足同大版本递增规则；D1 同一时刻只允许存在 1 个 `queued`/`running` 升级任务（并发触发返回 `409`）；若任务处于 `queued`/`running` 超过 **2 小时**，系统自动标记为 `timed_out` 并释放 D1 并发锁（同时配合 GitHub Actions `concurrency` 分组清理滞留运行）；
+   - **最小权限隔离（禁止 Worker 直写代码）**：Cloudflare Worker 侧**不持有**可写入代码或合并 `main` 的高权限 PAT，优先使用单仓最小权限 GitHub App（或仅授 `actions:write` + 只读权限令牌）触发 `.github/workflows/upgrade-verify.yml` 的 `workflow_dispatch`，`main` 分支开启保护规则。
 
-3. **自动化校验流水线（`.github/workflows/upgrade-verify.yml`）**
-   - 自动检出并创建独立升级分支 `upgrade/better-auth-<version>`，同步将全部 `better-auth` 与 `@better-auth/*` 依赖升至目标版本并更新 `pnpm-lock.yaml`（**仅开 PR，严禁直接自动合并 `main`**）；
-   - 自动执行 **6 项强制校验**，并将每项通过/失败状态、日志摘要、生成的 DDL Schema Diff 及 PR 链接通过 **HMAC-SHA256 签名**回调 `POST /platform/upgrades/callback` 写回 D1 `cidUpgradeRun`：
-     1. 零 fork 与全包版本一致门禁（`check-guardrails`）；
+3. **自动化校验与增量迁移流水线（`.github/workflows/upgrade-verify.yml`）**
+   - 自动检出并创建独立升级分支 `upgrade/better-auth-<version>`（或复用同版本 Renovate PR），将全部 `better-auth` 与 `@better-auth/*` 依赖升至目标版本并更新 `pnpm-lock.yaml`（**仅开 PR，严禁直接合并 `main`**）；
+   - **自动生成增量迁移与非破坏性 DDL 门禁**：若发现官方模型表结构变化，流水线自动在 PR 内生成增量迁移草稿 `apps/idp/migrations/000N_upgrade_better_auth_<version>.sql`；门禁强制校验「历史迁移 + 新增增量迁移的最终结构 == 新版全能力基线」，且**禁止破坏性 DDL（`DROP TABLE` / `DROP COLUMN` / 破坏性 `ALTER`）**；
+   - 自动执行 **8 项强制校验**（统一开启全能力配置）：
+     1. 零 fork 与全 `@better-auth/*` 版本齐平门禁（`check-guardrails`）；
      2. 全 workspace 类型检查（`pnpm -r typecheck`）；
-     3. 官方迁移生成器与 Schema Diff 检测（`check-migration` / `db:sql`）；
+     3. 增量迁移自动生成、新全开基线一致与非破坏性 DDL 门禁（`check-migration`）；
      4. 前端构建与 Worker 打包体量检查（`pnpm build && assemble-assets && check-idp-bundle`）；
-     5. 真实 workerd + D1 集成回归（`pnpm test:idp`，锁死 5 大升级耦合点与核心协议）；
-     6. Playwright 真实浏览器端到端验收（`pnpm test:e2e`）。
+     5. 真实 workerd + D1 集成回归（`pnpm test:idp`）；
+     6. 5 大上游核心耦合点专项回归测试；
+     7. OIDC Conformance Suite（Basic 与 Config 自动化合规套件）；
+     8. Playwright 真实浏览器端到端验收（`pnpm test:e2e`）。
+   - **防伪造与防重放状态同步**：废弃纯共享密钥静态回调为主的设计，改为 **GitHub Actions OIDC JWT 验签**（严格校验 `repository`、`workflow_ref`、`run_id`、`head_sha` 防重放）并结合 **Worker 主动向 GitHub API 拉取 Check Runs / PR 状态 / 产物摘要核验**后写回 D1 `cidUpgradeRun`。
 
-4. **后台「系统升级」控制台与 Fail-Closed 审批闸门**
-   - 管理台新增「系统升级」页面，展示当前版本、可升级版本提示、一键触发按钮（弹出 2FA step-up 二次确认框）以及升级任务的 6 项校验结果卡片与内联 SQL Schema Diff；
-   - **Fail Closed 闸门**：6 项校验中有任意一项未通过时，禁用合并批准按钮（服务端 `POST /platform/upgrades/:id/approve` 同样返回 `409` 拒绝）；
-   - **Schema Diff 强制审阅**：若检测到官方表结构发生变化，必须先在前端勾选「已审阅 Schema Diff 并确认 D1 增量迁移方案」（提交 `acknowledgedSchemaDiff: true`）才允许批准；
-   - **审批合并 / 取消与回滚**：批准时再次校验 `super_admin` + step-up，调用 GitHub API 合并升级 PR（由现有部署流水线发布）并写入全量 `cidAuditLog`；取消则经 `POST /platform/upgrades/:id/cancel` 自动关闭 PR 与分支；同时在界面提供 Cloudflare Workers `<5 分钟` 版本回滚指引。
+4. **后台「系统升级」控制台、双人审批与发布编排（`.github/workflows/upgrade-release.yml`）**
+   - 管理台「系统升级」页面展示当前版本、候选版本（含观察期倒计时/安全公告豁免开关与 Renovate PR 关联状态）、一键触发（2FA step-up 弹窗）、8 项校验卡片与内联增量迁移 SQL Diff；
+   - **Fail-Closed 闸门**：8 项校验中有任意一项未通过或包含破坏性 DDL 时，禁用批准按钮（服务端 `POST /platform/upgrades/:id/approve` 返回 `409` 拒绝）；
+   - **Schema Diff 强制审阅**：存在非空增量迁移草稿时，必须勾选「已审阅增量迁移 SQL 与 Schema Diff」（提交 `acknowledgedSchemaDiff: true`）才允许批准；
+   - **生产双人审批隔离**：批准合并与发布的 `super_admin` 必须满足 `approvedBy !== triggeredBy`（发起人与批准人不可为同一账号，需通过 2FA step-up），批准操作写入 `cidAuditLog` 并仅触发 `.github/workflows/upgrade-release.yml`（取消则经 `/cancel` 触发关闭 PR 并标记 `cancelled`）；
+   - **严格先迁移后灰度发布（`upgrade-release.yml`）**：流水线使用临时提权令牌合并升级 PR，并严格按顺序执行：**记录 D1 Time Travel 书签 → 执行增量迁移 → staging 部署与在线冒烟 → 生产 Workers 灰度发布（10% → 100%）**，任一步骤失败即自动触发回滚；
+   - **带外应急回滚路径**：鉴于后台运行于被升级的 Worker 自身，界面与部署手册明确标注**带外回滚标准操作（`<5 分钟`）**：使用控制台/CLI 带外命令 `wrangler rollback`（或 Cloudflare Dashboard 回退 Worker 部署版本）并结合记录的 D1 Time Travel 书签回退数据库状态，确保控制台异常时仍可秒级恢复业务。
 
 ---
 

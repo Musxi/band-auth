@@ -9,7 +9,8 @@
   "packageRules": [
     {
       "description": "Better Auth 上游升级必须人工审阅：schema diff + 插件类型 + 行为回归",
-      "matchPackageNames": ["better-auth", "@better-auth/core", "@better-auth/oauth-provider"],
+      "matchPackageNames": ["better-auth"],
+      "matchPackagePatterns": ["^@better-auth/"],
       "groupName": "better-auth-upstream",
       "automerge": false,
       "labels": ["dependencies", "upstream-review"],
