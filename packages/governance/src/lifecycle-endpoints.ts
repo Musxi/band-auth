@@ -80,6 +80,14 @@ const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   account_deleting: 409,
   email_conflict_requires_confirmation: 409,
   last_login_method_cannot_unlink: 409,
+  login_method_disabled: 403,
+  wechat_unionid_missing: 403,
+  account_claim_required: 409,
+  captcha_failed: 400,
+  password_compromised: 400,
+  anonymous_platform_only: 403,
+  sms_cooldown: 429,
+  sms_daily_limit: 429,
   rate_limited: 429,
   internal_error: 500,
 };
@@ -563,7 +571,9 @@ export function buildLifecycleEndpoints(options: GovernancePluginOptions = {}) {
               : null,
             passkey: {
               enabled: Boolean(options.capabilities?.passkey),
-              stageHint: "Passkey 通行密钥管理将在 P4 全面开放，当前可在此提前启用 TOTP 双因素认证。",
+              stageHint: options.capabilities?.passkey
+                ? "您可在本页面绑定、查看与删除 Passkey 通行密钥；支持使用邮箱密码与 2FA 恢复访问。"
+                : "Passkey 通行密钥能力尚未在当前环境变量启用，可启用 TOTP 双因素认证。",
             },
           });
         } catch (err) {

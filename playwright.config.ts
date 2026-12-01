@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const idpPort = Number(process.env.E2E_IDP_PORT || 8787);
-const baseURL = `http://127.0.0.1:${idpPort}`;
+const baseURL = `http://localhost:${idpPort}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",

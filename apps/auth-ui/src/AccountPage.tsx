@@ -23,9 +23,13 @@ import {
   AccountApiError,
   SYNTHETIC_EMAIL_DOMAIN,
   accountApi,
+  deletePasskeyCredential,
   getAuthBaseUrl,
   isReservedSyntheticEmail,
+  listUserPasskeys,
+  registerPasskeyCredential,
   type AccountProfileResponse,
+  type UserPasskeyItem,
 } from "@/lib/auth-api";
 import { safeNavigate } from "@/lib/safe-navigate";
 
@@ -77,8 +81,11 @@ export default function AccountPage() {
   const [disableTotpCode, setDisableTotpCode] = useState("");
   const [twoFactorBusy, setTwoFactorBusy] = useState(false);
 
-  // 3. 登录方式 / 设备 / 站点操作态
+  // 3. 登录方式 / 设备 / 站点操作态与 Passkey
   const [busyKey, setBusyKey] = useState("");
+  const [passkeys, setPasskeys] = useState<UserPasskeyItem[]>([]);
+  const [passkeyName, setPasskeyName] = useState("");
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
 
   // 4. 注销冷静期
   const [deleteReason, setDeleteReason] = useState("");
@@ -108,8 +115,12 @@ export default function AccountPage() {
         return;
       }
 
-      const data = await accountApi.getProfile();
+      const [data, pkList] = await Promise.all([
+        accountApi.getProfile(),
+        listUserPasskeys().catch(() => []),
+      ]);
       setProfile(data);
+      setPasskeys(pkList);
       setDisplayName(data.user.name);
       if (data.pendingEmailChange?.requiresMergeConfirmation) {
         setIsMergeMode(true);
@@ -790,15 +801,96 @@ export default function AccountPage() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-sm font-medium">
                         <Fingerprint className="size-4" aria-hidden="true" />
-                        Passkey 通行密钥
+                        <span>Passkey 通行密钥</span>
+                        <span className="text-xs text-muted-foreground">({passkeys.length})</span>
                       </div>
-                      <Badge variant="outline">
+                      <Badge variant={profile.passkey.enabled ? "default" : "outline"}>
                         {profile.passkey.enabled ? "已开放" : "平台策略未开启"}
                       </Badge>
                     </div>
                   </CardHeader>
-                  <CardContent className="text-xs text-muted-foreground">
-                    {profile.passkey.stageHint}
+                  <CardContent className="space-y-3 text-xs">
+                    {!profile.passkey.enabled ? (
+                      <p className="text-muted-foreground">{profile.passkey.stageHint}</p>
+                    ) : (
+                      <>
+                        <p className="text-muted-foreground">
+                          支持硬件密钥或生物识别无密码登录；若您不再使用 Passkey，可通过已绑定的邮箱密码 + 2FA 恢复账号访问。
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            aria-label="Passkey 名称"
+                            placeholder="例如：MacBook Touch ID"
+                            className="h-8 max-w-xs"
+                            value={passkeyName}
+                            disabled={passkeyBusy}
+                            onChange={(e) => setPasskeyName(e.target.value)}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={passkeyBusy}
+                            onClick={async () => {
+                              setBanner(null);
+                              setPasskeyBusy(true);
+                              const res = await registerPasskeyCredential(passkeyName.trim() || undefined);
+                              setPasskeyBusy(false);
+                              if (!res.ok) {
+                                setBanner({ type: "error", text: res.message });
+                                return;
+                              }
+                              setPasskeyName("");
+                              setBanner({ type: "success", text: "已成功添加 Passkey 通行密钥" });
+                              await loadProfile();
+                            }}
+                          >
+                            {passkeyBusy ? "注册中…" : "添加 Passkey"}
+                          </Button>
+                        </div>
+                        {passkeys.length === 0 ? (
+                          <p className="text-muted-foreground">当前账号尚未绑定 Passkey。</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {passkeys.map((pk) => (
+                              <div
+                                key={pk.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="font-medium text-foreground">
+                                    {pk.name || "未命名 Passkey"}
+                                  </div>
+                                  <div className="truncate text-[11px] text-muted-foreground">
+                                    类型：{pk.deviceType} {pk.backedUp ? "· 已同步" : ""}
+                                    {pk.createdAt ? ` · 创建于 ${formatDateTime(pk.createdAt)}` : ""}
+                                  </div>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={passkeyBusy}
+                                  onClick={async () => {
+                                    setBanner(null);
+                                    setPasskeyBusy(true);
+                                    const res = await deletePasskeyCredential(pk.id);
+                                    setPasskeyBusy(false);
+                                    if (!res.ok) {
+                                      setBanner({ type: "error", text: res.message });
+                                      return;
+                                    }
+                                    setBanner({ type: "success", text: "已删除该 Passkey（仍可通过邮箱与 2FA 登录恢复）" });
+                                    await loadProfile();
+                                  }}
+                                >
+                                  删除
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </CardContent>
                 </Card>
               </div>

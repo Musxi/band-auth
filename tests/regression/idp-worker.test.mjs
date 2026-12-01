@@ -325,8 +325,17 @@ test("TC-P1-20: 能力开关关闭 multiSession 后端点返回 404 且全开模
   const disabledCaps = resolveCapabilities({ DISABLED_CAPABILITIES: "multiSession" });
   assert.equal(disabledCaps.multiSession, false);
   const partialOpts = buildAuthOptions(baseEnv({ DISABLED_CAPABILITIES: "multiSession" }));
-  const fullOpts = buildAuthOptions(baseEnv({ DISABLED_CAPABILITIES: "multiSession" }), {
+  const fullEnv = baseEnv({
+    DISABLED_CAPABILITIES: "multiSession",
+    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+  });
+  const fullMinusMultiOpts = buildAuthOptions(fullEnv, {
+    capabilities: { ...ALL_CAPABILITIES_ENABLED, multiSession: false },
+  });
+  const fullOpts = buildAuthOptions(fullEnv, {
     capabilities: ALL_CAPABILITIES_ENABLED,
   });
-  assert.equal(partialOpts.plugins.length + 1, fullOpts.plugins.length);
+  assert.equal(partialOpts.plugins.some((p) => p.id === "multi-session"), false);
+  assert.equal(fullOpts.plugins.some((p) => p.id === "multi-session"), true);
+  assert.equal(fullMinusMultiOpts.plugins.length + 1, fullOpts.plugins.length);
 });

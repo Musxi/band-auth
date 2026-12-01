@@ -56,6 +56,18 @@ const ERROR_MESSAGES: Record<string, string> = {
   email_conflict_requires_confirmation: "目标邮箱已被占用，平台不会静默覆盖，请完成本人确认合并流程",
   last_login_method_cannot_unlink: "至少必须保留一种可用登录方式，不能解绑最后一种登录方式",
   account_deleting: "该账号已处于注销冷静期中",
+  LOGIN_METHOD_DISABLED: "当前站点或平台策略未开放该登录方式",
+  login_method_disabled: "当前站点或平台策略未开放该登录方式",
+  WECHAT_UNIONID_MISSING: "微信账号未返回 unionid，平台安全策略已拒绝登录",
+  wechat_unionid_missing: "微信账号未返回 unionid，平台安全策略已拒绝登录",
+  RESERVED_USERNAME: "该用户名属于平台保留字，禁止使用",
+  SMS_COOLDOWN: "短信验证码发送过于频繁，请稍后重试",
+  SMS_DAILY_LIMIT: "今日短信验证码发送已达上限，请明日再试",
+  PASSWORD_COMPROMISED: "该密码已在公开泄露库中出现，请更换强度更高的密码",
+  VERIFICATION_FAILED: "人机验证失败，请重试",
+  MISSING_RESPONSE: "请先完成人机验证",
+  PASSKEY_NOT_FOUND: "Passkey 凭证不存在",
+  AUTHENTICATION_FAILED: "Passkey 验证失败，请重试",
 };
 
 export function isReservedSyntheticEmail(email: string): boolean {
@@ -83,13 +95,17 @@ async function postAuthJson(
   path: string,
   body: Record<string, unknown>,
   fallbackError: string,
+  extraHeaders?: Record<string, string>,
 ): Promise<ApiResult> {
   let response: Response;
   try {
     response = await fetch(`${AUTH_BASE_URL}${path}`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(extraHeaders ?? {}),
+      },
       body: JSON.stringify(body),
     });
   } catch {
@@ -117,8 +133,329 @@ async function postAuthJson(
   return { ok: true, ...(twoFactorRedirect ? { twoFactorRedirect: true } : {}) };
 }
 
-export function signInWithEmail(email: string, password: string): Promise<ApiResult> {
-  return postAuthJson("/sign-in/email", { email, password }, "登录失败，请稍后再试");
+export function signInWithEmail(
+  email: string,
+  password: string,
+  captchaToken?: string,
+): Promise<ApiResult> {
+  return postAuthJson(
+    "/sign-in/email",
+    { email, password },
+    "登录失败，请稍后再试",
+    captchaToken ? { "x-captcha-response": captchaToken } : undefined,
+  );
+}
+
+export function signInWithUsername(username: string, password: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/sign-in/username",
+    { username: username.trim(), password },
+    "用户名或密码不正确",
+  );
+}
+
+export function sendPhoneOtp(phoneNumber: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/phone-number/send-otp",
+    { phoneNumber: phoneNumber.trim() },
+    "发送手机验证码失败，请稍后再试",
+  );
+}
+
+export function verifyPhoneOtp(phoneNumber: string, code: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/phone-number/verify",
+    { phoneNumber: phoneNumber.trim(), code: code.trim() },
+    "手机验证码校验失败",
+  );
+}
+
+export function sendEmailOtp(email: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/email-otp/send-verification-otp",
+    { email: email.trim(), type: "sign-in" },
+    "发送邮箱验证码失败，请稍后再试",
+  );
+}
+
+export function signInWithEmailOtp(email: string, otp: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/sign-in/email-otp",
+    { email: email.trim(), otp: otp.trim() },
+    "邮箱验证码登录失败，请检查验证码",
+  );
+}
+
+export function sendMagicLink(email: string, callbackURL: string): Promise<ApiResult> {
+  return postAuthJson(
+    "/sign-in/magic-link",
+    { email: email.trim(), callbackURL },
+    "发送免密登录链接失败，请稍后再试",
+  );
+}
+
+export function signInWithAnonymous(): Promise<ApiResult> {
+  return postAuthJson("/sign-in/anonymous", {}, "匿名登录失败");
+}
+
+export async function signInWithSocialProvider(
+  provider: string,
+  callbackURL: string,
+): Promise<{ ok: true; url?: string } | ApiFailure> {
+  let response: Response;
+  try {
+    response = await fetch(`${AUTH_BASE_URL}/sign-in/social`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider, callbackURL }),
+    });
+  } catch {
+    return { ok: false, message: "无法连接认证服务，请检查网络" };
+  }
+  const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!response.ok) {
+    const code =
+      typeof payload?.code === "string"
+        ? payload.code
+        : typeof payload?.error === "string"
+          ? payload.error
+          : undefined;
+    return {
+      ok: false,
+      message: normalizeMessage(payload, response.status, "无法启动第三方登录"),
+      code,
+    };
+  }
+  const url = typeof payload?.url === "string" ? payload.url : undefined;
+  return { ok: true, url };
+}
+
+export interface PublicLoginMethodsConfig {
+  clientId: string | null;
+  siteName: string | null;
+  appName: string;
+  effectiveMethods: string[];
+  anonymousEnabled: boolean;
+  oneTapEnabled: boolean;
+  lastLoginMethodEnabled: boolean;
+  socialProviders: Array<{
+    id: string;
+    label: string;
+    methodKey: string;
+    configured: boolean;
+    enabled: boolean;
+  }>;
+  wechat: {
+    configured: boolean;
+    enabled: boolean;
+    fallbackEnabled: boolean;
+  };
+  turnstile: {
+    enabled: boolean;
+    siteKey: string | null;
+  };
+}
+
+export async function fetchPublicLoginMethods(
+  clientId?: string | null,
+): Promise<PublicLoginMethodsConfig | null> {
+  const qs = clientId ? `?client_id=${encodeURIComponent(clientId)}` : "";
+  try {
+    const res = await fetch(`${AUTH_BASE_URL}/platform/login-methods${qs}`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as PublicLoginMethodsConfig;
+  } catch {
+    return null;
+  }
+}
+
+function b64uToBytes(input: string): Uint8Array {
+  const pad = input.length % 4 === 0 ? "" : "=".repeat(4 - (input.length % 4));
+  const b64 = input.replaceAll("-", "+").replaceAll("_", "/") + pad;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function bytesToB64u(buf: ArrayBuffer | null | undefined): string {
+  if (!buf) return "";
+  const bytes = new Uint8Array(buf);
+  let str = "";
+  for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]!);
+  return btoa(str).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+export interface UserPasskeyItem {
+  id: string;
+  name?: string | null;
+  credentialID: string;
+  deviceType: string;
+  backedUp: boolean;
+  createdAt?: string | null;
+}
+
+export async function listUserPasskeys(): Promise<UserPasskeyItem[]> {
+  try {
+    const res = await fetch(`${AUTH_BASE_URL}/passkey/list-user-passkeys`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => null)) as UserPasskeyItem[] | { passkeys?: UserPasskeyItem[] } | null;
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.passkeys)) return data.passkeys;
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export async function registerPasskeyCredential(name?: string): Promise<ApiResult> {
+  if (typeof navigator === "undefined" || !navigator.credentials?.create) {
+    return { ok: false, message: "当前浏览器不支持 WebAuthn / Passkey" };
+  }
+  const qs = name ? `?name=${encodeURIComponent(name)}` : "";
+  const optRes = await fetch(`${AUTH_BASE_URL}/passkey/generate-register-options${qs}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+  });
+  const opts = (await optRes.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!optRes.ok || !opts || typeof opts.challenge !== "string") {
+    return {
+      ok: false,
+      message: normalizeMessage(opts, optRes.status, "无法生成 Passkey 注册参数"),
+    };
+  }
+
+  const userObj = (opts.user ?? {}) as Record<string, unknown>;
+  const excludeList = Array.isArray(opts.excludeCredentials)
+    ? (opts.excludeCredentials as Array<Record<string, unknown>>)
+    : [];
+  const publicKey: PublicKeyCredentialCreationOptions = {
+    ...(opts as unknown as PublicKeyCredentialCreationOptions),
+    challenge: b64uToBytes(opts.challenge) as BufferSource,
+    user: {
+      ...(userObj as unknown as PublicKeyCredentialUserEntity),
+      id: b64uToBytes(String(userObj.id ?? "")) as BufferSource,
+    },
+    excludeCredentials: excludeList.map((item) => ({
+      ...(item as unknown as PublicKeyCredentialDescriptor),
+      id: b64uToBytes(String(item.id ?? "")) as BufferSource,
+    })),
+  };
+
+  let credential: PublicKeyCredential | null;
+  try {
+    credential = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "Passkey 创建已取消" };
+  }
+  if (!credential) return { ok: false, message: "未获取到 Passkey 凭证" };
+
+  const att = credential.response as AuthenticatorAttestationResponse;
+  const transports = typeof att.getTransports === "function" ? att.getTransports() : undefined;
+  const payload = {
+    name: name?.trim() || undefined,
+    response: {
+      id: credential.id,
+      rawId: bytesToB64u(credential.rawId),
+      type: credential.type,
+      authenticatorAttachment: credential.authenticatorAttachment ?? undefined,
+      response: {
+        clientDataJSON: bytesToB64u(att.clientDataJSON),
+        attestationObject: bytesToB64u(att.attestationObject),
+        ...(transports ? { transports } : {}),
+      },
+    },
+  };
+  return postAuthJson("/passkey/verify-registration", payload, "Passkey 注册校验失败");
+}
+
+export async function signInWithPasskeyCredential(): Promise<ApiResult> {
+  if (typeof navigator === "undefined" || !navigator.credentials?.get) {
+    return { ok: false, message: "当前浏览器不支持 WebAuthn / Passkey" };
+  }
+  const optRes = await fetch(`${AUTH_BASE_URL}/passkey/generate-authenticate-options`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+  });
+  const opts = (await optRes.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!optRes.ok || !opts || typeof opts.challenge !== "string") {
+    return {
+      ok: false,
+      message: normalizeMessage(opts, optRes.status, "无法生成 Passkey 登录质询"),
+    };
+  }
+
+  const allowList = Array.isArray(opts.allowCredentials)
+    ? (opts.allowCredentials as Array<Record<string, unknown>>)
+    : [];
+  const publicKey: PublicKeyCredentialRequestOptions = {
+    ...(opts as unknown as PublicKeyCredentialRequestOptions),
+    challenge: b64uToBytes(opts.challenge) as BufferSource,
+    ...(allowList.length > 0
+      ? {
+          allowCredentials: allowList.map((item) => ({
+            ...(item as unknown as PublicKeyCredentialDescriptor),
+            id: b64uToBytes(String(item.id ?? "")) as BufferSource,
+          })),
+        }
+      : {}),
+  };
+
+  let credential: PublicKeyCredential | null;
+  try {
+    credential = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "Passkey 登录已取消" };
+  }
+  if (!credential) return { ok: false, message: "未选择 Passkey 凭证" };
+
+  const assertion = credential.response as AuthenticatorAssertionResponse;
+  const payload = {
+    response: {
+      id: credential.id,
+      rawId: bytesToB64u(credential.rawId),
+      type: credential.type,
+      authenticatorAttachment: credential.authenticatorAttachment ?? undefined,
+      response: {
+        clientDataJSON: bytesToB64u(assertion.clientDataJSON),
+        authenticatorData: bytesToB64u(assertion.authenticatorData),
+        signature: bytesToB64u(assertion.signature),
+        ...(assertion.userHandle ? { userHandle: bytesToB64u(assertion.userHandle) } : {}),
+      },
+    },
+  };
+  return postAuthJson("/passkey/verify-authentication", payload, "Passkey 验证失败");
+}
+
+export async function deletePasskeyCredential(id: string): Promise<ApiResult> {
+  return postAuthJson("/passkey/delete-passkey", { id }, "删除 Passkey 失败");
+}
+
+const LAST_LOGIN_STORAGE_KEY = "band_auth_last_login_method";
+export function getStoredLastLoginMethod(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_LOGIN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+export function setStoredLastLoginMethod(method: string): void {
+  try {
+    window.localStorage.setItem(LAST_LOGIN_STORAGE_KEY, method);
+  } catch {
+    // ignore
+  }
 }
 
 export function signUpWithEmail(params: {
@@ -221,7 +558,7 @@ export function resolvePostLoginUrl(
   origin = typeof window !== "undefined" ? window.location.origin : AUTH_BASE_URL,
 ): string {
   const params = new URLSearchParams(search);
-  if (params.has("client_id")) {
+  if (params.has("client_id") && params.has("response_type") && params.has("redirect_uri")) {
     return `${AUTH_BASE_URL}/oauth2/authorize${search}`;
   }
   const returnTo = params.get("return_to")?.trim();

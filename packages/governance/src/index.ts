@@ -28,6 +28,16 @@ import {
   revokeUserSessionsInD1,
 } from "./lifecycle.ts";
 import {
+  buildP4PublicAndAdminEndpoints,
+  checkAndConsumeSmsQuota,
+  checkEmailIsSyntheticUser,
+  checkHibpCompromisedPassword,
+  isMethodAllowedByRuntimeConfig,
+  isReservedUsername,
+  recordDeniedLoginMethodAudit,
+  resolveRequestedLoginDescriptor,
+} from "./p4-policy-enforcement.ts";
+import {
   getClientIp,
   parseBasicCredentials,
   resolveAuthenticatedSession,
@@ -141,6 +151,9 @@ export const governanceSchema = {
       sessionTtl: { type: "number", required: true, defaultValue: 900 },
       silentSso: { type: "string", required: true, defaultValue: "off" },
       subScope: { type: "string", required: true, defaultValue: "tenant" },
+      wechatAllowOpenidFallback: { type: "boolean", required: true, defaultValue: false },
+      anonymousEnabled: { type: "boolean", required: true, defaultValue: false },
+      securityConfigJson: { type: "string", required: false },
       updatedBy: { type: "string", required: false },
       updatedAt: { type: "date", required: true, defaultValue: now },
     },
@@ -453,6 +466,34 @@ export const governanceSchema = {
     },
     indexes: [{ fields: ["userId"] }],
   },
+  /** 短信 OTP 发送冷却与单日配额表（P4 / TC-P4-08） */
+  cidSmsQuota: {
+    fields: {
+      phoneHash: { type: "string", required: true },
+      dayKey: { type: "string", required: true },
+      count: { type: "number", required: true, defaultValue: 0 },
+      lastSentAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["phoneHash", "dayKey"], unique: true }],
+  },
+  /** 跨 Provider 同邮箱防隐式合并认领记录表（P4 / TC-P4-04） */
+  cidAccountClaim: {
+    fields: {
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      providerId: { type: "string", required: true },
+      email: { type: "string", required: true },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      expiresAt: { type: "date", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      resolvedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["userId"] }],
+  },
 } as const;
 
 const M2M_BASIC_PATHS_RE = /^\/platform\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
@@ -672,7 +713,10 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
   return {
     id: "governance",
     schema: governanceSchema,
-    endpoints: buildGovernanceEndpoints(options),
+    endpoints: {
+      ...buildGovernanceEndpoints(options),
+      ...buildP4PublicAndAdminEndpoints(options),
+    },
     async onRequest(request, ctx) {
       const url = new URL(request.url);
       if (!url.pathname.startsWith("/platform/")) return;
@@ -777,6 +821,36 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
                 throw APIError.fromStatus("FORBIDDEN", {
                   code: "IDENTITY_TOMBSTONED",
                   message: "该邮箱处于 365 天注销墓碑保护期，禁止重新注册复活",
+                });
+              }
+            }
+
+            // P4：若注册时同时传入 username，拒绝平台保留字
+            if (isReservedUsername(body.username)) {
+              await writeAuditLog(adapter, {
+                action: "account.signup.blocked",
+                targetType: "username",
+                result: "denied",
+                reason: "reserved_username",
+                ipAddress,
+              }).catch(() => {});
+              throw APIError.fromStatus("BAD_REQUEST", {
+                code: "RESERVED_USERNAME",
+                message: "该用户名属于平台保留字，请更换其他用户名",
+              });
+            }
+
+            // P4：Test Mock HIBP k-anonymity 泄露密码拦截
+            const rawPassword = typeof body.password === "string" ? body.password : "";
+            if (rawPassword && options.hibpApiUrl && options.capabilities?.haveIBeenPwned !== false) {
+              const compromised = await checkHibpCompromisedPassword(
+                rawPassword,
+                options.hibpApiUrl,
+              );
+              if (compromised) {
+                throw APIError.fromStatus("BAD_REQUEST", {
+                  code: "PASSWORD_COMPROMISED",
+                  message: "该密码已在公开泄露库中出现，请更换强度更高的密码",
                 });
               }
             }
@@ -893,6 +967,178 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
             await enforceSiteAccessForUser(adapter, authCtx.user, site, {
               ensureMembership: true,
             });
+          }),
+        },
+
+        // 4.5 P4 全量登录方式三层策略服务端强制、合成邮箱禁发 OTP/MagicLink、保留字与短信 OTP 熔断
+        {
+          matcher: (ctx) => {
+            if (!ctx.path) return false;
+            if (resolveRequestedLoginDescriptor(ctx.path, (ctx.body as Record<string, unknown>) ?? null)) {
+              return true;
+            }
+            return (
+              ctx.path === "/email-otp/request-password-reset" ||
+              ctx.path === "/phone-number/request-password-reset" ||
+              ctx.path === "/change-password" ||
+              ctx.path === "/reset-password" ||
+              ctx.path === "/passkey/delete-passkey"
+            );
+          },
+          handler: createAuthMiddleware(async (ctx) => {
+            const body = ((ctx.body ?? {}) as Record<string, unknown>);
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const headers = ctx.headers ?? ctx.request?.headers;
+            const ipAddress = getClientIp(headers);
+            const site = await resolveSiteForRequest(adapter, ctx.request, body);
+
+            // A. 三层登录策略与凭据就绪强制（关闭或未配置凭据直调 403 + 审计）
+            const descriptor = resolveRequestedLoginDescriptor(ctx.path, body);
+            if (descriptor) {
+              const allowed = await isMethodAllowedByRuntimeConfig(
+                descriptor,
+                adapter,
+                options,
+                site?.clientId ?? null,
+              );
+              if (!allowed.ok) {
+                const methodKey =
+                  descriptor.kind === "anonymous" ? "anonymous" : descriptor.method ?? ctx.path;
+                await recordDeniedLoginMethodAudit(adapter, headers, {
+                  path: ctx.path,
+                  methodKey,
+                  reason: allowed.reason,
+                  clientId: site?.clientId ?? null,
+                });
+                throw APIError.fromStatus("FORBIDDEN", {
+                  code: "LOGIN_METHOD_DISABLED",
+                  message: allowed.message,
+                });
+              }
+            }
+
+            // B. 用户名保留字黑名单（TC-P4-07）
+            if (ctx.path === "/is-username-available" || ctx.path === "/sign-in/username") {
+              if (ctx.path === "/is-username-available" && isReservedUsername(body.username)) {
+                throw APIError.fromStatus("BAD_REQUEST", {
+                  code: "RESERVED_USERNAME",
+                  message: "该用户名属于平台保留字，禁止注册",
+                });
+              }
+            }
+
+            // C. 合成邮箱拦截 Email OTP / Magic Link（TC-P4-10：绝不发信）
+            if (
+              ctx.path === "/email-otp/send-verification-otp" ||
+              ctx.path === "/sign-in/email-otp" ||
+              ctx.path === "/email-otp/request-password-reset" ||
+              ctx.path === "/sign-in/magic-link"
+            ) {
+              const targetEmail =
+                typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+              if (await checkEmailIsSyntheticUser(adapter, targetEmail)) {
+                throw APIError.fromStatus("FORBIDDEN", {
+                  code: "SYNTHETIC_EMAIL_FORBIDDEN",
+                  message: "合成占位邮箱不支持 Email OTP 或 Magic Link 登录",
+                });
+              }
+              if (
+                (ctx.path === "/email-otp/send-verification-otp" ||
+                  ctx.path === "/email-otp/request-password-reset" ||
+                  ctx.path === "/sign-in/magic-link") &&
+                options.mailerConfigured === false
+              ) {
+                throw APIError.fromStatus("SERVICE_UNAVAILABLE", {
+                  code: "MAIL_SERVICE_UNAVAILABLE",
+                  message: "发信服务未配置，无法投递登录邮件",
+                });
+              }
+            }
+
+            // D. 手机 OTP 墓碑阻断 + 60s 冷却 + 单日总量熔断（TC-P4-08）
+            if (
+              ctx.path === "/phone-number/send-otp" ||
+              ctx.path === "/phone-number/request-password-reset"
+            ) {
+              const phoneNumber =
+                typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "";
+              if (!phoneNumber) {
+                throw APIError.fromStatus("BAD_REQUEST", {
+                  code: "INVALID_PHONE_NUMBER",
+                  message: "请输入有效手机号",
+                });
+              }
+              const secret = getTombstoneSecret(options, String(ctx.context.secret || ""));
+              if (secret) {
+                const tomb = await isIdentifierTombstoned(adapter, {
+                  identifierType: "phone",
+                  rawValue: phoneNumber,
+                  secret,
+                });
+                if (tomb.tombstoned) {
+                  throw APIError.fromStatus("FORBIDDEN", {
+                    code: "IDENTITY_TOMBSTONED",
+                    message: "该手机号处于 365 天注销墓碑保护期，禁止使用",
+                  });
+                }
+              }
+              await checkAndConsumeSmsQuota(adapter, {
+                phoneNumber,
+                secret: secret || getClientIp(headers) || "band-auth-sms",
+                cooldownSeconds: options.smsCooldownSeconds ?? 60,
+                dailyLimit: options.smsDailyLimit ?? 5,
+              });
+            }
+
+            // E. HIBP Mock 检查（改密/重置密码）
+            if (
+              (ctx.path === "/change-password" || ctx.path === "/reset-password") &&
+              options.hibpApiUrl &&
+              options.capabilities?.haveIBeenPwned !== false
+            ) {
+              const newPwd =
+                typeof body.newPassword === "string" ? body.newPassword : "";
+              if (newPwd && (await checkHibpCompromisedPassword(newPwd, options.hibpApiUrl))) {
+                throw APIError.fromStatus("BAD_REQUEST", {
+                  code: "PASSWORD_COMPROMISED",
+                  message: "该密码已在公开泄露库中出现，请更换强度更高的密码",
+                });
+              }
+            }
+
+            // F. 删除最后一种 Passkey/凭证防锁死提示
+            if (ctx.path === "/passkey/delete-passkey") {
+              const authCtx = await resolveAuthenticatedSession(ctx as never);
+              if (authCtx) {
+                const [accounts, passkeys] = await Promise.all([
+                  adapter.findMany<{ id: string }>({
+                    model: "account",
+                    where: [{ field: "userId", value: authCtx.user.id }],
+                    limit: 50,
+                  }),
+                  adapter.findMany<{ id: string }>({
+                    model: "passkey",
+                    where: [{ field: "userId", value: authCtx.user.id }],
+                    limit: 50,
+                  }),
+                ]);
+                if (accounts.length === 0 && passkeys.length <= 1) {
+                  await writeAuditLog(adapter, {
+                    actorId: authCtx.user.id,
+                    actorRole: "user",
+                    action: "account.passkey.delete_blocked",
+                    targetType: "passkey",
+                    result: "denied",
+                    reason: "last_login_method_cannot_unlink",
+                    ipAddress,
+                  }).catch(() => {});
+                  throw APIError.fromStatus("CONFLICT", {
+                    code: "last_login_method_cannot_unlink",
+                    message: "至少保留一种登录方式（或先绑定邮箱密码与 2FA）后方可删除最后一个 Passkey",
+                  });
+                }
+              }
+            }
           }),
         },
 
@@ -1175,6 +1421,34 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
             await upsertActiveSiteGrant(adapter, site.id, authCtx.user.id);
           }),
         },
+
+        // 6. OAuth 回调阻止同邮箱隐式合并审计（TC-P4-04）
+        {
+          matcher: (ctx) => Boolean(ctx.path && ctx.path.startsWith("/callback/")),
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            const headers = ctx.headers ?? ctx.request?.headers;
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const location =
+              ctx.context.responseHeaders?.get("location") ||
+              (returned instanceof Response
+                ? returned.headers.get("location")
+                : returned && typeof returned === "object" && "url" in returned
+                  ? String((returned as { url?: unknown }).url ?? "")
+                  : "");
+            if (location && location.includes("account_not_linked")) {
+              await writeAuditLog(adapter, {
+                actorRole: "anonymous",
+                action: "auth.account_linking.blocked",
+                targetType: "oauth_callback",
+                targetId: ctx.path,
+                result: "denied",
+                reason: "account_not_linked_claim_required",
+                ipAddress: getClientIp(headers),
+              }).catch(() => {});
+            }
+          }),
+        },
       ],
     },
   };
@@ -1209,6 +1483,12 @@ export {
   validateRedirectUris,
 } from "./policy.ts";
 export { sanitizeAuditSnapshot, writeAuditLog } from "./audit.ts";
+export {
+  RESERVED_USERNAMES,
+  SOCIAL_PROVIDERS,
+  isReservedUsername,
+  loadPlatformPolicyDetails,
+} from "./p4-policy-enforcement.ts";
 export {
   DEFAULT_AUDIT_RETENTION_DAYS,
   DEFAULT_DELETION_COOLING_OFF_DAYS,

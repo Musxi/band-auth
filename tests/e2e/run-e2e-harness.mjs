@@ -20,7 +20,7 @@ const mainEntry = join(repoRoot, "apps/idp/src/index.ts");
 
 const IDP_PORT = Number(process.env.E2E_IDP_PORT || 8787);
 const RP_PORT = Number(process.env.E2E_RP_PORT || 8788);
-const IDP_URL = `http://127.0.0.1:${IDP_PORT}`;
+const IDP_URL = `http://localhost:${IDP_PORT}`;
 const RP_URL = `http://127.0.0.1:${RP_PORT}`;
 
 const SEED_USER_ID = "e2e_admin_user_001";
@@ -40,6 +40,10 @@ const P2_SITE_ADMIN_ID = "e2e_p2_site_admin_001";
 const P2_SITE_ADMIN_EMAIL = process.env.E2E_P2_SITE_ADMIN_EMAIL || "site-admin@example.com";
 const P3_SUPER_ID = "e2e_p3_super_001";
 const P3_SUPER_EMAIL = process.env.E2E_P3_SUPER_EMAIL || "p3-super@example.com";
+const P4_SUPER_ID = "e2e_p4_super_001";
+const P4_SUPER_EMAIL = process.env.E2E_P4_SUPER_EMAIL || "p4-super@example.com";
+const P4_USER_ID = "e2e_p4_end_user_001";
+const P4_USER_EMAIL = process.env.E2E_P4_USER_EMAIL || "p4-user@example.com";
 const P3_USER_ID = "e2e_p3_end_user_001";
 const P3_USER_EMAIL = process.env.E2E_P3_USER_EMAIL || "alice-p3@example.com";
 const P3_BAN_TARGET_ID = "e2e_p3_ban_target_001";
@@ -95,6 +99,22 @@ const wranglerConfig = {
     RESEND_API_KEY: "e2e-mock-resend-key",
     MAIL_API_URL: `${RP_URL}/mock-mail/emails`,
     MAIL_FROM: "Band Auth <no-reply@auth.api.band>",
+    PLATFORM_CAPABILITIES: JSON.stringify({
+      wechatQr: true,
+      username: true,
+      phoneNumber: true,
+      emailOtp: true,
+      magicLink: true,
+      passkey: true,
+      lastLoginMethod: true,
+      socialProviders: true,
+      anonymous: true,
+    }),
+    WECHAT_APP_ID: "wx_e2e_app_001",
+    WECHAT_APP_SECRET: "wx_e2e_secret_001",
+    WECHAT_MOCK_BASE_URL: `${RP_URL}/mock-wechat`,
+    SMS_API_URL: `${RP_URL}/mock-sms/send`,
+    PASSKEY_RP_ID: "localhost",
   },
 };
 
@@ -172,6 +192,8 @@ const seedUsers = [
   { id: P2_TENANT_ADMIN_ID, name: "P2 租户管理员", email: P2_TENANT_ADMIN_EMAIL, role: "user" },
   { id: P2_SITE_ADMIN_ID, name: "P2 站点管理员", email: P2_SITE_ADMIN_EMAIL, role: "user" },
   { id: P3_SUPER_ID, name: "P3 超级管理员", email: P3_SUPER_EMAIL, role: "super_admin" },
+  { id: P4_SUPER_ID, name: "P4 超级管理员", email: P4_SUPER_EMAIL, role: "super_admin" },
+  { id: P4_USER_ID, name: "P4 普通用户", email: P4_USER_EMAIL, role: "user" },
   { id: P3_USER_ID, name: "Alice P3 用户", email: P3_USER_EMAIL, role: "user" },
   { id: P3_BAN_TARGET_ID, name: "待治理用户 Target", email: P3_BAN_TARGET_EMAIL, role: "user" },
 ];

@@ -73,6 +73,11 @@ import {
   type GovernancePluginOptions,
 } from "./security.ts";
 import { buildLifecycleEndpoints } from "./lifecycle-endpoints.ts";
+import {
+  SOCIAL_PROVIDERS,
+  formatJwksKeySummary,
+  loadPlatformPolicyDetails,
+} from "./p4-policy-enforcement.ts";
 
 // ---------------------------------------------------------------------------
 // 通用响应与输入解析工具
@@ -85,6 +90,8 @@ const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   preview_not_verified: 400,
   sub_scope_not_allowed: 400,
   reserved_email_domain: 400,
+  captcha_failed: 400,
+  password_compromised: 400,
   unauthorized: 401,
   forbidden: 403,
   invalid_origin: 403,
@@ -94,13 +101,19 @@ const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   email_domain_not_allowed: 403,
   identity_tombstoned: 403,
   tenant_blocked: 403,
+  login_method_disabled: 403,
+  wechat_unionid_missing: 403,
+  anonymous_platform_only: 403,
   two_factor_required: 403,
   step_up_required: 403,
   not_found: 404,
   conflict: 409,
   account_deleting: 409,
+  account_claim_required: 409,
   email_conflict_requires_confirmation: 409,
   last_login_method_cannot_unlink: 409,
+  sms_cooldown: 429,
+  sms_daily_limit: 429,
   rate_limited: 429,
   internal_error: 500,
 };
@@ -1053,9 +1066,25 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
           if (!actor.isAnyAdmin) {
             throw new AppError("forbidden", "无权读取平台策略");
           }
-          const policy = await loadPlatformPolicy(getAdapter(ctx));
+          const details = await loadPlatformPolicyDetails(getAdapter(ctx));
+          const configuredSet = new Set(options.configuredSocialProviders ?? []);
+          const { wechatAllowOpenidFallback, anonymousEnabled, ...policy } = details;
           return jsonResponse({
             policy,
+            securitySettings: {
+              wechatAllowOpenidFallback,
+              anonymousEnabled,
+            },
+            channels: {
+              socialProviders: SOCIAL_PROVIDERS.map((p) => ({
+                id: p.id,
+                label: p.label,
+                methodKey: p.methodKey,
+                configured: configuredSet.has(p.id),
+              })),
+              wechatConfigured: Boolean(options.wechatConfigured),
+              turnstileConfigured: Boolean(options.turnstileSiteKey),
+            },
             allLoginMethods: ALL_LOGIN_METHODS,
             capabilities: options.capabilities ?? {},
           });
@@ -1083,7 +1112,7 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
           });
 
           const adapter = getAdapter(ctx);
-          const current = await loadPlatformPolicy(adapter);
+          const current = await loadPlatformPolicyDetails(adapter);
 
           const loginMethods =
             body.loginMethods !== undefined
@@ -1124,6 +1153,16 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
                   })()
               : current.subScope;
 
+          const wechatAllowOpenidFallback =
+            typeof body.wechatAllowOpenidFallback === "boolean"
+              ? body.wechatAllowOpenidFallback
+              : current.wechatAllowOpenidFallback;
+
+          const anonymousEnabled =
+            typeof body.anonymousEnabled === "boolean"
+              ? body.anonymousEnabled
+              : current.anonymousEnabled;
+
           const existing = await adapter.findOne<{ id: string }>({
             model: "cidPlatformPolicy",
             where: [{ field: "policyKey", value: "default" }],
@@ -1134,6 +1173,8 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
             sessionTtl,
             silentSso,
             subScope,
+            wechatAllowOpenidFallback,
+            anonymousEnabled,
             updatedBy: actor.userId,
             updatedAt: new Date(),
           };
@@ -1166,11 +1207,135 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
             targetId: "default",
             result: "success",
             reason: typeof body.reason === "string" ? body.reason : null,
-            snapshot: updated as unknown as Record<string, unknown>,
+            snapshot: {
+              ...updated,
+              wechatAllowOpenidFallback,
+              anonymousEnabled,
+            } as unknown as Record<string, unknown>,
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
 
-          return jsonResponse({ policy: updated });
+          if (wechatAllowOpenidFallback !== current.wechatAllowOpenidFallback) {
+            await writeAuditLog(adapter, {
+              actorId: actor.userId,
+              actorRole: actor.effectiveRole,
+              action: "platform.wechat_fallback.update",
+              targetType: "platform_policy",
+              targetId: "default",
+              result: "success",
+              reason: typeof body.reason === "string" ? body.reason : null,
+              snapshot: { wechatAllowOpenidFallback },
+              ipAddress: getClientIp(getRequestHeaders(ctx)),
+            });
+          }
+
+          return jsonResponse({
+            policy: updated,
+            securitySettings: { wechatAllowOpenidFallback, anonymousEnabled },
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    // =========================================================================
+    // 4.5 JWKS 密钥查看与无损轮换（GET /platform/jwks/status, POST /platform/jwks/rotate，TC-P4-21）
+    // =========================================================================
+    getJwksStatus: createAuthEndpoint(
+      "/platform/jwks/status",
+      { method: "GET", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const { actor } = await requireSessionAndActor(ctx);
+          if (!actor.isAnyAdmin) {
+            throw new AppError("forbidden", "无权查看 JWKS 密钥状态");
+          }
+          const adapter = getAdapter(ctx);
+          const rows = await adapter.findMany<{
+            id: string;
+            alg?: string | null;
+            crv?: string | null;
+            createdAt: Date | string;
+            expiresAt?: Date | string | null;
+          }>({
+            model: "jwks",
+            limit: 100,
+            sortBy: { field: "createdAt", direction: "desc" },
+          });
+          return jsonResponse({
+            keys: rows.map((row) => formatJwksKeySummary(row)),
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    rotateJwks: createAuthEndpoint(
+      "/platform/jwks/rotate",
+      { method: "POST", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const body = await readJsonBody(ctx);
+          const { actor } = await guardWriteRequest({
+            ctx,
+            options,
+            action: "platform.jwks.rotate",
+            targetType: "jwks",
+            targetId: "default",
+            requireStepUp: true,
+            totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
+            checkRole: (a) => a.platformRole === "super_admin",
+          });
+          if (typeof options.rotateJwkKey !== "function") {
+            throw new AppError("forbidden", "当前运行态未启用 JWT/JWKS 轮换能力");
+          }
+
+          const adapter = getAdapter(ctx);
+          const existingRows = await adapter.findMany<{
+            id: string;
+            expiresAt?: Date | string | null;
+          }>({
+            model: "jwks",
+            limit: 100,
+            sortBy: { field: "createdAt", direction: "desc" },
+          });
+
+          const nowDate = new Date();
+          // 将旧的尚未标记过期的 active key 设为立即进入 30 天 gracePeriod（旧 token 在过渡期内仍可被 /jwks 验签）
+          for (const oldRow of existingRows) {
+            if (!oldRow.expiresAt) {
+              await adapter.update({
+                model: "jwks",
+                where: [{ field: "id", value: oldRow.id }],
+                update: { expiresAt: nowDate },
+              });
+            }
+          }
+
+          const created = await options.rotateJwkKey({
+            adapter,
+            secret: getAppSecret(ctx, options),
+          });
+
+          await writeAuditLog(adapter, {
+            actorId: actor.userId,
+            actorRole: actor.effectiveRole,
+            action: "platform.jwks.rotate",
+            targetType: "jwks",
+            targetId: created.id,
+            result: "success",
+            reason: typeof body.reason === "string" ? body.reason : null,
+            snapshot: {
+              newKid: created.id,
+              alg: created.alg,
+              rotatedPreviousCount: existingRows.filter((r) => !r.expiresAt).length,
+            },
+            ipAddress: getClientIp(getRequestHeaders(ctx)),
+          });
+
+          return jsonResponse({ rotated: true, newKey: created });
         } catch (err) {
           return errorResponse(err);
         }
@@ -1666,6 +1831,12 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
           });
 
           let loginMethodsJson = existing?.loginMethodsJson ?? null;
+          if (Array.isArray(body.loginMethods) && body.loginMethods.includes("anonymous")) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在租户策略中开启");
+          }
+          if (body.anonymousEnabled === true) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在租户策略中开启");
+          }
           if (body.loginMethods === null) {
             loginMethodsJson = null;
           } else if (body.loginMethods !== undefined) {
@@ -2532,6 +2703,12 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
 
           const existing = bundle.sitePolicyRow;
           let loginMethodsJson = existing?.loginMethodsJson ?? null;
+          if (Array.isArray(body.loginMethods) && body.loginMethods.includes("anonymous")) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在站点策略中开启");
+          }
+          if (body.anonymousEnabled === true) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在站点策略中开启");
+          }
           if (body.loginMethods === null) {
             loginMethodsJson = null;
           } else if (body.loginMethods !== undefined) {

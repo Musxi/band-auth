@@ -81,6 +81,23 @@ export interface GovernancePluginOptions {
   mailerConfigured?: boolean;
   /** 注入的单条 outbox 投递函数（供手动一键重投端点使用） */
   deliverOutboxById?: (outboxId: string, opts?: { force?: boolean }) => Promise<OutboxRedeliverResult>;
+  /** P4: 已配置凭据的社交 provider ID 列表（用于运行时拦截未配置 provider 并渲染登录页） */
+  configuredSocialProviders?: readonly string[];
+  /** P4: 微信扫码是否已配置 AppId / Secret */
+  wechatConfigured?: boolean;
+  /** P4: Turnstile Site Key（公开渲染登录页用；不包含 Secret） */
+  turnstileSiteKey?: string | null;
+  /** P4: 短信单日同手机号最大发送次数（默认 5） */
+  smsDailyLimit?: number;
+  /** P4: 短信重发冷却秒数（默认 60） */
+  smsCooldownSeconds?: number;
+  /** P4: 可选 HIBP k-anonymity 范围检查 API 前缀（测试 Mock 注入） */
+  hibpApiUrl?: string;
+  /** P4: 触发 JWKS 密钥轮换（由 @idp/auth 注入 Better Auth 官方 createJwk 实现） */
+  rotateJwkKey?: (ctx: {
+    adapter: GenericAdapter;
+    secret: string;
+  }) => Promise<{ id: string; alg: string; crv: string | null; createdAt: string }>;
 }
 
 export interface SessionUser {

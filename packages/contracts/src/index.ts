@@ -363,6 +363,43 @@ export interface ConnectLinkRequest {
   role: TenantRole;
 }
 
+export interface SocialProviderStatusItem {
+  id: string;
+  label: string;
+  methodKey: LoginMethod;
+  configured: boolean;
+  enabled: boolean;
+}
+
+export interface PublicLoginMethodsResponse {
+  clientId: string | null;
+  siteName: string | null;
+  appName: string;
+  effectiveMethods: LoginMethod[];
+  anonymousEnabled: boolean;
+  oneTapEnabled: boolean;
+  lastLoginMethodEnabled: boolean;
+  socialProviders: SocialProviderStatusItem[];
+  wechat: {
+    configured: boolean;
+    enabled: boolean;
+    fallbackEnabled: boolean;
+  };
+  turnstile: {
+    enabled: boolean;
+    siteKey: string | null;
+  };
+}
+
+export interface JwksKeySummary {
+  id: string;
+  alg: string;
+  crv: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  status: "active" | "grace_period" | "expired";
+}
+
 /** 用户端 client 管理端点一律禁用（FR-B55）；本类型只用于返回 403/404 的统一结构 */
 export interface ClientManagementDenied {
   error: "client_management_forbidden";
@@ -393,6 +430,14 @@ export type AppErrorCode =
   | "tenant_blocked"
   | "email_conflict_requires_confirmation"
   | "last_login_method_cannot_unlink"
+  | "login_method_disabled"
+  | "wechat_unionid_missing"
+  | "account_claim_required"
+  | "captcha_failed"
+  | "password_compromised"
+  | "anonymous_platform_only"
+  | "sms_cooldown"
+  | "sms_daily_limit"
   | "sub_scope_not_allowed"
   | "two_factor_required"
   | "step_up_required"

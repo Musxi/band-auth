@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.RP_PORT || 8788);
-const IDP_URL = (process.env.IDP_URL || "http://127.0.0.1:8787").replace(/\/$/, "");
+const IDP_URL = (process.env.IDP_URL || "http://localhost:8787").replace(/\/$/, "");
 const RP_ORIGIN = (process.env.RP_ORIGIN || `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
 const CLIENT_ID = process.env.RP_CLIENT_ID || "reference-rp";
 const CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "reference-rp-secret-for-e2e-only";
@@ -14,6 +14,8 @@ const pendingFlows = new Map();
 let lastSession = null;
 const backchannelEvents = [];
 const mockMails = [];
+const mockSmsList = [];
+const mockWechatCodes = new Map();
 
 async function readBody(req) {
   const chunks = [];
@@ -102,6 +104,83 @@ const server = createServer(async (req, res) => {
     const list = to ? mockMails.filter((m) => m.to === to) : mockMails;
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ messages: list }));
+    return;
+  }
+
+  // E2E 本地 Mock SMS 接收端（TC-P4-08）
+  if (url.pathname === "/mock-sms/send" && req.method === "POST") {
+    const raw = await readBody(req);
+    let parsed = {};
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = {};
+    }
+    mockSmsList.push({
+      phoneNumber: parsed.phoneNumber || "",
+      code: parsed.code || "",
+      receivedAt: new Date().toISOString(),
+    });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  if (url.pathname === "/mock-sms/messages" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ messages: mockSmsList }));
+    return;
+  }
+
+  // E2E 本地 Mock 微信开放平台端点（TC-P4-05/06）
+  if (url.pathname === "/mock-wechat/connect/qrconnect" && req.method === "GET") {
+    const redirectUri = url.searchParams.get("redirect_uri") || `${IDP_URL}/callback/wechat`;
+    const state = url.searchParams.get("state") || "";
+    const code = `wx_e2e_${b64url(randomBytes(8))}`;
+    mockWechatCodes.set(code, {
+      openid: "wx_e2e_openid_001",
+      unionid: "wx_e2e_unionid_001",
+      nickname: "微信E2E用户",
+    });
+    const back = new URL(redirectUri);
+    back.searchParams.set("code", code);
+    if (state) back.searchParams.set("state", state);
+    res.writeHead(302, { Location: back.toString() });
+    res.end();
+    return;
+  }
+
+  if (url.pathname === "/mock-wechat/sns/oauth2/access_token" && req.method === "GET") {
+    const code = url.searchParams.get("code") || "";
+    const rec = mockWechatCodes.get(code) || {
+      openid: "wx_e2e_openid_001",
+      unionid: "wx_e2e_unionid_001",
+      nickname: "微信E2E用户",
+    };
+    mockWechatCodes.delete(code);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        access_token: `wx_acc_${code}`,
+        expires_in: 7200,
+        openid: rec.openid,
+        unionid: rec.unionid,
+        scope: "snsapi_login",
+      }),
+    );
+    return;
+  }
+
+  if (url.pathname === "/mock-wechat/sns/userinfo" && req.method === "GET") {
+    const openid = url.searchParams.get("openid") || "wx_e2e_openid_001";
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        openid,
+        unionid: "wx_e2e_unionid_001",
+        nickname: "微信E2E用户",
+      }),
+    );
     return;
   }
 

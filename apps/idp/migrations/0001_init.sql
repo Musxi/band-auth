@@ -2,7 +2,7 @@
 -- Better Auth schema 以 packages/auth 安装的版本为准（better-auth 1.7.29 + @better-auth/oauth-provider 1.7.29）。
 -- 应用：wrangler d1 migrations apply band-auth --remote
 
-create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text, "banned" integer, "banReason" text, "banExpires" date, "twoFactorEnabled" integer);
+create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text, "banned" integer, "banReason" text, "banExpires" date, "twoFactorEnabled" integer, "username" text unique, "displayUsername" text, "phoneNumber" text unique, "phoneNumberVerified" integer, "isAnonymous" integer);
 
 create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade, "impersonatedBy" text);
 
@@ -28,6 +28,8 @@ create table "oauthClientAssertion" ("id" text not null primary key, "expiresAt"
 
 create table "twoFactor" ("id" text not null primary key, "secret" text not null, "backupCodes" text not null, "userId" text not null references "user" ("id") on delete cascade, "verified" integer, "failedVerificationCount" integer, "lockedUntil" date);
 
+create table "passkey" ("id" text not null primary key, "name" text, "publicKey" text not null, "userId" text not null references "user" ("id") on delete cascade, "credentialID" text not null, "counter" integer not null, "deviceType" text not null, "backedUp" integer not null, "transports" text, "createdAt" date, "aaguid" text);
+
 create table "cidTenant" ("id" text not null primary key, "name" text not null, "slug" text not null unique, "status" text not null, "createdBy" text, "createdAt" date not null, "updatedAt" date not null);
 
 create table "cidTenantSite" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "clientId" text not null unique references "oauthClient" ("clientId") on delete cascade, "displayName" text not null, "status" text not null, "subStrategy" text not null, "allowlistedRedirectHosts" text not null, "domain" text, "logoUrl" text, "contactEmail" text, "verified" integer not null, "requireRealEmail" integer not null, "allowedEmailDomainsJson" text, "introspectionMode" text not null, "secretOverlapExpiresAt" date, "deletedAt" date, "createdAt" date not null, "updatedAt" date not null);
@@ -36,7 +38,7 @@ create table "cidTenantMembership" ("id" text not null primary key, "tenantId" t
 
 create table "cidSiteGrant" ("id" text not null primary key, "siteId" text not null references "cidTenantSite" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "status" text not null, "grantedAt" date not null, "revokedAt" date);
 
-create table "cidPlatformPolicy" ("id" text not null primary key, "policyKey" text not null unique, "loginMethodsJson" text not null, "requireRealEmail" integer not null, "sessionTtl" integer not null, "silentSso" text not null, "subScope" text not null, "updatedBy" text, "updatedAt" date not null);
+create table "cidPlatformPolicy" ("id" text not null primary key, "policyKey" text not null unique, "loginMethodsJson" text not null, "requireRealEmail" integer not null, "sessionTtl" integer not null, "silentSso" text not null, "subScope" text not null, "wechatAllowOpenidFallback" integer not null, "anonymousEnabled" integer not null, "securityConfigJson" text, "updatedBy" text, "updatedAt" date not null);
 
 create table "cidTenantPolicy" ("id" text not null primary key, "tenantId" text not null unique references "cidTenant" ("id") on delete cascade, "loginMethodsJson" text, "requireRealEmail" integer not null, "sessionTtl" integer, "claimPolicyJson" text, "silentSso" text not null, "subScope" text not null, "updatedBy" text, "updatedAt" date not null);
 
@@ -71,6 +73,10 @@ create table "cidDeletedIdentityTombstone" ("id" text not null primary key, "ide
 create table "cidAccountDeletionRequest" ("id" text not null primary key, "userId" text not null unique references "user" ("id") on delete cascade, "status" text not null, "reason" text, "requestedAt" date not null, "scheduledDeleteAt" date not null, "cancelledAt" date, "completedAt" date);
 
 create table "cidEmailChangeRequest" ("id" text not null primary key, "userId" text not null references "user" ("id") on delete cascade, "currentEmail" text not null, "newEmail" text not null, "conflictUserId" text, "tokenHash" text not null unique, "status" text not null, "expiresAt" date not null, "createdAt" date not null, "confirmedAt" date);
+
+create table "cidSmsQuota" ("id" text not null primary key, "phoneHash" text not null, "dayKey" text not null, "count" integer not null, "lastSentAt" date not null, "updatedAt" date not null);
+
+create table "cidAccountClaim" ("id" text not null primary key, "userId" text not null references "user" ("id") on delete cascade, "providerId" text not null, "email" text not null, "status" text not null, "expiresAt" date not null, "createdAt" date not null, "resolvedAt" date);
 
 create table "rateLimit" ("id" text not null primary key, "key" text not null unique, "count" integer not null, "lastRequest" bigint not null);
 
@@ -111,6 +117,10 @@ create index "oauthConsent_userId_idx" on "oauthConsent" ("userId");
 create index "twoFactor_secret_idx" on "twoFactor" ("secret");
 
 create index "twoFactor_userId_idx" on "twoFactor" ("userId");
+
+create index "passkey_userId_idx" on "passkey" ("userId");
+
+create index "passkey_credentialID_idx" on "passkey" ("credentialID");
 
 create unique index "oauthClientResource_clientId_resourceId_uidx" on "oauthClientResource" ("clientId", "resourceId");
 
@@ -159,3 +169,7 @@ create index "cidEventReceipt_outboxId_idx" on "cidEventReceipt" ("outboxId");
 create index "cidAccountDeletionRequest_status_scheduledDeleteAt_idx" on "cidAccountDeletionRequest" ("status", "scheduledDeleteAt");
 
 create index "cidEmailChangeRequest_userId_idx" on "cidEmailChangeRequest" ("userId");
+
+create unique index "cidSmsQuota_phoneHash_dayKey_uidx" on "cidSmsQuota" ("phoneHash", "dayKey");
+
+create index "cidAccountClaim_userId_idx" on "cidAccountClaim" ("userId");

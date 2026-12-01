@@ -97,6 +97,43 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["POST"], pattern: "/two-factor/verify-backup-code", capability: "twoFactor" },
   { methods: ["POST"], pattern: "/two-factor/generate-backup-codes", capability: "twoFactor" },
 
+  // ---------- P4：社交登录、微信（genericOAuth 复用核心回调）、One Tap 与 OAuth Proxy ----------
+  { methods: ["POST"], pattern: "/sign-in/social", capability: "socialProviders" },
+  { methods: ["GET", "POST"], pattern: "/callback/wechat", capability: "wechatQr" },
+  { methods: ["GET", "POST"], pattern: /^\/callback\/[a-z0-9_-]+$/i, capability: "socialProviders" },
+  { methods: ["POST"], pattern: "/link-social", capability: "socialProviders" },
+  { methods: ["POST"], pattern: "/one-tap/callback", capability: "oneTap" },
+  { methods: ["GET"], pattern: "/oauth-proxy-callback", capability: "oAuthProxy" },
+  { methods: ["GET"], pattern: /^\/callback\/[a-z0-9_-]+\/oauth-proxy$/i, capability: "oAuthProxy" },
+  { methods: ["GET"], pattern: "/oauth-popup/start", capability: "socialProviders" },
+
+  // ---------- P4：用户名、手机 OTP、Email OTP、Magic Link、Passkey、匿名 ----------
+  { methods: ["POST"], pattern: "/sign-in/username", capability: "username" },
+  { methods: ["POST"], pattern: "/is-username-available", capability: "username" },
+  { methods: ["POST"], pattern: "/sign-in/phone-number", capability: "phoneNumber" },
+  { methods: ["POST"], pattern: "/phone-number/send-otp", capability: "phoneNumber" },
+  { methods: ["POST"], pattern: "/phone-number/verify", capability: "phoneNumber" },
+  { methods: ["POST"], pattern: "/phone-number/request-password-reset", capability: "phoneNumber" },
+  { methods: ["POST"], pattern: "/phone-number/reset-password", capability: "phoneNumber" },
+  { methods: ["POST"], pattern: "/email-otp/send-verification-otp", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/email-otp/check-verification-otp", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/email-otp/verify-email", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/sign-in/email-otp", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/email-otp/request-password-reset", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/email-otp/reset-password", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/email-otp/request-email-change", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/email-otp/change-email", capability: "emailOtp" },
+  { methods: ["POST"], pattern: "/sign-in/magic-link", capability: "magicLink" },
+  { methods: ["GET"], pattern: "/magic-link/verify", capability: "magicLink" },
+  { methods: ["GET"], pattern: "/passkey/generate-register-options", capability: "passkey" },
+  { methods: ["GET"], pattern: "/passkey/generate-authenticate-options", capability: "passkey" },
+  { methods: ["POST"], pattern: "/passkey/verify-registration", capability: "passkey" },
+  { methods: ["POST"], pattern: "/passkey/verify-authentication", capability: "passkey" },
+  { methods: ["GET"], pattern: "/passkey/list-user-passkeys", capability: "passkey" },
+  { methods: ["POST"], pattern: "/passkey/delete-passkey", capability: "passkey" },
+  { methods: ["POST"], pattern: "/passkey/update-passkey", capability: "passkey" },
+  { methods: ["POST"], pattern: "/sign-in/anonymous", capability: "anonymous" },
+
   // ---------- 平台治理端点（P2+） ----------
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/.+$/, capability: "governance" },
 ] as const;

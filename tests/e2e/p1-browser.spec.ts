@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const IDP_URL = `http://127.0.0.1:${process.env.E2E_IDP_PORT || 8787}`;
+const IDP_URL = `http://localhost:${process.env.E2E_IDP_PORT || 8787}`;
 const RP_URL = `http://127.0.0.1:${process.env.E2E_RP_PORT || 8788}`;
 const ADMIN_EMAIL = process.env.E2E_USER_EMAIL || "admin@example.com";
 const ADMIN_PASSWORD = process.env.E2E_USER_PASSWORD || "AdminPass#2026!";

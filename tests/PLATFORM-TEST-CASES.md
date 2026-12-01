@@ -101,11 +101,32 @@
 
 ---
 
-## P4：全量登录能力与三层策略强制（待实施）
+## P4：全量登录能力与三层策略强制（已完成）
 
-| 编号 | 场景 | 层级 | 对应 FR | 预期 |
-|---|---|---|---|---|
-| TC-P4-01 ~ TC-P4-22 | 9 社交 provider + One Tap + OAuth Proxy、微信 unionid 严格拒登与降级审计、用户名/手机 OTP/Email OTP/Magic Link、TOTP/恢复码/管理员强制 2FA、Passkey 虚拟认证器、Turnstile/HIBP、anonymous 仅平台级、登录页动态渲染、JWKS 轮换 | 集成/E2E/浏览器 | FR-B08, FR-B33, FR-B38~B40, FR-B50, FR-B56, FR-B60, FR-B61, FR-B62 | 详见 `docs/PLAN-平台化完善-v1.6.md` P4 |
+| 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
+|---|---|---|---|---|---|
+| TC-P4-01 | 已配置且开放的社交登录（Mock OAuth / 微信扫码）闭环 | 集成/浏览器 | FR-B08, FR-B50, FR-B56 | 成功完成 OAuth 回调建会话并设置 `lastLoginMethod` | `apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts` |
+| TC-P4-02 | 未配置凭据社交通道隐藏与直调 403 拦截 | 集成/浏览器 | FR-B50, FR-B61 | `/platform/login-methods` 隐藏未配通道，直调返回 403 且记审计 | `apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts` |
+| TC-P4-03 | 三层登录策略服务端强制拦截 | 集成 | FR-B50 | 站点未开启但直调端点时服务端返回 403 并写入 `cidAuditLog` | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-04 | 社交同邮箱禁自动合并（`disableImplicitLinking: true`） | 集成 | FR-B62 | 同一邮箱经不同社交 provider 回调绝不自动合并，写审计并返回显式提示 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-05 | 微信回调缺 `unionid` 默认严格拒登与告警 | 集成/浏览器 | FR-B08, FR-B38, FR-B39 | 未开降级时微信缺 `unionid` 拒绝登录并写入安全告警审计；完整返回 `unionid` 时生成合成身份登录 | `apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts` |
+| TC-P4-06 | 微信 `openid` 降级开关仅限 `super_admin` + step-up | 集成 | FR-B30, FR-B31, FR-B39 | 非超管或缺 TOTP step-up 拒绝开启；开启后仅降级识别并全量记审计 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-07 | 用户名保留字拦截与用户名密码登录 | 集成 | FR-B08, FR-B37a | 拦截 `admin`/`root`/`system` 等保留字；合法用户名注册与密码登录成功 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-08 | 手机 OTP 60s 冷却、单日熔断、验证登录与墓碑隔离 | 集成 | FR-B08, FR-B09, FR-B48 | 60s 内重发与超每日限额拒绝；合规验证码完成手机登录并校验墓碑 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-09 | Email OTP 与 Magic Link 验证及一次性失效 | 集成/浏览器 | FR-B08, FR-B57 | 验证成功后建立会话并立即失效，重放相同令牌/验证码被拒绝 | `apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts` |
+| TC-P4-10 | 合成邮箱禁止触发 Email OTP / Magic Link | 集成 | FR-B37a, FR-B57, FR-B62 | `@no-reply.idp.internal` 请求发码/免密链接返回 403 且发信 0 次 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-11 | 2FA（TOTP + 恢复码）二次验证与恢复码一次性失效 | 集成 | FR-B33 | 启用 2FA 后登录需 TOTP 或恢复码，恢复码使用一次即作废 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-12 | 开启 Turnstile 后 2FA 二次验证协同 | 集成 | FR-B33, FR-B60 | 开启 Turnstile 与 2FA 时双因子登录流程互不冲突且正常验签放行 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-13 | 未绑定 2FA 管理员强引导提醒与写操作拒绝 | 集成/浏览器 | FR-B31, FR-B33 | 后台顶部展示强制提醒，调用平台写操作返回 403 `two_factor_required` | `tests/e2e/p4-login.spec.ts`、`apps/idp/test/p2-governance.test.ts` |
+| TC-P4-14 | CDP WebAuthn 虚拟认证器 Passkey 注册与无密码登录 | 浏览器 | FR-B08, FR-B40 | 在 `/account` 注册虚拟 Passkey 后退出，通过 `/login` 无密码一键登录 | `tests/e2e/p4-login.spec.ts` |
+| TC-P4-15 | Passkey 删除后仍保留邮箱密码恢复路径 | 浏览器 | FR-B40, FR-B45 | 删除 Passkey 后提示保留基础认证方式且邮箱+2FA 恢复可用 | `tests/e2e/p4-login.spec.ts` |
+| TC-P4-16 | Turnstile Captcha 缺令牌 / 失败拦截 / 放行 | 集成 | FR-B48, FR-B60 | 缺 token 或 siteverify 返回 `success: false` 拦截，通过时放行 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-17 | HaveIBeenPwned (HIBP) 弱口令/泄露密码拦截 | 集成 | FR-B48, FR-B60 | 命中 Mock HIBP k-anonymity 泄露前缀拒绝注册，未命中放行 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-18 | `anonymous` 能力严格限制在平台级策略 | 集成 | FR-B50 | 租户与站点策略尝试开启 `anonymous` 返回 403，仅平台策略可启用 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-19 | 登录页按三层交集动态渲染通道与输入框 | 浏览器 | FR-B50, FR-B56 | 站点仅开 `email_otp + passkey` 时前端精确仅渲染这两种方式 | `tests/e2e/p4-login.spec.ts` |
+| TC-P4-20 | `lastLoginMethod` 徽标持久化与安全展示 | 浏览器 | FR-B56 | 登录成功后下次打开 `/login` 渲染上次使用的登录方式徽标 | `tests/e2e/p4-login.spec.ts` |
+| TC-P4-21 | JWKS 无损轮换与过渡期新旧 `kid` 并存验签 | 集成 | FR-B16, FR-B48 | `POST /platform/jwks/rotate` 生成新密钥对，旧 ID Token 在过渡期仍能通过 `/jwks` 验签 | `apps/idp/test/p4-login-capabilities.test.ts` |
+| TC-P4-22 | 9 大社交与微信开放平台接入运维指南核验 | 文档 | FR-B08, FR-B38, FR-B39 | 提供标准回调 URL、凭据环境变量、`unionid` 安全说明与故障排查手册 | `docs/SOCIAL-PROVIDERS.md` |
 
 ---
 

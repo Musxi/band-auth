@@ -79,6 +79,31 @@ export interface PlatformPolicyData {
   subScope: "tenant" | "site";
 }
 
+export interface PlatformSecuritySettings {
+  wechatAllowOpenidFallback: boolean;
+  anonymousEnabled: boolean;
+}
+
+export interface PlatformChannelsStatus {
+  socialProviders: Array<{
+    id: string;
+    label: string;
+    methodKey: string;
+    configured: boolean;
+  }>;
+  wechatConfigured: boolean;
+  turnstileConfigured: boolean;
+}
+
+export interface JwksKeySummaryItem {
+  id: string;
+  alg: string;
+  crv: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  status: "active" | "grace_period" | "expired";
+}
+
 export interface OverviewResponse {
   scope: string;
   metrics: {
@@ -477,14 +502,25 @@ export const adminApi = {
   getPlatformPolicy: () =>
     apiFetch<{
       policy: PlatformPolicyData;
+      securitySettings?: PlatformSecuritySettings;
+      channels?: PlatformChannelsStatus;
       allLoginMethods: string[];
       capabilities: Record<string, boolean>;
     }>("/platform/policy"),
   updatePlatformPolicy: (body: Record<string, unknown>) =>
-    apiFetch<{ policy: PlatformPolicyData }>("/platform/policy", {
-      method: "PUT",
-      body,
-    }),
+    apiFetch<{ policy: PlatformPolicyData; securitySettings?: PlatformSecuritySettings }>(
+      "/platform/policy",
+      {
+        method: "PUT",
+        body,
+      },
+    ),
+  getJwksStatus: () => apiFetch<{ keys: JwksKeySummaryItem[] }>("/platform/jwks/status"),
+  rotateJwks: (body: { reason: string; totpCode?: string }) =>
+    apiFetch<{ rotated: boolean; newKey: { id: string; alg: string; crv: string | null; createdAt: string } }>(
+      "/platform/jwks/rotate",
+      { method: "POST", body },
+    ),
   listTenants: (q?: string) =>
     apiFetch<{ tenants: TenantListItem[] }>(
       q ? `/platform/tenants?q=${encodeURIComponent(q)}` : "/platform/tenants",

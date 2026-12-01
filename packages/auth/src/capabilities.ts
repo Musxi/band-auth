@@ -24,6 +24,32 @@ export interface PlatformCapabilities {
   twoFactor: boolean;
   /** 平台治理插件（/platform/*） */
   governance: boolean;
+  /** P4: 9 大官方社交登录 */
+  socialProviders: boolean;
+  /** P4: Google One Tap */
+  oneTap: boolean;
+  /** P4: OAuth Proxy（预发/分支预览回调代理） */
+  oAuthProxy: boolean;
+  /** P4: 微信扫码登录（genericOAuth + unionid 严格守卫） */
+  wechatQr: boolean;
+  /** P4: 用户名登录（含保留字黑名单） */
+  username: boolean;
+  /** P4: 手机号 OTP 登录 */
+  phoneNumber: boolean;
+  /** P4: 邮箱验证码登录 */
+  emailOtp: boolean;
+  /** P4: 免密魔法链接 */
+  magicLink: boolean;
+  /** P4: Passkey / WebAuthn（@better-auth/passkey） */
+  passkey: boolean;
+  /** P4: 匿名临时会话（仅平台级可开） */
+  anonymous: boolean;
+  /** P4: Turnstile 人机验证 */
+  captcha: boolean;
+  /** P4: Have I Been Pwned 泄露密码拦截 */
+  haveIBeenPwned: boolean;
+  /** P4: 上次登录方式提示 */
+  lastLoginMethod: boolean;
 }
 
 export type CapabilityKey = keyof PlatformCapabilities;
@@ -37,9 +63,22 @@ export const CAPABILITY_KEYS: readonly CapabilityKey[] = [
   "admin",
   "twoFactor",
   "governance",
+  "socialProviders",
+  "oneTap",
+  "oAuthProxy",
+  "wechatQr",
+  "username",
+  "phoneNumber",
+  "emailOtp",
+  "magicLink",
+  "passkey",
+  "anonymous",
+  "captcha",
+  "haveIBeenPwned",
+  "lastLoginMethod",
 ] as const;
 
-/** 生产默认开关（P2 基线） */
+/** 生产默认开关（安全优先：未配凭据或高风险/可选认证能力默认关闭，全开生成器另用 ALL_CAPABILITIES_ENABLED） */
 export const DEFAULT_PLATFORM_CAPABILITIES: Readonly<PlatformCapabilities> = Object.freeze({
   emailPassword: true,
   emailVerification: true,
@@ -49,6 +88,19 @@ export const DEFAULT_PLATFORM_CAPABILITIES: Readonly<PlatformCapabilities> = Obj
   admin: true,
   twoFactor: true,
   governance: true,
+  socialProviders: false,
+  oneTap: false,
+  oAuthProxy: false,
+  wechatQr: false,
+  username: false,
+  phoneNumber: false,
+  emailOtp: false,
+  magicLink: false,
+  passkey: false,
+  anonymous: false,
+  captcha: false,
+  haveIBeenPwned: false,
+  lastLoginMethod: false,
 });
 
 /** 全开模式：专供官方迁移生成器 packages/auth/scripts/generate-d1-sql.ts 使用 */
@@ -61,6 +113,19 @@ export const ALL_CAPABILITIES_ENABLED: Readonly<PlatformCapabilities> = Object.f
   admin: true,
   twoFactor: true,
   governance: true,
+  socialProviders: true,
+  oneTap: true,
+  oAuthProxy: true,
+  wechatQr: true,
+  username: true,
+  phoneNumber: true,
+  emailOtp: true,
+  magicLink: true,
+  passkey: true,
+  anonymous: true,
+  captcha: true,
+  haveIBeenPwned: true,
+  lastLoginMethod: true,
 });
 
 export interface CapabilitiesEnv {

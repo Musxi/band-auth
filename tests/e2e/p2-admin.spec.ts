@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
-const IDP_URL = `http://127.0.0.1:${process.env.E2E_IDP_PORT || 8787}`;
+const IDP_URL = `http://localhost:${process.env.E2E_IDP_PORT || 8787}`;
 const P2_SUPER_EMAIL = process.env.E2E_P2_SUPER_EMAIL || "p2-super@example.com";
 const P2_AUDITOR_EMAIL = process.env.E2E_P2_AUDITOR_EMAIL || "auditor@example.com";
 const P2_TENANT_ADMIN_EMAIL = process.env.E2E_P2_TENANT_ADMIN_EMAIL || "tenant-admin@example.com";
