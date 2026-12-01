@@ -289,10 +289,88 @@ export default {
       );
     }
 
-    // 5. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
+    // 5. P5: OpenAPI 文档与 Schema 严格限平台管理员访问，且过滤内部 /platform/* 与 /admin/* 治理路由
     const auth = createAuth(env, { capabilities });
-    const response = await auth.handler(request);
-    return withSecurityHeaders(response, false);
+    if (url.pathname === "/reference" || url.pathname === "/open-api/generate-schema") {
+      const sess = await auth.api.getSession({ headers: request.headers }).catch(() => null);
+      const roleTokens = String((sess?.user as { role?: string } | undefined)?.role ?? "")
+        .split(",")
+        .map((r) => r.trim().toLowerCase());
+      const isAdminActor = roleTokens.some((r) =>
+        ["super_admin", "admin", "operator", "auditor"].includes(r),
+      );
+      if (!sess || !isAdminActor) {
+        return withSecurityHeaders(
+          Response.json(
+            { error: "forbidden", errorDescription: "仅平台管理员可访问 OpenAPI 接口文档" },
+            { status: 403 },
+          ),
+          false,
+        );
+      }
+
+      const rawResponse = await auth.handler(request);
+      if (
+        url.pathname === "/open-api/generate-schema" &&
+        rawResponse.status === 200 &&
+        (rawResponse.headers.get("content-type") ?? "").toLowerCase().includes("application/json")
+      ) {
+        try {
+          const doc = (await rawResponse.clone().json()) as { paths?: Record<string, unknown> };
+          if (doc && doc.paths && typeof doc.paths === "object") {
+            const filteredPaths: Record<string, unknown> = {};
+            for (const [pathKey, spec] of Object.entries(doc.paths)) {
+              if (pathKey.startsWith("/platform") || pathKey.startsWith("/admin")) {
+                continue;
+              }
+              filteredPaths[pathKey] = spec;
+            }
+            doc.paths = filteredPaths;
+            const headers = new Headers(rawResponse.headers);
+            headers.delete("content-length");
+            return withSecurityHeaders(
+              new Response(JSON.stringify(doc), {
+                status: rawResponse.status,
+                statusText: rawResponse.statusText,
+                headers,
+              }),
+              false,
+            );
+          }
+        } catch {
+          // fall through to rawResponse
+        }
+      }
+      return withSecurityHeaders(rawResponse, false);
+    }
+
+    // 6. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
+    try {
+      const response = await auth.handler(request);
+      return withSecurityHeaders(response, false);
+    } catch (err) {
+      if (err && typeof err === "object") {
+        const apiErr = err as { statusCode?: unknown; status?: unknown; body?: unknown; message?: unknown };
+        const status =
+          typeof apiErr.statusCode === "number"
+            ? apiErr.statusCode
+            : typeof apiErr.status === "number"
+              ? apiErr.status
+              : 500;
+        if (status >= 400 && status < 600) {
+          const payload =
+            apiErr.body && typeof apiErr.body === "object"
+              ? apiErr.body
+              : {
+                  error: "request_failed",
+                  errorDescription:
+                    typeof apiErr.message === "string" ? apiErr.message : "请求处理失败",
+                };
+          return withSecurityHeaders(Response.json(payload, { status }), false);
+        }
+      }
+      throw err;
+    }
   },
 
   async scheduled(

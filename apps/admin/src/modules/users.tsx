@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Ban, CheckCircle2, RefreshCw, Search, ShieldOff, Unlock } from "lucide-react";
+import { Ban, CheckCircle2, RefreshCw, Search, ShieldOff, Unlock, UserCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,13 +44,14 @@ export function UsersModule({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // 高危弹窗：全局封禁 / 解封 / 租户阻断 / 解阻断
+  // 高危弹窗：全局封禁 / 解封 / 租户阻断 / 解阻断 / 受控冒充
   const [dialogState, setDialogState] = useState<
     | null
-    | { mode: "ban" | "unban"; user: PlatformUserItem }
+    | { mode: "ban" | "unban" | "impersonate"; user: PlatformUserItem }
     | { mode: "tenant_block" | "tenant_unblock"; user: PlatformUserItem }
   >(null);
   const [selectedTenantId, setSelectedTenantId] = useState("");
+  const [impersonationCapable, setImpersonationCapable] = useState(false);
 
   // 墓碑查询 Tab
   const [tombstones, setTombstones] = useState<TombstoneItem[]>([]);
@@ -68,12 +69,14 @@ export function UsersModule({
     setLoading(true);
     setError("");
     try {
-      const [usersRes, tenantsRes] = await Promise.all([
+      const [usersRes, tenantsRes, overviewRes] = await Promise.all([
         adminApi.listUsers({ status: statusFilter || undefined }),
         adminApi.listTenants(),
+        adminApi.overview().catch(() => null),
       ]);
       setUsers(usersRes.users);
       setTenants(tenantsRes.tenants);
+      setImpersonationCapable(Boolean(overviewRes?.capabilities?.adminImpersonation));
       if (!selectedTenantId && tenantsRes.tenants[0]) {
         setSelectedTenantId(tenantsRes.tenants[0].id);
       }
@@ -121,6 +124,20 @@ export function UsersModule({
     const reason = payload.reason.trim();
     if (!reason) {
       throw new Error("必须填写操作原因以记入审计日志");
+    }
+
+    if (dialogState.mode === "impersonate") {
+      const res = await adminApi.impersonateUser({
+        targetUserId: dialogState.user.id,
+        reason,
+        totpCode: payload.totpCode,
+      });
+      setNotice(
+        `已进入受控冒充模式（目标用户：${res.impersonating.targetUser.email}），正在前往用户端自助中心…`,
+      );
+      setDialogState(null);
+      window.location.assign("/account");
+      return;
     }
 
     if (dialogState.mode === "ban") {
@@ -259,6 +276,23 @@ export function UsersModule({
         const isSelf = row.id === me.user.id;
         return (
           <div className="flex flex-wrap justify-end gap-1.5">
+            {impersonationCapable &&
+              me.access.platformRole === "super_admin" &&
+              !isSelf &&
+              !row.banned &&
+              !String(row.role || "")
+                .split(",")
+                .map((x) => x.trim().toLowerCase())
+                .some((r) => ["super_admin", "admin", "operator", "auditor"].includes(r)) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDialogState({ mode: "impersonate", user: row })}
+                >
+                  <UserCheck className="mr-1 size-3.5" aria-hidden="true" />
+                  受控冒充
+                </Button>
+              )}
             {!row.banned ? (
               <Button
                 size="sm"
@@ -535,25 +569,31 @@ export function UsersModule({
             ? `确认全局封禁用户「${dialogState.user.email}」？`
             : dialogState?.mode === "unban"
               ? `确认解除用户「${dialogState.user.email}」的全局封禁？`
-              : dialogState?.mode === "tenant_block"
-                ? `确认对用户「${dialogState.user.email}」执行租户级阻断？`
-                : `确认解除用户「${dialogState?.user.email ?? ""}」的租户阻断？`
+              : dialogState?.mode === "impersonate"
+                ? `确认启动受控冒充「${dialogState.user.email}」？`
+                : dialogState?.mode === "tenant_block"
+                  ? `确认对用户「${dialogState.user.email}」执行租户级阻断？`
+                  : `确认解除用户「${dialogState?.user.email ?? ""}」的租户阻断？`
         }
         desc={
           dialogState?.mode === "ban"
             ? "全局封禁将立即清除该用户的全部 D1 会话、撤销访问令牌，并向所有已授权站点发送 account_banned（省略 sid）安全登出事件。"
-            : dialogState?.mode === "tenant_block"
-              ? "租户级阻断仅将该用户在所选租户下标记为 suspended 并向该租户站点广播 tenant_blocked，绝不影响该用户在其他租户的正常访问。"
-              : "操作将记入不可篡改的平台审计日志。"
+            : dialogState?.mode === "impersonate"
+              ? "受控冒充会话有效期 1 小时，全程顶部显示警示横幅并将所有动作记入审计日志；禁止冒充其他平台管理员，随时可一键退出恢复管理员会话。"
+              : dialogState?.mode === "tenant_block"
+                ? "租户级阻断仅将该用户在所选租户下标记为 suspended 并向该租户站点广播 tenant_blocked，绝不影响该用户在其他租户的正常访问。"
+                : "操作将记入不可篡改的平台审计日志。"
         }
         confirmText={
           dialogState?.mode === "ban"
             ? "确认全局封禁"
             : dialogState?.mode === "unban"
               ? "确认解除封禁"
-              : dialogState?.mode === "tenant_block"
-                ? "确认租户阻断"
-                : "确认解除阻断"
+              : dialogState?.mode === "impersonate"
+                ? "确认启动受控冒充"
+                : dialogState?.mode === "tenant_block"
+                  ? "确认租户阻断"
+                  : "确认解除阻断"
         }
         destructive={dialogState?.mode === "ban" || dialogState?.mode === "tenant_block"}
         stepUpActive={me.security.stepUpActive}

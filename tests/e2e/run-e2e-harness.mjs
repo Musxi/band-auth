@@ -42,6 +42,10 @@ const P3_SUPER_ID = "e2e_p3_super_001";
 const P3_SUPER_EMAIL = process.env.E2E_P3_SUPER_EMAIL || "p3-super@example.com";
 const P4_SUPER_ID = "e2e_p4_super_001";
 const P4_SUPER_EMAIL = process.env.E2E_P4_SUPER_EMAIL || "p4-super@example.com";
+const P5_SUPER_ID = "e2e_p5_super_001";
+const P5_SUPER_EMAIL = process.env.E2E_P5_SUPER_EMAIL || "p5-super@example.com";
+const P5_TARGET_ID = "e2e_p5_target_001";
+const P5_TARGET_EMAIL = process.env.E2E_P5_TARGET_EMAIL || "p5-target@example.com";
 const P4_USER_ID = "e2e_p4_end_user_001";
 const P4_USER_EMAIL = process.env.E2E_P4_USER_EMAIL || "p4-user@example.com";
 const P3_USER_ID = "e2e_p3_end_user_001";
@@ -109,6 +113,7 @@ const wranglerConfig = {
       lastLoginMethod: true,
       socialProviders: true,
       anonymous: true,
+      adminImpersonation: true,
     }),
     WECHAT_APP_ID: "wx_e2e_app_001",
     WECHAT_APP_SECRET: "wx_e2e_secret_001",
@@ -193,6 +198,8 @@ const seedUsers = [
   { id: P2_SITE_ADMIN_ID, name: "P2 站点管理员", email: P2_SITE_ADMIN_EMAIL, role: "user" },
   { id: P3_SUPER_ID, name: "P3 超级管理员", email: P3_SUPER_EMAIL, role: "super_admin" },
   { id: P4_SUPER_ID, name: "P4 超级管理员", email: P4_SUPER_EMAIL, role: "super_admin" },
+  { id: P5_SUPER_ID, name: "P5 超级管理员", email: P5_SUPER_EMAIL, role: "super_admin" },
+  { id: P5_TARGET_ID, name: "P5 冒充目标用户", email: P5_TARGET_EMAIL, role: "user" },
   { id: P4_USER_ID, name: "P4 普通用户", email: P4_USER_EMAIL, role: "user" },
   { id: P3_USER_ID, name: "Alice P3 用户", email: P3_USER_EMAIL, role: "user" },
   { id: P3_BAN_TARGET_ID, name: "待治理用户 Target", email: P3_BAN_TARGET_EMAIL, role: "user" },

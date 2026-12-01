@@ -729,4 +729,40 @@ export const adminApi = {
       method: "POST",
       body,
     }),
+  impersonateUser: (body: { targetUserId: string; reason: string; totpCode?: string }) =>
+    apiFetch<{
+      ok: boolean;
+      impersonating: {
+        sessionId: string;
+        impersonatedBy: string;
+        targetUser: { id: string; email: string; name: string };
+        expiresAt: string;
+      };
+    }>("/platform/admin/impersonate", {
+      method: "POST",
+      body,
+    }),
+  stopImpersonating: () =>
+    apiFetch<{ ok: boolean; restoredAdminSession: boolean }>("/platform/admin/stop-impersonating", {
+      method: "POST",
+      body: {},
+    }),
 };
+
+export async function fetchImpersonatedBy(): Promise<string | null> {
+  try {
+    const res = await fetch(`${API_BASE}/get-session`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      session?: { impersonatedBy?: string | null };
+      extensions?: { impersonatedBy?: string | null };
+    } | null;
+    const val = data?.session?.impersonatedBy || data?.extensions?.impersonatedBy || null;
+    return typeof val === "string" && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}

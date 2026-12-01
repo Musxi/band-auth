@@ -50,6 +50,30 @@ export interface PlatformCapabilities {
   haveIBeenPwned: boolean;
   /** P4: 上次登录方式提示 */
   lastLoginMethod: boolean;
+  /** P5: 管理员受控冒充（必须经 /platform/admin/impersonate 并留存审计） */
+  adminImpersonation: boolean;
+  /** P5: 协作组织（与平台多租户 cidTenant 正交隔离） */
+  organization: boolean;
+  /** P5: 企业级联邦单点登录（OIDC / SAML 2.0 SSO） */
+  sso: boolean;
+  /** P5: SCIM 2.0 用户与群组目录同步 */
+  scim: boolean;
+  /** P5: API Key 签发与校验 */
+  apiKey: boolean;
+  /** P5: OAuth Device Authorization Grant（RFC 8628） */
+  deviceAuthorization: boolean;
+  /** P5: Bearer Token 会话中间件 */
+  bearer: boolean;
+  /** P5: OpenAPI Schema 与交互文档（仅平台管理员可读且隐藏治理面） */
+  openAPI: boolean;
+  /** P5: 跨端一次性传输令牌（One-Time Token） */
+  oneTimeToken: boolean;
+  /** P5: 受控扩展会话字段（Custom Session，禁止泄露 user_id） */
+  customSession: boolean;
+  /** P5: Stripe 计费 Webhook（@better-auth/stripe） */
+  stripe: boolean;
+  /** P5: Electron 桌面客户端授权交接（@better-auth/electron） */
+  electron: boolean;
 }
 
 export type CapabilityKey = keyof PlatformCapabilities;
@@ -76,6 +100,18 @@ export const CAPABILITY_KEYS: readonly CapabilityKey[] = [
   "captcha",
   "haveIBeenPwned",
   "lastLoginMethod",
+  "adminImpersonation",
+  "organization",
+  "sso",
+  "scim",
+  "apiKey",
+  "deviceAuthorization",
+  "bearer",
+  "openAPI",
+  "oneTimeToken",
+  "customSession",
+  "stripe",
+  "electron",
 ] as const;
 
 /** 生产默认开关（安全优先：未配凭据或高风险/可选认证能力默认关闭，全开生成器另用 ALL_CAPABILITIES_ENABLED） */
@@ -101,6 +137,18 @@ export const DEFAULT_PLATFORM_CAPABILITIES: Readonly<PlatformCapabilities> = Obj
   captcha: false,
   haveIBeenPwned: false,
   lastLoginMethod: false,
+  adminImpersonation: false,
+  organization: false,
+  sso: false,
+  scim: false,
+  apiKey: false,
+  deviceAuthorization: false,
+  bearer: false,
+  openAPI: false,
+  oneTimeToken: false,
+  customSession: false,
+  stripe: false,
+  electron: false,
 });
 
 /** 全开模式：专供官方迁移生成器 packages/auth/scripts/generate-d1-sql.ts 使用 */
@@ -126,6 +174,18 @@ export const ALL_CAPABILITIES_ENABLED: Readonly<PlatformCapabilities> = Object.f
   captcha: true,
   haveIBeenPwned: true,
   lastLoginMethod: true,
+  adminImpersonation: true,
+  organization: true,
+  sso: true,
+  scim: true,
+  apiKey: true,
+  deviceAuthorization: true,
+  bearer: true,
+  openAPI: true,
+  oneTimeToken: true,
+  customSession: true,
+  stripe: true,
+  electron: true,
 });
 
 export interface CapabilitiesEnv {

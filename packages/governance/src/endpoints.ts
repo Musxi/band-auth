@@ -73,6 +73,7 @@ import {
   type GovernancePluginOptions,
 } from "./security.ts";
 import { buildLifecycleEndpoints } from "./lifecycle-endpoints.ts";
+import { buildP5Endpoints } from "./p5-endpoints.ts";
 import {
   SOCIAL_PROVIDERS,
   formatJwksKeySummary,
@@ -4861,5 +4862,6 @@ export function buildGovernanceEndpoints(options: GovernancePluginOptions = {}) 
     ),
 
     ...buildLifecycleEndpoints(options),
+    ...buildP5Endpoints(options),
   };
 }

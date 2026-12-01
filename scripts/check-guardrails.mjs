@@ -6,7 +6,7 @@
 // 4. 同域托管（威胁 A-1）：wrangler 模板含 assets、Worker 不无条件 302、_headers 含防点击劫持。
 // 5. 零 fork（FR-B59）：无 patches/、无 patch-package、三个 Better Auth 包版本严格一致。
 // 6. CI / build / URL guard（P1）。
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -189,25 +189,60 @@ ok(
     Object.keys(rootPkg.pnpm?.patchedDependencies ?? {}).length === 0,
 );
 const baVersion = authPkg.dependencies["better-auth"];
+const SEMVER_EXACT_RE = /^\d+\.\d+\.\d+$/;
+const workspacePkgPaths = ["package.json"];
+for (const baseDir of ["apps", "packages"]) {
+  const fullBase = join(repoRoot, baseDir);
+  if (!existsSync(fullBase)) continue;
+  for (const dir of readdirSync(fullBase, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const rel = `${baseDir}/${dir.name}/package.json`;
+    if (existsSync(join(repoRoot, rel))) workspacePkgPaths.push(rel);
+  }
+}
+
+const versionDrifts = [];
+const nonExactVersions = [];
+let matchedBetterAuthPackages = 0;
+for (const pkgPath of workspacePkgPaths) {
+  const pkgJson = JSON.parse(await read(pkgPath));
+  for (const section of ["dependencies", "devDependencies", "peerDependencies"]) {
+    const deps = pkgJson[section] ?? {};
+    for (const [depName, depVer] of Object.entries(deps)) {
+      if (depName === "better-auth" || depName.startsWith("@better-auth/")) {
+        matchedBetterAuthPackages += 1;
+        if (typeof depVer !== "string" || !SEMVER_EXACT_RE.test(depVer)) {
+          nonExactVersions.push(`${pkgPath}:${section}.${depName}=${String(depVer)}`);
+        } else if (depVer !== baVersion) {
+          versionDrifts.push(`${pkgPath}:${section}.${depName}=${depVer}!=${baVersion}`);
+        }
+      }
+    }
+  }
+}
+
 ok(
-  "Better Auth 三个核心包版本严格一致",
+  "Better Auth 全仓所有官方包精确锁定且版本齐平",
   Boolean(baVersion) &&
-    authPkg.dependencies["@better-auth/core"] === baVersion &&
-    authPkg.dependencies["@better-auth/oauth-provider"] === baVersion &&
-    pluginPkg.dependencies["@better-auth/core"] === baVersion,
-  `version=${baVersion}`,
+    SEMVER_EXACT_RE.test(baVersion) &&
+    matchedBetterAuthPackages >= 9 &&
+    nonExactVersions.length === 0 &&
+    versionDrifts.length === 0,
+  `version=${baVersion}, packages=${matchedBetterAuthPackages}, nonExact=${JSON.stringify(nonExactVersions)}, drifts=${JSON.stringify(versionDrifts)}`,
 );
 
-// ---------- 4.5 Feature Registry 一致性（FR-B58） ----------
+// ---------- 4.5 Feature Registry 一致性与零假接入（FR-B58） ----------
 const registry = authModule.FEATURE_REGISTRY;
-ok("FEATURE_REGISTRY 导出且覆盖 PRD 能力清单", Array.isArray(registry) && registry.length >= 20, `count=${registry?.length ?? 0}`);
+ok("FEATURE_REGISTRY 导出且覆盖 PRD 能力清单", Array.isArray(registry) && registry.length >= 25, `count=${registry?.length ?? 0}`);
 const capabilitySet = new Set();
 let duplicateCap = false;
 let missingField = false;
 let missingIntegratedDep = false;
+let plannedCount = 0;
 for (const entry of registry ?? []) {
   if (capabilitySet.has(entry.capability)) duplicateCap = true;
   capabilitySet.add(entry.capability);
+  if (entry.status === "planned") plannedCount += 1;
   for (const field of [
     "capability",
     "officialPackage",
@@ -222,12 +257,47 @@ for (const entry of registry ?? []) {
   ]) {
     if (typeof entry[field] !== "string" || !entry[field].trim()) missingField = true;
   }
-  if (entry.status === "integrated" && !(entry.officialPackage in (authPkg.dependencies ?? {}))) {
+  if (entry.status === "integrated" && !entry.officialPackage.startsWith("@idp/") && !(entry.officialPackage in (authPkg.dependencies ?? {}))) {
     missingIntegratedDep = true;
   }
 }
 ok("FEATURE_REGISTRY 无重复 capability 且字段完整", !duplicateCap && !missingField);
+ok("FEATURE_REGISTRY 无遗留 planned 项", plannedCount === 0, `planned=${plannedCount}`);
 ok("FEATURE_REGISTRY 所有 integrated 项依赖真实存在", !missingIntegratedDep);
+ok(
+  "packages/auth/src/index.ts 真实注册 P5 全量官方插件与 additionalFields",
+  [
+    "organization()",
+    "sso()",
+    "scim(",
+    "apiKey()",
+    "deviceAuthorization(",
+    "bearer()",
+    "openAPI()",
+    "oneTimeToken()",
+    "electron()",
+    "stripe(",
+    "customSession(",
+    "additionalFields:",
+  ].every((needle) => authSource.includes(needle)),
+);
+ok(
+  "所有 P5 capability 键在 ALL_CAPABILITIES_ENABLED 中启用",
+  [
+    "adminImpersonation",
+    "organization",
+    "sso",
+    "scim",
+    "apiKey",
+    "deviceAuthorization",
+    "bearer",
+    "openAPI",
+    "oneTimeToken",
+    "customSession",
+    "stripe",
+    "electron",
+  ].every((k) => authModule.ALL_CAPABILITIES_ENABLED?.[k] === true),
+);
 
 // ---------- 5. CI / build / URL guard（P1） ----------
 ok(

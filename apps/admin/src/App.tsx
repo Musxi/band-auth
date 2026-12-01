@@ -45,6 +45,7 @@ import {
   adminApi,
   buildAdminLoginUrl,
   fetchAdminSession,
+  fetchImpersonatedBy,
   ROLE_LABELS,
   signOutAdmin,
   type AdminMeResponse,
@@ -244,14 +245,19 @@ export default function App() {
   const [twoFactorDialogOpen, setTwoFactorDialogOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
+  const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
+  const [stoppingImpersonation, setStoppingImpersonation] = useState(false);
 
   async function checkSession() {
     setAuthState({ status: "loading" });
     const result = await fetchAdminSession();
     if (result.status === "authenticated") {
+      const impBy = !result.me.access.isAnyAdmin ? await fetchImpersonatedBy() : null;
+      setImpersonatedBy(impBy);
       setAuthState({ status: "authenticated", me: result.me });
       return;
     }
+    setImpersonatedBy(null);
     if (result.status === "unauthenticated") {
       const loginUrl = buildAdminLoginUrl();
       setAuthState({ status: "redirecting", loginUrl });
@@ -259,6 +265,17 @@ export default function App() {
       return;
     }
     setAuthState({ status: "error", message: result.message });
+  }
+
+  async function handleStopImpersonating() {
+    if (stoppingImpersonation) return;
+    setStoppingImpersonation(true);
+    try {
+      await adminApi.stopImpersonating();
+      await checkSession();
+    } finally {
+      setStoppingImpersonation(false);
+    }
   }
 
   async function refreshMe() {
@@ -388,7 +405,7 @@ export default function App() {
 
   const { me } = authState;
 
-  // 普通用户无任何平台或租户管理员角色：清晰拒绝进入后台
+  // 普通用户无任何平台或租户管理员角色：清晰拒绝进入后台（若处于冒充态则先提示一键恢复管理员）
   if (!me.access.isAnyAdmin) {
     return (
       <div className="flex min-h-svh items-center justify-center bg-background p-6">
@@ -399,10 +416,22 @@ export default function App() {
               无后台管理权限（403）
             </CardTitle>
             <CardDescription>
-              当前账号 {me.user.email} 未被授予任何平台、租户或站点管理员角色，无法进入统一身份管理台。
+              {impersonatedBy
+                ? `当前正以受控冒充身份（目标用户 ${me.user.email}，原操作管理员 ID：${impersonatedBy}）访问；请先退出冒充或前往用户端自助中心。`
+                : `当前账号 ${me.user.email} 未被授予任何平台、租户或站点管理员角色，无法进入统一身份管理台。`}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
+            {impersonatedBy && (
+              <Button
+                data-testid="admin-impersonation-stop"
+                onClick={() => void handleStopImpersonating()}
+                disabled={stoppingImpersonation}
+                className="w-full"
+              >
+                {stoppingImpersonation ? "正在恢复管理员会话…" : "退出冒充并恢复管理员会话"}
+              </Button>
+            )}
             <Button variant="outline" asChild className="flex-1">
               <a href="/">返回用户端首页</a>
             </Button>
@@ -533,6 +562,31 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 p-4 sm:p-6">
+          {impersonatedBy && (
+            <div
+              role="status"
+              data-testid="admin-impersonation-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive px-4 py-2.5 text-xs text-destructive-foreground"
+            >
+              <div className="flex items-center gap-2 font-medium">
+                <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  当前会话处于受控冒充状态（操作管理员 ID：
+                  <code className="mx-1 rounded bg-black/20 px-1 py-0.5 font-mono">{impersonatedBy}</code>
+                  ）。
+                </span>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={stoppingImpersonation}
+                onClick={() => void handleStopImpersonating()}
+              >
+                {stoppingImpersonation ? "正在恢复…" : "退出冒充"}
+              </Button>
+            </div>
+          )}
+
           {me.access.isReadOnly && (
             <div
               data-testid="readonly-banner"

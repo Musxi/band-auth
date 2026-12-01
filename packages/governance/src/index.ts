@@ -40,6 +40,7 @@ import {
 import {
   getClientIp,
   parseBasicCredentials,
+  resolveActorAccess,
   resolveAuthenticatedSession,
   validateWriteOrigin,
   type GenericAdapter,
@@ -494,6 +495,41 @@ export const governanceSchema = {
     },
     indexes: [{ fields: ["userId"] }],
   },
+  /** 企业 SSO 租户授权绑定表（P5 / TC-P5-05） */
+  cidSsoTenantBinding: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      providerId: { type: "string", required: true, unique: true },
+      organizationId: { type: "string", required: false },
+      enabled: { type: "boolean", required: true, defaultValue: true },
+      createdBy: { type: "string", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["tenantId"] }],
+  },
+  /** 企业 SCIM 2.0 租户级 Bearer 令牌与连接绑定表（P5 / TC-P5-06） */
+  cidScimTenantToken: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      connectionId: { type: "string", required: true },
+      tokenHash: { type: "string", required: true, unique: true },
+      tokenPrefix: { type: "string", required: true },
+      scopesJson: { type: "string", required: true },
+      enabled: { type: "boolean", required: true, defaultValue: true },
+      createdBy: { type: "string", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      revokedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["tenantId", "connectionId"] }],
+  },
 } as const;
 
 const M2M_BASIC_PATHS_RE = /^\/platform\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
@@ -713,6 +749,18 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
   return {
     id: "governance",
     schema: governanceSchema,
+    init(ctx) {
+      // Cloudflare D1 无原生跨 await 交互事务；为官方 @better-auth/scim 提供请求内串行事务桥接
+      const cfg = (
+        ctx.adapter as {
+          options?: { adapterConfig?: { transaction?: unknown } };
+        }
+      )?.options?.adapterConfig;
+      if (cfg && typeof cfg.transaction !== "function" && options.capabilities?.scim) {
+        cfg.transaction = async <R>(cb: (trx: typeof ctx.adapter) => Promise<R>): Promise<R> =>
+          cb(ctx.adapter);
+      }
+    },
     endpoints: {
       ...buildGovernanceEndpoints(options),
       ...buildP4PublicAndAdminEndpoints(options),
@@ -1216,6 +1264,180 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
                 }).catch(() => {});
                 throw err;
               }
+            }
+          }),
+        },
+
+        // P5-1. 禁止绕过治理直接调用内置 /admin/impersonate-user，强制经 /platform/admin/impersonate 完成 2FA + reason + 审计
+        {
+          matcher: (ctx) => ctx.path === "/admin/impersonate-user",
+          handler: createAuthMiddleware(async (ctx) => {
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const authCtx = await resolveAuthenticatedSession(ctx as never);
+            await writeAuditLog(adapter, {
+              actorId: authCtx?.user.id ?? null,
+              actorRole: authCtx?.user.role ?? "anonymous",
+              action: "admin.impersonate_bypass_blocked",
+              targetType: "endpoint",
+              targetId: ctx.path,
+              result: "denied",
+              reason: "must_use_platform_impersonate",
+              ipAddress: getClientIp(ctx.headers ?? ctx.request?.headers),
+            }).catch(() => {});
+            throw APIError.fromStatus("FORBIDDEN", {
+              code: "STEP_UP_REQUIRED",
+              message: "禁止绕过治理直接调用冒充接口，请使用 /platform/admin/impersonate 并完成 2FA step-up",
+            });
+          }),
+        },
+
+        // P5-2. SSO 注册与修改必须具备平台或租户管理员身份（TC-P5-05）
+        {
+          matcher: (ctx) =>
+            ctx.path === "/sso/register" ||
+            ctx.path === "/sso/update-provider" ||
+            ctx.path === "/sso/delete-provider",
+          handler: createAuthMiddleware(async (ctx) => {
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const authCtx = await resolveAuthenticatedSession(ctx as never);
+            const headers = ctx.headers ?? ctx.request?.headers;
+            if (!authCtx) {
+              throw APIError.fromStatus("UNAUTHORIZED", {
+                code: "UNAUTHORIZED",
+                message: "注册或变更企业 SSO 配置必须先登录管理员账号",
+              });
+            }
+            const actor = await resolveActorAccess(adapter, authCtx.user);
+            if (!actor.isPlatformAdmin && !actor.tenantGrants.some((g: { role: string }) => g.role === "tenant_admin")) {
+              await writeAuditLog(adapter, {
+                actorId: authCtx.user.id,
+                actorRole: actor.effectiveRole,
+                action: "tenant.sso.manage_denied",
+                targetType: "sso_provider",
+                result: "denied",
+                reason: "admin_required",
+                ipAddress: getClientIp(headers),
+              }).catch(() => {});
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "FORBIDDEN",
+                message: "仅平台管理员或租户管理员可管理企业 SSO 配置",
+              });
+            }
+          }),
+        },
+
+        // P5-3. SSO 登录与回调强制校验 cidSsoTenantBinding 租户授权边界（TC-P5-05）
+        {
+          matcher: (ctx) =>
+            Boolean(
+              ctx.path &&
+                (ctx.path === "/sign-in/sso" ||
+                  ctx.path.startsWith("/sso/callback") ||
+                  ctx.path.startsWith("/sso/saml2/sp/acs")),
+            ),
+          handler: createAuthMiddleware(async (ctx) => {
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const headers = ctx.headers ?? ctx.request?.headers;
+            const req = ctx.request;
+            const body = (ctx.body ?? {}) as Record<string, unknown>;
+            const url = req ? new URL(req.url) : null;
+
+            let providerId =
+              (typeof body.providerId === "string" ? body.providerId.trim() : "") ||
+              url?.searchParams.get("providerId")?.trim() ||
+              "";
+            if (!providerId && ctx.path) {
+              const m = ctx.path.match(/^\/sso\/(?:callback|saml2\/sp\/acs)\/([^/]+)$/);
+              if (m?.[1]) providerId = decodeURIComponent(m[1]);
+            }
+
+            if (!providerId) return;
+
+            const binding = await adapter.findOne<{
+              id: string;
+              tenantId: string;
+              providerId: string;
+              enabled: boolean | number;
+            }>({
+              model: "cidSsoTenantBinding",
+              where: [{ field: "providerId", value: providerId }],
+            });
+
+            const site = await resolveSiteForRequest(adapter, req, body);
+            const requestedTenantId =
+              (typeof body.tenantId === "string" ? body.tenantId.trim() : "") ||
+              url?.searchParams.get("tenantId")?.trim() ||
+              headers?.get("x-idp-tenant")?.trim() ||
+              site?.tenantId ||
+              "";
+
+            if (
+              !binding ||
+              !binding.enabled ||
+              (requestedTenantId && binding.tenantId !== requestedTenantId)
+            ) {
+              await writeAuditLog(adapter, {
+                actorRole: "anonymous",
+                action: "tenant.sso.blocked",
+                tenantId: requestedTenantId || binding?.tenantId || null,
+                targetType: "sso_provider",
+                targetId: providerId,
+                result: "denied",
+                reason: !binding
+                  ? "sso_tenant_binding_missing"
+                  : !binding.enabled
+                    ? "sso_tenant_binding_disabled"
+                    : "sso_tenant_mismatch",
+                ipAddress: getClientIp(headers),
+              }).catch(() => {});
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "TENANT_MISMATCH",
+                message: "该企业 SSO 通道未授权当前租户访问或已被停用",
+              });
+            }
+          }),
+        },
+
+        // P5-4. SCIM 2.0 请求若显式携带租户头，强制校验与 Bearer 令牌所属租户一致（TC-P5-06）
+        {
+          matcher: (ctx) => Boolean(ctx.path && ctx.path.startsWith("/scim/v2/")),
+          handler: createAuthMiddleware(async (ctx) => {
+            const headers = ctx.headers ?? ctx.request?.headers;
+            const requestedTenant =
+              headers?.get("x-idp-tenant")?.trim() ||
+              headers?.get("x-tenant-id")?.trim() ||
+              "";
+            if (!requestedTenant) return;
+
+            const authHeader = headers?.get("authorization")?.trim() || "";
+            if (!authHeader.toLowerCase().startsWith("bearer ")) return;
+            const token = authHeader.slice(7).trim();
+            if (!token) return;
+
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const tokenHash = await sha256Base64Url(token);
+            const row = await adapter.findOne<{
+              tenantId: string;
+              enabled: boolean | number;
+            }>({
+              model: "cidScimTenantToken",
+              where: [{ field: "tokenHash", value: tokenHash }],
+            });
+            if (row && row.enabled && row.tenantId !== requestedTenant) {
+              await writeAuditLog(adapter, {
+                actorRole: "system",
+                action: "tenant.scim.cross_tenant_blocked",
+                tenantId: requestedTenant,
+                targetType: "scim_connection",
+                result: "denied",
+                reason: "scim_tenant_mismatch",
+                snapshot: { tokenTenantId: row.tenantId, requestedTenant },
+                ipAddress: getClientIp(headers),
+              }).catch(() => {});
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "TENANT_MISMATCH",
+                message: "SCIM 令牌与目标租户不一致，已拒绝跨租户同步",
+              });
             }
           }),
         },

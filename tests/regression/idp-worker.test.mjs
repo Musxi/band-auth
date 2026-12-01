@@ -328,6 +328,7 @@ test("TC-P1-20: 能力开关关闭 multiSession 后端点返回 404 且全开模
   const fullEnv = baseEnv({
     DISABLED_CAPABILITIES: "multiSession",
     TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+    STRIPE_WEBHOOK_SECRET: "whsec_regression_test_secret",
   });
   const fullMinusMultiOpts = buildAuthOptions(fullEnv, {
     capabilities: { ...ALL_CAPABILITIES_ENABLED, multiSession: false },

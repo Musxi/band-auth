@@ -57,7 +57,7 @@
 | **P2** | `/platform/*` 平台治理 API（租户/站点/三层策略/接入向导预演/RBAC/审计/盲匹配）、管理员安全中间件、后台 7 模块接入真实 API | 已完成 |
 | **P3** | 账号生命周期（注册/跨租户复用/冷静期/多标识符墓碑）、合成邮箱隔离、`scheduled()` Cron Outbox 投递与回执、`/sign-up` 与 `/account` 自助中心、10 类双语事务邮件模板 | 已完成 |
 | **P4** | 全量登录能力（9 社交 + One Tap + OAuth Proxy + 微信 unionid 严格拒登 + 用户名 + 手机 OTP + Email OTP/Magic Link + 2FA + Passkey + Turnstile + HIBP）与三层策略服务端强制 | 已完成 |
-| **P5** | 管理（admin + 冒充受控）、组织（organization 与 cidTenant 边界 ADR-003）、联邦（SSO/SCIM）、扩展（api-key/stripe/electron/device/bearer/openAPI/oneTimeToken/customSession）、Feature Registry 全量门禁 | 待实施 |
+| **P5** | 管理（admin + 冒充受控）、组织（organization 与 cidTenant 边界 ADR-003）、联邦（SSO/SCIM）、扩展（api-key/stripe/electron/device/bearer/openAPI/oneTimeToken/customSession）、Feature Registry 全量门禁 | 已完成 |
 | **P6** | OpenID Conformance Suite（4 计划）、威胁模型全量安全回归、升级演练脚本与**管理后台一键升级及自动校验**（`/platform/upgrades/*` + `upgrade-verify.yml` / `upgrade-release.yml` 双流水线 + 后台升级控制台 + 带外回滚）、D1 备份恢复与墓碑重放演练、Cloudflare 生产部署手册与冷启动/包体积实测 | 待实施 |
 
 ---

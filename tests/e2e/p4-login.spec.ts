@@ -70,6 +70,12 @@ async function signInPageWithEmail(page: Page, email: string) {
   await page.waitForURL((u) => u.pathname !== "/login");
 }
 
+test.use({
+  extraHTTPHeaders: {
+    "cf-connecting-ip": "198.51.100.44",
+  },
+});
+
 test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-01/02/09/11/13/14/15/19/20）", () => {
   test("TC-P4-13: 未绑定 2FA 的管理员访问后台看到强制 2FA 提醒，未绑定时后端拒绝写操作，支持引导绑定", async ({
     page,

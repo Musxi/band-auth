@@ -10,6 +10,7 @@ import SelectAccountPage from "./SelectAccountPage";
 import ForgotPasswordPage from "./ForgotPasswordPage";
 import ResetPasswordPage from "./ResetPasswordPage";
 import VerifyEmailPage from "./VerifyEmailPage";
+import { ImpersonationBanner } from "./components/ImpersonationBanner";
 
 const path = window.location.pathname.replace(/\/$/, "");
 const page = path.endsWith("/consent")
@@ -31,5 +32,10 @@ const page = path.endsWith("/consent")
                 : <HomePage />;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>{page}</React.StrictMode>,
+  <React.StrictMode>
+    <>
+      <ImpersonationBanner />
+      {page}
+    </>
+  </React.StrictMode>,
 );

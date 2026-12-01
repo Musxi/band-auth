@@ -130,11 +130,24 @@
 
 ---
 
-## P5：管理、组织、联邦与扩展能力（待实施）
+## P5：管理、组织、联邦与扩展能力（已完成）
 
-| 编号 | 场景 | 层级 | 对应 FR | 预期 |
-|---|---|---|---|---|
-| TC-P5-01 ~ TC-P5-14 | admin API 与受控冒充、organization 与 cidTenant 隔离、SAML SSO、SCIM、API Key、设备授权、openAPI 仅管理员可读、stripe/electron 开关、customSession、Feature Registry 与全开迁移门禁 | 集成/E2E/浏览器/门禁 | FR-B58, FR-B59, FR-B60 | 详见 `docs/PLAN-平台化完善-v1.6.md` P5 |
+| 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
+|---|---|---|---|---|---|
+| TC-P5-01 | `adminImpersonation` 受控冒充（2FA step-up + 原因 + 禁冒充超管 + 防绕过） | 集成/浏览器 | FR-B30, FR-B31, FR-B63 | 仅 `super_admin` 凭 2FA step-up 与原因经 `/platform/admin/impersonate` 启动；直调 `/admin/impersonate-user` 被拦截 403；禁止冒充平台管理员 | `apps/idp/test/p5-enterprise-extensions.test.ts`、`tests/e2e/p5-admin-impersonation.spec.ts` |
+| TC-P5-02 | 冒充警示横幅（前后台桌面+移动）、一键退出恢复会话与全量审计 | 集成/浏览器 | FR-B29, FR-B58 | 冒充期内 `/account` 与 `/admin/*` 常驻警示横幅且 375×812 零溢出；点击退出恢复原超管会话并落库 `admin.impersonate_started`/`stopped` 审计 | `apps/idp/test/p5-enterprise-extensions.test.ts`、`tests/e2e/p5-admin-impersonation.spec.ts` |
+| TC-P5-03 | `organization` 协作组织创建与列表查询 | 集成 | FR-B58, FR-B60 | 终端用户可创建 `organization` 并列出所属协作工作空间 | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-04 | `organization` 与平台多租户 `cidTenant` 正交权限隔离（ADR-003） | 集成/架构 | FR-B23, FR-B30, FR-B58 | 组织 `owner` 调用 `/platform/tenants`、`/platform/policy` 等管理面全部 403 拦截 | `apps/idp/test/p5-enterprise-extensions.test.ts`、`docs/adr/ADR-003-organization-tenant-boundary.md` |
+| TC-P5-05 | 企业级 SSO（`@better-auth/sso`）租户级授权边界 | 集成 | FR-B58, FR-B60 | 仅管理员可管理 SSO；未绑定或跨租户调用 `/sign-in/sso` 返回 403 `TENANT_MISMATCH` 并写审计 | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-06 | SCIM 2.0（`@better-auth/scim` + D1 事务桥接）租户级 Bearer 签发/同步/吊销 | 集成 | FR-B58, FR-B60 | `/platform/tenants/:tenantId/scim/connections` 签发租户令牌完成 `/scim/v2/Users` 创建，跨租户头 403，吊销后 401 | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-07 | API Key（`@better-auth/api-key`）签发与列表管理 | 集成 | FR-B58, FR-B60 | 已登录用户可创建与查看个人 API Key 并落库官方 `apikey` 表 | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-08 | OAuth Device Authorization（RFC 8628）设备授权码签发 | 集成 | FR-B58, FR-B60 | `POST /device/code` 签发符合规范的 `device_code` 与 `user_code` | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-09 | Bearer 会话认证中间件与 One-Time Token 一次性消费 | 集成 | FR-B58, FR-B60 | `Authorization: Bearer <token>` 可读 `/get-session`；`/one-time-token/verify` 二次重放失效 | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-10 | `openAPI` 文档严格限平台管理员访问与路径脱敏 | 集成 | FR-B48, FR-B58, FR-B60 | 匿名与普通用户访问 `/open-api/generate-schema` 与 `/reference` 403；超管返回 200 且隐藏 `/platform/*` 与 `/admin/*` | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-11 | `customSession` 扩展非敏感字段并严防内部 `user_id` 泄露 | 集成 | FR-B23, FR-B58 | `/get-session` 含 `extensions.displayRole`/`impersonatedBy`/`locale`，绝不含 `user_id` | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-12 | `user.additionalFields` 标准扩展属性（`locale`/`department`） | 集成 | FR-B58, FR-B60 | 扩展字段纳入 D1 schema 与会话扩展输出，不影响协议兼容 | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-13 | Stripe Billing Webhook 验签（`@better-auth/stripe`）与 Electron 接入（`@better-auth/electron`） | 集成 | FR-B58, FR-B60 | 伪造 `stripe-signature` 拒绝、合法 HMAC-SHA256 签名 200；`/electron/token` 进入官方插件校验 | `apps/idp/test/p5-enterprise-extensions.test.ts` |
+| TC-P5-14 | 默认安全面（默认全 404）与全仓版本对齐 + Feature Registry 零 `planned` 门禁 | 集成/门禁 | FR-B46, FR-B58, FR-B59 | 默认配置下 P5 端点全部 404；全仓 `@better-auth/*` 精确对齐 `1.7.29`；`FEATURE_REGISTRY` `planned=0` | `apps/idp/test/p5-enterprise-extensions.test.ts`、`scripts/check-guardrails.mjs` |
 
 ---
 

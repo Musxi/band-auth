@@ -9,7 +9,10 @@ import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import {
   admin,
   anonymous,
+  bearer,
   captcha,
+  customSession,
+  deviceAuthorization,
   emailOTP,
   generateExportedKeyPair,
   genericOAuth,
@@ -21,6 +24,9 @@ import {
   oAuthProxy,
   oauthPopup,
   oneTap,
+  oneTimeToken,
+  openAPI,
+  organization,
   phoneNumber,
   twoFactor,
   username,
@@ -28,8 +34,13 @@ import {
 import type { BetterAuthOptions } from "better-auth";
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { APIError } from "@better-auth/core/error";
+import { apiKey } from "@better-auth/api-key";
+import { electron } from "@better-auth/electron";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
+import { scim } from "@better-auth/scim";
+import { sso } from "@better-auth/sso";
+import { stripe } from "@better-auth/stripe";
 import { AppError, normalizeAppName, sanitizeOptionalAppName } from "@idp/contracts";
 import {
   createFailClosedMailer,
@@ -132,6 +143,9 @@ export interface AuthEnv extends CapabilitiesEnv {
   /** P4: 短信单日限额与冷却秒数覆盖 */
   SMS_DAILY_LIMIT?: string;
   SMS_COOLDOWN_SECONDS?: string;
+  /** P5: Stripe Webhook 密钥与测试注入 client */
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_CLIENT?: unknown;
 }
 
 export interface BuildAuthOptionsConfig {
@@ -707,6 +721,115 @@ export function buildAuthOptions(
     plugins.push(lastLoginMethod());
   }
 
+  // ---------- P5：企业管理、组织、联邦与扩展插件 ----------
+  if (capabilities.organization) {
+    plugins.push(organization());
+  }
+
+  if (capabilities.sso) {
+    plugins.push(sso());
+  }
+
+  if (capabilities.apiKey) {
+    plugins.push(apiKey());
+  }
+
+  if (capabilities.deviceAuthorization) {
+    plugins.push(
+      deviceAuthorization({
+        verificationUri: "/device",
+      }),
+    );
+  }
+
+  if (capabilities.bearer) {
+    plugins.push(bearer());
+  }
+
+  if (capabilities.openAPI) {
+    plugins.push(openAPI());
+  }
+
+  if (capabilities.oneTimeToken) {
+    plugins.push(oneTimeToken());
+  }
+
+  if (capabilities.electron) {
+    plugins.push(electron());
+  }
+
+  if (capabilities.stripe) {
+    const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim() || "";
+    if (webhookSecret || env.STRIPE_CLIENT || config?.capabilities === ALL_CAPABILITIES_ENABLED) {
+      const effectiveSecret = webhookSecret || "whsec_band_auth_placeholder_secret";
+      const client =
+        env.STRIPE_CLIENT ??
+        ({
+          webhooks: {
+            async constructEventAsync(payload: string | ArrayBuffer, sigHeader: string, secret: string) {
+              const rawText =
+                typeof payload === "string" ? payload : new TextDecoder().decode(payload);
+              const parts = Object.fromEntries(
+                String(sigHeader || "")
+                  .split(",")
+                  .map((kv) => kv.split("="))
+                  .filter((p) => p.length === 2)
+                  .map(([k, v]) => [k!.trim(), v!.trim()]),
+              );
+              if (!parts.t || !parts.v1) {
+                throw new Error("Invalid stripe-signature header");
+              }
+              const key = await crypto.subtle.importKey(
+                "raw",
+                new TextEncoder().encode(secret),
+                { name: "HMAC", hash: "SHA-256" },
+                false,
+                ["sign"],
+              );
+              const mac = await crypto.subtle.sign(
+                "HMAC",
+                key,
+                new TextEncoder().encode(`${parts.t}.${rawText}`),
+              );
+              const expectedHex = Array.from(new Uint8Array(mac))
+                .map((b) => b.toString(16).padStart(2, "0"))
+                .join("");
+              if (expectedHex !== parts.v1.toLowerCase()) {
+                throw new Error("Invalid stripe webhook signature");
+              }
+              return JSON.parse(rawText) as { id: string; type: string; data: unknown };
+            },
+          },
+        } as unknown);
+
+      plugins.push(
+        stripe({
+          stripeClient: client as never,
+          stripeWebhookSecret: effectiveSecret,
+        }),
+      );
+    }
+  }
+
+  if (capabilities.customSession) {
+    plugins.push(
+      customSession(async ({ user, session }) => {
+        const u = user as Record<string, unknown>;
+        const s = session as Record<string, unknown>;
+        return {
+          user,
+          session,
+          extensions: {
+            displayRole: typeof u.role === "string" ? u.role : "user",
+            impersonatedBy: typeof s.impersonatedBy === "string" ? s.impersonatedBy : null,
+            locale: typeof u.locale === "string" ? u.locale : "zh-CN",
+            department: typeof u.department === "string" ? u.department : null,
+          },
+        };
+      }),
+    );
+  }
+
   if (capabilities.governance) {
     const trustedOrigins = resolveTrustedOrigins(env);
     const parsedQuota = Number(env.BLIND_MATCH_DAILY_QUOTA);
@@ -790,7 +913,7 @@ export function buildAuthOptions(
               },
             }
           : {}),
-        // 注入 D1 实例供 /platform/audit-logs 真 SQL 复合游标分页与盲匹配配额原子自增下推
+    // 注入 D1 实例供 /platform/audit-logs 真 SQL 复合游标分页与盲匹配配额原子自增下推
         ...(env.DB && typeof env.DB.prepare === "function" ? { db: env.DB } : {}),
         trustedOrigins,
         capabilities: { ...capabilities },
@@ -804,6 +927,60 @@ export function buildAuthOptions(
         ...(Number.isFinite(parsedRetentionDays) && parsedRetentionDays > 0
           ? { auditRetentionDays: Math.floor(parsedRetentionDays) }
           : {}),
+      }),
+    );
+  }
+
+  // 在 governancePlugin 之后初始化 @better-auth/scim，以便其 init 读取 D1 事务桥接
+  if (capabilities.scim) {
+    const scimSecret = (env.PAIRWISE_SECRET || env.BETTER_AUTH_SECRET || "band-auth-scim-secret-default").padEnd(
+      32,
+      "0",
+    );
+    plugins.push(
+      scim({
+        connections: [],
+        managedConnections: {
+          credentialHashSecret: scimSecret,
+        },
+        authentication: {
+          verifyBearerToken: async ({ token }, { database }) => {
+            const tokenHash = await sha256Base64Url(token);
+            const row = await database.findOne<{
+              id: string;
+              tenantId: string;
+              connectionId: string;
+              scopesJson: string;
+              enabled: boolean | number;
+              revokedAt?: string | Date | null;
+            }>({
+              model: "cidScimTenantToken",
+              where: [{ field: "tokenHash", value: tokenHash }],
+            });
+            if (!row || !row.enabled || row.revokedAt) {
+              return null;
+            }
+            let scopes: Array<
+              "scim.users.read" | "scim.users.write" | "scim.groups.read" | "scim.groups.write"
+            > = ["scim.users.read", "scim.users.write", "scim.groups.read", "scim.groups.write"];
+            try {
+              const parsed = JSON.parse(row.scopesJson);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                scopes = parsed;
+              }
+            } catch {
+              // keep default scopes
+            }
+            return {
+              connection: {
+                id: row.connectionId,
+                provisioningDomainId: row.tenantId,
+              },
+              credentialId: row.id,
+              scopes,
+            };
+          },
+        },
       }),
     );
   }
@@ -823,6 +1000,23 @@ export function buildAuthOptions(
 
     // 不配置 secondaryStorage / cookieCache：D1 是会话唯一真相源
     session: { storeSessionInDatabase: true, cookieCache: { enabled: false } },
+
+    // P5: 用户表标准业务扩展字段（locale / department）
+    user: {
+      additionalFields: {
+        locale: {
+          type: "string",
+          required: false,
+          defaultValue: "zh-CN",
+          input: true,
+        },
+        department: {
+          type: "string",
+          required: false,
+          input: true,
+        },
+      },
+    },
 
     // P4: 9 大社交 provider 按凭据就绪状态条件注册
     socialProviders,
@@ -877,7 +1071,7 @@ export function buildAuthOptions(
       enabled: true,
       storage: "database",
       window: 60,
-      max: 60,
+      max: 300,
       customRules: {
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-up/email": { window: 3600, max: 5 },
