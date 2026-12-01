@@ -36,12 +36,12 @@
 | 接入向导 | 已存在，649 行，有真实状态机与预演检查 | `apps/admin/src/components/onboarding-wizard.tsx` |
 | 站点（= OIDC client）注册 | 已实现 confidential-only、pairwise 默认、回调严格校验、back-channel、登录方式、silentSso | `packages/governance/src/endpoints.ts:2040` 起 |
 | Discovery / JWKS | 已开放 | `packages/auth/src/endpoint-guard.ts:54` |
-| 租户接入文档 | **缺失**（`docs/DEPLOY-cloudflare.md` 是平台运维手册） | `docs/` 目录 |
-| SDK | **缺失** | `packages/` 仅 auth / contracts / events / governance / mailer |
-| 验证链 | 28 个提交未推送，4 个文件未提交；CI 最后一次成功是 11-30 的文档提交 | `git rev-list --count origin/main..HEAD` |
-| FR 验收 | 68 已通过 / 24 待写；Gate-A 54/76 | 矩阵统计脚本 |
+| 租户接入文档 | 已交付 `docs/TENANT-INTEGRATION-v1.md`：端点、五条硬约束、回调六项校验、back-channel 规则、错误码、自检清单 | `docs/TENANT-INTEGRATION-v1.md` |
+| SDK | 已交付 `sdks/oidc-client`（框架无关）：PKCE、换票、ID Token 验签、JWKS 缓存、back-channel 校验；14 条单测通过并接入 CI | `sdks/oidc-client/test/client.test.mjs`、`.github/workflows/ci.yml` |
+| 验证链 | 工作区干净，`HEAD` 与 `origin/main` 同为 `30563c4`；CI run `46686446020` 全绿 | `git status`、GitHub Checks API |
+| FR 验收 | 68 已通过 / 24 待写；Gate-A 54/76（92 条不变，L01–L10 已按 biquan.li 管理员 SSO 重定义） | 矩阵统计脚本 |
 
-**结论**：平台侧的「管理能力」已完成约八成，缺的是「交付给租户的那一层」——接入规范、SDK、沙箱、域名。因此顺序应为租户对接优先、管理台完善其次，与你的判断一致。
+**结论**：平台侧「管理能力」已完成约八成，租户交付层（接入规范、SDK、自检脚本）已补齐；剩余缺口集中在 biquan.li staging 联调与租户域名。因此顺序仍为租户对接优先、管理台完善其次，与你的判断一致。
 
 **一处口径提醒**：22 条待写里有 10 条是 L01–L10，全部按 TLPU 业务链路编写（匿名申请、录取创号、学号登录）。首租户改为 biquan.li 后这些场景不存在，必须先重定义再看通过率，否则 Gate-A 的 76/76 在算术上不可达。
 
@@ -50,7 +50,7 @@
 | 项 | 内容 |
 |---|---|
 | 目标 | 让「已通过」可被外部复现，而不是只在本地容器内成立 |
-| 任务 | 提交 4 个未提交文件；推送 28 个提交；CI 首跑并修错；E2E 进 CI |
+| 任务（已完成） | 4 个未提交文件已提交；29 个提交已推送；CI 首跑全绿；E2E 已在 CI 中执行 |
 | 退出条件 | CI 全绿并有可点开的 run 链接；回归与 smoke 数字可由他人复现 |
 | 工作量 | M（取决于 CI 首跑暴露的编译错误数量） |
 
@@ -141,7 +141,7 @@
 
 ## 十、执行顺序（前五项）
 
-1. 阶段 0：推送 28 个提交 + 4 个未提交文件，CI 转绿
+1. 阶段 0（已完成）：29 个提交已推送，CI run `46686446020` 全绿
 2. 1.2 接入规范初稿（不依赖代码，可与阶段 0 并行）
 3. 1.1 契约冻结 + 1.3 SDK MVP
 4. 1.4 沙箱 + 1.6 biquan.li staging 联调
