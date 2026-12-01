@@ -183,6 +183,16 @@ logout_token=<JWT>
 5. **缓存 JWKS 永不刷新**：平台轮换密钥后验签全部失败。按 `kid` 未命中时强制刷新一次。
 6. **把 `access_token` 当 ID Token 用**：前者用于调 UserInfo/introspect，后者才是身份断言。
 
+## 十三、配套工具
+
+| 工具 | 位置 | 用途 |
+|---|---|---|
+| 客户端 SDK | `sdks/oidc-client/` | 零依赖，封装授权 URL、换票、ID Token 验签、JWKS 缓存、back-channel 校验 |
+| 接入自检 | `node scripts/tenant-selfcheck.mjs --issuer <issuer>` | 检查 discovery、端点声明、S256、是否误开 refresh_token/public client、JWKS、授权跳转 |
+| 参考 RP | `tests/e2e/reference-rp.mjs` | 可运行的最小接入示例，用于对照实现 |
+
+自检建议在写业务代码之前先跑一遍。它会直接指出「平台侧还没配好」还是「你的回调地址不对」，避免把配置问题误判成代码问题。
+
 ---
 
 平台侧实现依据：`packages/auth/src/index.ts`（scope、grant、pairwise、client secret 哈希）、`packages/governance/src/policy.ts`（回调校验）、`packages/events/src/index.ts`（back-channel 令牌与重试节奏）。本文与实现不一致时，以代码与 discovery 为准，并提 issue 修正本文。

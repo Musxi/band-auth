@@ -454,14 +454,14 @@
     {
       "case": "TC-FR-B37b",
       "fr": "FR-B37b",
-      "summary": "多标识符联调",
+      "summary": "管理员多登录方式联调（邮箱与 Google/GitHub 映射同一管理员，sub 稳定）",
       "gate": "A",
-      "owner": "平台+TLPU",
+      "owner": "平台+租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-B38",
@@ -946,122 +946,122 @@
     {
       "case": "TC-FR-L01",
       "fr": "FR-L01",
-      "summary": "申请人必须使用独立登录入口",
+      "summary": "管理员必须使用独立登录入口，业务页面不承担登录",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L02",
       "fr": "FR-L02",
-      "summary": "必须支持双认证共存",
+      "summary": "必须支持本站口令与 OIDC 双模式共存，且可一键回退",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L03",
       "fr": "FR-L03",
-      "summary": "匿名申请必须保持并支持防预抓取认领",
+      "summary": "公开页面不得因接入 OIDC 产生登录墙",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L04",
       "fr": "FR-L04",
-      "summary": "申请人必须能读取本人状态",
+      "summary": "管理员身份由本站白名单（ZEPH_ADMIN_SUBS）判定，平台不感知业务角色",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L05",
       "fr": "FR-L05",
-      "summary": "已登录提交必须写 `sub`",
+      "summary": "本地会话必须以 sub 为主键，不得使用邮箱",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L06",
       "fr": "FR-L06",
-      "summary": "录取不得产生第二套密码身份",
+      "summary": "接入 OIDC 不得产生第二套管理员密码体系",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L07",
       "fr": "FR-L07",
-      "summary": "必须维持双 schema 纪律",
+      "summary": "业务库不得存储 client_secret 等 IdP 秘密",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L08",
       "fr": "FR-L08",
-      "summary": "必须实现 back-channel 端点",
+      "summary": "必须实现 back-channel 端点，并按 sid 或 sub 撤销本地会话",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L09",
       "fr": "FR-L09",
-      "summary": "本站 13 权限点必须不受 IdP 影响",
+      "summary": "本站 RBAC 独立于平台，平台无业务权限点",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L10",
       "fr": "FR-L10",
-      "summary": "业务邮件必须与平台密钥隔离",
+      "summary": "业务邮件与平台发信密钥隔离，平台只发身份类邮件",
       "gate": "A",
-      "owner": "TLPU",
+      "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "—"
+      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-U01",

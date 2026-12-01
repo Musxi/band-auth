@@ -154,7 +154,10 @@
 | 2026-12-01 | 阶段 0 验证链 | 29 个提交已推送（`f29e0fd`），CI run `46676990591` 全绿：类型检查、构建、静态资源装配、worker dry-run、FR 门禁、guardrails、迁移 diff、回归、workerd + D1 集成、离线 smoke 全部 success |
 | 2026-12-01 | 1.2 接入规范 | `docs/TENANT-INTEGRATION-v1.md` 已交付：端点、五条硬约束、回调六项校验、back-channel 校验规则、错误码、自检清单、biquan.li 配置 |
 | 2026-12-01 | 1.5 前置核实 | 上游 `v1.7.29` 源码确认 `baseURL.allowedHosts` 已存在（`packages/better-auth/src/utils/url.ts`），issuer 取请求级 `ctx.context.baseURL`（`oauth-provider/src/metadata.ts:44-50`），**无需升级即可做租户域名**，R2 关闭 |
-| 待办 | 1.1 / 1.3 / 1.4 / 1.6 / 1.7 | 契约冻结表、SDK、沙箱、biquan.li store 联调、L 系列重定义 |
+| 2026-12-01 | 1.3 SDK | 新增 `sdks/oidc-client`（**不在 pnpm workspace 内**，避免锁文件与冻结安装冲突）：授权码 + PKCE、换票、ID Token 验签（仅 RS256）、JWKS 缓存与轮换、back-channel 校验；14 条单元测试通过，已接入 CI |
+| 2026-12-01 | 1.4 沙箱 | 新增 `scripts/tenant-selfcheck.mjs`：探测 discovery、端点声明、S256、是否误开 refresh_token/public client、JWKS RSA、授权跳转，可作接入前自检；参考 RP 仍用 `tests/e2e/reference-rp.mjs` |
+| 2026-12-01 | 1.7 L 系列重定义 | L01–L10 全部改写为 biquan.li 管理员 SSO 口径；主责由 `TLPU` 改为 `租户`；矩阵重生成，92 条、Gate-A 76 不变 |
+| 待办 | 1.1 / 1.6 | 契约表已并入接入规范；biquan.li staging 联调待部署环境 |
 
 ## 十二、验收总表
 

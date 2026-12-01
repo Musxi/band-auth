@@ -73,6 +73,9 @@ jobs:
       - name: Regression (security / contracts / infra)
         run: node --test tests/regression/*.test.mjs tests/infra.test.mjs
 
+      - name: Tenant SDK (oidc-client) tests
+        run: node --test sdks/oidc-client/test/*.test.mjs
+
       - name: Cloudflare Workers runtime integration (workerd + D1)
         run: pnpm --filter @idp/worker exec vitest run
 

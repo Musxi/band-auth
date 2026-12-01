@@ -8,6 +8,7 @@
 - 当前阶段：Phase 0 工程基线 + Wave 0 测试基础设施已完成，基础服务开发中
 - 文档：`docs/PRD-中央身份平台-v2.4.0.md`（需求基线）、`docs/ROADMAP-租户对接与管理台-v1.0.md`（阶段顺序）、`tests/FR-TEST-MATRIX.md`（92 条 FR 追踪矩阵）、`docs/PRODUCT-OVERVIEW.md`（项目概览）
 - 租户接入：[`docs/TENANT-INTEGRATION-v1.md`](docs/TENANT-INTEGRATION-v1.md)（端点、PKCE、回调校验、back-channel、错误码、自检清单）
+- 租户 SDK：[`sdks/oidc-client/`](sdks/oidc-client/README.md)（零依赖，授权码 + PKCE、ID Token 验签、back-channel 校验）；接入前先跑 `node scripts/tenant-selfcheck.mjs --issuer <issuer>`
 - 升级手册：`UPGRADING.md`
 
 ## 本地开发
