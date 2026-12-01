@@ -147,7 +147,16 @@
 4. 1.4 沙箱 + 1.6 biquan.li staging 联调
 5. 阶段 2 从「接入向导接真实 API」开始
 
-## 十一、验收总表
+## 十一、执行进展
+
+| 日期 | 项 | 结果 |
+|---|---|---|
+| 2026-12-01 | 阶段 0 验证链 | 29 个提交已推送（`f29e0fd`），CI run `46676990591` 全绿：类型检查、构建、静态资源装配、worker dry-run、FR 门禁、guardrails、迁移 diff、回归、workerd + D1 集成、离线 smoke 全部 success |
+| 2026-12-01 | 1.2 接入规范 | `docs/TENANT-INTEGRATION-v1.md` 已交付：端点、五条硬约束、回调六项校验、back-channel 校验规则、错误码、自检清单、biquan.li 配置 |
+| 2026-12-01 | 1.5 前置核实 | 上游 `v1.7.29` 源码确认 `baseURL.allowedHosts` 已存在（`packages/better-auth/src/utils/url.ts`），issuer 取请求级 `ctx.context.baseURL`（`oauth-provider/src/metadata.ts:44-50`），**无需升级即可做租户域名**，R2 关闭 |
+| 待办 | 1.1 / 1.3 / 1.4 / 1.6 / 1.7 | 契约冻结表、SDK、沙箱、biquan.li store 联调、L 系列重定义 |
+
+## 十二、验收总表
 
 | 项 | 阶段 1 | 阶段 2 |
 |---|---|---|
