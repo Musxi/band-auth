@@ -122,3 +122,11 @@
 | 编号 | 场景 | 层级 | 对应 FR | 预期 |
 |---|---|---|---|---|
 | TC-P6-01 ~ TC-P6-14 | OpenID Conformance 4 计划、威胁模型安全回归（B-2~B-12/A-1/A-2）、升级演练、D1 备份恢复与墓碑重放、回滚演练、冷启动与包体积、staging 冒烟、全页面浏览器审查 | Conformance/集成/运维/基准/浏览器 | FR-B10~B18, FR-B41, FR-B48, FR-B49, FR-B59 | 详见 `docs/PLAN-平台化完善-v1.6.md` P6 |
+| TC-P6-15 | 后台版本检测与子包版本齐平校验 | 集成 | FR-B59 | `GET /platform/upgrades/status` 经 Mock npm registry 检测新版本并逐一校验所有已接入 `@better-auth/*` 包版本齐平，缺版本时标为不可升级 |
+| TC-P6-16 | 一键升级触发权限、step-up、SemVer 与并发锁 | 集成 | FR-B30, FR-B31, FR-B59 | 非 `super_admin`、无 2FA step-up 或跨源请求返回 403；非 `/^\d+\.\d+\.\d+$/` 返回 400；已有 `queued`/`running` 任务时并发触发返回 409 |
+| TC-P6-17 | 合法触发升级任务与最小权限调度 | 集成 | FR-B29, FR-B59 | 写入 `cidUpgradeRun`（`queued`）与审计日志（不含 PAT），调用 Mock GitHub `workflow_dispatch` 成功 |
+| TC-P6-18 | CI 回调 HMAC-SHA256 验签与报告落库 | 集成 | FR-B59 | 伪造或缺失回调签名返回 401；合法签名回调更新 6 项校验明细（guardrails/typecheck/migration/bundle/vitest/e2e）、Schema Diff 与 PR 链接 |
+| TC-P6-19 | Fail closed 合并闸门（任意校验失败禁止批准） | 集成 | FR-B59 | 6 项校验中任一项为 `failed` 时，调用 `POST /platform/upgrades/:id/approve` 返回 409 拒绝合并，绝不调用 PR Merge |
+| TC-P6-20 | Schema Diff 强制人工审阅门禁 | 集成 | FR-B59 | 当存在非空 DDL Schema Diff 且请求未传 `acknowledgedSchemaDiff=true` 时，`/approve` 返回 400/409 拒绝批准；勾选确认后放行 |
+| TC-P6-21 | 批准合并与取消关闭 PR 全流程 | 集成 | FR-B29, FR-B59 | `super_admin` + step-up 批准后调用 Mock GitHub Merge API 并记审计；取消任务调用 Close PR API 并将任务置 `cancelled` |
+| TC-P6-22 | 后台「系统升级」控制台浏览器 E2E | 浏览器 | FR-B59 | 桌面与 375×812 移动端可查看版本对比、触发 2FA 弹窗、查看 6 项校验结果、失败禁合与 Schema Diff 勾选确认交互，零横向溢出 |
