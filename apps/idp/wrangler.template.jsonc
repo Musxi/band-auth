@@ -10,7 +10,7 @@
 // - D1 绑定名：DB（与下方 binding 一致）
 // - 自定义域：auth.api.band（由 DEPLOY_CUSTOM_DOMAIN 控制是否写入配置）
 {
-  "name": "band-auth-idp",
+  "name": "band-auth",
   "main": "src/index.ts",
   "compatibility_date": "2025-11-18",
   "compatibility_flags": ["nodejs_compat"],
