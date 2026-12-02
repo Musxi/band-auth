@@ -1,0 +1,235 @@
+/**
+ * 可插拔交互层静态托管与独立子域重定向适配器：
+ * - embedded（默认）：通过 Cloudflare Workers Static Assets 同源托管 auth-ui 与 admin。
+ * - external：核心引擎无头运行，将交互页面 GET/HEAD 请求安全 302 至白名单 AUTH_UI_ORIGIN / ADMIN_UI_ORIGIN。
+ */
+import {
+  normalizeTrustedOrigin,
+  resolvePortalOriginInput,
+  resolveUiHostingMode,
+  resolveUiRoutes,
+  type DeploymentEnvLike,
+} from "@idp/contracts";
+import {
+  canonicalizeSecurityPathname,
+  isForbiddenClientManagementPath,
+} from "@idp/auth";
+
+export interface UiHostingEnv extends DeploymentEnvLike {
+  ENVIRONMENT: "dev" | "staging" | "prod";
+  ASSETS?: Fetcher;
+}
+
+const ADMIN_ROOT_STATIC_FILE_RE =
+  /^\/admin\/[^/]+\.(?:ico|svg|png|jpe?g|webp|gif|woff2?|ttf|webmanifest|txt)$/i;
+const HTML_EXT_RE = /\.html?$/i;
+
+function buildUiPagePathSet(env: UiHostingEnv): Set<string> {
+  const routes = resolveUiRoutes(env);
+  return new Set([
+    "/",
+    routes.login,
+    routes.signUp,
+    routes.account,
+    routes.consent,
+    routes.selectAccount,
+    routes.forgotPassword,
+    routes.resetPassword,
+  ]);
+}
+
+function isUiPageRequest(request: Request, url: URL, env: UiHostingEnv): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  const routes = resolveUiRoutes(env);
+  if (buildUiPagePathSet(env).has(url.pathname)) return true;
+  if (url.pathname === routes.verifyEmail && !url.searchParams.has("token")) return true;
+  return false;
+}
+
+export function isAdminPath(pathname: string, env?: UiHostingEnv): boolean {
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return false;
+  if (isForbiddenClientManagementPath(pathname)) return false;
+  const adminBase = env ? resolveUiRoutes(env).adminBase : "/admin";
+  return canonical === adminBase || canonical.startsWith(`${adminBase}/`);
+}
+
+function isAdminStaticAssetPath(pathname: string, env: UiHostingEnv): boolean {
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return false;
+  const adminBase = resolveUiRoutes(env).adminBase;
+  return canonical.startsWith(`${adminBase}/assets/`) || ADMIN_ROOT_STATIC_FILE_RE.test(canonical);
+}
+
+function isUserStaticAssetPath(pathname: string): boolean {
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return false;
+  return canonical.startsWith("/assets/");
+}
+
+function resolveExternalRedirectOrigin(
+  env: UiHostingEnv,
+  rawOrigin: string | undefined,
+  requestOrigin: string,
+): string | null {
+  const mode = resolveUiHostingMode(env);
+  const environment = env.ENVIRONMENT ?? "dev";
+  if (mode !== "external" && environment !== "dev") return null;
+  const validated = normalizeTrustedOrigin(rawOrigin, environment);
+  if (!validated || validated === requestOrigin) return null;
+  return validated;
+}
+
+async function fetchStrictStaticAsset(
+  assets: Fetcher,
+  request: Request,
+  pathname: string,
+): Promise<Response> {
+  const assetResponse = await assets.fetch(request);
+  if (assetResponse.status === 404) {
+    return Response.json(
+      { error: "not_found", errorDescription: "静态资源不存在" },
+      { status: 404 },
+    );
+  }
+  const contentType = (assetResponse.headers.get("Content-Type") ?? "").toLowerCase();
+  if (!HTML_EXT_RE.test(pathname) && contentType.includes("text/html")) {
+    await assetResponse.body?.cancel().catch(() => {});
+    return Response.json(
+      { error: "not_found", errorDescription: "静态资源不存在" },
+      { status: 404 },
+    );
+  }
+  return assetResponse;
+}
+
+async function fetchAdminHtml(
+  assets: Fetcher,
+  request: Request,
+  url: URL,
+  adminBase: string,
+): Promise<Response> {
+  const baseHeaders = new Headers(request.headers);
+  baseHeaders.delete("if-none-match");
+  baseHeaders.delete("if-modified-since");
+
+  const dirResponse = await assets.fetch(
+    new Request(new URL(`${adminBase}/`, url.origin), {
+      method: request.method,
+      headers: baseHeaders,
+    }),
+  );
+  if (dirResponse.status >= 200 && dirResponse.status < 300) {
+    return dirResponse;
+  }
+
+  return assets.fetch(
+    new Request(new URL(`${adminBase}/index.html`, url.origin), {
+      method: request.method,
+      headers: baseHeaders,
+    }),
+  );
+}
+
+export interface UiHostingResult {
+  response: Response;
+  isHtml: boolean;
+}
+
+export async function handleUiHostingRequest(
+  request: Request,
+  url: URL,
+  env: UiHostingEnv,
+): Promise<UiHostingResult | null> {
+  const mode = resolveUiHostingMode(env);
+  const routes = resolveUiRoutes(env);
+
+  // 1. 用户端 portal 页面路由
+  if (isUiPageRequest(request, url, env)) {
+    const externalOrigin = resolveExternalRedirectOrigin(
+      env,
+      resolvePortalOriginInput(env),
+      url.origin,
+    );
+    if (externalOrigin) {
+      return {
+        response: Response.redirect(`${externalOrigin}${url.pathname}${url.search}`, 302),
+        isHtml: false,
+      };
+    }
+    if (mode === "external") {
+      return {
+        response: Response.json(
+          { error: "not_found", errorDescription: "当前节点运行于无头模式，请从独立前端域名访问" },
+          { status: 404 },
+        ),
+        isHtml: false,
+      };
+    }
+    if (env.ASSETS) {
+      return { response: await env.ASSETS.fetch(request), isHtml: true };
+    }
+    return {
+      response: Response.json(
+        { error: "internal_error", errorDescription: "前端静态资源未挂载" },
+        { status: 503 },
+      ),
+      isHtml: false,
+    };
+  }
+
+  // 2. 管理台 /admin 与 /admin/*（排除 /admin/oauth2/*）
+  if ((request.method === "GET" || request.method === "HEAD") && isAdminPath(url.pathname, env)) {
+    const externalOrigin = resolveExternalRedirectOrigin(env, env.ADMIN_UI_ORIGIN, url.origin);
+    if (externalOrigin) {
+      return {
+        response: Response.redirect(`${externalOrigin}${url.pathname}${url.search}`, 302),
+        isHtml: false,
+      };
+    }
+    if (mode === "external") {
+      return {
+        response: Response.json(
+          { error: "not_found", errorDescription: "当前节点运行于无头模式，请从管理台独立域名访问" },
+          { status: 404 },
+        ),
+        isHtml: false,
+      };
+    }
+    if (!env.ASSETS) {
+      return {
+        response: Response.json(
+          { error: "internal_error", errorDescription: "管理台静态资源未挂载" },
+          { status: 503 },
+        ),
+        isHtml: false,
+      };
+    }
+    if (isAdminStaticAssetPath(url.pathname, env)) {
+      return {
+        response: await fetchStrictStaticAsset(env.ASSETS, request, url.pathname),
+        isHtml: false,
+      };
+    }
+    return {
+      response: await fetchAdminHtml(env.ASSETS, request, url, routes.adminBase),
+      isHtml: true,
+    };
+  }
+
+  // 3. 用户端静态资源直通（仅 embedded 模式启用）
+  if ((request.method === "GET" || request.method === "HEAD") && isUserStaticAssetPath(url.pathname)) {
+    if (mode !== "external" && env.ASSETS) {
+      return {
+        response: await fetchStrictStaticAsset(env.ASSETS, request, url.pathname),
+        isHtml: false,
+      };
+    }
+    return {
+      response: Response.json({ error: "not_found", errorDescription: "资源不存在" }, { status: 404 }),
+      isHtml: false,
+    };
+  }
+
+  return null;
+}

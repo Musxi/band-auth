@@ -53,7 +53,7 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Assemble Static Assets (auth-ui + /admin/)
+      - name: Assemble Static Assets (portal + /admin/)
         run: node scripts/assemble-assets.mjs
 
       - name: IdP Worker dry-run bundle
@@ -64,8 +64,12 @@ jobs:
           node scripts/check-fr-catalog.mjs
           node scripts/generate-fr-matrix.mjs --check
 
-      - name: Guardrails (schema / select_account / URL)
-        run: node scripts/check-guardrails.mjs
+      - name: Guardrails (full + core-only) & Architecture gates
+        run: |
+          node scripts/check-guardrails.mjs
+          node scripts/check-guardrails.mjs --core-only
+          node scripts/check-architecture.mjs
+          node scripts/export-frontend-workspace.mjs --dry-run
 
       - name: Migration diff
         run: node scripts/check-migration.mjs

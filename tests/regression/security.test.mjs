@@ -58,7 +58,7 @@ test("TC-FR-B48-ssrf: IPv4 私网/环回/链路本地全拒", () => {
   }
 });
 
-test("TC-FR-B48-ssrf: IPv6 映射地址与私网段全拒", () => {
+test("TC-FR-B48-ssrf: IPv6 映射地址、6to4/Teredo 隧道与私网段全拒", () => {
   for (const host of [
     "[::ffff:127.0.0.1]",
     "[::ffff:1.1.1.1]",
@@ -66,6 +66,12 @@ test("TC-FR-B48-ssrf: IPv6 映射地址与私网段全拒", () => {
     "[::ffff:7f00:1]",
     "[::ffff:c0a8:101]",
     "[::127.0.0.1]",
+    "[2002:7f00:0001::1]",
+    "[2002:a9fe:a9fe::1]",
+    "[2001:0000:4136:e378:8000:63bf:3fff:fdd2]",
+    "[2001:2::1]",
+    "[2001:10::1]",
+    "[2001:20::1]",
     "[fd00::1]",
     "[fc00::1]",
     "[fe80::1]",
@@ -85,8 +91,17 @@ test("TC-FR-B48-ssrf: 2000::/3 全域单播放行（含 3fff 段）", () => {
   }
 });
 
-test("TC-FR-B48-ssrf: localhost 变体与 userinfo 被拒", () => {
-  for (const value of ["https://localhost/", "https://foo.localhost/", "https://x.internal/", "https://user@evil.com/"]) {
+test("TC-FR-B48-ssrf: localhost 变体、FQDN 尾点绕过与 userinfo 被拒", () => {
+  for (const value of [
+    "https://localhost/",
+    "https://localhost./",
+    "https://foo.localhost/",
+    "https://foo.localhost./",
+    "https://x.internal/",
+    "https://x.internal./",
+    "https://127.0.0.1./",
+    "https://user@evil.com/",
+  ]) {
     assert.equal(isSafePublicUrl(value), false, `should reject ${value}`);
   }
 });
@@ -128,3 +143,61 @@ test("TC-FR-B48-ssrf: DNS 解析到 IPv6 私网被拒", async () => {
     /DNS_RESOLVES_TO_PRIVATE/,
   );
 });
+
+test("TC-FR-B14-policy-host: 治理层 policy 回调与出站地址校验同步拦截 6to4/Teredo/尾点与保留网段", async () => {
+  const { isPrivateOrReservedHost, validateRedirectUris } = await import(
+    "../../packages/governance/src/policy.ts"
+  );
+
+  for (const blockedHost of [
+    "2002:7f00:1::1",
+    "[2002:a9fe:a9fe::1]",
+    "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+    "2001:db8::1",
+    "2001:2::1",
+    "2001:10::1",
+    "2001:20::1",
+    "0100::1",
+    "::ffff:127.0.0.1",
+    "::ffff:7f00:1",
+    "192.0.0.1",
+    "192.0.2.1",
+    "198.18.0.1",
+    "198.51.100.1",
+    "203.0.113.1",
+    "localhost.",
+    "app.example.com.",
+  ]) {
+    assert.equal(
+      isPrivateOrReservedHost(blockedHost),
+      true,
+      `governance isPrivateOrReservedHost should block ${blockedHost}`,
+    );
+  }
+
+  for (const publicHost of ["app.example.com", "2606:4700::1111", "[3fff::1]", "8.8.8.8"]) {
+    assert.equal(
+      isPrivateOrReservedHost(publicHost),
+      false,
+      `governance isPrivateOrReservedHost should allow ${publicHost}`,
+    );
+  }
+
+  assert.throws(
+    () =>
+      validateRedirectUris(["https://[2002:a9fe:a9fe::1]/callback"], {
+        allowHttpLocalhost: false,
+        requireSameHost: false,
+      }),
+    /内网|保留地址/,
+  );
+  assert.throws(
+    () =>
+      validateRedirectUris(["https://app.example.com./callback"], {
+        allowHttpLocalhost: false,
+        requireSameHost: false,
+      }),
+    /内网|保留地址/,
+  );
+});
+

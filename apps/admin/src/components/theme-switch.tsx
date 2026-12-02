@@ -1,5 +1,5 @@
 import { Check, Laptop, Moon, Sun } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@idp/ui";
 import {
   DropdownMenu,
   DropdownMenuContent,

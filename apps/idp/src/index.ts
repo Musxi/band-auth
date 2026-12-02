@@ -1,17 +1,10 @@
 /**
- * Central Identity Provider Worker — 唯一对外部署单元（P0-2 / PLAN v1.6 P1）
- *
- * 暴露：
- *   /  /login  /consent  /select-account  /forgot-password  /reset-password  /verify-email
- *                                    用户端 auth-ui（Workers Static Assets 同域托管，关闭 A-1）
- *   /admin  /admin/*                 管理后台 admin（Workers Static Assets 同域托管）
- *   /sign-in/*  /sign-up/*           Better Auth 认证端点（受 allowlist 与能力开关约束）
- *   /oauth2/*                        OAuth 2.1 / OIDC 授权服务器（禁用用户端 client 管理端点 A-2）
- *   /.well-known/openid-configuration  /jwks
- *   /platform/*                      自有插件治理端点（P2+）
+ * Central Identity Provider Worker — 核心协议与治理入口。
+ * 支持两种交互层部署形态：
+ *   - embedded（默认）：Workers Static Assets 同源托管 auth-ui 与 admin
+ *   - external：无头模式运行，配合白名单 CORS 与跨子域签名会话 Cookie 服务独立子域前端
  */
 import {
-  canonicalizeSecurityPathname,
   createAuth,
   evaluateEndpointGuard,
   isForbiddenClientManagementPath,
@@ -19,83 +12,15 @@ import {
   runScheduledMaintenance,
   type AuthEnv,
 } from "@idp/auth";
+import { applyCorsHeaders, handleCorsPreflight, matchAllowedCorsOrigin } from "./cors.ts";
+import { handleUiHostingRequest, isAdminPath } from "./ui-hosting.ts";
 
 export interface Env extends AuthEnv {
   ENVIRONMENT: "dev" | "staging" | "prod";
   ASSETS?: Fetcher;
 }
 
-const STATIC_UI_PATHS = new Set([
-  "/",
-  "/login",
-  "/sign-up",
-  "/account",
-  "/consent",
-  "/select-account",
-  "/forgot-password",
-  "/reset-password",
-]);
-
-const ADMIN_ROOT_STATIC_FILE_RE =
-  /^\/admin\/[^/]+\.(?:ico|svg|png|jpe?g|webp|gif|woff2?|ttf|webmanifest|txt)$/i;
-
-function isUiPageRequest(request: Request, url: URL): boolean {
-  if (request.method !== "GET" && request.method !== "HEAD") return false;
-  if (STATIC_UI_PATHS.has(url.pathname)) return true;
-  if (url.pathname === "/verify-email" && !url.searchParams.has("token")) return true;
-  return false;
-}
-
-function isAdminPath(pathname: string): boolean {
-  const canonical = canonicalizeSecurityPathname(pathname);
-  if (canonical === null) return false;
-  if (isForbiddenClientManagementPath(pathname)) return false;
-  return canonical === "/admin" || canonical.startsWith("/admin/");
-}
-
-function isAdminStaticAssetPath(pathname: string): boolean {
-  const canonical = canonicalizeSecurityPathname(pathname);
-  if (canonical === null) return false;
-  return canonical.startsWith("/admin/assets/") || ADMIN_ROOT_STATIC_FILE_RE.test(canonical);
-}
-
-function isUserStaticAssetPath(pathname: string): boolean {
-  const canonical = canonicalizeSecurityPathname(pathname);
-  if (canonical === null) return false;
-  return canonical.startsWith("/assets/");
-}
-
-const HTML_EXT_RE = /\.html?$/i;
-
-/**
- * 严格静态资源读取：
- * 当 Wrangler 配置了 not_found_handling="single-page-application" 时，
- * 访问不存在的 /admin/assets/missing.js 会被 Static Assets 回落成 200 text/html。
- * 此处显式拦截 SPA 假 200 回落，确保缺失静态资源返回精确 404。
- */
-async function fetchStrictStaticAsset(
-  assets: Fetcher,
-  request: Request,
-  pathname: string,
-): Promise<Response> {
-  const assetResponse = await assets.fetch(request);
-  if (assetResponse.status === 404) {
-    return Response.json(
-      { error: "not_found", errorDescription: "静态资源不存在" },
-      { status: 404 },
-    );
-  }
-  const contentType = (assetResponse.headers.get("Content-Type") ?? "").toLowerCase();
-  if (!HTML_EXT_RE.test(pathname) && contentType.includes("text/html")) {
-    // 消费并释放原响应体，避免 workerd 未读 body 告警
-    await assetResponse.body?.cancel().catch(() => {});
-    return Response.json(
-      { error: "not_found", errorDescription: "静态资源不存在" },
-      { status: 404 },
-    );
-  }
-  return assetResponse;
-}
+export { isAdminPath };
 
 function validateEnv(env: Env): boolean {
   if (typeof env.BETTER_AUTH_SECRET !== "string" || env.BETTER_AUTH_SECRET.length < 32) {
@@ -122,7 +47,11 @@ function validateEnv(env: Env): boolean {
   return true;
 }
 
-function withSecurityHeaders(response: Response, isHtml: boolean): Response {
+function withSecurityHeaders(
+  response: Response,
+  isHtml: boolean,
+  corsOrigin: string | null = null,
+): Response {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");
@@ -134,60 +63,29 @@ function withSecurityHeaders(response: Response, isHtml: boolean): Response {
     headers.set("Content-Security-Policy", "frame-ancestors 'none'");
   }
 
-  return new Response(response.body, {
+  const secured = new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
-}
-
-function devOrigin(env: Env, rawOrigin: string | undefined, requestOrigin: string): string | null {
-  if ((env.ENVIRONMENT ?? "dev") !== "dev") return null;
-  const raw = rawOrigin?.trim();
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.origin === requestOrigin) return null;
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    return parsed.origin;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchAdminHtml(assets: Fetcher, request: Request, url: URL): Promise<Response> {
-  // Cloudflare Static Assets 对 /admin/index.html 可能返回 307 重定向到 /admin/，
-  // 因此优先请求 /admin/，保证任何 /admin/* SPA 子路由都直接返回 200 HTML。
-  const baseHeaders = new Headers(request.headers);
-  baseHeaders.delete("if-none-match");
-  baseHeaders.delete("if-modified-since");
-
-  const dirResponse = await assets.fetch(
-    new Request(new URL("/admin/", url.origin), {
-      method: request.method,
-      headers: baseHeaders,
-    }),
-  );
-  if (dirResponse.status >= 200 && dirResponse.status < 300) {
-    return dirResponse;
-  }
-
-  return assets.fetch(
-    new Request(new URL("/admin/index.html", url.origin), {
-      method: request.method,
-      headers: baseHeaders,
-    }),
-  );
+  return applyCorsHeaders(secured, corsOrigin);
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const corsOrigin = matchAllowedCorsOrigin(request, env, url.origin);
+
+    if (request.method === "OPTIONS") {
+      const preflight = handleCorsPreflight(request, env, url.origin);
+      if (preflight) return withSecurityHeaders(preflight, false, null);
+    }
 
     if (url.pathname === "/health") {
       return withSecurityHeaders(
         Response.json({ ok: true, service: "idp" }),
         false,
+        corsOrigin,
       );
     }
 
@@ -199,70 +97,17 @@ export default {
           { status: 403 },
         ),
         false,
+        corsOrigin,
       );
     }
 
-    // 1. 用户端 auth-ui 页面路由
-    if (isUiPageRequest(request, url)) {
-      const devUi = devOrigin(env, env.AUTH_UI_ORIGIN, url.origin);
-      if (devUi) {
-        return withSecurityHeaders(
-          Response.redirect(`${devUi}${url.pathname}${url.search}`, 302),
-          false,
-        );
-      }
-      if (env.ASSETS) {
-        const assetResponse = await env.ASSETS.fetch(request);
-        return withSecurityHeaders(assetResponse, true);
-      }
-      return withSecurityHeaders(
-        Response.json(
-          { error: "internal_error", errorDescription: "前端静态资源未挂载" },
-          { status: 503 },
-        ),
-        false,
-      );
+    // 1. 可插拔交互层静态托管 / 外部独立子域重定向
+    const uiHandled = await handleUiHostingRequest(request, url, env);
+    if (uiHandled) {
+      return withSecurityHeaders(uiHandled.response, uiHandled.isHtml, null);
     }
 
-    // 2. 管理台 /admin 与 /admin/*（排除 /admin/oauth2/*）
-    if ((request.method === "GET" || request.method === "HEAD") && isAdminPath(url.pathname)) {
-      const devAdmin = devOrigin(env, env.ADMIN_UI_ORIGIN, url.origin);
-      if (devAdmin) {
-        return withSecurityHeaders(
-          Response.redirect(`${devAdmin}${url.pathname}${url.search}`, 302),
-          false,
-        );
-      }
-      if (!env.ASSETS) {
-        return withSecurityHeaders(
-          Response.json(
-            { error: "internal_error", errorDescription: "管理台静态资源未挂载" },
-            { status: 503 },
-          ),
-          false,
-        );
-      }
-      if (isAdminStaticAssetPath(url.pathname)) {
-        const assetResponse = await fetchStrictStaticAsset(env.ASSETS, request, url.pathname);
-        return withSecurityHeaders(assetResponse, false);
-      }
-      const htmlResponse = await fetchAdminHtml(env.ASSETS, request, url);
-      return withSecurityHeaders(htmlResponse, true);
-    }
-
-    // 3. 用户端静态资源直通（防止被 allowlist 误拦，同时缺失文件及大小写/双斜杠变体均返回精确 404）
-    if ((request.method === "GET" || request.method === "HEAD") && isUserStaticAssetPath(url.pathname)) {
-      if (env.ASSETS) {
-        const assetResponse = await fetchStrictStaticAsset(env.ASSETS, request, url.pathname);
-        return withSecurityHeaders(assetResponse, false);
-      }
-      return withSecurityHeaders(
-        Response.json({ error: "not_found", errorDescription: "资源不存在" }, { status: 404 }),
-        false,
-      );
-    }
-
-    // 4. 危险端点 allowlist（FR-B46）与用户端 client 管理端点禁用（FR-B55 / A-2）
+    // 2. 危险端点 allowlist（FR-B46）与能力开关约束
     const capabilities = resolveCapabilities(env);
     const guard = evaluateEndpointGuard(request.method, url.pathname, capabilities);
     if (!guard.allowed) {
@@ -276,6 +121,7 @@ export default {
           { status: guard.status },
         ),
         false,
+        corsOrigin,
       );
     }
 
@@ -286,10 +132,11 @@ export default {
           { status: 500 },
         ),
         false,
+        corsOrigin,
       );
     }
 
-    // 5. P5: OpenAPI 文档与 Schema 严格限平台管理员访问，且过滤内部 /platform/* 与 /admin/* 治理路由
+    // 3. OpenAPI 文档与 Schema 严格限平台管理员访问，且过滤内部 /platform/* 与 /admin/* 治理路由
     const auth = createAuth(env, { capabilities });
     if (url.pathname === "/reference" || url.pathname === "/open-api/generate-schema") {
       const sess = await auth.api.getSession({ headers: request.headers }).catch(() => null);
@@ -306,6 +153,7 @@ export default {
             { status: 403 },
           ),
           false,
+          corsOrigin,
         );
       }
 
@@ -335,19 +183,20 @@ export default {
                 headers,
               }),
               false,
+              corsOrigin,
             );
           }
         } catch {
           // fall through to rawResponse
         }
       }
-      return withSecurityHeaders(rawResponse, false);
+      return withSecurityHeaders(rawResponse, false, corsOrigin);
     }
 
-    // 6. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
+    // 4. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
     try {
       const response = await auth.handler(request);
-      return withSecurityHeaders(response, false);
+      return withSecurityHeaders(response, false, corsOrigin);
     } catch (err) {
       if (err && typeof err === "object") {
         const apiErr = err as { statusCode?: unknown; status?: unknown; body?: unknown; message?: unknown };
@@ -361,12 +210,14 @@ export default {
           const payload =
             apiErr.body && typeof apiErr.body === "object"
               ? apiErr.body
-              : {
-                  error: "request_failed",
-                  errorDescription:
-                    typeof apiErr.message === "string" ? apiErr.message : "请求处理失败",
-                };
-          return withSecurityHeaders(Response.json(payload, { status }), false);
+              : status >= 500
+                ? { error: "internal_error", errorDescription: "服务内部错误" }
+                : {
+                    error: "request_failed",
+                    errorDescription:
+                      typeof apiErr.message === "string" ? apiErr.message : "请求处理失败",
+                  };
+          return withSecurityHeaders(Response.json(payload, { status }), false, corsOrigin);
         }
       }
       throw err;

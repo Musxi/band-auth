@@ -1,6 +1,6 @@
-# @zeph/oidc-client
+# @idp/oidc-client
 
-与 Zeph Auth 对接的最小 OIDC 客户端。零运行时依赖，Node 18+ / 现代浏览器 / Workers 通用。
+面向标准中央身份平台的最小 OIDC 客户端。零运行时依赖，Node 18+ / 现代浏览器 / Workers 通用。
 
 它只做四件事：拼授权地址、换票、验 ID Token、验 Back-Channel Logout 令牌。**不管理会话、不存令牌**——这两件事各站点有自己的做法，SDK 不替你做决定。
 
@@ -22,16 +22,16 @@ npm install <repo>/sdks/oidc-client
 import {
   JwksCache, buildAuthorizationUrl, createPkcePair, exchangeCode,
   randomToken, verifyIdToken,
-} from "@zeph/oidc-client";
+} from "@idp/oidc-client";
 
 const config = {
-  issuer: "https://auth.api.band",
-  clientId: process.env.ZEPH_CLIENT_ID,
-  clientSecret: process.env.ZEPH_CLIENT_SECRET, // 只在服务端
-  redirectUri: "https://biquan.li/api/auth/oidc/callback",
+  issuer: "https://auth.example.com",
+  clientId: process.env.OIDC_CLIENT_ID,
+  clientSecret: process.env.OIDC_CLIENT_SECRET, // 只在服务端
+  redirectUri: "https://app.example.com/api/auth/oidc/callback",
 };
 
-const jwks = new JwksCache(); // 进程内缓存 5 分钟，kid 未命中自动刷新
+const jwks = new JwksCache(); // 进程内缓存 5 分钟，kid 未命中带 30 秒冷却刷新
 
 // 1) 发起登录
 export async function start(req, res) {
@@ -69,7 +69,7 @@ export async function callback(req, res) {
 ## Back-Channel Logout
 
 ```js
-import { verifyLogoutToken } from "@zeph/oidc-client";
+import { verifyLogoutToken } from "@idp/oidc-client";
 
 export async function backchannel(req, res) {
   const token = new URLSearchParams(req.body).get("logout_token");
@@ -106,14 +106,14 @@ export async function backchannel(req, res) {
 | `buildEndSessionUrl(config, opts)` | 拼 `/oauth2/end-session` |
 | `discover(config)` | 读 discovery 并校验 issuer |
 | `exchangeCode(config, opts)` | 授权码换票，返回 `{ accessToken, idToken, claims, ... }` |
-| `verifyIdToken(token, opts)` | 验签 + iss/aud/azp/exp/iat/nonce |
-| `verifyLogoutToken(token, opts)` | 验 typ/events/jti/无 nonce/sid |
-| `JwksCache` | 按 issuer 缓存 JWKS，kid 未命中强制刷新 |
+| `verifyIdToken(token, opts)` | 验签（EdDSA/RS256/ES256）+ iss/aud/azp/exp/iat/nonce |
+| `verifyLogoutToken(token, opts)` | 验 typ/events/jti/无 nonce/exp-iat/sid |
+| `JwksCache` | 按 issuer 缓存 JWKS，kid 未命中带冷却窗口刷新 |
 | `OidcClientError` | 带 `code` 的错误类型 |
 
 ## 边界
 
-- 只支持 `RS256`，显式拒绝 `alg=none`。
+- 支持平台默认 `EdDSA`（Ed25519）及 `RS256`、`ES256`，严格绑定 JWK 密钥类型并显式拒绝 `alg=none`。
 - 平台不签发 `refresh_token`，`exchangeCode` 也不会返回它。
 - 回调地址必须与平台登记值逐字符一致；同一站点只能有一个回调主机。
 - `sub` 默认按站点隔离（pairwise），跨站点不可比。

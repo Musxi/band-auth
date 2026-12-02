@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { cn } from "@/lib/utils";
+import { Button, cn } from "@idp/ui";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -9,7 +9,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
 
 export type ConfirmDialogProps = {
   open: boolean;

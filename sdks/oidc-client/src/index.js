@@ -1,18 +1,22 @@
 /**
- * @zeph/oidc-client — 与 Zeph Auth 对接的最小 OIDC 客户端。
+ * @idp/oidc-client — 标准轻量 OIDC 客户端开发包。
  *
  * 设计约束（与平台实现一致，见 docs/TENANT-INTEGRATION-v1.md）：
  * - 授权码 + PKCE(S256)，不处理 refresh_token（平台不签发）
- * - confidential client，token 端点用 client_secret_basic 或 client_secret_post
- * - ID Token 仅接受 RS256，拒绝 alg=none
- * - Back-Channel Logout 令牌：typ=logout+jwt、必含 events、不得含 nonce、必须带 jti
+ * - confidential client，token 端点用 client_secret_basic（RFC 6749 §2.3.1 URL 编码）
+ * - ID Token 与 Logout Token 支持平台默认 EdDSA(Ed25519) 及 RS256 / ES256，严格绑定 JWK kty/crv/alg，拒绝 alg=none
+ * - JWKS 强制刷新带冷却窗口（默认 30s），防止伪造随机 kid 触发出站放大（B-9）
+ * - Back-Channel Logout 令牌：typ=logout+jwt、必含 events、不得含 nonce、必须带 jti、exp-iat 受限
  *
  * 零运行时依赖；WebCrypto 与 fetch 由运行环境提供（Node 18+、现代浏览器、Workers）。
  */
 
 const DEFAULT_SCOPE = "openid profile email";
 const CLOCK_TOLERANCE_SEC = 60;
+const DEFAULT_LOGOUT_MAX_AGE_SEC = 120;
+const DEFAULT_JWKS_REFRESH_COOLDOWN_MS = 30_000;
 const BACKCHANNEL_EVENT = "http://schemas.openid.net/event/backchannel-logout";
+const SUPPORTED_ALGS = new Set(["EdDSA", "RS256", "ES256"]);
 
 /** SDK 统一错误类型，code 用于区分失败原因。 */
 export class OidcClientError extends Error {
@@ -45,6 +49,14 @@ function decodeJsonSegment(segment, label) {
   } catch {
     throw new OidcClientError("invalid_token", `${label} 不是合法的 Base64URL JSON`);
   }
+}
+
+function encodeBasicCredentials(clientId, clientSecret) {
+  return btoa(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`);
+}
+
+function isRedirectStatus(status) {
+  return status >= 300 && status < 400;
 }
 
 /** 生成 URL 安全的随机串，默认 32 字节（43 字符）。 */
@@ -139,13 +151,14 @@ export function buildEndSessionUrl(config, options = {}) {
   return url.toString();
 }
 
-/** 读取 discovery 文档。 */
+/** 读取 discovery 文档（禁止跟随 3xx 重定向）。 */
 export async function discover(config) {
   const cfg = requireConfig(config);
   const response = await cfg.fetchImpl(`${cfg.issuer}/.well-known/openid-configuration`, {
     headers: { accept: "application/json" },
+    redirect: "manual",
   });
-  if (!response.ok) {
+  if (isRedirectStatus(response.status) || !response.ok) {
     throw new OidcClientError("discovery_failed", `discovery 返回 ${response.status}`);
   }
   const document = await response.json();
@@ -178,13 +191,18 @@ export async function exchangeCode(config, options = {}) {
 
   const response = await cfg.fetchImpl(`${cfg.issuer}/oauth2/token`, {
     method: "POST",
+    redirect: "manual",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
       accept: "application/json",
-      authorization: `Basic ${btoa(`${cfg.clientId}:${cfg.clientSecret}`)}`,
+      authorization: `Basic ${encodeBasicCredentials(cfg.clientId, cfg.clientSecret)}`,
     },
     body: body.toString(),
   });
+
+  if (isRedirectStatus(response.status)) {
+    throw new OidcClientError("token_request_failed", `token 端点异常重定向 (${response.status})`);
+  }
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -208,72 +226,169 @@ export async function exchangeCode(config, options = {}) {
 
 // ---------------------------------------------------------------- JWKS
 
-async function importVerifyKey(jwk) {
-  return crypto.subtle.importKey(
-    "jwk",
-    { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: jwk.alg || "RS256", ext: true },
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["verify"],
-  );
+function resolveVerifyParams(alg) {
+  if (alg === "EdDSA") return { name: "Ed25519" };
+  if (alg === "RS256") return "RSASSA-PKCS1-v1_5";
+  if (alg === "ES256") return { name: "ECDSA", hash: "SHA-256" };
+  throw new OidcClientError("unsupported_alg", `仅支持 EdDSA/RS256/ES256，收到 ${alg}`);
 }
 
-/** 按 issuer 缓存 JWKS，kid 未命中时强制刷新一次（应对密钥轮换）。 */
+async function importVerifyKey(jwk, expectedAlg) {
+  if (!jwk || typeof jwk !== "object") {
+    throw new OidcClientError("invalid_jwk", "JWK 格式无效");
+  }
+  if (jwk.alg !== undefined && jwk.alg !== expectedAlg) {
+    throw new OidcClientError(
+      "alg_mismatch",
+      `JWT alg=${expectedAlg} 与 JWK alg=${jwk.alg} 不一致`,
+    );
+  }
+
+  if (expectedAlg === "EdDSA") {
+    if (jwk.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string") {
+      throw new OidcClientError("alg_mismatch", "EdDSA 要求 JWK 为 OKP/Ed25519");
+    }
+    return crypto.subtle.importKey(
+      "jwk",
+      { kty: "OKP", crv: "Ed25519", x: jwk.x, ext: true },
+      { name: "Ed25519" },
+      false,
+      ["verify"],
+    );
+  }
+
+  if (expectedAlg === "RS256") {
+    if (jwk.kty !== "RSA" || typeof jwk.n !== "string" || typeof jwk.e !== "string") {
+      throw new OidcClientError("alg_mismatch", "RS256 要求 JWK 为 RSA 公钥");
+    }
+    return crypto.subtle.importKey(
+      "jwk",
+      { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+  }
+
+  if (expectedAlg === "ES256") {
+    if (
+      jwk.kty !== "EC" ||
+      jwk.crv !== "P-256" ||
+      typeof jwk.x !== "string" ||
+      typeof jwk.y !== "string"
+    ) {
+      throw new OidcClientError("alg_mismatch", "ES256 要求 JWK 为 EC/P-256 公钥");
+    }
+    return crypto.subtle.importKey(
+      "jwk",
+      { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y, ext: true },
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"],
+    );
+  }
+
+  throw new OidcClientError("unsupported_alg", `仅支持 EdDSA/RS256/ES256，收到 ${expectedAlg}`);
+}
+
+/**
+ * 按 issuer 缓存 JWKS，kid 未命中时在冷却窗口外强制刷新一次（应对密钥轮换，同时防御随机 kid 放大攻击）。
+ */
 export class JwksCache {
-  constructor({ ttlMs = 300_000, fetchImpl } = {}) {
+  constructor({
+    ttlMs = 300_000,
+    refreshCooldownMs = DEFAULT_JWKS_REFRESH_COOLDOWN_MS,
+    fetchImpl,
+  } = {}) {
     this.ttlMs = ttlMs;
+    this.refreshCooldownMs = refreshCooldownMs;
     this.fetchImpl = fetchImpl || globalThis.fetch;
     this.entries = new Map();
     this.keys = new Map();
   }
 
   async get(issuer, { force = false } = {}) {
+    const now = Date.now();
     const cached = this.entries.get(issuer);
-    if (!force && cached && cached.expiresAt > Date.now()) return cached.jwks;
-    const response = await this.fetchImpl(`${issuer}/jwks`, { headers: { accept: "application/json" } });
-    if (!response.ok) throw new OidcClientError("jwks_failed", `JWKS 返回 ${response.status}`);
+    if (!force && cached && cached.expiresAt > now) return cached.jwks;
+    if (
+      force &&
+      cached &&
+      this.refreshCooldownMs > 0 &&
+      now - cached.fetchedAt < this.refreshCooldownMs
+    ) {
+      return cached.jwks;
+    }
+
+    const response = await this.fetchImpl(`${issuer}/jwks`, {
+      headers: { accept: "application/json" },
+      redirect: "manual",
+    });
+    if (isRedirectStatus(response.status) || !response.ok) {
+      throw new OidcClientError("jwks_failed", `JWKS 返回 ${response.status}`);
+    }
     const jwks = await response.json();
-    this.entries.set(issuer, { jwks, expiresAt: Date.now() + this.ttlMs });
+    const fetchedAt = Date.now();
+    this.entries.set(issuer, { jwks, fetchedAt, expiresAt: fetchedAt + this.ttlMs });
     return jwks;
   }
 
-  async findKey(issuer, kid) {
+  async findKey(issuer, kid, expectedAlg) {
     const pick = (jwks) =>
       jwks.keys?.find((key) => key.kid === kid && (key.use === undefined || key.use === "sig"));
+    const hadFreshCache = Boolean(this.entries.get(issuer));
     let jwk = pick(await this.get(issuer));
-    if (!jwk) jwk = pick(await this.get(issuer, { force: true }));
+    if (!jwk && hadFreshCache) {
+      jwk = pick(await this.get(issuer, { force: true }));
+    }
     if (!jwk) throw new OidcClientError("unknown_kid", `JWKS 中找不到 kid=${kid}`);
-    const cacheKey = `${issuer}#${kid}`;
-    if (!this.keys.has(cacheKey)) this.keys.set(cacheKey, await importVerifyKey(jwk));
+    const cacheKey = `${issuer}#${kid}#${expectedAlg}`;
+    if (!this.keys.has(cacheKey)) {
+      this.keys.set(cacheKey, await importVerifyKey(jwk, expectedAlg));
+    }
     return this.keys.get(cacheKey);
   }
 }
 
-async function resolveVerifyKey(issuer, kid, jwksOrCache) {
-  if (jwksOrCache instanceof JwksCache) return jwksOrCache.findKey(issuer, kid);
+async function resolveVerifyKey(issuer, kid, expectedAlg, jwksOrCache) {
+  if (jwksOrCache instanceof JwksCache) {
+    return jwksOrCache.findKey(issuer, kid, expectedAlg);
+  }
   const jwk = jwksOrCache?.keys?.find(
     (key) => key.kid === kid && (key.use === undefined || key.use === "sig"),
   );
   if (!jwk) throw new OidcClientError("unknown_kid", `JWKS 中找不到 kid=${kid}`);
-  return importVerifyKey(jwk);
+  return importVerifyKey(jwk, expectedAlg);
 }
 
 async function verifySignature(token, issuer, jwksOrCache) {
-  const [headerSegment, payloadSegment, signatureSegment] = token.split(".");
-  if (!headerSegment || !payloadSegment || !signatureSegment) {
+  if (typeof token !== "string") {
+    throw new OidcClientError("invalid_token", "JWT 必须是字符串");
+  }
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
     throw new OidcClientError("invalid_token", "JWT 结构不完整");
   }
+  const [headerSegment, payloadSegment, signatureSegment] = parts;
   const header = decodeJsonSegment(headerSegment, "JWT header");
-  if (header.alg !== "RS256") {
-    throw new OidcClientError("unsupported_alg", `仅支持 RS256，收到 ${header.alg}`);
+  if (typeof header.alg !== "string" || !SUPPORTED_ALGS.has(header.alg)) {
+    throw new OidcClientError(
+      "unsupported_alg",
+      `仅支持 EdDSA/RS256/ES256，收到 ${String(header.alg)}`,
+    );
   }
   if (!header.kid) throw new OidcClientError("invalid_token", "JWT header 缺少 kid");
 
-  const key = await resolveVerifyKey(issuer, header.kid, jwksOrCache);
+  const signatureBytes = fromBase64Url(signatureSegment);
+  if (header.alg === "ES256" && signatureBytes.byteLength !== 64) {
+    throw new OidcClientError("invalid_signature", "ES256 签名长度必须为 64 字节");
+  }
+
+  const key = await resolveVerifyKey(issuer, header.kid, header.alg, jwksOrCache);
   const valid = await crypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
+    resolveVerifyParams(header.alg),
     key,
-    fromBase64Url(signatureSegment),
+    signatureBytes,
     new TextEncoder().encode(`${headerSegment}.${payloadSegment}`),
   );
   if (!valid) throw new OidcClientError("invalid_signature", "JWT 签名校验失败");
@@ -326,7 +441,11 @@ export async function verifyIdToken(token, options = {}) {
 export async function verifyLogoutToken(token, options = {}) {
   const issuer = normalizeIssuer(options.issuer);
   const tolerance = options.clockToleranceSec ?? CLOCK_TOLERANCE_SEC;
+  const maxAgeSec = options.maxAgeSec ?? DEFAULT_LOGOUT_MAX_AGE_SEC;
   if (!options.clientId) throw new OidcClientError("invalid_config", "缺少 clientId");
+  if (typeof token !== "string") {
+    throw new OidcClientError("invalid_token", "logout_token 必须是字符串");
+  }
 
   const [headerSegment] = token.split(".");
   const header = decodeJsonSegment(headerSegment || "", "logout token header");
@@ -341,7 +460,7 @@ export async function verifyLogoutToken(token, options = {}) {
   if (!audienceMatches(payload.aud, options.clientId)) {
     throw new OidcClientError("invalid_audience", "logout_token 的 aud 不匹配");
   }
-  if (!payload.events || !payload.events[BACKCHANNEL_EVENT]) {
+  if (!payload.events || typeof payload.events[BACKCHANNEL_EVENT] !== "object" || payload.events[BACKCHANNEL_EVENT] === null) {
     throw new OidcClientError("invalid_logout_token", "events 缺少 backchannel-logout");
   }
   if (payload.nonce !== undefined) {
@@ -356,6 +475,12 @@ export async function verifyLogoutToken(token, options = {}) {
   }
   if (typeof payload.iat !== "number" || payload.iat - tolerance > now) {
     throw new OidcClientError("invalid_iat", "logout_token 的 iat 在未来");
+  }
+  if (payload.exp < payload.iat || payload.exp - payload.iat > maxAgeSec + tolerance) {
+    throw new OidcClientError(
+      "invalid_logout_token",
+      `logout_token 有效期异常（exp - iat 不得超过 ${maxAgeSec} 秒）`,
+    );
   }
   if (!payload.sub && !payload.sid) {
     throw new OidcClientError("invalid_logout_token", "logout_token 必须带 sub 或 sid");

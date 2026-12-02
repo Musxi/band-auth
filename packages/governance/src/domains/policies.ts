@@ -1,0 +1,608 @@
+import { createAuthEndpoint } from "@better-auth/core/api";
+import {
+AppError,type PlatformPolicy,type SilentSso,
+type SubScope
+} from "@idp/contracts";
+import { writeAuditLog } from "../audit.ts";
+import {
+ALL_LOGIN_METHODS,
+assertValidLoginMethods,
+isSilentSso,
+isSubScope,
+normalizeLoginMethods,resolveEffectivePolicy
+} from "../policy.ts";
+import {
+canAccessSite,
+canAccessTenant,getClientIp,type GovernancePluginOptions
+} from "../security.ts";
+import {
+SOCIAL_PROVIDERS,loadPlatformPolicyDetails
+} from "../policy-enforcement.ts";
+import {
+errorResponse,getAdapter,getRequestHeaders,
+guardWriteRequest,
+jsonResponse,
+loadPlatformPolicy,
+loadSiteBundle,
+mapSitePolicyRow,
+mapTenantPolicyRow,
+readJsonBody,
+readParam,requireSessionAndActor,
+syncLoginMethodTable,type TenantPolicyRow,
+type TenantRow
+} from "./shared.ts";
+
+export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
+  return {
+    getPlatformPolicy: createAuthEndpoint(
+      "/platform/policy",
+      { method: "GET", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const { actor } = await requireSessionAndActor(ctx);
+          if (!actor.isAnyAdmin) {
+            throw new AppError("forbidden", "无权读取平台策略");
+          }
+          const details = await loadPlatformPolicyDetails(getAdapter(ctx));
+          const configuredSet = new Set(options.configuredSocialProviders ?? []);
+          const { wechatAllowOpenidFallback, anonymousEnabled, ...policy } = details;
+          return jsonResponse({
+            policy,
+            securitySettings: {
+              wechatAllowOpenidFallback,
+              anonymousEnabled,
+            },
+            channels: {
+              socialProviders: SOCIAL_PROVIDERS.map((p) => ({
+                id: p.id,
+                label: p.label,
+                methodKey: p.methodKey,
+                configured: configuredSet.has(p.id),
+              })),
+              wechatConfigured: Boolean(options.wechatConfigured),
+              turnstileConfigured: Boolean(options.turnstileSiteKey),
+            },
+            allLoginMethods: ALL_LOGIN_METHODS,
+            capabilities: options.capabilities ?? {},
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    updatePlatformPolicy: createAuthEndpoint(
+      "/platform/policy",
+      { method: "PUT", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const body = await readJsonBody(ctx);
+          const { actor } = await guardWriteRequest({
+            ctx,
+            options,
+            action: "platform.policy.update",
+            targetType: "platform_policy",
+            targetId: "default",
+            requireStepUp: true,
+            totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
+            checkRole: (a) => a.platformRole === "super_admin",
+          });
+
+          const adapter = getAdapter(ctx);
+          const current = await loadPlatformPolicyDetails(adapter);
+
+          const loginMethods =
+            body.loginMethods !== undefined
+              ? normalizeLoginMethods(body.loginMethods)
+              : [...current.loginMethods];
+          if (loginMethods.length === 0) {
+            throw new AppError("invalid_request", "平台级至少必须开启一种登录方式");
+          }
+
+          const requireRealEmail =
+            typeof body.requireRealEmail === "boolean"
+              ? body.requireRealEmail
+              : current.requireRealEmail;
+          const sessionTtl =
+            typeof body.sessionTtl === "number" && Number.isFinite(body.sessionTtl) && body.sessionTtl >= 60 && body.sessionTtl <= 86400
+              ? Math.floor(body.sessionTtl)
+              : body.sessionTtl === undefined
+                ? current.sessionTtl
+                : (() => {
+                    throw new AppError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
+                  })();
+
+          const silentSso: SilentSso =
+            body.silentSso !== undefined
+              ? isSilentSso(body.silentSso)
+                ? body.silentSso
+                : (() => {
+                    throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask");
+                  })()
+              : current.silentSso;
+
+          const subScope: SubScope =
+            body.subScope !== undefined
+              ? isSubScope(body.subScope)
+                ? body.subScope
+                : (() => {
+                    throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
+                  })()
+              : current.subScope;
+
+          const wechatAllowOpenidFallback =
+            typeof body.wechatAllowOpenidFallback === "boolean"
+              ? body.wechatAllowOpenidFallback
+              : current.wechatAllowOpenidFallback;
+
+          const anonymousEnabled =
+            typeof body.anonymousEnabled === "boolean"
+              ? body.anonymousEnabled
+              : current.anonymousEnabled;
+
+          const existing = await adapter.findOne<{ id: string }>({
+            model: "cidPlatformPolicy",
+            where: [{ field: "policyKey", value: "default" }],
+          });
+          const payload = {
+            loginMethodsJson: JSON.stringify(loginMethods),
+            requireRealEmail,
+            sessionTtl,
+            silentSso,
+            subScope,
+            wechatAllowOpenidFallback,
+            anonymousEnabled,
+            updatedBy: actor.userId,
+            updatedAt: new Date(),
+          };
+          if (existing) {
+            await adapter.update({
+              model: "cidPlatformPolicy",
+              where: [{ field: "policyKey", value: "default" }],
+              update: payload,
+            });
+          } else {
+            await adapter.create({
+              model: "cidPlatformPolicy",
+              data: { policyKey: "default", ...payload },
+            });
+          }
+
+          const updated: PlatformPolicy = {
+            loginMethods,
+            requireRealEmail,
+            sessionTtl,
+            silentSso,
+            subScope,
+          };
+
+          await writeAuditLog(adapter, {
+            actorId: actor.userId,
+            actorRole: actor.effectiveRole,
+            action: "platform.policy.update",
+            targetType: "platform_policy",
+            targetId: "default",
+            result: "success",
+            reason: typeof body.reason === "string" ? body.reason : null,
+            snapshot: {
+              ...updated,
+              wechatAllowOpenidFallback,
+              anonymousEnabled,
+            } as unknown as Record<string, unknown>,
+            ipAddress: getClientIp(getRequestHeaders(ctx)),
+          });
+
+          if (wechatAllowOpenidFallback !== current.wechatAllowOpenidFallback) {
+            await writeAuditLog(adapter, {
+              actorId: actor.userId,
+              actorRole: actor.effectiveRole,
+              action: "platform.wechat_fallback.update",
+              targetType: "platform_policy",
+              targetId: "default",
+              result: "success",
+              reason: typeof body.reason === "string" ? body.reason : null,
+              snapshot: { wechatAllowOpenidFallback },
+              ipAddress: getClientIp(getRequestHeaders(ctx)),
+            });
+          }
+
+          return jsonResponse({
+            policy: updated,
+            securitySettings: { wechatAllowOpenidFallback, anonymousEnabled },
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    getTenantPolicy: createAuthEndpoint(
+      "/platform/tenants/:tenantId/policy",
+      { method: "GET", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const tenantId = readParam(ctx, "tenantId");
+          const { actor } = await requireSessionAndActor(ctx);
+          if (!canAccessTenant(actor, tenantId, "read")) {
+            throw new AppError("forbidden", "无权查看该租户策略");
+          }
+          const adapter = getAdapter(ctx);
+          const tenant = await adapter.findOne<TenantRow>({
+            model: "cidTenant",
+            where: [{ field: "id", value: tenantId }],
+          });
+          if (!tenant) throw new AppError("not_found", "租户不存在");
+
+          const [platformPolicy, row] = await Promise.all([
+            loadPlatformPolicy(adapter),
+            adapter.findOne<TenantPolicyRow>({
+              model: "cidTenantPolicy",
+              where: [{ field: "tenantId", value: tenantId }],
+            }),
+          ]);
+          const tenantPolicy = mapTenantPolicyRow(row);
+          return jsonResponse({
+            tenantId,
+            policy: tenantPolicy,
+            effectivePolicy: resolveEffectivePolicy({
+              platform: platformPolicy,
+              tenant: tenantPolicy,
+            }),
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    updateTenantPolicy: createAuthEndpoint(
+      "/platform/tenants/:tenantId/policy",
+      { method: "PUT", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const tenantId = readParam(ctx, "tenantId");
+          const body = await readJsonBody(ctx);
+          const { actor } = await guardWriteRequest({
+            ctx,
+            options,
+            action: "tenant.policy.update",
+            targetType: "tenant_policy",
+            targetId: tenantId,
+            tenantId,
+            checkRole: (a) => canAccessTenant(a, tenantId, "manage"),
+          });
+
+          const adapter = getAdapter(ctx);
+          const tenant = await adapter.findOne<TenantRow>({
+            model: "cidTenant",
+            where: [{ field: "id", value: tenantId }],
+          });
+          if (!tenant) throw new AppError("not_found", "租户不存在");
+
+          const platformPolicy = await loadPlatformPolicy(adapter);
+          const existing = await adapter.findOne<TenantPolicyRow>({
+            model: "cidTenantPolicy",
+            where: [{ field: "tenantId", value: tenantId }],
+          });
+
+          let loginMethodsJson = existing?.loginMethodsJson ?? null;
+          if (Array.isArray(body.loginMethods) && body.loginMethods.includes("anonymous")) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在租户策略中开启");
+          }
+          if (body.anonymousEnabled === true) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在租户策略中开启");
+          }
+          if (body.loginMethods === null) {
+            loginMethodsJson = null;
+          } else if (body.loginMethods !== undefined) {
+            const methods = normalizeLoginMethods(body.loginMethods);
+            assertValidLoginMethods(methods, platformPolicy.loginMethods);
+            loginMethodsJson = JSON.stringify(methods);
+          }
+
+          const requireRealEmail =
+            typeof body.requireRealEmail === "boolean"
+              ? body.requireRealEmail
+              : Boolean(existing?.requireRealEmail ?? platformPolicy.requireRealEmail);
+
+          let sessionTtl = existing?.sessionTtl ?? null;
+          if (body.sessionTtl === null) {
+            sessionTtl = null;
+          } else if (body.sessionTtl !== undefined) {
+            if (
+              typeof body.sessionTtl !== "number" ||
+              !Number.isFinite(body.sessionTtl) ||
+              body.sessionTtl < 60 ||
+              body.sessionTtl > 86400
+            ) {
+              throw new AppError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
+            }
+            sessionTtl = Math.floor(body.sessionTtl);
+          }
+
+          let claimPolicyJson = existing?.claimPolicyJson ?? null;
+          if (body.claimPolicy === null) {
+            claimPolicyJson = null;
+          } else if (body.claimPolicy !== undefined) {
+            if (typeof body.claimPolicy !== "object" || Array.isArray(body.claimPolicy)) {
+              throw new AppError("invalid_request", "claimPolicy 必须为对象");
+            }
+            claimPolicyJson = JSON.stringify(body.claimPolicy);
+          }
+
+          let silentSso = existing?.silentSso ?? platformPolicy.silentSso;
+          if (body.silentSso !== undefined) {
+            if (!isSilentSso(body.silentSso)) {
+              throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask");
+            }
+            silentSso = body.silentSso;
+          }
+
+          let subScope = existing?.subScope ?? platformPolicy.subScope;
+          if (body.subScope !== undefined) {
+            if (!isSubScope(body.subScope)) {
+              throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
+            }
+            subScope = body.subScope;
+          }
+
+          const now = new Date();
+          const updateData = {
+            loginMethodsJson,
+            requireRealEmail,
+            sessionTtl,
+            claimPolicyJson,
+            silentSso,
+            subScope,
+            updatedBy: actor.userId,
+            updatedAt: now,
+          };
+          if (existing) {
+            await adapter.update({
+              model: "cidTenantPolicy",
+              where: [{ field: "tenantId", value: tenantId }],
+              update: updateData,
+            });
+          } else {
+            await adapter.create({
+              model: "cidTenantPolicy",
+              data: { tenantId, ...updateData },
+            });
+          }
+
+          const saved = await adapter.findOne<TenantPolicyRow>({
+            model: "cidTenantPolicy",
+            where: [{ field: "tenantId", value: tenantId }],
+          });
+          const effectivePolicy = resolveEffectivePolicy({
+            platform: platformPolicy,
+            tenant: mapTenantPolicyRow(saved),
+          });
+
+          await writeAuditLog(adapter, {
+            actorId: actor.userId,
+            actorRole: actor.effectiveRole,
+            action: "tenant.policy.update",
+            tenantId,
+            targetType: "tenant_policy",
+            targetId: tenantId,
+            result: "success",
+            snapshot: {
+              loginMethods: loginMethodsJson ? JSON.parse(loginMethodsJson) : null,
+              requireRealEmail,
+              sessionTtl,
+              silentSso,
+              subScope,
+            },
+            ipAddress: getClientIp(getRequestHeaders(ctx)),
+          });
+
+          return jsonResponse({
+            tenantId,
+            policy: mapTenantPolicyRow(saved),
+            effectivePolicy,
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    getSitePolicy: createAuthEndpoint(
+      "/platform/sites/:siteId/policy",
+      { method: "GET", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const siteId = readParam(ctx, "siteId");
+          const { actor } = await requireSessionAndActor(ctx);
+          const bundle = await loadSiteBundle(getAdapter(ctx), siteId);
+          if (
+            !canAccessSite(
+              actor,
+              {
+                tenantId: bundle.site.tenantId,
+                siteId: bundle.site.id,
+                clientId: bundle.site.clientId,
+              },
+              "read",
+            )
+          ) {
+            throw new AppError("forbidden", "无权查看该站点策略");
+          }
+
+          return jsonResponse({
+            siteId: bundle.site.id,
+            platformPolicy: bundle.platformPolicy,
+            tenantPolicy: mapTenantPolicyRow(bundle.tenantPolicyRow),
+            sitePolicy: mapSitePolicyRow(bundle.sitePolicyRow),
+            effectivePolicy: bundle.effectivePolicy,
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    updateSitePolicy: createAuthEndpoint(
+      "/platform/sites/:siteId/policy",
+      { method: "PUT", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const siteId = readParam(ctx, "siteId");
+          const body = await readJsonBody(ctx);
+          const adapter = getAdapter(ctx);
+          const bundle = await loadSiteBundle(adapter, siteId);
+
+          const { actor } = await guardWriteRequest({
+            ctx,
+            options,
+            action: "site.policy.update",
+            targetType: "site_policy",
+            targetId: bundle.site.id,
+            tenantId: bundle.site.tenantId,
+            siteId: bundle.site.id,
+            checkRole: (a) =>
+              canAccessSite(
+                a,
+                {
+                  tenantId: bundle.site.tenantId,
+                  siteId: bundle.site.id,
+                  clientId: bundle.site.clientId,
+                },
+                "write",
+              ),
+          });
+
+          const existing = bundle.sitePolicyRow;
+          let loginMethodsJson = existing?.loginMethodsJson ?? null;
+          if (Array.isArray(body.loginMethods) && body.loginMethods.includes("anonymous")) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在站点策略中开启");
+          }
+          if (body.anonymousEnabled === true) {
+            throw new AppError("anonymous_platform_only", "匿名登录（anonymous）仅允许平台级开启，禁止在站点策略中开启");
+          }
+          if (body.loginMethods === null) {
+            loginMethodsJson = null;
+          } else if (body.loginMethods !== undefined) {
+            const methods = normalizeLoginMethods(body.loginMethods);
+            assertValidLoginMethods(methods, bundle.platformPolicy.loginMethods);
+            loginMethodsJson = JSON.stringify(methods);
+          }
+
+          let requireRealEmail: boolean | null =
+            existing?.requireRealEmail === null || existing?.requireRealEmail === undefined
+              ? null
+              : Boolean(existing.requireRealEmail);
+          if (body.requireRealEmail === null) {
+            requireRealEmail = null;
+          } else if (typeof body.requireRealEmail === "boolean") {
+            requireRealEmail = body.requireRealEmail;
+          }
+
+          let sessionTtl: number | null =
+            typeof existing?.sessionTtl === "number" ? existing.sessionTtl : null;
+          if (body.sessionTtl === null) {
+            sessionTtl = null;
+          } else if (body.sessionTtl !== undefined) {
+            if (
+              typeof body.sessionTtl !== "number" ||
+              !Number.isFinite(body.sessionTtl) ||
+              body.sessionTtl < 60 ||
+              body.sessionTtl > 86400
+            ) {
+              throw new AppError("invalid_request", "sessionTtl 必须在 60~86400 秒之间");
+            }
+            sessionTtl = Math.floor(body.sessionTtl);
+          }
+
+          let claimPolicyJson = existing?.claimPolicyJson ?? null;
+          if (body.claimPolicy === null) {
+            claimPolicyJson = null;
+          } else if (body.claimPolicy !== undefined) {
+            if (typeof body.claimPolicy !== "object" || Array.isArray(body.claimPolicy)) {
+              throw new AppError("invalid_request", "claimPolicy 必须为对象");
+            }
+            claimPolicyJson = JSON.stringify(body.claimPolicy);
+          }
+
+          let silentSso: string | null = existing?.silentSso ?? null;
+          if (body.silentSso === null || body.silentSso === "") {
+            silentSso = null;
+          } else if (body.silentSso !== undefined) {
+            if (!isSilentSso(body.silentSso)) {
+              throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask 或 null（继承租户）");
+            }
+            silentSso = body.silentSso;
+          }
+
+          let subScope: string | null = existing?.subScope ?? null;
+          if (body.subScope === null || body.subScope === "") {
+            subScope = null;
+          } else if (body.subScope !== undefined) {
+            if (!isSubScope(body.subScope)) {
+              throw new AppError("invalid_request", "subScope 仅允许 tenant / site 或 null（继承租户）");
+            }
+            subScope = body.subScope;
+          }
+
+          const now = new Date();
+          const updatePayload = {
+            loginMethodsJson,
+            requireRealEmail,
+            sessionTtl,
+            claimPolicyJson,
+            silentSso,
+            subScope,
+            updatedBy: actor.userId,
+            updatedAt: now,
+          };
+          if (existing) {
+            await adapter.update({
+              model: "cidSitePolicy",
+              where: [{ field: "siteId", value: bundle.site.id }],
+              update: updatePayload,
+            });
+          } else {
+            await adapter.create({
+              model: "cidSitePolicy",
+              data: { siteId: bundle.site.id, ...updatePayload },
+            });
+          }
+
+          const refreshed = await loadSiteBundle(adapter, bundle.site.id);
+          await syncLoginMethodTable(
+            adapter,
+            bundle.site.clientId,
+            refreshed.effectivePolicy.loginMethods,
+            actor.userId,
+          );
+
+          await writeAuditLog(adapter, {
+            actorId: actor.userId,
+            actorRole: actor.effectiveRole,
+            action: "site.policy.update",
+            tenantId: bundle.site.tenantId,
+            siteId: bundle.site.id,
+            targetType: "site_policy",
+            targetId: bundle.site.id,
+            result: "success",
+            snapshot: {
+              sitePolicy: mapSitePolicyRow(refreshed.sitePolicyRow),
+              effectivePolicy: refreshed.effectivePolicy,
+            },
+            ipAddress: getClientIp(getRequestHeaders(ctx)),
+          });
+
+          return jsonResponse({
+            siteId: bundle.site.id,
+            sitePolicy: mapSitePolicyRow(refreshed.sitePolicyRow),
+            effectivePolicy: refreshed.effectivePolicy,
+          });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+  };
+}

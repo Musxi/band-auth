@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Check, CheckCircle2, Copy, KeyRound, Play, Sparkles } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Sparkles } from "lucide-react";
+import { Button } from "@idp/ui";
 import {
   Dialog,
   DialogContent,
@@ -10,12 +9,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { StepConfigFields } from "@/components/onboarding/step-config-fields";
+import { StepCredentialsAndPreview } from "@/components/onboarding/step-credentials-and-preview";
 import {
   adminApi,
-  LOGIN_METHOD_LABELS,
   type PlatformPolicyData,
   type SiteItem,
   type TenantListItem,
@@ -55,32 +52,26 @@ export function OnboardingWizard({
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Step 1: 租户
   const [createNewTenant, setCreateNewTenant] = useState(tenants.length === 0 && canCreateTenant);
   const [selectedTenantId, setSelectedTenantId] = useState(tenants[0]?.id ?? "");
   const [newTenantName, setNewTenantName] = useState("");
   const [newTenantSlug, setNewTenantSlug] = useState("");
 
-  // Step 2: 站点信息
   const [displayName, setDisplayName] = useState("");
   const [domain, setDomain] = useState("");
   const [contactEmail, setContactEmail] = useState("");
 
-  // Step 3: 回调地址
   const [redirectUri, setRedirectUri] = useState("");
   const [postLogoutUri, setPostLogoutUri] = useState("");
   const [backchannelUri, setBackchannelUri] = useState("");
 
-  // Step 4: 登录方式
   const [selectedMethods, setSelectedMethods] = useState<string[]>(
     platformPolicy.loginMethods.length > 0 ? [...platformPolicy.loginMethods] : ["email_password"],
   );
 
-  // Step 5: 策略配置
   const [subScope, setSubScope] = useState<"" | "tenant" | "site">("");
   const [silentSso, setSilentSso] = useState<"" | "off" | "on" | "ask">("");
 
-  // Step 6: 创建结果与预演
   const [createdResult, setCreatedResult] = useState<{
     site: SiteItem;
     clientId: string;
@@ -157,7 +148,6 @@ export function OnboardingWizard({
         setError("请填写至少 2 个字符的站点名称");
         return;
       }
-      // 自动推导默认回调地址（FR-C11：默认 ${origin}/api/auth/callback）
       if (!redirectUri.trim() && domain.trim()) {
         const normalizedOrigin = domain.trim().startsWith("http")
           ? domain.trim().replace(/\/$/, "")
@@ -169,11 +159,9 @@ export function OnboardingWizard({
         setError("请至少填写一个合法的回调地址（redirect_uri）");
         return;
       }
-    } else if (step === 3) {
-      if (selectedMethods.length === 0) {
-        setError("请至少启用一种登录方式");
-        return;
-      }
+    } else if (step === 3 && selectedMethods.length === 0) {
+      setError("请至少启用一种登录方式");
+      return;
     }
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
   }
@@ -273,7 +261,6 @@ export function OnboardingWizard({
           </DialogDescription>
         </DialogHeader>
 
-        {/* 步骤条 */}
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           {STEPS.map((label, idx) => (
             <div
@@ -292,319 +279,55 @@ export function OnboardingWizard({
         </div>
 
         <div className="space-y-4 py-2">
-          {step === 0 && (
-            <div className="space-y-3">
-              {canCreateTenant && (
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={!createNewTenant ? "default" : "outline"}
-                    disabled={tenants.length === 0}
-                    onClick={() => setCreateNewTenant(false)}
-                  >
-                    选择已有租户
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={createNewTenant ? "default" : "outline"}
-                    onClick={() => setCreateNewTenant(true)}
-                  >
-                    新建租户
-                  </Button>
-                </div>
-              )}
-
-              {!createNewTenant ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor="wiz-tenant-select">所属租户</Label>
-                  <select
-                    id="wiz-tenant-select"
-                    value={selectedTenantId}
-                    onChange={(e) => setSelectedTenantId(e.target.value)}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                  >
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.slug})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="wiz-tenant-name">新租户名称</Label>
-                    <Input
-                      id="wiz-tenant-name"
-                      placeholder="例如：星辰学院"
-                      value={newTenantName}
-                      onChange={(e) => setNewTenantName(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="wiz-tenant-slug">租户标识（slug）</Label>
-                    <Input
-                      id="wiz-tenant-slug"
-                      placeholder="例如：star-academy"
-                      value={newTenantSlug}
-                      onChange={(e) => setNewTenantSlug(e.target.value)}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 1 && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="wiz-site-name">站点名称</Label>
-                <Input
-                  id="wiz-site-name"
-                  placeholder="例如：星辰门户主站"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="wiz-site-domain">站点主域名（可选）</Label>
-                  <Input
-                    id="wiz-site-domain"
-                    placeholder="portal.example.com"
-                    value={domain}
-                    onChange={(e) => setDomain(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="wiz-site-contact">技术联系人邮箱（可选）</Label>
-                  <Input
-                    id="wiz-site-contact"
-                    type="email"
-                    placeholder="ops@example.com"
-                    value={contactEmail}
-                    onChange={(e) => setContactEmail(e.target.value)}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="wiz-redirect-uri">登录回调地址（redirect_uris，生产必须 https）</Label>
-                <Input
-                  id="wiz-redirect-uri"
-                  placeholder="https://portal.example.com/api/auth/callback"
-                  value={redirectUri}
-                  onChange={(e) => setRedirectUri(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  pairwise 站点支持多个同 host+port 回调地址（用逗号分隔），禁止通配符 * 与 #fragment。
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="wiz-post-logout">退出回跳地址（post_logout_redirect_uris，可选）</Label>
-                <Input
-                  id="wiz-post-logout"
-                  placeholder="https://portal.example.com/logged-out"
-                  value={postLogoutUri}
-                  onChange={(e) => setPostLogoutUri(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="wiz-backchannel">Back-Channel Logout 接收地址（可选）</Label>
-                <Input
-                  id="wiz-backchannel"
-                  placeholder="https://portal.example.com/api/auth/backchannel-logout"
-                  value={backchannelUri}
-                  onChange={(e) => setBackchannelUri(e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="space-y-2.5">
-              <p className="text-xs text-muted-foreground">
-                受平台总开关约束：仅展示平台已开放的登录方式，且每个站点至少保留 1 种。
-              </p>
-              <div className="rounded-md border border-border">
-                {["email_password", "username_password", "passkey", "social_google", "social_github", "wechat_qr"].map(
-                  (method) => {
-                    const platformAllowed = platformPolicy.loginMethods.includes(method);
-                    return (
-                      <div
-                        key={method}
-                        className="flex items-center justify-between border-b border-border px-3 py-2.5 text-sm last:border-0"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span>{LOGIN_METHOD_LABELS[method] ?? method}</span>
-                          {!platformAllowed && <Badge variant="secondary">平台未开放</Badge>}
-                        </div>
-                        <Switch
-                          checked={selectedMethods.includes(method)}
-                          disabled={!platformAllowed}
-                          aria-label={LOGIN_METHOD_LABELS[method] ?? method}
-                          onCheckedChange={(checked) => toggleMethod(method, checked)}
-                        />
-                      </div>
-                    );
-                  },
-                )}
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="space-y-3">
-              <div className="rounded-md border border-border bg-muted/30 p-3 text-xs space-y-1">
-                <div className="font-medium text-foreground">平台强制安全基线（自动直写 D1）</div>
-                <div className="text-muted-foreground">
-                  confidential client · subjectType=pairwise · requirePKCE=S256 · enableEndSession=true ·
-                  skipConsent=true · 禁用 refresh_token
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="wiz-sub-scope">sub 作用域覆盖（subScope）</Label>
-                  <select
-                    id="wiz-sub-scope"
-                    value={subScope}
-                    onChange={(e) => setSubScope(e.target.value as "" | "tenant" | "site")}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                  >
-                    <option value="">继承租户默认</option>
-                    <option value="tenant">tenant（同租户各站一致）</option>
-                    <option value="site">site（每站点独立）</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="wiz-silent-sso">静默登录覆盖（silentSso）</Label>
-                  <select
-                    id="wiz-silent-sso"
-                    value={silentSso}
-                    onChange={(e) => setSilentSso(e.target.value as "" | "off" | "on" | "ask")}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                  >
-                    <option value="">继承租户默认</option>
-                    <option value="off">off（始终显示交互页）</option>
-                    <option value="on">on（顶层 prompt=none）</option>
-                    <option value="ask">ask（提示确认）</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 5 && !createdResult && (
-            <div className="space-y-3 text-sm">
-              <div className="rounded-md border border-border p-3.5 space-y-2 text-xs">
-                <div className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">站点名称</span>
-                  <span className="font-medium">{displayName}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">回调地址</span>
-                  <span className="font-mono break-all text-right">{redirectUri}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">登录方式</span>
-                  <span>{selectedMethods.map((m) => LOGIN_METHOD_LABELS[m] ?? m).join("、")}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">策略覆盖</span>
-                  <span>
-                    subScope={subScope || "继承租户"} · silentSso={silentSso || "继承租户"}
-                  </span>
-                </div>
-              </div>
-              <Button
-                type="button"
-                className="w-full"
-                disabled={submitting}
-                onClick={() => void handleCreateSite()}
-              >
-                {submitting ? "正在创建站点与 OIDC 凭据…" : "确认创建站点并生成一次性密钥"}
-              </Button>
-            </div>
-          )}
-
-          {step === 5 && createdResult && (
-            <div className="space-y-4">
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                  <KeyRound className="size-4 shrink-0" aria-hidden="true" />
-                  一次性客户端凭据（关闭弹窗后无法再次查看明文 client_secret）
-                </div>
-                <div className="space-y-1.5 text-xs">
-                  <div>
-                    <span className="text-muted-foreground">Client ID：</span>
-                    <code className="font-mono font-medium select-all">{createdResult.clientId}</code>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-muted-foreground">Client Secret：</span>
-                    <code
-                      data-testid="wizard-client-secret"
-                      className="break-all rounded bg-background px-1.5 py-0.5 font-mono font-medium select-all"
-                    >
-                      {createdResult.clientSecret}
-                    </code>
-                    <Button type="button" size="sm" variant="outline" onClick={() => void copySecret()}>
-                      {copiedSecret ? (
-                        <>
-                          <Check className="mr-1 size-3.5" />
-                          已复制
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="mr-1 size-3.5" />
-                          复制密钥
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium">配置一致性预演测试（FR-C11）</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={previewRunning}
-                    onClick={() => void handleRunPreviewTest()}
-                  >
-                    <Play className="mr-1.5 size-3.5" />
-                    {previewRunning ? "正在校验…" : "运行预演测试连接"}
-                  </Button>
-                </div>
-
-                {previewChecks && (
-                  <div
-                    data-testid="wizard-preview-result"
-                    className="rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3 space-y-1.5 text-xs"
-                  >
-                    <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
-                      <CheckCircle2 className="size-4" aria-hidden="true" />
-                      预演票据核验通过，配置一致可投产
-                    </div>
-                    {previewChecks.map((chk) => (
-                      <div key={chk.name} className="flex items-center justify-between gap-2">
-                        <span className="text-muted-foreground">{chk.name}</span>
-                        <span className="font-mono text-foreground">{chk.value}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+          {step < 5 ? (
+            <StepConfigFields
+              step={step}
+              tenants={tenants}
+              canCreateTenant={canCreateTenant}
+              platformPolicy={platformPolicy}
+              createNewTenant={createNewTenant}
+              selectedTenantId={selectedTenantId}
+              newTenantName={newTenantName}
+              newTenantSlug={newTenantSlug}
+              displayName={displayName}
+              domain={domain}
+              contactEmail={contactEmail}
+              redirectUri={redirectUri}
+              postLogoutUri={postLogoutUri}
+              backchannelUri={backchannelUri}
+              selectedMethods={selectedMethods}
+              subScope={subScope}
+              silentSso={silentSso}
+              onCreateNewTenantChange={setCreateNewTenant}
+              onSelectedTenantIdChange={setSelectedTenantId}
+              onNewTenantNameChange={setNewTenantName}
+              onNewTenantSlugChange={setNewTenantSlug}
+              onDisplayNameChange={setDisplayName}
+              onDomainChange={setDomain}
+              onContactEmailChange={setContactEmail}
+              onRedirectUriChange={setRedirectUri}
+              onPostLogoutUriChange={setPostLogoutUri}
+              onBackchannelUriChange={setBackchannelUri}
+              onToggleMethod={toggleMethod}
+              onSubScopeChange={setSubScope}
+              onSilentSsoChange={setSilentSso}
+            />
+          ) : (
+            <StepCredentialsAndPreview
+              displayName={displayName}
+              redirectUri={redirectUri}
+              selectedMethods={selectedMethods}
+              subScope={subScope}
+              silentSso={silentSso}
+              submitting={submitting}
+              createdResult={createdResult}
+              copiedSecret={copiedSecret}
+              previewChecks={previewChecks}
+              previewRunning={previewRunning}
+              onCreateSite={() => void handleCreateSite()}
+              onCopySecret={() => void copySecret()}
+              onRunPreviewTest={() => void handleRunPreviewTest()}
+            />
           )}
 
           {error && (

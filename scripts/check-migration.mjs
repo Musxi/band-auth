@@ -6,7 +6,7 @@
 // - 存在 0002+ 增量迁移时，使用 node:sqlite 依次执行后与新版全开基线精确比对最终表/列/索引结构；
 // - 强制对 0002+ 增量迁移执行非破坏性 DDL 阻断门禁（禁止 DROP TABLE / DROP COLUMN / 破坏性 ALTER）。
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -37,7 +37,6 @@ const dir = await mkdtemp(join(tmpdir(), "idp-migration-"));
 const generatedPath = join(dir, "generated.sql");
 
 try {
-  const args = ["--filter", "@idp/auth", "exec", "tsx", "scripts/generate-d1-sql.ts"];
   const options = {
     cwd: repoRoot,
     env: { ...process.env, SQL_OUTPUT: generatedPath },
@@ -45,17 +44,20 @@ try {
     timeout: 120_000,
   };
 
-  let result = spawnSync("pnpm", args, options);
-  if (result.error?.code === "ENOENT") {
-    result = spawnSync("corepack", ["pnpm", ...args], options);
-  }
+  const tsxCandidates = [
+    join(repoRoot, "packages/auth/node_modules/.bin/tsx"),
+    join(repoRoot, "node_modules/.bin/tsx"),
+  ];
+  const tsxBin = tsxCandidates.find((candidate) => existsSync(candidate));
+  const scriptPath = join(repoRoot, "packages/auth/scripts/generate-d1-sql.ts");
+
+  let result = tsxBin
+    ? spawnSync(tsxBin, [scriptPath], options)
+    : spawnSync("pnpm", ["--filter", "@idp/auth", "exec", "tsx", "scripts/generate-d1-sql.ts"], options);
   if (result.error?.code === "ENOENT") {
     result = spawnSync(
-      process.execPath,
-      [
-        join(repoRoot, "node_modules/.bin/tsx"),
-        join(repoRoot, "packages/auth/scripts/generate-d1-sql.ts"),
-      ],
+      "corepack",
+      ["pnpm@10.15.0", "--filter", "@idp/auth", "exec", "tsx", "scripts/generate-d1-sql.ts"],
       options,
     );
   }

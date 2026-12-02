@@ -8,6 +8,7 @@ import {
   buildEndSessionUrl,
   createCodeChallenge,
   createPkcePair,
+  discover,
   exchangeCode,
   randomToken,
   verifyIdToken,
@@ -20,6 +21,29 @@ const CLIENT_ID = "cs_test_client";
 const b64u = (input) =>
   Buffer.from(input).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/u, "");
 
+// 平台默认签名算法：EdDSA (Ed25519)
+const edKeyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+const edPublicJwk = {
+  ...(await crypto.subtle.exportKey("jwk", edKeyPair.publicKey)),
+  kid: "ed-1",
+  alg: "EdDSA",
+  use: "sig",
+};
+
+// ES256 (P-256)
+const esKeyPair = await crypto.subtle.generateKey(
+  { name: "ECDSA", namedCurve: "P-256" },
+  true,
+  ["sign", "verify"],
+);
+const esPublicJwk = {
+  ...(await crypto.subtle.exportKey("jwk", esKeyPair.publicKey)),
+  kid: "es-1",
+  alg: "ES256",
+  use: "sig",
+};
+
+// RS256
 const keyPair = await crypto.subtle.generateKey(
   {
     name: "RSASSA-PKCS1-v1_5",
@@ -44,11 +68,20 @@ const otherKeys = await crypto.subtle.generateKey(
 );
 const rotatedJwk = { ...(await crypto.subtle.exportKey("jwk", otherKeys.publicKey)), kid: "k2", alg: "RS256", use: "sig" };
 
-async function signToken(payload, { header = {}, key = keyPair.privateKey, kid = "k1" } = {}) {
-  const head = b64u(JSON.stringify({ alg: "RS256", typ: "JWT", kid, ...header }));
+async function signToken(
+  payload,
+  { header = {}, key = keyPair.privateKey, kid = "k1", alg = "RS256" } = {},
+) {
+  const head = b64u(JSON.stringify({ alg, typ: "JWT", kid, ...header }));
   const body = b64u(JSON.stringify(payload));
+  const signAlg =
+    alg === "EdDSA"
+      ? { name: "Ed25519" }
+      : alg === "ES256"
+        ? { name: "ECDSA", hash: "SHA-256" }
+        : "RSASSA-PKCS1-v1_5";
   const signature = await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5",
+    signAlg,
     key,
     new TextEncoder().encode(`${head}.${body}`),
   );
@@ -122,14 +155,18 @@ test("buildEndSessionUrl 只带显式提供的参数", () => {
   assert.equal(url.searchParams.get("state"), null);
 });
 
-test("exchangeCode 用 Basic 认证换票且不返回 refreshToken", async () => {
+test("exchangeCode 按 RFC 6749 URL 编码 Basic 凭据、禁重定向且不返回 refreshToken", async () => {
   let captured;
   const fetchImpl = async (target, init) => {
     captured = { target, init };
     return new Response(
       JSON.stringify({
         access_token: "at",
-        id_token: await signToken(idTokenPayload()),
+        id_token: await signToken(idTokenPayload(), {
+          key: edKeyPair.privateKey,
+          kid: "ed-1",
+          alg: "EdDSA",
+        }),
         token_type: "Bearer",
         expires_in: 900,
       }),
@@ -137,14 +174,25 @@ test("exchangeCode 用 Basic 认证换票且不返回 refreshToken", async () =>
     );
   };
 
+  const secretWithSpecial = "sec:with+special/chars";
   const result = await exchangeCode(
-    { issuer: ISSUER, clientId: CLIENT_ID, clientSecret: "sec", redirectUri: "https://rp.test/cb", fetch: fetchImpl },
+    {
+      issuer: ISSUER,
+      clientId: CLIENT_ID,
+      clientSecret: secretWithSpecial,
+      redirectUri: "https://rp.test/cb",
+      fetch: fetchImpl,
+    },
     { code: "code-1", codeVerifier: "v".repeat(43) },
   );
 
   assert.equal(captured.target, `${ISSUER}/oauth2/token`);
   assert.equal(captured.init.method, "POST");
-  assert.equal(captured.init.headers.authorization, `Basic ${btoa(`${CLIENT_ID}:sec`)}`);
+  assert.equal(captured.init.redirect, "manual");
+  assert.equal(
+    captured.init.headers.authorization,
+    `Basic ${btoa(`${encodeURIComponent(CLIENT_ID)}:${encodeURIComponent(secretWithSpecial)}`)}`,
+  );
   const body = new URLSearchParams(captured.init.body);
   assert.equal(body.get("grant_type"), "authorization_code");
   assert.equal(body.get("code"), "code-1");
@@ -152,6 +200,22 @@ test("exchangeCode 用 Basic 认证换票且不返回 refreshToken", async () =>
   assert.equal(result.accessToken, "at");
   assert.equal(result.refreshToken, undefined);
   assert.equal(result.claims.sub, "pairwise-sub-1");
+});
+
+test("discover 与 exchangeCode 拒绝 3xx 重定向响应", async () => {
+  const redirectFetch = async () =>
+    new Response(null, { status: 302, headers: { location: "https://evil.test/token" } });
+  await assert.rejects(
+    discover({ issuer: ISSUER, clientId: CLIENT_ID, redirectUri: "https://rp.test/cb", fetch: redirectFetch }),
+    (err) => err instanceof OidcClientError && err.code === "discovery_failed",
+  );
+  await assert.rejects(
+    exchangeCode(
+      { issuer: ISSUER, clientId: CLIENT_ID, clientSecret: "sec", redirectUri: "https://rp.test/cb", fetch: redirectFetch },
+      { code: "c", codeVerifier: "v".repeat(43) },
+    ),
+    (err) => err instanceof OidcClientError && err.code === "token_request_failed",
+  );
 });
 
 test("exchangeCode 把端点错误码透出", async () => {
@@ -169,15 +233,59 @@ test("exchangeCode 把端点错误码透出", async () => {
   );
 });
 
-test("verifyIdToken 正常通过", async () => {
-  const token = await signToken(idTokenPayload());
-  const claims = await verifyIdToken(token, {
+test("verifyIdToken 支持平台默认 EdDSA (Ed25519)、ES256 与 RS256", async () => {
+  const edToken = await signToken(idTokenPayload(), {
+    key: edKeyPair.privateKey,
+    kid: "ed-1",
+    alg: "EdDSA",
+  });
+  const edClaims = await verifyIdToken(edToken, {
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    nonce: "n-1",
+    jwks: { keys: [edPublicJwk] },
+  });
+  assert.equal(edClaims.sub, "pairwise-sub-1");
+
+  const esToken = await signToken(idTokenPayload(), {
+    key: esKeyPair.privateKey,
+    kid: "es-1",
+    alg: "ES256",
+  });
+  const esClaims = await verifyIdToken(esToken, {
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    nonce: "n-1",
+    jwks: { keys: [esPublicJwk] },
+  });
+  assert.equal(esClaims.sub, "pairwise-sub-1");
+
+  const rsaToken = await signToken(idTokenPayload());
+  const rsaClaims = await verifyIdToken(rsaToken, {
     issuer: ISSUER,
     clientId: CLIENT_ID,
     nonce: "n-1",
     jwks: { keys: [publicJwk] },
   });
-  assert.equal(claims.sub, "pairwise-sub-1");
+  assert.equal(rsaClaims.sub, "pairwise-sub-1");
+});
+
+test("verifyIdToken 严格拦截 JWK 与 JWT header 算法混淆", async () => {
+  const rsaSignedClaimingEdDsa = await signToken(idTokenPayload(), {
+    header: { alg: "RS256" },
+    key: keyPair.privateKey,
+    kid: "ed-1",
+    alg: "RS256",
+  });
+  await assert.rejects(
+    verifyIdToken(rsaSignedClaimingEdDsa, {
+      issuer: ISSUER,
+      clientId: CLIENT_ID,
+      nonce: "n-1",
+      jwks: { keys: [edPublicJwk] },
+    }),
+    (err) => err.code === "alg_mismatch",
+  );
 });
 
 test("verifyIdToken 拒绝 nonce 不匹配", async () => {
@@ -216,7 +324,7 @@ test("verifyIdToken 拒绝 alg=none", async () => {
   );
 });
 
-test("verifyLogoutToken 正常通过并给出 sid", async () => {
+test("verifyLogoutToken 支持 EdDSA 正常通过并给出 sid", async () => {
   const token = await signToken(
     {
       iss: ISSUER,
@@ -228,14 +336,18 @@ test("verifyLogoutToken 正常通过并给出 sid", async () => {
       jti: "jti-1",
       events: { "http://schemas.openid.net/event/backchannel-logout": {} },
     },
-    { header: { typ: "logout+jwt" } },
+    { header: { typ: "logout+jwt" }, key: edKeyPair.privateKey, kid: "ed-1", alg: "EdDSA" },
   );
-  const claims = await verifyLogoutToken(token, { issuer: ISSUER, clientId: CLIENT_ID, jwks: { keys: [publicJwk] } });
+  const claims = await verifyLogoutToken(token, {
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    jwks: { keys: [edPublicJwk] },
+  });
   assert.equal(claims.sid, "session-1");
   assert.equal(claims.jti, "jti-1");
 });
 
-test("verifyLogoutToken 拒绝 typ 错误、带 nonce、缺 jti、缺 events", async () => {
+test("verifyLogoutToken 拒绝 typ 错误、带 nonce、缺 jti、缺 events、超长有效期", async () => {
   const base = {
     iss: ISSUER,
     aud: CLIENT_ID,
@@ -269,21 +381,61 @@ test("verifyLogoutToken 拒绝 typ 错误、带 nonce、缺 jti、缺 events", a
     verifyLogoutToken(noEvents, { issuer: ISSUER, clientId: CLIENT_ID, jwks: { keys: [publicJwk] } }),
     (err) => err.code === "invalid_logout_token" && /events/u.test(err.message),
   );
+
+  const overlongExp = await signToken(
+    { ...base, exp: now() + 3600 },
+    { header: { typ: "logout+jwt" } },
+  );
+  await assert.rejects(
+    verifyLogoutToken(overlongExp, { issuer: ISSUER, clientId: CLIENT_ID, jwks: { keys: [publicJwk] } }),
+    (err) => err.code === "invalid_logout_token" && /有效期/u.test(err.message),
+  );
 });
 
-test("JwksCache 在 kid 未命中时强制刷新一次", async () => {
+test("JwksCache 在冷却窗口外允许刷新一次，但在冷却窗口内阻断随机 kid 放大攻击", async () => {
   let calls = 0;
   const fetchImpl = async () => {
     calls += 1;
     const keys = calls === 1 ? [publicJwk] : [publicJwk, rotatedJwk];
     return new Response(JSON.stringify({ keys }), { status: 200, headers: { "content-type": "application/json" } });
   };
-  const cache = new JwksCache({ fetchImpl, ttlMs: 60_000 });
-  await cache.get(ISSUER);
+
+  // refreshCooldownMs = 0：模拟超过冷却窗口后发生密钥轮换
+  const rotatedCache = new JwksCache({ fetchImpl, ttlMs: 60_000, refreshCooldownMs: 0 });
+  await rotatedCache.get(ISSUER);
   assert.equal(calls, 1);
 
   const token = await signToken(idTokenPayload(), { key: otherKeys.privateKey, kid: "k2" });
-  const claims = await verifyIdToken(token, { issuer: ISSUER, clientId: CLIENT_ID, nonce: "n-1", jwks: cache });
+  const claims = await verifyIdToken(token, { issuer: ISSUER, clientId: CLIENT_ID, nonce: "n-1", jwks: rotatedCache });
   assert.equal(claims.sub, "pairwise-sub-1");
   assert.equal(calls, 2);
+
+  // 默认 30s 冷却窗口：连续伪造未知 kid 不会触发无限 /jwks 出站请求（B-9）
+  let floodCalls = 0;
+  const floodCache = new JwksCache({
+    ttlMs: 60_000,
+    refreshCooldownMs: 30_000,
+    fetchImpl: async () => {
+      floodCalls += 1;
+      return new Response(JSON.stringify({ keys: [edPublicJwk] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  await floodCache.get(ISSUER);
+  assert.equal(floodCalls, 1);
+
+  for (let i = 0; i < 5; i += 1) {
+    const forged = await signToken(idTokenPayload(), {
+      key: edKeyPair.privateKey,
+      kid: `forged-kid-${i}`,
+      alg: "EdDSA",
+    });
+    await assert.rejects(
+      verifyIdToken(forged, { issuer: ISSUER, clientId: CLIENT_ID, nonce: "n-1", jwks: floodCache }),
+      (err) => err.code === "unknown_kid",
+    );
+  }
+  assert.equal(floodCalls, 1);
 });

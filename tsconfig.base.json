@@ -5,6 +5,8 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2022"],
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
@@ -14,6 +16,7 @@
     "isolatedModules": true,
     "paths": {
       "@idp/contracts": ["./packages/contracts/src/index.ts"],
+      "@idp/ui": ["./packages/ui/src/index.ts"],
       "@idp/auth": ["./packages/auth/src/index.ts"],
       "@idp/governance": ["./packages/governance/src/index.ts"],
       "@idp/events": ["./packages/events/src/index.ts"],

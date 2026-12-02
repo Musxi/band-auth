@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   adminApi,
@@ -163,7 +161,7 @@ export function OverviewModule({
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {[
-              ["同域托管", "auth-ui 与 /admin/* 同域托管，零第三方 Cookie"],
+              ["同域与跨域支持", "认证门户与 /admin/* 默认同域零第三方 Cookie，亦支持独立子域部署"],
               ["协议基线", "仅 authorization_code + PKCE S256，禁用 refresh_token"],
               ["Subject 策略", `默认 pairwise（平台基线 subScope=${data?.platformPolicy.subScope ?? "tenant"}）`],
               ["四层 RBAC", "super_admin / operator / auditor / tenant_admin & site_admin 复合键隔离"],

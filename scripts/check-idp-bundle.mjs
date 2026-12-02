@@ -46,7 +46,11 @@ const outDir = join(workDir, "out");
 try {
   await writeFile(configPath, template, "utf8");
 
-  const wranglerBin = join(repoRoot, "apps/idp/node_modules/.bin/wrangler");
+  const wranglerCandidates = [
+    join(repoRoot, "apps/idp/node_modules/.bin/wrangler"),
+    join(repoRoot, "node_modules/.bin/wrangler"),
+  ];
+  const wranglerBin = wranglerCandidates.find((candidate) => existsSync(candidate));
   const args = ["deploy", "--dry-run", "--outdir", outDir, "-c", configPath];
   const env = {
     ...process.env,
@@ -55,7 +59,7 @@ try {
     XDG_CONFIG_HOME: workDir,
   };
 
-  const result = existsSync(wranglerBin)
+  let result = wranglerBin
     ? spawnSync(wranglerBin, args, { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 })
     : spawnSync("pnpm", ["--filter", "@idp/worker", "exec", "wrangler", ...args], {
         cwd: repoRoot,
@@ -63,6 +67,13 @@ try {
         encoding: "utf8",
         timeout: 120_000,
       });
+  if (result.error?.code === "ENOENT") {
+    result = spawnSync(
+      "corepack",
+      ["pnpm@10.15.0", "--filter", "@idp/worker", "exec", "wrangler", ...args],
+      { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 },
+    );
+  }
 
   if (result.error) fail(`执行 wrangler 失败: ${result.error.message}`);
   if (result.status !== 0) {

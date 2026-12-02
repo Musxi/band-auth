@@ -1,7 +1,7 @@
 {
-  "name": "@zeph/oidc-client",
+  "name": "@idp/oidc-client",
   "version": "0.1.0",
-  "description": "Zeph Auth OIDC 客户端：授权码 + PKCE、ID Token 验签、Back-Channel Logout 校验。零依赖，Node 18+ / 现代浏览器可用。",
+  "description": "标准 OIDC 客户端：授权码 + PKCE、ID Token 验签（EdDSA/RS256/ES256）、Back-Channel Logout 校验。零依赖，Node 18+ / 现代浏览器可用。",
   "type": "module",
   "main": "./src/index.js",
   "exports": {

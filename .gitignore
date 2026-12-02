@@ -28,9 +28,11 @@ playwright-report/
 # 上游参考仓库是独立 clone，不作为本仓库内容提交
 reference/*/
 
-# 本仓库统一 pnpm workspace；禁止 npm 锁文件混入
+# 本仓库统一 pnpm workspace；禁止 npm/bun 锁文件与预览元数据混入
 package-lock.json
 npm-shrinkwrap.json
+bun.lock
+.aistudio/
 _tmp_*
 
 # macOS 在 SMB 共享盘删除文件时留下的占位文件

@@ -1,0 +1,517 @@
+/**
+ * 平台治理自定义表结构定义（cid_ 前缀）。
+ */
+const now = () => new Date();
+
+/**
+ * 自建表（cid_ 前缀）。Better Auth core 表与 oauthClient/twoFactor 等由官方插件生成，
+ * 本插件只声明平台差异表。字段口径见 PRD §10.2。
+ *
+ * 注意：Better Auth 的字段默认 required=true，可选字段必须显式 required:false。
+ */
+export const governanceSchema = {
+  /**
+   * 机构层（ADR-001 / FR-C10）：全局用户池 + 租户成员关系。
+   * 约束：复合唯一键在数据库层保证，不能只靠应用层过滤。
+   */
+  cidTenant: {
+    fields: {
+      name: { type: "string", required: true },
+      slug: { type: "string", unique: true, required: true },
+      status: { type: "string", required: true, defaultValue: "active" },
+      createdBy: { type: "string", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+  },
+  cidTenantSite: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      clientId: {
+        type: "string",
+        unique: true,
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      displayName: { type: "string", required: true },
+      status: { type: "string", required: true, defaultValue: "active" },
+      // 原 cidSiteRegistry 的 client 级配置已合并到此表（一个 site = 一个 client）：
+      // sub 派生策略与回跳 host 白名单必须归属租户站点，不能留有第二来源。
+      subStrategy: { type: "string", required: true, defaultValue: "pairwise" },
+      allowlistedRedirectHosts: { type: "string", required: true },
+      domain: { type: "string", required: false },
+      logoUrl: { type: "string", required: false },
+      contactEmail: { type: "string", required: false },
+      verified: { type: "boolean", required: true, defaultValue: false },
+      requireRealEmail: { type: "boolean", required: true, defaultValue: false },
+      allowedEmailDomainsJson: { type: "string", required: false },
+      introspectionMode: { type: "string", required: true, defaultValue: "off" },
+      secretOverlapExpiresAt: { type: "date", required: false },
+      deletedAt: { type: "date", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["tenantId"] }],
+  },
+  cidTenantMembership: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      joinedAt: { type: "date", required: false },
+      removedAt: { type: "date", required: false },
+    },
+    // 不放租户业务 profile（ADR-001）
+    indexes: [
+      { fields: ["tenantId", "userId"], unique: true },
+      { fields: ["userId"] },
+    ],
+  },
+  cidSiteGrant: {
+    fields: {
+      siteId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenantSite", field: "id" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      status: { type: "string", required: true, defaultValue: "active" },
+      grantedAt: { type: "date", required: true, defaultValue: now },
+      revokedAt: { type: "date", required: false },
+    },
+    // 降为 oauthConsent 的只读投影：不放 roles/claims（ADR-001）
+    indexes: [{ fields: ["siteId", "userId"], unique: true }],
+  },
+  cidPlatformPolicy: {
+    fields: {
+      policyKey: { type: "string", unique: true, required: true },
+      loginMethodsJson: { type: "string", required: true },
+      requireRealEmail: { type: "boolean", required: true, defaultValue: false },
+      sessionTtl: { type: "number", required: true, defaultValue: 900 },
+      silentSso: { type: "string", required: true, defaultValue: "off" },
+      subScope: { type: "string", required: true, defaultValue: "tenant" },
+      wechatAllowOpenidFallback: { type: "boolean", required: true, defaultValue: false },
+      anonymousEnabled: { type: "boolean", required: true, defaultValue: false },
+      securityConfigJson: { type: "string", required: false },
+      updatedBy: { type: "string", required: false },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+  },
+  cidTenantPolicy: {
+    fields: {
+      tenantId: {
+        type: "string",
+        unique: true,
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      loginMethodsJson: { type: "string", required: false },
+      requireRealEmail: { type: "boolean", required: true, defaultValue: false },
+      sessionTtl: { type: "number", required: false },
+      claimPolicyJson: { type: "string", required: false },
+      silentSso: { type: "string", required: true, defaultValue: "off" },
+      subScope: { type: "string", required: true, defaultValue: "tenant" },
+      updatedBy: { type: "string", required: false },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+  },
+  cidSitePolicy: {
+    fields: {
+      siteId: {
+        type: "string",
+        unique: true,
+        required: true,
+        references: { model: "cidTenantSite", field: "id" },
+      },
+      loginMethodsJson: { type: "string", required: false },
+      redirectUris: { type: "string", required: false },
+      brandingJson: { type: "string", required: false },
+      requireRealEmail: { type: "boolean", required: false },
+      sessionTtl: { type: "number", required: false },
+      claimPolicyJson: { type: "string", required: false },
+      // 可空 = 继承租户；非空 = 覆盖
+      silentSso: { type: "string", required: false },
+      subScope: { type: "string", required: false },
+      updatedBy: { type: "string", required: false },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+  },
+  cidTenantAdmin: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      siteId: {
+        type: "string",
+        required: false,
+        references: { model: "cidTenantSite", field: "id" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      role: { type: "string", required: true },
+      grantedBy: { type: "string", required: true },
+      revokedAt: { type: "date", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["tenantId", "userId"] }, { fields: ["userId"] }],
+  },
+  cidClientAdminGrant: {
+    fields: {
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      grantedBy: { type: "string", required: true },
+      visibleFieldsJson: { type: "string", required: false },
+      revokedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["clientId", "userId"], unique: true }],
+  },
+  cidClientUserBlock: {
+    fields: {
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      blockedBy: { type: "string", required: true },
+      reason: { type: "string", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      revokedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["clientId", "userId"], unique: true }],
+  },
+  cidLoginMethod: {
+    fields: {
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      method: { type: "string", required: true },
+      enabled: { type: "boolean", required: true, defaultValue: false },
+      configJson: { type: "string", required: false },
+      updatedBy: { type: "string", required: false },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["clientId", "method"], unique: true }],
+  },
+  cidPreviewTicket: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      siteId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenantSite", field: "id" },
+      },
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      issuer: { type: "string", required: true },
+      redirectUri: { type: "string", required: true },
+      requestedBy: { type: "string", required: true },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      verifiedAt: { type: "date", required: false },
+      expiresAt: { type: "date", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["siteId"] }, { fields: ["clientId"] }],
+  },
+  cidClaimDefinition: {
+    fields: {
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      claimName: { type: "string", required: true },
+      valueType: { type: "string", required: true, defaultValue: "string" },
+      maxLength: { type: "number", required: true, defaultValue: 1024 },
+      tenantWritable: { type: "boolean", required: true, defaultValue: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["clientId", "claimName"], unique: true }],
+  },
+  cidUserSiteClaim: {
+    fields: {
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      claimName: { type: "string", required: true },
+      valueJson: { type: "string", required: true },
+      source: { type: "string", required: true, defaultValue: "platform" },
+      updatedBy: { type: "string", required: false },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["clientId", "userId", "claimName"], unique: true }],
+  },
+  cidAdminStepUp: {
+    fields: {
+      sessionId: {
+        type: "string",
+        unique: true,
+        required: true,
+        references: { model: "session", field: "id" },
+      },
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      verifiedAt: { type: "date", required: true, defaultValue: now },
+      expiresAt: { type: "date", required: true },
+    },
+    indexes: [{ fields: ["userId"] }],
+  },
+  cidBlindMatchQuota: {
+    fields: {
+      clientId: {
+        type: "string",
+        required: true,
+        references: { model: "oauthClient", field: "clientId" },
+      },
+      dayKey: { type: "string", required: true },
+      count: { type: "number", required: true, defaultValue: 0 },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["clientId", "dayKey"], unique: true }],
+  },
+  /**
+   * 审计日志（FR-B29）：只读追加，不设级联删除外键以确保租户/站点删除后审计完整留存。
+   */
+  cidAuditLog: {
+    fields: {
+      actorId: { type: "string", required: false },
+      actorRole: { type: "string", required: false },
+      action: { type: "string", required: true },
+      tenantId: { type: "string", required: false },
+      siteId: { type: "string", required: false },
+      targetType: { type: "string", required: true },
+      targetId: { type: "string", required: false },
+      result: { type: "string", required: true },
+      reason: { type: "string", required: false },
+      targetSnapshotJson: { type: "string", required: false },
+      ipHash: { type: "string", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [
+      { fields: ["createdAt"] },
+      { fields: ["tenantId", "createdAt"] },
+      { fields: ["siteId", "createdAt"] },
+      { fields: ["actorId", "createdAt"] },
+    ],
+  },
+  /**
+   * 安全事件 outbox：有意不对 clientId 声明 on delete cascade 外键，
+   * 确保站点注销或删除后仍完整保留事件投递审计记录。
+   */
+  cidEventOutbox: {
+    fields: {
+      eventType: { type: "string", required: true },
+      clientId: { type: "string", required: true },
+      payloadJson: { type: "string", required: true },
+      attempts: { type: "number", required: true, defaultValue: 0 },
+      nextAttemptAt: { type: "date", required: true, defaultValue: now },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      createdAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["status", "nextAttemptAt"] }],
+  },
+  cidEventReceipt: {
+    fields: {
+      outboxId: {
+        type: "string",
+        required: true,
+        references: { model: "cidEventOutbox", field: "id" },
+      },
+      clientId: { type: "string", required: true },
+      status: { type: "string", required: true },
+      latencyMs: { type: "number", required: false },
+      receivedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["outboxId"] }],
+  },
+  cidDeletedIdentityTombstone: {
+    fields: {
+      identifierType: { type: "string", required: true },
+      identifierHmac: { type: "string", unique: true, required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      expiresAt: { type: "date", required: true },
+    },
+  },
+  /** 账号注销冷静期申请表（FR-B09）：默认 7 天冷静期，期内可撤销，到期由 Cron 删除并写墓碑 */
+  cidAccountDeletionRequest: {
+    fields: {
+      userId: {
+        type: "string",
+        unique: true,
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      status: { type: "string", required: true, defaultValue: "cooling_down" },
+      reason: { type: "string", required: false },
+      requestedAt: { type: "date", required: true, defaultValue: now },
+      scheduledDeleteAt: { type: "date", required: true },
+      cancelledAt: { type: "date", required: false },
+      completedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["status", "scheduledDeleteAt"] }],
+  },
+  /** 更改邮箱确认与撞库合并申请表（FR-B37a / FR-B62）：撞库不静默覆盖，必须本人确认 */
+  cidEmailChangeRequest: {
+    fields: {
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      currentEmail: { type: "string", required: true },
+      newEmail: { type: "string", required: true },
+      conflictUserId: { type: "string", required: false },
+      tokenHash: { type: "string", unique: true, required: true },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      expiresAt: { type: "date", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      confirmedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["userId"] }],
+  },
+  /** 短信 OTP 发送冷却与单日配额表（P4 / TC-P4-08） */
+  cidSmsQuota: {
+    fields: {
+      phoneHash: { type: "string", required: true },
+      dayKey: { type: "string", required: true },
+      count: { type: "number", required: true, defaultValue: 0 },
+      lastSentAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["phoneHash", "dayKey"], unique: true }],
+  },
+  /** 跨 Provider 同邮箱防隐式合并认领记录表（P4 / TC-P4-04） */
+  cidAccountClaim: {
+    fields: {
+      userId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      providerId: { type: "string", required: true },
+      email: { type: "string", required: true },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      expiresAt: { type: "date", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      resolvedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["userId"] }],
+  },
+  /** 企业 SSO 租户授权绑定表（P5 / TC-P5-05） */
+  cidSsoTenantBinding: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      providerId: { type: "string", required: true, unique: true },
+      organizationId: { type: "string", required: false },
+      enabled: { type: "boolean", required: true, defaultValue: true },
+      createdBy: { type: "string", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["tenantId"] }],
+  },
+  /** 企业 SCIM 2.0 租户级 Bearer 令牌与连接绑定表（P5 / TC-P5-06） */
+  cidScimTenantToken: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      connectionId: { type: "string", required: true },
+      tokenHash: { type: "string", required: true, unique: true },
+      tokenPrefix: { type: "string", required: true },
+      scopesJson: { type: "string", required: true },
+      enabled: { type: "boolean", required: true, defaultValue: true },
+      createdBy: { type: "string", required: true },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      revokedAt: { type: "date", required: false },
+    },
+    indexes: [{ fields: ["tenantId", "connectionId"] }],
+  },
+  /** P6 管理后台一键升级与自动校验任务台账表 */
+  cidUpgradeRun: {
+    fields: {
+      fromVersion: { type: "string", required: true },
+      toVersion: { type: "string", required: true },
+      status: { type: "string", required: true, defaultValue: "queued" },
+      branchName: { type: "string", required: true },
+      prNumber: { type: "number", required: false },
+      prUrl: { type: "string", required: false },
+      reusedRenovatePr: { type: "boolean", required: true, defaultValue: false },
+      workflowRunId: { type: "string", required: false },
+      headSha: { type: "string", required: false },
+      triggeredBy: { type: "string", required: true },
+      triggeredReason: { type: "string", required: true },
+      bypassCooldown: { type: "boolean", required: true, defaultValue: false },
+      approvedBy: { type: "string", required: false },
+      approvedAt: { type: "date", required: false },
+      acknowledgedSchemaDiff: { type: "boolean", required: true, defaultValue: false },
+      checksJson: { type: "string", required: true },
+      schemaDiffSql: { type: "string", required: false },
+      hasDestructiveDdl: { type: "boolean", required: true, defaultValue: false },
+      oidcJtiUsed: { type: "string", required: false },
+      errorMessage: { type: "string", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+      expiresAt: { type: "date", required: true },
+    },
+    indexes: [{ fields: ["status", "createdAt"] }, { fields: ["toVersion", "createdAt"] }],
+  },
+} as const;
+

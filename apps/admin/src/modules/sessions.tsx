@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, LogOut, RefreshCw, RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, Input } from "@idp/ui";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ConfirmDialog } from "@/components/confirm-dialog";

@@ -5,12 +5,12 @@
 // 生成文件已被 .gitignore 忽略。
 //
 // Dashboard 负责：
-// - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（生产与 staging 同域托管 auth-ui，禁止配置 AUTH_UI_ORIGIN）
+// - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（生产与 staging 同域托管认证门户时，无需配置 PORTAL_ORIGIN）
 // - Secrets：BETTER_AUTH_SECRET / PAIRWISE_SECRET
 // - D1 绑定名：DB（与下方 binding 一致）
-// - 自定义域：auth.api.band（由 DEPLOY_CUSTOM_DOMAIN 控制是否写入配置）
+// - 自定义域：由 DEPLOY_CUSTOM_DOMAIN 控制是否写入配置
 {
-  "name": "band-auth",
+  "name": "idp-worker",
   "main": "src/index.ts",
   "compatibility_date": "2025-11-18",
   "compatibility_flags": ["nodejs_compat"],
@@ -18,7 +18,7 @@
     "cpu_ms": 30000
   },
 
-  // 同域托管合并后的静态资源（根目录 auth-ui + /admin/ 后台，由 scripts/assemble-assets.mjs 生成），
+  // 同域托管合并后的静态资源（根目录 portal + /admin/ 后台，由 scripts/assemble-assets.mjs 生成），
   // 关闭威胁 A-1（third-party cookie 与 302 死循环）。
   // /reset-password/:token、/verify-email?token= 与 /admin/* 页面（含 /admin/oauth2/* 拦截）保持先走 Worker。
   "assets": {

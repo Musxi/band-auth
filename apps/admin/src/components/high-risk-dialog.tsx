@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Input, Label } from "@idp/ui";
 
 export interface HighRiskDialogProps {
   open: boolean;

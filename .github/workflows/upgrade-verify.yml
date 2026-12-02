@@ -196,7 +196,7 @@ jobs:
           run_gate "bundle" bash -c "pnpm build && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs"
           run_gate "vitest" pnpm --filter @idp/worker exec vitest run
           run_gate "coupling_regression" node scripts/upgrade-drill.mjs
-          run_gate "oidc_conformance" pnpm --filter @idp/worker exec vitest run test/p6-oidc-conformance.test.ts
+          run_gate "oidc_conformance" pnpm --filter @idp/worker exec vitest run test/oidc-conformance.test.ts
           run_gate "e2e" pnpm exec playwright test
 
           node -e '
@@ -215,8 +215,8 @@ jobs:
         run: |
           TARGET="${{ inputs.target_version }}"
           BRANCH_NAME="${{ steps.branch.outputs.branch_name }}"
-          git config user.name "band-auth-bot"
-          git config user.email "bot@auth.api.band"
+          git config user.name "idp-upgrade-bot"
+          git config user.email "bot@idp.local"
           if [[ -n "$(git status --porcelain)" ]]; then
             git add package.json packages/ apps/ pnpm-lock.yaml
             git commit -m "chore(deps): verify better-auth ${TARGET} upgrade"

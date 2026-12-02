@@ -3,6 +3,8 @@
  */
 import {
   AppError,
+  isLocalhostHostname,
+  isPrivateOrReservedHost,
   type EffectiveSitePolicy,
   type LoginMethod,
   type PlatformPolicy,
@@ -12,6 +14,8 @@ import {
   type SubScope,
   type TenantPolicy,
 } from "@idp/contracts";
+
+export { isPrivateOrReservedHost };
 
 export const ALL_LOGIN_METHODS: readonly LoginMethod[] = [
   "email_password",
@@ -196,97 +200,6 @@ export function resolveEffectivePolicy(params: {
 // ---------------------------------------------------------------------------
 // Redirect URI 与 Backchannel URI 严格校验（FR-B14 / FR-B20 / FR-B23）
 // ---------------------------------------------------------------------------
-
-function isLocalhostHostname(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1";
-}
-
-function parseIpv4Octets(ip: string): [number, number, number, number] | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  const nums: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    nums.push(n);
-  }
-  return [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
-}
-
-function isPrivateIpv4Octets([a, b]: [number, number, number, number]): boolean {
-  if (a === 0) return true; // 0.0.0.0/8
-  if (a === 10) return true; // 10.0.0.0/8 (RFC1918)
-  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
-  if (a === 127) return true; // 127.0.0.0/8 (loopback)
-  if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local / cloud metadata)
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 (RFC1918)
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC1918)
-  if (a >= 224) return true; // multicast / reserved
-  return false;
-}
-
-/**
- * 判定主机名是否为回环、私有网段、云元数据或保留地址（SSRF 防护）。
- * 同时解析 URL 规范化后的 IPv4-mapped IPv6（如 ::ffff:7f00:1 / ::ffff:a9fe:a9fe / ::ffff:127.0.0.1）。
- */
-export function isPrivateOrReservedHost(hostname: string): boolean {
-  const raw = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-  if (!raw) return true;
-
-  if (
-    raw === "localhost" ||
-    raw.endsWith(".localhost") ||
-    raw.endsWith(".local") ||
-    raw.endsWith(".internal") ||
-    raw === "metadata" ||
-    raw === "metadata.google.internal"
-  ) {
-    return true;
-  }
-
-  // 纯 IPv4
-  const ipv4 = parseIpv4Octets(raw);
-  if (ipv4) {
-    return isPrivateIpv4Octets(ipv4);
-  }
-
-  // IPv6（含 IPv4-mapped IPv6）
-  if (raw.includes(":")) {
-    if (raw === "::" || raw === "::1") return true;
-
-    // 形式 A：::ffff:127.0.0.1
-    const dottedMapped = raw.match(/^(?:0*:)*ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-    if (dottedMapped) {
-      const octets = parseIpv4Octets(dottedMapped[1]!);
-      return octets ? isPrivateIpv4Octets(octets) : true;
-    }
-
-    // 形式 B：URL 规范化后的十六进制 IPv4-mapped IPv6（::ffff:7f00:1、::ffff:a9fe:a9fe 等）
-    const hexMapped = raw.match(/^(?:0*:)*ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    if (hexMapped) {
-      const hi = parseInt(hexMapped[1]!, 16);
-      const lo = parseInt(hexMapped[2]!, 16);
-      return isPrivateIpv4Octets([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
-    }
-
-    // ULA fc00::/7、Link-Local fe80::/10、Multicast ff00::/8、IPv4-compatible ::/96
-    const firstHextet = raw.split(":")[0] || "0";
-    if (/^[0-9a-f]{1,4}$/.test(firstHextet)) {
-      const firstVal = parseInt(firstHextet, 16);
-      if ((firstVal & 0xfe00) === 0xfc00) return true; // fc00::/7
-      if ((firstVal & 0xffc0) === 0xfe80) return true; // fe80::/10
-      if ((firstVal & 0xff00) === 0xff00) return true; // ff00::/8
-    }
-    if (raw.startsWith("::") && raw !== "::1") {
-      // 其余 :: 开头地址（如 ::7f00:1 / ::127.0.0.1）均保守拒绝
-      return true;
-    }
-  }
-
-  return false;
-}
 
 export interface ValidateRedirectUrisOptions {
   allowHttpLocalhost: boolean;

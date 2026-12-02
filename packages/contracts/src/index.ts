@@ -496,3 +496,42 @@ export function assertPreviewRequestedBy(ticket: PreviewTicket, actorSub: string
     throw new AppError("forbidden", "预演票据不属于当前操作者");
   }
 }
+
+export {
+  assertResolvedPublicHost,
+  isLocalhostHostname,
+  isPrivateOrReservedHost,
+  isSafePublicUrl,
+  sanitizeReturnTo,
+  type DnsResolver,
+} from "./url-guard.ts";
+
+export {
+  DEFAULT_UI_ROUTES,
+  isTrustedSameSiteSubdomain,
+  normalizeTrustedOrigin,
+  normalizeUiRoutePath,
+  resolveClientUiRoutes,
+  resolveCrossSubDomainCookieDomain,
+  resolvePortalOriginInput,
+  resolvePortalTargetUrl,
+  resolveTrustedOriginsList,
+  resolveUiHostingMode,
+  resolveUiRoutes,
+  type DeploymentEnvLike,
+  type UiHostingMode,
+  type UiRouteMap,
+} from "./deployment.ts";
+
+export { escapeHtml, resolveViteAppName } from "./vite-html.ts";
+
+export type {
+  AccountSecurityOverviewDto,
+  AdminActorMeDto,
+  CursorPageMetaDto,
+  GovernancePolicyDraftDto,
+  PublicLoginPolicyDto,
+  PublicSocialProviderDto,
+  SessionUserSummaryDto,
+} from "./api-dto.ts";
+

@@ -64,11 +64,11 @@
 |---|---|---|---|
 | 1.1 | 接入契约冻结 | discovery 地址、client 元数据（client_id、回调、scope、`subScope`、back-channel）、错误码表 | 契约文档评审通过；与 `createSite` 入参逐字段对齐 |
 | 1.2 | 《租户接入规范》v1 | 四个路由（start / callback / logout / backchannel）、PKCE S256、state 与 nonce 校验、JWKS 缓存与轮换、时钟偏移、错误处理、上线自检清单 | 未参与过本项目的人按文档能写出回调处理 |
-| 1.3 | SDK MVP | 框架无关的 `@zeph/oidc-client`：授权 URL 构造、回调换票、ID Token 验签、会话封装、登出；附 Node/Express 与 Astro 示例 | 示例工程在本机跑通登录闭环 |
+| 1.3 | SDK MVP | 框架无关的 `@band-auth/oidc-client`：授权 URL 构造、回调换票、ID Token 验签、会话封装、登出；附 Node/Express 与 Astro 示例 | 示例工程在本机跑通登录闭环 |
 | 1.4 | 沙箱 | 复用 `/platform/sites/:siteId/preview-tickets` 与 `tests/e2e/reference-rp.mjs`，做成可访问的参考 RP + 自检脚本 | 沙箱可独立完成一次授权码流程 |
 | 1.5 | 租户域名（可选，推荐） | `auth.<tenant>` 自定义主机名；动态 baseURL（白名单来自已登记站点）、按租户 issuer、cookie 域 `.tenant` | 浏览器全程停留在租户注册域内；issuer 与 discovery 一致 |
 | 1.6 | biquan.li 联调 | 打通登录、登出、会话续期、封禁扩散、back-channel 撤销 | FR-C02–C09、C12、C14、B37b、B53 转为已通过 |
-| 1.7 | L 系列重定义 | 原 L01–L10 是 TLPU 业务链路（匿名申请、录取创号、学号登录），biquan.li 不存在这些场景。按管理员 SSO 最小闭环重写：入口分离、口令与 OIDC 双模式、`ZEPH_ADMIN_SUBS` 白名单、审计只记 `sub`、back-channel 撤销 | 矩阵仍为 92 条；L01–L10 逐条有新的验收口径 |
+| 1.7 | L 系列重定义 | 原 L01–L10 是 TLPU 业务链路（匿名申请、录取创号、学号登录），biquan.li 不存在这些场景。按管理员 SSO 最小闭环重写：入口分离、口令与 OIDC 双模式、`BAND_AUTH_ADMIN_SUBS` 白名单、审计只记 `sub`、back-channel 撤销 | 矩阵仍为 92 条；L01–L10 逐条有新的验收口径 |
 
 **阶段 1 内的最小管理台切片**：接入向导必须能真实创建站点并一次性展示凭据。否则 1.6 无法自助完成，租户仍要找平台方代配。
 

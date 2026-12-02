@@ -5,7 +5,12 @@
  * 3. 四层 RBAC + 租户/站点复合键隔离（FR-B30 / FR-C10）
  * 4. 管理员强制 2FA 与 5 分钟 TOTP Step-Up 守卫（FR-B31 / FR-B33）
  */
-import { AppError, type PlatformRole, type TenantRole } from "@idp/contracts";
+import {
+  AppError,
+  isTrustedSameSiteSubdomain,
+  type PlatformRole,
+  type TenantRole,
+} from "@idp/contracts";
 import {
   decodeTwoFactorSecretMaterial,
   decryptTotpSecret,
@@ -63,6 +68,8 @@ export interface GovernancePluginOptions {
   db?: D1DatabaseLike;
   /** 允许的浏览器 Origin 白名单 */
   trustedOrigins?: readonly string[];
+  /** 可选跨子域共享 Cookie 父域（如 .api.band），用于在生产放行受信任同站子域写请求 */
+  cookieDomain?: string | null;
   /** 当前平台能力开关快照 */
   capabilities?: Record<string, boolean>;
   /** 管理员写操作强制 2FA（默认 true） */
@@ -302,24 +309,16 @@ export function resolveAllowedOrigins(options: GovernancePluginOptions, requestU
 
 /**
  * 写请求 Origin / Sec-Fetch-Site 校验（FR-B25 / FR-B48）：
- * - 拒绝缺失 Origin 的浏览器写请求；
- * - 拒绝不在 trustedOrigins 中的 Origin；
- * - 拒绝 Sec-Fetch-Site=cross-site 或其他非同源值（dev 允许 same-site）。
+ * - 拒绝缺失或格式非法的 Origin；
+ * - 拒绝不在 trustedOrigins 白名单中的 Origin；
+ * - 始终拒绝 Sec-Fetch-Site=cross-site；
+ * - 仅在 dev 环境或 Origin 已精确命中受信任同父域子域白名单时放行 Sec-Fetch-Site=same-site。
  */
 export function validateWriteOrigin(
   headers: Headers,
   options: GovernancePluginOptions,
   requestUrl?: string,
 ): { ok: true } | { ok: false; reason: string } {
-  const secFetchSite = headers.get("sec-fetch-site")?.trim().toLowerCase();
-  if (secFetchSite) {
-    const allowedFetchSites =
-      options.environment === "dev" ? new Set(["same-origin", "same-site", "none"]) : new Set(["same-origin", "none"]);
-    if (!allowedFetchSites.has(secFetchSite)) {
-      return { ok: false, reason: `disallowed_sec_fetch_site:${secFetchSite}` };
-    }
-  }
-
   const origin = headers.get("origin")?.trim();
   if (!origin) {
     return { ok: false, reason: "missing_origin" };
@@ -335,6 +334,26 @@ export function validateWriteOrigin(
   const allowed = resolveAllowedOrigins(options, requestUrl);
   if (!allowed.has(normalizedOrigin)) {
     return { ok: false, reason: `untrusted_origin:${normalizedOrigin}` };
+  }
+
+  const secFetchSite = headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite) {
+    if (secFetchSite === "same-origin" || secFetchSite === "none") {
+      return { ok: true };
+    }
+    if (secFetchSite === "same-site") {
+      const sameSiteAllowed =
+        options.environment === "dev" ||
+        isTrustedSameSiteSubdomain(
+          normalizedOrigin,
+          options.baseUrl ?? requestUrl,
+          options.cookieDomain,
+        );
+      if (sameSiteAllowed) {
+        return { ok: true };
+      }
+    }
+    return { ok: false, reason: `disallowed_sec_fetch_site:${secFetchSite}` };
   }
 
   return { ok: true };

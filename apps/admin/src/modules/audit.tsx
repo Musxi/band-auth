@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Badge, Button, Card, CardContent } from "@idp/ui";
 import {
   Sheet,
   SheetContent,

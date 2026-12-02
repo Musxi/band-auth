@@ -1,10 +1,11 @@
 // 复发门禁：拦截审计与威胁模型中的 P0/P1 红线问题。
+// 支持 `--core-only` 模式：在独立拆仓/无 UI 源码场景下仅校验核心引擎与协议红线。
 //
 // 1. schema 外键：Better Auth 只认 `references`（复数）；从运行时 schema 反查已提交 DDL。
 // 2. select_account：配置 selectAccount.page、shouldRedirect 与 multiSession。
 // 3. 协议与会话红线（运行时断言）：禁用 offline_access、禁用 refresh_token、cookieCache 关闭、禁动态注册。
-// 4. 同域托管（威胁 A-1）：wrangler 模板含 assets、Worker 不无条件 302、_headers 含防点击劫持。
-// 5. 零 fork（FR-B59）：无 patches/、无 patch-package、三个 Better Auth 包版本严格一致。
+// 4. 托管与安全头（威胁 A-1）：wrangler 模板含 assets、Worker 支持 embedded/external 双模式且禁止 wildcard CORS、_headers 含防点击劫持。
+// 5. 零 fork（FR-B59）：无 patches/、无 patch-package、所有 Better Auth 包版本严格一致。
 // 6. CI / build / URL guard（P1）。
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -12,6 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const coreOnly = process.argv.includes("--core-only");
 const failures = [];
 
 function ok(name, condition, detail = "") {
@@ -23,10 +25,10 @@ const read = (relative) => readFile(join(repoRoot, relative), "utf8");
 const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ---------- 1. schema 外键（P0） ----------
-const pluginSource = await read("packages/governance/src/index.ts");
+const schemaSource = await read("packages/governance/src/schema.ts");
 ok(
   "schema 不出现单数 reference: { model",
-  !/^\s*reference:\s*\{\s*model:/m.test(pluginSource),
+  !/^\s*reference:\s*\{\s*model:/m.test(schemaSource),
   "Better Auth 1.7.29 只识别 references（复数）",
 );
 
@@ -62,8 +64,8 @@ for (const ref of expectedRefs) {
 }
 
 // cidSiteRegistry 已合并进 cidTenantSite：不能两套 client 级配置并存
-ok("cidSiteRegistry 已移除", !/^\s*cidSiteRegistry\s*:/m.test(pluginSource));
-ok("cidTenantSite 承载 subStrategy", /subStrategy:\s*\{\s*type:\s*"string"/.test(pluginSource));
+ok("cidSiteRegistry 已移除", !/^\s*cidSiteRegistry\s*:/m.test(schemaSource));
+ok("cidTenantSite 承载 subStrategy", /subStrategy:\s*\{\s*type:\s*"string"/.test(schemaSource));
 ok("迁移不含 cidSiteRegistry 表", !ddl.includes('create table "cidSiteRegistry"'));
 
 // ---------- 2. 协议、会话与 select_account 运行时配置断言 ----------
@@ -73,7 +75,12 @@ const authModule = await import(
 const dummyDb = {
   batch: async () => [],
   exec: async () => ({ success: true }),
-  prepare: () => ({ bind: () => ({}), all: async () => ({ results: [] }), first: async () => null, run: async () => ({ success: true }) }),
+  prepare: () => ({
+    bind: () => ({}),
+    all: async () => ({ results: [] }),
+    first: async () => null,
+    run: async () => ({ success: true }),
+  }),
 };
 const authOptions = authModule.buildAuthOptions({
   DB: dummyDb,
@@ -110,43 +117,77 @@ ok(
 );
 
 const authSource = await read("packages/auth/src/index.ts");
-ok("oauthProvider 配置 selectAccount.page", /selectAccount:\s*\{[\s\S]*?page:\s*`\$\{ui\}\/select-account`/.test(authSource));
+const enterprisePluginsSource = await read("packages/auth/src/enterprise-plugins.ts");
+const combinedAuthSource = `${authSource}\n${enterprisePluginsSource}`;
+ok(
+  "oauthProvider 配置 selectAccount.page",
+  /selectAccount:\s*\{[\s\S]*?page:\s*`\$\{ui\}(?:\/select-account|\$\{routes\.selectAccount\})`/.test(authSource),
+);
 ok("selectAccount 提供 shouldRedirect", /shouldRedirect:\s*async/.test(authSource));
-ok("启用 multiSession 插件", /multiSession\(\)/.test(authSource));
+ok("启用 multiSession 插件", /multiSession\(\)/.test(combinedAuthSource));
 ok("禁止匿名动态客户端注册", /allowDynamicClientRegistration:\s*false/.test(authSource));
 ok("oauthProvider 传入 grantTypes", /grantTypes:\s*\[\.\.\.OAUTH_GRANT_TYPES\]/.test(authSource));
 
-// ---------- 3. 同域托管与页面闭环（A-1 / select_account / 密码重置验证） ----------
-const uiSource = await read("apps/auth-ui/src/main.tsx");
-const pageSource = await read("apps/auth-ui/src/SelectAccountPage.tsx");
+// ---------- 3. 托管适配与页面闭环（A-1 / select_account / 密码重置验证） ----------
 const workerSource = await read("apps/idp/src/index.ts");
+const uiHostingSource = await read("apps/idp/src/ui-hosting.ts");
+const corsSource = await read("apps/idp/src/cors.ts");
+const combinedWorkerSource = `${workerSource}\n${uiHostingSource}`;
 const wranglerTemplate = await read("apps/idp/wrangler.template.jsonc");
-const headersFile = await read("apps/auth-ui/public/_headers");
 
-ok("auth-ui 有账号选择页路由", /select-account/.test(uiSource));
-ok("auth-ui 有找回密码/重置/验证页路由",
-  /forgot-password/.test(uiSource) && /reset-password/.test(uiSource) && /verify-email/.test(uiSource),
-);
-ok("账号选择页调用 oauth2/continue", /oauth2\/continue/.test(pageSource));
-ok("账号选择页切换会话", /multi-session\/set-active/.test(pageSource));
-ok("Worker 处理 /select-account 页面路径", /\/select-account/.test(workerSource));
-ok("Worker 分流处理 /forgot-password /reset-password /verify-email",
-  /\/forgot-password/.test(workerSource) && /\/reset-password/.test(workerSource) && /\/verify-email/.test(workerSource),
+ok("Worker 处理 /select-account 页面路径", /selectAccount|\/select-account/.test(combinedWorkerSource));
+ok(
+  "Worker 分流处理 /forgot-password /reset-password /verify-email",
+  /forgotPassword|\/forgot-password/.test(combinedWorkerSource) &&
+    /resetPassword|\/reset-password/.test(combinedWorkerSource) &&
+    /verifyEmail|\/verify-email/.test(combinedWorkerSource),
 );
 ok("wrangler 模板配置 Static Assets 托管合并资源 .assets", /"assets":\s*\{[\s\S]*?"\.assets"/.test(wranglerTemplate));
-ok("wrangler 不把 /reset-password 与 /verify-email 排除出 Worker",
+ok(
+  "wrangler 不把 /reset-password 与 /verify-email 排除出 Worker",
   !/!\/reset-password/.test(wranglerTemplate) && !/!\/verify-email/.test(wranglerTemplate),
 );
-ok("Worker 不存在无条件跳转 uiBase 的 302 环", !/function\s+uiBase\s*\(/.test(workerSource) && /ASSETS\.fetch/.test(workerSource));
-ok("Worker 接入端点网关与 /admin/* 路由", /evaluateEndpointGuard/.test(workerSource) && /isAdminPath/.test(workerSource));
-ok("静态资源 _headers 配置防点击劫持（含密码重置、验证页与管理台）",
-  /frame-ancestors\s+'none'/.test(headersFile) &&
-  /X-Frame-Options:\s*DENY/.test(headersFile) &&
-  /\/forgot-password/.test(headersFile) &&
-  /\/reset-password/.test(headersFile) &&
-  /\/verify-email/.test(headersFile) &&
-  /\/admin\/\*/.test(headersFile),
+ok(
+  "Worker 不存在无条件跳转 uiBase 的 302 环且支持 embedded ASSETS 托管",
+  !/function\s+uiBase\s*\(/.test(combinedWorkerSource) && /ASSETS\.fetch/.test(combinedWorkerSource),
 );
+ok(
+  "Worker 接入端点网关、/admin/* 路由与严格 allowlist CORS（禁止通配符 *）",
+  /evaluateEndpointGuard/.test(workerSource) &&
+    /isAdminPath/.test(combinedWorkerSource) &&
+    !/Access-Control-Allow-Origin["']?\s*[:,]\s*["']\*["']/.test(corsSource),
+);
+
+if (!coreOnly && existsSync(join(repoRoot, "apps/portal/src/main.tsx"))) {
+  const uiMainSource = await read("apps/portal/src/main.tsx");
+  const uiRoutesSource = existsSync(join(repoRoot, "apps/portal/src/lib/routes.ts"))
+    ? await read("apps/portal/src/lib/routes.ts")
+    : "";
+  const uiSource = `${uiMainSource}\n${uiRoutesSource}`;
+  const pageSource = await read("apps/portal/src/select-account-page.tsx");
+  const headersFile = await read("apps/portal/public/_headers");
+
+  ok("portal 有账号选择页路由", /select-account|selectAccount/.test(uiSource));
+  ok(
+    "portal 有找回密码/重置/验证页路由",
+    /forgot-password|forgotPassword/.test(uiSource) &&
+      /reset-password|resetPassword/.test(uiSource) &&
+      /verify-email|verifyEmail/.test(uiSource),
+  );
+  ok("账号选择页调用 oauth2/continue", /oauth2\/continue/.test(pageSource));
+  ok("账号选择页切换会话", /multi-session\/set-active/.test(pageSource));
+  ok(
+    "静态资源 _headers 配置防点击劫持（含密码重置、验证页与管理台）",
+    /frame-ancestors\s+'none'/.test(headersFile) &&
+      /X-Frame-Options:\s*DENY/.test(headersFile) &&
+      /\/forgot-password/.test(headersFile) &&
+      /\/reset-password/.test(headersFile) &&
+      /\/verify-email/.test(headersFile) &&
+      /\/admin\/\*/.test(headersFile),
+  );
+} else {
+  console.log("[guardrails] SKIP UI-only source checks (--core-only 或无 apps/portal)");
+}
 
 // ---------- 3.5 端点 Allowlist（FR-B46）与用户端 Client 管理禁用（FR-B55 / A-2） ----------
 const defaultCaps = authModule.resolveCapabilities();
@@ -179,7 +220,6 @@ ok(
 // ---------- 4. 零 fork 与版本一致（FR-B59） ----------
 const rootPkg = JSON.parse(await read("package.json"));
 const authPkg = JSON.parse(await read("packages/auth/package.json"));
-const pluginPkg = JSON.parse(await read("packages/governance/package.json"));
 
 ok("不存在 patches 目录", !existsSync(join(repoRoot, "patches")));
 ok(
@@ -265,7 +305,7 @@ ok("FEATURE_REGISTRY 无重复 capability 且字段完整", !duplicateCap && !mi
 ok("FEATURE_REGISTRY 无遗留 planned 项", plannedCount === 0, `planned=${plannedCount}`);
 ok("FEATURE_REGISTRY 所有 integrated 项依赖真实存在", !missingIntegratedDep);
 ok(
-  "packages/auth/src/index.ts 真实注册 P5 全量官方插件与 additionalFields",
+  "packages/auth 真实注册 P5 全量官方插件与 additionalFields",
   [
     "organization()",
     "sso()",
@@ -279,7 +319,7 @@ ok(
     "stripe(",
     "customSession(",
     "additionalFields:",
-  ].every((needle) => authSource.includes(needle)),
+  ].every((needle) => combinedAuthSource.includes(needle)),
 );
 ok(
   "所有 P5 capability 键在 ALL_CAPABILITIES_ENABLED 中启用",
@@ -312,6 +352,9 @@ for (const step of [
   "check-idp-bundle.mjs",
   "check-migration.mjs",
   "check-guardrails.mjs",
+  "check-guardrails.mjs --core-only",
+  "check-architecture.mjs",
+  "export-frontend-workspace.mjs --dry-run",
   "node --test tests/regression/*.test.mjs",
   "smoke.mjs",
 ]) {
@@ -323,9 +366,10 @@ ok("安全守卫位于 lib/ 而非 tests/", securityTest.includes("../../lib/url
 const guard = await import(pathToFileURL(join(repoRoot, "lib/url-guard.mjs")).href);
 ok("出站拒绝 http", guard.isSafePublicUrl("http://example.com/") === false);
 ok("出站拒绝 IPv6 documentation 写法", guard.isSafePublicUrl("https://[2001:0db8::1]/") === false);
-ok("出站统一拒绝 IPv4-mapped IPv6（点分与十六进制）",
+ok(
+  "出站统一拒绝 IPv4-mapped IPv6（点分与十六进制）",
   guard.isSafePublicUrl("https://[::ffff:1.1.1.1]/") === false &&
-  guard.isSafePublicUrl("https://[::ffff:0101:0101]/") === false,
+    guard.isSafePublicUrl("https://[::ffff:0101:0101]/") === false,
 );
 ok("出站放行 IPv6 全域单播 3fff::/3", guard.isSafePublicUrl("https://[3fff::1]/") === true);
 
@@ -373,4 +417,4 @@ if (failures.length) {
   console.error(`[guardrails] FAIL — ${failures.length} 项未通过`);
   process.exit(1);
 }
-console.log("[guardrails] OK — 全部门禁通过");
+console.log(`[guardrails] OK — 全部门禁通过${coreOnly ? "（core-only 模式）" : ""}`);

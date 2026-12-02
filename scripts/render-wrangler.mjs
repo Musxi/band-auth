@@ -6,8 +6,8 @@
 // 必填：
 //   DEPLOY_D1_DATABASE_ID    D1 数据库 UUID（Dashboard D1 详情页复制）
 // 可选：
-//   DEPLOY_D1_DATABASE_NAME  默认 band-auth
-//   DEPLOY_CUSTOM_DOMAIN     例如 auth.api.band；留空则不写 routes
+//   DEPLOY_D1_DATABASE_NAME  默认 idp-db
+//   DEPLOY_CUSTOM_DOMAIN     例如 auth.example.com；留空则不写 routes
 //
 // 只做文本替换与区块删除，不解析 JSONC，避免引入依赖。
 import { readFile, writeFile } from "node:fs/promises";
@@ -29,7 +29,7 @@ function required(name) {
 }
 
 const databaseId = required("DEPLOY_D1_DATABASE_ID");
-const databaseName = process.env.DEPLOY_D1_DATABASE_NAME?.trim() || "band-auth";
+const databaseName = process.env.DEPLOY_D1_DATABASE_NAME?.trim() || "idp-db";
 const customDomain = process.env.DEPLOY_CUSTOM_DOMAIN?.trim() || "";
 
 if (!/^[a-zA-Z0-9_-]{1,64}$/.test(databaseName)) {

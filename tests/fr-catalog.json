@@ -16,7 +16,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -28,7 +28,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -40,7 +40,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/mailer.test.mjs`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/regression/mailer.test.mjs`",
       "blocker": "—"
     },
     {
@@ -64,7 +64,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`",
       "blocker": "—"
     },
     {
@@ -76,7 +76,7 @@
       "wave": 2,
       "level": "unit",
       "status": "已通过",
-      "evidence": "`packages/auth/src/index.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p6-upgrades-and-audit.spec.ts`",
+      "evidence": "`packages/auth/src/index.ts`、`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/upgrades-and-audit.spec.ts`",
       "blocker": "D1 限流 customRules、盲匹配原子配额与多并发测试 IP 桶隔离已通过"
     },
     {
@@ -88,7 +88,7 @@
       "wave": 2,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`scripts/check-guardrails.mjs`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -100,7 +100,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "容器 Mock/测试密钥已验证通过；生产开启需配置 Turnstile 生产站点密钥"
     },
     {
@@ -112,7 +112,7 @@
       "wave": 2,
       "level": "ops",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`、`scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`、`scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md`",
       "blocker": "—"
     },
     {
@@ -124,7 +124,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md`",
       "blocker": "容器等价 Conformance 已通过；域名上云后补跑 Hosted Suite"
     },
     {
@@ -136,7 +136,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`tests/e2e/p1-browser.spec.ts`、`docs/REPORT-OIDC-Conformance.md`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/oidc-conformance.test.ts`、`tests/e2e/oidc-browser.spec.ts`、`docs/REPORT-OIDC-Conformance.md`",
       "blocker": "—"
     },
     {
@@ -148,7 +148,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/login-capabilities.test.ts`、`apps/idp/test/oidc-conformance.test.ts`",
       "blocker": "—"
     },
     {
@@ -160,7 +160,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/lifecycle-outbox.test.ts`、`apps/idp/test/oidc-conformance.test.ts`",
       "blocker": "—"
     },
     {
@@ -172,7 +172,7 @@
       "wave": 1,
       "level": "unit",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/governance.test.ts`、`tests/regression/contracts.test.mjs`",
       "blocker": "—"
     },
     {
@@ -184,7 +184,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`tests/e2e/p1-browser.spec.ts`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/oidc-conformance.test.ts`、`tests/e2e/oidc-browser.spec.ts`",
       "blocker": "—"
     },
     {
@@ -196,7 +196,7 @@
       "wave": 1,
       "level": "manual",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -208,7 +208,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/oidc-conformance.test.ts`",
       "blocker": "—"
     },
     {
@@ -232,7 +232,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -244,7 +244,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -256,7 +256,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -268,7 +268,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/lifecycle-outbox.test.ts`",
       "blocker": "—"
     },
     {
@@ -280,7 +280,7 @@
       "wave": 1,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p2-governance.test.ts`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/governance.test.ts`",
       "blocker": "—"
     },
     {
@@ -292,7 +292,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`",
       "blocker": "—"
     },
     {
@@ -304,7 +304,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/endpoint-guard.test.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/endpoint-guard.test.ts`",
       "blocker": "—"
     },
     {
@@ -316,7 +316,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p1-browser.spec.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/oidc-browser.spec.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "—"
     },
     {
@@ -328,7 +328,7 @@
       "wave": 4,
       "level": "manual",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p2-admin.spec.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/admin-governance.spec.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -340,7 +340,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -352,7 +352,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -364,7 +364,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -376,7 +376,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -388,7 +388,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`docs/DEPLOY-cloudflare.md`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`docs/DEPLOY-cloudflare.md`",
       "blocker": "—"
     },
     {
@@ -400,7 +400,7 @@
       "wave": 3,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p2-admin.spec.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/login-capabilities.test.ts`、`tests/e2e/admin-governance.spec.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "—"
     },
     {
@@ -412,7 +412,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`docs/DEPLOY-cloudflare.md`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/login-capabilities.test.ts`、`docs/DEPLOY-cloudflare.md`",
       "blocker": "—"
     },
     {
@@ -448,7 +448,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -472,7 +472,7 @@
       "wave": 3,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "—"
     },
     {
@@ -484,7 +484,7 @@
       "wave": 3,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`",
+      "evidence": "`apps/idp/test/login-capabilities.test.ts`",
       "blocker": "代码与 Mock E2E 已通过；生产开启需配置外部短信通道资质（SP-13）"
     },
     {
@@ -496,7 +496,7 @@
       "wave": 3,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "代码与 Mock 扫码及 unionid 严格拒登已通过；生产开启需微信开放平台应用（SP-13）"
     },
     {
@@ -508,7 +508,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`scripts/check-guardrails.mjs`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/oidc-conformance.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -520,7 +520,7 @@
       "wave": 1,
       "level": "conformance",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`apps/idp/test/p6-oidc-conformance.test.ts`、`tests/regression/contracts.test.mjs`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`apps/idp/test/oidc-conformance.test.ts`、`tests/regression/contracts.test.mjs`",
       "blocker": "—"
     },
     {
@@ -532,7 +532,7 @@
       "wave": 1,
       "level": "ops",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -544,7 +544,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`",
       "blocker": "—"
     },
     {
@@ -556,7 +556,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -580,7 +580,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -592,7 +592,7 @@
       "wave": 1,
       "level": "unit",
       "status": "已通过",
-      "evidence": "`tests/regression/security.test.mjs`、`apps/idp/test/endpoint-guard.test.ts`、`apps/idp/test/p6-security-regression.test.ts`、`scripts/check-guardrails.mjs`",
+      "evidence": "`tests/regression/security.test.mjs`、`apps/idp/test/endpoint-guard.test.ts`、`apps/idp/test/security-regression.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -616,7 +616,7 @@
       "wave": 4,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "—"
     },
     {
@@ -628,7 +628,7 @@
       "wave": 2,
       "level": "unit",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`",
       "blocker": "—"
     },
     {
@@ -640,7 +640,7 @@
       "wave": 4,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p1-browser.spec.ts`",
+      "evidence": "`apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/governance.test.ts`、`tests/e2e/oidc-browser.spec.ts`",
       "blocker": "平台与 Reference RP 已通过；多业务站联调待下一阶段接入复核"
     },
     {
@@ -664,7 +664,7 @@
       "wave": 1,
       "level": "unit",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/regression/contracts.test.mjs`",
       "blocker": "—"
     },
     {
@@ -688,7 +688,7 @@
       "wave": 3,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`、`docs/SOCIAL-PROVIDERS.md`",
+      "evidence": "`apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts`、`docs/SOCIAL-PROVIDERS.md`",
       "blocker": "9 provider + One Tap + OAuth Proxy + 微信代码与 Mock 验收通过；生产开启需配置对应凭据"
     },
     {
@@ -700,7 +700,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "—"
     },
     {
@@ -712,7 +712,7 @@
       "wave": 0,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p5-enterprise-extensions.test.ts`、`scripts/check-guardrails.mjs`、`packages/auth/src/feature-registry.ts`",
+      "evidence": "`apps/idp/test/enterprise-extensions.test.ts`、`scripts/check-guardrails.mjs`、`packages/auth/src/feature-registry.ts`",
       "blocker": "FEATURE_REGISTRY 46 项全清零 planned（除 infra 因上游版本差标为 deferred）"
     },
     {
@@ -724,7 +724,7 @@
       "wave": 0,
       "level": "ops",
       "status": "已通过",
-      "evidence": "`scripts/upgrade-drill.mjs`、`apps/idp/test/p6-upgrade-control.test.ts`、`tests/e2e/p6-upgrades-and-audit.spec.ts`、`docs/REPORT-Upgrade-Drill.md`",
+      "evidence": "`scripts/upgrade-drill.mjs`、`apps/idp/test/upgrade-control.test.ts`、`tests/e2e/upgrades-and-audit.spec.ts`、`docs/REPORT-Upgrade-Drill.md`",
       "blocker": "—"
     },
     {
@@ -736,7 +736,7 @@
       "wave": 3,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`apps/idp/test/p5-enterprise-extensions.test.ts`、`scripts/check-guardrails.mjs`",
+      "evidence": "`apps/idp/test/login-capabilities.test.ts`、`apps/idp/test/enterprise-extensions.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -748,7 +748,7 @@
       "wave": 3,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p4-login-capabilities.test.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "代码与 Mock unionid 拒登已通过；生产需配置微信开放平台凭据（SP-13）"
     },
     {
@@ -760,7 +760,7 @@
       "wave": 2,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "B37a 别名，执行并入 B37a"
     },
     {
@@ -772,7 +772,7 @@
       "wave": 1,
       "level": "unit",
       "status": "已通过",
-      "evidence": "`apps/idp/test/endpoint-guard.test.ts`、`apps/idp/test/p2-governance.test.ts`、`scripts/check-guardrails.mjs`",
+      "evidence": "`apps/idp/test/endpoint-guard.test.ts`、`apps/idp/test/governance.test.ts`、`scripts/check-guardrails.mjs`",
       "blocker": "—"
     },
     {
@@ -784,7 +784,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`、`docs/DEPLOY-cloudflare.md`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`、`docs/DEPLOY-cloudflare.md`",
       "blocker": "—"
     },
     {
@@ -892,7 +892,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -904,7 +904,7 @@
       "wave": 4,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -928,7 +928,7 @@
       "wave": 4,
       "level": "integration",
       "status": "已通过",
-      "evidence": "`apps/idp/test/p2-governance.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/p2-admin.spec.ts`",
+      "evidence": "`apps/idp/test/governance.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/admin-governance.spec.ts`",
       "blocker": "—"
     },
     {
@@ -1072,7 +1072,7 @@
       "wave": 4,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`tests/e2e/p1-browser.spec.ts`、`tests/e2e/p3-lifecycle.spec.ts`、`tests/e2e/p4-login.spec.ts`",
+      "evidence": "`tests/e2e/oidc-browser.spec.ts`、`tests/e2e/account-lifecycle.spec.ts`、`tests/e2e/login-methods.spec.ts`",
       "blocker": "—"
     },
     {
@@ -1084,7 +1084,7 @@
       "wave": 4,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`packages/contracts/src/index.ts`、`apps/idp/test/p5-enterprise-extensions.test.ts`、`apps/idp/test/p6-security-regression.test.ts`",
+      "evidence": "`packages/contracts/src/index.ts`、`apps/idp/test/enterprise-extensions.test.ts`、`apps/idp/test/security-regression.test.ts`",
       "blocker": "—"
     },
     {
@@ -1096,7 +1096,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts`",
+      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/lifecycle-outbox.test.ts`",
       "blocker": "—"
     },
     {
@@ -1108,7 +1108,7 @@
       "wave": 2,
       "level": "e2e",
       "status": "已通过",
-      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/p3-lifecycle-outbox.test.ts`、`tests/e2e/p3-lifecycle.spec.ts`",
+      "evidence": "`tests/regression/mailer.test.mjs`、`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts`",
       "blocker": "容器邮件 sink 闭环送达已通过；生产上线需配置 Resend 验证域名与 RESEND_API_KEY"
     }
   ],

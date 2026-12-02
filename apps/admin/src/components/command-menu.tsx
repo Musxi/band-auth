@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input } from "@idp/ui";
 import { useTheme } from "@/components/theme-provider";
 
 export interface CommandNavItem {

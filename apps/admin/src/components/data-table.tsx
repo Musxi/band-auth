@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
 import { Search } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Badge, Button, Input } from "@idp/ui";
 import {
   Table,
   TableBody,

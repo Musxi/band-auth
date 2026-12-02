@@ -114,10 +114,21 @@ async function main() {
     try {
       const { status, body } = await getJson(discovery.jwks_uri);
       const keys = body?.keys || [];
-      const rsa = keys.filter((key) => key.kty === "RSA" && key.kid);
-      record("JWKS 可访问且含 RSA 公钥", status === 200 && rsa.length > 0, `keys=${keys.length}, rsa=${rsa.length}`);
+      const signingKeys = keys.filter(
+        (key) =>
+          Boolean(key.kid) &&
+          (key.use === undefined || key.use === "sig") &&
+          ((key.kty === "OKP" && key.crv === "Ed25519") ||
+            (key.kty === "EC" && key.crv === "P-256") ||
+            key.kty === "RSA"),
+      );
+      record(
+        "JWKS 可访问且含签名公钥（EdDSA/ES256/RS256）",
+        status === 200 && signingKeys.length > 0,
+        `keys=${keys.length}, signing=${signingKeys.length}`,
+      );
     } catch (error) {
-      record("JWKS 可访问且含 RSA 公钥", false, error.message);
+      record("JWKS 可访问且含签名公钥（EdDSA/ES256/RS256）", false, error.message);
     }
   }
 

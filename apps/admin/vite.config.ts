@@ -2,34 +2,21 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
+import { escapeHtml, resolveViteAppName } from "@idp/contracts";
 
 // 支持随时切换部署路径或独立域名（如改为 "/"）；默认挂在同源 /admin/
 const rawBase = process.env.VITE_ADMIN_BASE?.trim() || "/admin/";
 const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function normalizeViteAppName(raw?: string): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const cleaned = raw.replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim();
-  return cleaned || undefined;
-}
-
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, "VITE_");
-  const rawAppName =
-    process.env.VITE_APP_NAME !== undefined ? process.env.VITE_APP_NAME : env.VITE_APP_NAME;
-  const appName = normalizeViteAppName(rawAppName) ?? "Band Auth";
+  const appName = resolveViteAppName(process.env.VITE_APP_NAME, env.VITE_APP_NAME);
 
   return {
     base,
+    server: {
+      allowedHosts: true,
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -45,6 +32,23 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: { "@": path.resolve(__dirname, "./src") },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes("node_modules/react/") || id.includes("node_modules/react-dom/") || id.includes("node_modules/scheduler/")) {
+              return "react-vendor";
+            }
+            if (id.includes("node_modules/@radix-ui/")) {
+              return "radix-vendor";
+            }
+            if (id.includes("node_modules/lucide-react/")) {
+              return "icons-vendor";
+            }
+          },
+        },
+      },
     },
   };
 });

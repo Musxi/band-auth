@@ -2,7 +2,7 @@
 
 面向接入方的服务端工程师。目标是：读完本文 + 拿到一组 client 凭据，就能在自己站点完成登录，不需要平台方改代码。
 
-- 适用对象：使用 Zeph Auth 作为统一登录的站点（下称「租户」）
+- 适用对象：使用 Band Auth 作为统一登录的站点（下称「租户」）
 - 对应路线图：`docs/ROADMAP-租户对接与管理台-v1.0.md` 阶段 1.2
 - 协议基线：OIDC Core 1.0、OAuth 2.1 授权码 + PKCE
 
@@ -46,7 +46,7 @@ Discovery 地址固定为 `<issuer>/.well-known/openid-configuration`，请以�
 ## 四、登录流程
 
 ```
-浏览器                你的服务端                     Zeph Auth
+浏览器                你的服务端                     Band Auth
   |  访问受保护页  ->  未登录，生成 state/nonce/verifier
   |  302 授权页   <-   拼接 /oauth2/authorize
   |  --------------------------------------------->  用户完成登录/注册/2FA
@@ -76,7 +76,7 @@ Discovery 地址固定为 `<issuer>/.well-known/openid-configuration`，请以�
 
 1. `state` 与发起时保存的值一致，且一次性使用。
 2. `code` 存在且未被使用过。
-3. ID Token 签名可用 JWKS 验证，`alg` 不接受 `none`。
+3. ID Token 签名可用 JWKS 验证（平台默认签发 `EdDSA`/Ed25519，亦兼容 `RS256`/`ES256`），严格绑定密钥类型且不接受 `alg=none`。
 4. `iss` 等于你的 issuer，`aud` 包含你的 `client_id`。
 5. `nonce` 等于发起时的值。
 6. `exp` 未过期，`iat` 不在未来（允许 60 秒时钟偏移）。
@@ -171,7 +171,7 @@ logout_token=<JWT>
 | post_logout_redirect_uri | `https://biquan.li/` |
 | backchannel_logout_uri | `https://biquan.li/api/auth/oidc/backchannel` |
 | 现有代码 | `src/services/server/oidc/`（discovery、PKCE、验签、状态存储）+ `src/pages/api/auth/oidc/{start,callback,logout,backchannel}` |
-| 首期范围 | 仅管理员 SSO；管理员通过本地 `ZEPH_ADMIN_SUBS` 白名单把 `sub` 映射为管理员 |
+| 首期范围 | 仅管理员 SSO；管理员通过本地 `BAND_AUTH_ADMIN_SUBS` 白名单把 `sub` 映射为管理员 |
 | 二期 | 普通用户登录；本地用户表以 `sub` 为外键 |
 
 ## 十二、常见坑

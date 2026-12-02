@@ -3,8 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../../apps/idp/src/index.ts";
-import { isSafeNavigateUrl } from "../../apps/auth-ui/src/lib/safe-navigate.ts";
-import { resolvePostLoginUrl } from "../../apps/auth-ui/src/lib/auth-api.ts";
+import { isSafeNavigateUrl } from "../../apps/portal/src/lib/safe-navigate.ts";
+import { resolvePostLoginUrl } from "../../apps/portal/src/lib/auth-api.ts";
 import {
   ALL_CAPABILITIES_ENABLED,
   buildAuthOptions,
@@ -299,12 +299,12 @@ test("TC-P2-24: 缺失的 /admin/assets/* 与 /assets/* 遇到 SPA 假 200 HTML 
   assert.equal(okRes.headers.get("X-Content-Type-Options"), "nosniff");
 });
 
-test("TC-P1-trustedOrigins: buildAuthOptions 包含 BETTER_AUTH_URL、AUTH_UI_ORIGIN 与 ADMIN_UI_ORIGIN", () => {
+test("TC-P1-trustedOrigins: buildAuthOptions 包含 BETTER_AUTH_URL、PORTAL_ORIGIN（兼容 AUTH_UI_ORIGIN）与 ADMIN_UI_ORIGIN", () => {
   const opts = buildAuthOptions(
     baseEnv({
       ENVIRONMENT: "dev",
       BETTER_AUTH_URL: "http://127.0.0.1:8787",
-      AUTH_UI_ORIGIN: "http://127.0.0.1:5175/",
+      PORTAL_ORIGIN: "http://127.0.0.1:5175/",
       ADMIN_UI_ORIGIN: "http://127.0.0.1:5176/",
     }),
   );
