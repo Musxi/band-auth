@@ -112,6 +112,7 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   UPGRADE_GITHUB_TOKEN?: string;
   UPGRADE_COOLDOWN_DAYS?: string;
   UPGRADE_OIDC_ISSUER?: string;
+  UPGRADE_OIDC_AUDIENCE?: string;
   UPGRADE_OIDC_JWKS_URL?: string;
   UPGRADE_NPM_REGISTRY_URL?: string;
   UPGRADE_GITHUB_API_URL?: string;
@@ -161,11 +162,22 @@ export function resolveAppName(env: Pick<AuthEnv, "APP_NAME">): string {
   return normalizeAppName(env.APP_NAME);
 }
 
-function formatDefaultMailFrom(appName: string): string {
+function formatDefaultMailFrom(appName: string, baseUrl?: string): string {
   const display = RFC5322_DISPLAY_SPECIALS_RE.test(appName)
     ? `"${appName.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
     : appName;
-  return `${display} <no-reply@auth.api.band>`;
+  let mailDomain = "auth.example.com";
+  if (baseUrl) {
+    try {
+      const host = new URL(baseUrl).hostname.trim().toLowerCase();
+      if (host && host.includes(".") && !host.includes(":")) {
+        mailDomain = host;
+      }
+    } catch {
+      // fallback to neutral domain
+    }
+  }
+  return `${display} <no-reply@${mailDomain}>`;
 }
 
 function withDefaultAppName(mailer: Mailer, appName: string): Mailer {
@@ -216,7 +228,7 @@ export function resolveMailer(env: AuthEnv): Mailer {
         env.ENVIRONMENT === "dev" && env.MAIL_API_URL?.trim() ? env.MAIL_API_URL.trim() : undefined;
       baseMailer = createResendMailer({
         apiKey,
-        from: env.MAIL_FROM?.trim() || formatDefaultMailFrom(appName),
+        from: env.MAIL_FROM?.trim() || formatDefaultMailFrom(appName, env.BETTER_AUTH_URL),
         appName,
         ...(devApiUrl ? { apiUrl: devApiUrl } : {}),
       });

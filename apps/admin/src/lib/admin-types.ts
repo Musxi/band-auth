@@ -97,6 +97,8 @@ export interface PlatformChannelsStatus {
   }>;
   wechatConfigured: boolean;
   turnstileConfigured: boolean;
+  mailerConfigured?: boolean;
+  smsConfigured?: boolean;
 }
 
 export type JwksKeySummaryItem = JwksKeySummary;
@@ -220,20 +222,103 @@ export interface SiteItem {
   updatedAt: string;
 }
 
+export type SiteClaimValueType = "string" | "number" | "boolean" | "string[]";
+
+export interface SiteClaimDefinitionItem {
+  id: string;
+  clientId: string;
+  claimName: string;
+  valueType: SiteClaimValueType | string;
+  maxLength: number;
+  tenantWritable: boolean;
+  createdAt?: string;
+}
+
 export interface SiteDetailResponse {
   site: SiteItem;
-  sitePolicy: Partial<PlatformPolicyData> | null;
-  tenantPolicy: Partial<PlatformPolicyData> | null;
+  sitePolicy:
+    | (Partial<PlatformPolicyData> & {
+        claimPolicy?: Record<string, unknown>;
+        branding?: Record<string, unknown>;
+      })
+    | null;
+  tenantPolicy:
+    | (Partial<PlatformPolicyData> & {
+        claimPolicy?: Record<string, unknown>;
+      })
+    | null;
   platformPolicy: PlatformPolicyData;
-  claimDefinitions: Array<{
+  claimDefinitions: SiteClaimDefinitionItem[];
+}
+
+export interface ReadSiteClaimsResponse {
+  clientId: string;
+  sub?: string;
+  claims?: Record<string, unknown>;
+  definitions?: Array<{
     id: string;
-    clientId: string;
     claimName: string;
-    valueType: string;
+    valueType: SiteClaimValueType | string;
     maxLength: number;
     tenantWritable: boolean;
-    createdAt: string;
   }>;
+}
+
+export interface WriteSiteClaimResponse {
+  clientId: string;
+  sub: string;
+  claimName: string;
+  value: unknown;
+  source: "tenant" | "platform";
+  updatedAt: string;
+}
+
+export interface ResolveSiteSubjectResponse {
+  siteId?: string;
+  tenantId?: string;
+  subStrategy?: string;
+  subScope: SubScope;
+  sector?: string;
+  sub?: string;
+  matched?: boolean;
+  candidateCount?: number;
+  userId?: string;
+}
+
+export interface TenantSsoBindingItem {
+  id: string;
+  tenantId: string;
+  providerId: string;
+  organizationId: string | null;
+  enabled: boolean;
+  createdBy?: string;
+  createdAt?: string;
+}
+
+export interface TenantScimConnectionItem {
+  id: string;
+  tenantId: string;
+  connectionId: string;
+  provisioningDomainId?: string;
+  tokenPrefix: string;
+  scopes: string[];
+  enabled: boolean;
+  createdBy?: string;
+  createdAt?: string;
+  revokedAt?: string | null;
+}
+
+export interface CreateTenantScimConnectionResponse {
+  ok: boolean;
+  connection: {
+    id: string;
+    tenantId: string;
+    connectionId: string;
+    provisioningDomainId: string;
+    tokenPrefix: string;
+    scopes: string[];
+  };
+  bearerToken: string;
 }
 
 export interface AuditLogItem {

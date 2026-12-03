@@ -126,11 +126,15 @@ export function getAppSecret(ctx: AnyEndpointCtx, options: GovernancePluginOptio
 }
 
 export function getPairwiseSecret(options: GovernancePluginOptions): string {
-  return options.pairwiseSecret || options.appSecret || "";
+  const secret = options.pairwiseSecret?.trim() || "";
+  if (!secret) {
+    throw new AppError("internal_error", "PAIRWISE_SECRET 未配置");
+  }
+  return secret;
 }
 
 export function getBaseUrl(ctx: AnyEndpointCtx, options: GovernancePluginOptions): string {
-  return (options.baseUrl || String(ctx.context.baseURL || "https://auth.api.band")).replace(/\/$/, "");
+  return (options.baseUrl || String(ctx.context.baseURL || "https://auth.example.com")).replace(/\/$/, "");
 }
 
 export async function readJsonBody(ctx: AnyEndpointCtx): Promise<Record<string, unknown>> {
@@ -622,7 +626,13 @@ export async function guardWriteRequest(params: {
   return { authCtx, actor };
 }
 
-export const requireAdminWrite = guardWriteRequest;
+export function requireAdminWrite(
+  params: Omit<Parameters<typeof guardWriteRequest>[0], "requireStepUp"> & {
+    requireStepUp: boolean;
+  },
+): ReturnType<typeof guardWriteRequest> {
+  return guardWriteRequest(params);
+}
 
 export function isUsableLoginMethod(acc: AccountRow): boolean {
   if (acc.providerId === "credential") {

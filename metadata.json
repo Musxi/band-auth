@@ -1,5 +1,0 @@
-{
-  "name": "Zeph Auth 管理平台",
-  "description": "Zeph Auth 中央身份平台管理控制台，统一管理多租户 OIDC 客户端配置、登录方式策略与回执状态。",
-  "requestFramePermissions": []
-}

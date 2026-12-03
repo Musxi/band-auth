@@ -147,11 +147,11 @@ export function buildEnterprisePreGovernancePlugins(
 }
 
 export function buildScimPostGovernancePlugin(env: AuthEnv): BetterAuthPlugin {
-  const scimSecret = (
-    env.PAIRWISE_SECRET ||
-    env.BETTER_AUTH_SECRET ||
-    "idp-scim-secret-default"
-  ).padEnd(32, "0");
+  const rawSecret = env.PAIRWISE_SECRET?.trim() || env.BETTER_AUTH_SECRET?.trim() || "";
+  if (!rawSecret && (env.ENVIRONMENT ?? "prod") !== "dev") {
+    throw new Error("[idp/auth] SCIM requires PAIRWISE_SECRET or BETTER_AUTH_SECRET to be configured");
+  }
+  const scimSecret = (rawSecret || "dev-ephemeral-scim-secret-32chars").padEnd(32, "0");
 
   return scim({
     connections: [],

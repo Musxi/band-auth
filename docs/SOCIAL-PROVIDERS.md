@@ -1,6 +1,6 @@
 # 社交登录与微信开放平台接入配置指南（TC-P4-22）
 
-> 关联规范：[PLAN-平台化完善-v1.6.md](./PLAN-平台化完善-v1.6.md) P4、FR-B38 / FR-B39 / FR-B40 / FR-B60
+> 关联规范：[PRODUCT-OVERVIEW.md](./PRODUCT-OVERVIEW.md)、FR-B38 / FR-B39 / FR-B40 / FR-B60
 
 ## 一、运行规则与安全基线
 
@@ -18,19 +18,19 @@
 
 ## 二、9 大官方社交 Provider 配置表
 
-假设平台对外 IdP 域名为 `https://auth.api.band`（自建/预发请替换为实际 `BETTER_AUTH_URL`）：
+假设平台对外 IdP 域名为 `https://auth.example.com`（自建/预发请替换为实际 `BETTER_AUTH_URL`）：
 
 | Provider | Strategy Key (`LoginMethod`) | 回调地址（Callback URL） | 环境变量（Secrets） | 建议 OAuth Scope |
 |---|---|---|---|---|
-| **Google** | `social_google` | `https://auth.api.band/callback/google` | `OAUTH_GOOGLE_CLIENT_ID`<br>`OAUTH_GOOGLE_CLIENT_SECRET` | `openid email profile` |
-| **GitHub** | `social_github` | `https://auth.api.band/callback/github` | `OAUTH_GITHUB_CLIENT_ID`<br>`OAUTH_GITHUB_CLIENT_SECRET` | `read:user user:email` |
-| **Microsoft** | `social_microsoft` | `https://auth.api.band/callback/microsoft` | `OAUTH_MICROSOFT_CLIENT_ID`<br>`OAUTH_MICROSOFT_CLIENT_SECRET` | `openid profile email User.Read` |
-| **Discord** | `social_discord` | `https://auth.api.band/callback/discord` | `OAUTH_DISCORD_CLIENT_ID`<br>`OAUTH_DISCORD_CLIENT_SECRET` | `identify email` |
-| **Facebook** | `social_facebook` | `https://auth.api.band/callback/facebook` | `OAUTH_FACEBOOK_CLIENT_ID`<br>`OAUTH_FACEBOOK_CLIENT_SECRET` | `email public_profile` |
-| **Twitch** | `social_twitch` | `https://auth.api.band/callback/twitch` | `OAUTH_TWITCH_CLIENT_ID`<br>`OAUTH_TWITCH_CLIENT_SECRET` | `user:read:email` |
-| **X (Twitter)** | `social_twitter` | `https://auth.api.band/callback/twitter` | `OAUTH_TWITTER_CLIENT_ID`<br>`OAUTH_TWITTER_CLIENT_SECRET` | `users.read tweet.read offline.access`（仅外部 IdP token，不进平台 OIDC） |
-| **PayPal** | `social_paypal` | `https://auth.api.band/callback/paypal` | `OAUTH_PAYPAL_CLIENT_ID`<br>`OAUTH_PAYPAL_CLIENT_SECRET` | `openid profile email` |
-| **Vercel** | `social_vercel` | `https://auth.api.band/callback/vercel` | `OAUTH_VERCEL_CLIENT_ID`<br>`OAUTH_VERCEL_CLIENT_SECRET` | `openid email profile` |
+| **Google** | `social_google` | `https://auth.example.com/callback/google` | `OAUTH_GOOGLE_CLIENT_ID`<br>`OAUTH_GOOGLE_CLIENT_SECRET` | `openid email profile` |
+| **GitHub** | `social_github` | `https://auth.example.com/callback/github` | `OAUTH_GITHUB_CLIENT_ID`<br>`OAUTH_GITHUB_CLIENT_SECRET` | `read:user user:email` |
+| **Microsoft** | `social_microsoft` | `https://auth.example.com/callback/microsoft` | `OAUTH_MICROSOFT_CLIENT_ID`<br>`OAUTH_MICROSOFT_CLIENT_SECRET` | `openid profile email User.Read` |
+| **Discord** | `social_discord` | `https://auth.example.com/callback/discord` | `OAUTH_DISCORD_CLIENT_ID`<br>`OAUTH_DISCORD_CLIENT_SECRET` | `identify email` |
+| **Facebook** | `social_facebook` | `https://auth.example.com/callback/facebook` | `OAUTH_FACEBOOK_CLIENT_ID`<br>`OAUTH_FACEBOOK_CLIENT_SECRET` | `email public_profile` |
+| **Twitch** | `social_twitch` | `https://auth.example.com/callback/twitch` | `OAUTH_TWITCH_CLIENT_ID`<br>`OAUTH_TWITCH_CLIENT_SECRET` | `user:read:email` |
+| **X (Twitter)** | `social_twitter` | `https://auth.example.com/callback/twitter` | `OAUTH_TWITTER_CLIENT_ID`<br>`OAUTH_TWITTER_CLIENT_SECRET` | `users.read tweet.read offline.access`（仅外部 IdP token，不进平台 OIDC） |
+| **PayPal** | `social_paypal` | `https://auth.example.com/callback/paypal` | `OAUTH_PAYPAL_CLIENT_ID`<br>`OAUTH_PAYPAL_CLIENT_SECRET` | `openid profile email` |
+| **Vercel** | `social_vercel` | `https://auth.example.com/callback/vercel` | `OAUTH_VERCEL_CLIENT_ID`<br>`OAUTH_VERCEL_CLIENT_SECRET` | `openid email profile` |
 
 > **Google One Tap**：启用能力开关 `oneTap=true` 并配置 `OAUTH_GOOGLE_CLIENT_ID` 即可在登录页启用前端一键弹窗回调（`POST /one-tap/callback`）。
 > **OAuth Proxy**：预览/分支环境回调代理启用 `oAuthProxy=true`，生产地址由 `BETTER_AUTH_URL` 自动锚定。
@@ -42,7 +42,7 @@
 | 项目 | 说明 |
 |---|---|
 | 实现方式 | `@better-auth/core` / `better-auth/plugins` 官方 `genericOAuth` 注册 `providerId: "wechat"` |
-| 回调地址 | `https://auth.api.band/callback/wechat`（在微信开放平台授权回调域填写 `auth.api.band`） |
+| 回调地址 | `https://auth.example.com/callback/wechat`（在微信开放平台授权回调域填写 `auth.example.com`） |
 | 所需权限 Scope | `snsapi_login`（网站应用扫码登录，必须绑定同一开放平台主体以获取 `unionid`） |
 | 环境变量 | `WECHAT_APP_ID`、`WECHAT_APP_SECRET`（容器 Mock：`ENVIRONMENT=dev` + `WECHAT_MOCK_BASE_URL`） |
 | 能力开关 | `PLATFORM_CAPABILITIES='{"wechatQr":true}'` |

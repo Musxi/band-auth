@@ -1,8 +1,8 @@
 # FR 测试用例矩阵（92 条）
 
-> 关联：PRD v2.4.0 §六/§八、PLAN v1.5.0 §3、`docs/CHECKLIST-生产验收-v1.md`（已同步 v2.4 门槛）
+> 关联公开基线文档：`docs/PRODUCT-OVERVIEW.md`、`docs/TENANT-INTEGRATION-v1.md`、`docs/SECURITY-威胁模型-v1.md`、`docs/DEPLOY-cloudflare.md`
 >
-> **本表只做追踪，不复制验收准则。** Given/When/Then 正文保留在 PRD 对应 FR；本表只记录摘要、Gate、主责、Wave、测试层级、状态、证据路径和阻塞。
+> **本表只做追踪，不复制验收准则。** 本表只记录摘要、Gate、主责、Wave、测试层级、状态、证据路径和阻塞。
 >
 > 主责：`平台` / `租户` / `平台+租户`；具体负责人由 Wave 排期时填写。
 >
@@ -51,10 +51,10 @@
 | TC-FR-B35 | FR-B35 | 平台必须做到租户接入零改动 | B | 平台 | 4 | integration | 待写 | — | — |
 | TC-FR-B36 | FR-B36 | 必须交付沙箱与接入规范 | B | 平台 | 4 | manual | 待写 | — | — |
 | TC-FR-B37a | FR-B37a | 模型与规则：身份主键是 `user_id`；绑定规则、合成邮箱规则、解绑防锁死生效 | A | 平台 | 2 | e2e | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts` | — |
-| TC-FR-B37b | FR-B37b | 管理员多登录方式联调（邮箱与 Google/GitHub 映射同一管理员，sub 稳定） | A | 平台+租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-B37b | FR-B37b | 管理员多登录方式联调（邮箱与 Google/GitHub 映射同一管理员，sub 稳定） | A | 平台+租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
 | TC-FR-B38 | FR-B38 | 必须支持用户名登录（v2.4.0：P0 代码接入，租户可开） | A | 平台 | 3 | e2e | 已通过 | `apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts` | — |
 | TC-FR-B39 | FR-B39 | 必须支持手机号 OTP 登录（v2.4.0：P0 代码接入，资质未决前生产不启用） | A | 平台 | 3 | e2e | 已通过 | `apps/idp/test/login-capabilities.test.ts` | 代码与 Mock E2E 已通过；生产开启需配置外部短信通道资质（SP-13） |
-| TC-FR-B40 | FR-B40 | 必须支持微信扫码登录（v2.4.0：P0 代码接入，TLPU 默认关；unionid 严格拒登） | A | 平台 | 3 | e2e | 已通过 | `apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts` | 代码与 Mock 扫码及 unionid 严格拒登已通过；生产开启需微信开放平台应用（SP-13） |
+| TC-FR-B40 | FR-B40 | 必须支持微信扫码登录（P0 代码接入，默认关闭、按租户开启；unionid 严格拒登） | A | 平台 | 3 | e2e | 已通过 | `apps/idp/test/login-capabilities.test.ts`、`tests/e2e/login-methods.spec.ts` | 代码与 Mock 扫码及 unionid 严格拒登已通过；生产开启需微信开放平台应用（SP-13） |
 | TC-FR-B41 | FR-B41 | 协议基线参数必须固化 | A | 平台 | 1 | conformance | 已通过 | `apps/idp/test/oidc-runtime.test.ts`、`apps/idp/test/oidc-conformance.test.ts`、`scripts/check-guardrails.mjs` | — |
 | TC-FR-B42 | FR-B42 | back-channel logout token 规范 | A | 平台 | 1 | conformance | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts`、`apps/idp/test/oidc-conformance.test.ts`、`tests/regression/contracts.test.mjs` | — |
 | TC-FR-B43 | FR-B43 | 事件 outbox、投递与回执 | A | 平台 | 1 | ops | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/account-lifecycle.spec.ts` | — |
@@ -92,16 +92,16 @@
 | TC-FR-C12 | FR-C12 | 必须支持同租户多站 SSO 与三档登出 | A | 平台 | 4 | e2e | 待写 | — | — |
 | TC-FR-C13 | FR-C13 | 租户/网站策略必须分层继承 | A | 平台 | 4 | integration | 已通过 | `apps/idp/test/governance.test.ts`、`tests/regression/contracts.test.mjs`、`tests/e2e/admin-governance.spec.ts` | — |
 | TC-FR-C14 | FR-C14 | OIDC 模式下口令通道必须受限 | A | 平台 | 4 | integration | 待写 | — | — |
-| TC-FR-L01 | FR-L01 | 管理员必须使用独立登录入口，业务页面不承担登录 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L02 | FR-L02 | 必须支持本站口令与 OIDC 双模式共存，且可一键回退 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L03 | FR-L03 | 公开页面不得因接入 OIDC 产生登录墙 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L04 | FR-L04 | 管理员身份由本站白名单（ZEPH_ADMIN_SUBS）判定，平台不感知业务角色 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L05 | FR-L05 | 本地会话必须以 sub 为主键，不得使用邮箱 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L06 | FR-L06 | 接入 OIDC 不得产生第二套管理员密码体系 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L07 | FR-L07 | 业务库不得存储 client_secret 等 IdP 秘密 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L08 | FR-L08 | 必须实现 back-channel 端点，并按 sid 或 sub 撤销本地会话 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L09 | FR-L09 | 本站 RBAC 独立于平台，平台无业务权限点 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
-| TC-FR-L10 | FR-L10 | 业务邮件与平台发信密钥隔离，平台只发身份类邮件 | A | 租户 | 5 | e2e | 待写 | — | 待 biquan.li staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L01 | FR-L01 | 管理员必须使用独立登录入口，业务页面不承担登录 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L02 | FR-L02 | 必须支持本站口令与 OIDC 双模式共存，且可一键回退 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L03 | FR-L03 | 公开页面不得因接入 OIDC 产生登录墙 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L04 | FR-L04 | 管理员身份由本站白名单（IDP_ADMIN_SUBS）判定，平台不感知业务角色 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L05 | FR-L05 | 本地会话必须以 sub 为主键，不得使用邮箱 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L06 | FR-L06 | 接入 OIDC 不得产生第二套管理员密码体系 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L07 | FR-L07 | 业务库不得存储 client_secret 等 IdP 秘密 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L08 | FR-L08 | 必须实现 back-channel 端点，并按 sid 或 sub 撤销本地会话 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L09 | FR-L09 | 本站 RBAC 独立于平台，平台无业务权限点 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
+| TC-FR-L10 | FR-L10 | 业务邮件与平台发信密钥隔离，平台只发身份类邮件 | A | 租户 | 5 | e2e | 待写 | — | 待参考租户 staging 联调；口径已按管理员 SSO 重定义 |
 | TC-FR-U01 | FR-U01 | 必须提供完整登录页面集 | A | 平台 | 4 | e2e | 已通过 | `tests/e2e/oidc-browser.spec.ts`、`tests/e2e/account-lifecycle.spec.ts`、`tests/e2e/login-methods.spec.ts` | — |
 | TC-FR-U02 | FR-U02 | 页面必须可品牌化且不泄露内部错误 | A | 平台 | 4 | e2e | 已通过 | `packages/contracts/src/index.ts`、`apps/idp/test/enterprise-extensions.test.ts`、`apps/idp/test/security-regression.test.ts` | — |
 | TC-FR-U03 | FR-U03 | 必须提供完整事务邮件模板 | A | 平台 | 2 | e2e | 已通过 | `tests/regression/mailer.test.mjs`、`apps/idp/test/lifecycle-outbox.test.ts` | — |
@@ -117,7 +117,7 @@
 | social-login | B38、B39、B40、B56、B61 | 官方 9 provider、One Tap、OAuth Proxy、微信 unionid 严格拒登 |
 | mfa-passkey | B33、B60 | 2FA、passkey、恢复码与官方插件接线 |
 | admin-tenant | B19–B32、B34–B36、B44、B45、B47、B50–B53、C01–C14、U01、U02 | 租户/站点、管理面、策略、SDK |
-| tplu-e2e | L01–L10、B37b | TLPU 双认证、认领、录取、双 schema、业务邮件隔离 |
+| tenant-e2e | L01–L10、B37b | 参考租户双认证、认领、双 schema、业务邮件隔离 |
 | upgrade-ci | B49、B58、B59 | feature registry、零 fork、schema diff、备份恢复、升级演练 |
 
 ## 三、FR 父子关系与测试归属
@@ -130,7 +130,7 @@
 | B58 / B60 | B58 是总目标；B60 是插件接线子交付 | B60 不单独定义业务行为 |
 | B23 / B54 | B23 定派生算法；B54 定 pairwise 作用域 | 正交，不合并 |
 | B50 / B56 / C13 | 能力、策略、继承三层 | 不合并，按三层开关组合测试 |
-| C07 / L08 | C07 是平台契约；L08 是 TLPU 实例 | L08 只测实例差异 |
+| C07 / L08 | C07 是平台契约；L08 是参考租户实例 | L08 只测实例差异 |
 
 ## 四、审计编号 → FR 映射
 

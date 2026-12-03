@@ -1,8 +1,8 @@
 /**
  * 交互层部署拓扑、可配置前端路径、受信任子域与跨子域会话 Cookie 解析契约。
- * 保持纯函数与零运行时依赖，供核心引擎、边缘网关与前端配置共享。
+ * 保持纯函数与零运行时依赖，供核心引擎、边缘网关、构建脚本与前端配置共享。
  */
-import { isLocalhostHostname } from "./url-guard.ts";
+import { isLocalhostHostname, sanitizeReturnTo } from "./url-guard.ts";
 
 export type UiHostingMode = "embedded" | "external";
 
@@ -30,6 +30,83 @@ export const DEFAULT_UI_ROUTES: UiRouteMap = {
   adminBase: "/admin",
 };
 
+/** 核心协议与平台治理保留路径前缀，严禁前端自定义路由覆盖 */
+const RESERVED_PROTOCOL_PREFIXES = [
+  "/oauth2",
+  "/.well-known",
+  "/jwks",
+  "/api",
+  "/platform",
+  "/sign-in",
+  "/sign-out",
+  "/scim",
+  "/sso",
+  "/stripe",
+  "/passkey",
+  "/two-factor",
+  "/multi-session",
+  "/organization",
+  "/device",
+  "/one-time-token",
+  "/email-otp",
+  "/phone-number",
+  "/magic-link",
+  "/reference",
+  "/open-api",
+  "/health",
+  "/assets",
+] as const;
+
+/** 多租户共享托管平台公共后缀：禁止设为跨站 Cookie 父域，不同子域绝不自动视为同站 */
+const SHARED_HOSTING_SUFFIXES = new Set([
+  "workers.dev",
+  "pages.dev",
+  "vercel.app",
+  "netlify.app",
+  "github.io",
+  "gitlab.io",
+  "onrender.com",
+  "fly.dev",
+  "railway.app",
+  "herokuapp.com",
+]);
+
+/** 常见多级国别公共后缀（eTLD）：禁止直接作为 Cookie 父域，同站推导至少需向下一级注册域 */
+const MULTI_LABEL_PUBLIC_SUFFIXES = new Set([
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "gov.uk",
+  "com.cn",
+  "net.cn",
+  "org.cn",
+  "gov.cn",
+  "edu.cn",
+  "com.hk",
+  "edu.hk",
+  "com.tw",
+  "org.tw",
+  "co.jp",
+  "ne.jp",
+  "or.jp",
+  "ac.jp",
+  "com.au",
+  "net.au",
+  "org.au",
+  "edu.au",
+  "co.nz",
+  "com.sg",
+  "edu.sg",
+  "co.kr",
+  "com.br",
+]);
+
+export function isPublicSuffixDomain(domain: string): boolean {
+  const clean = domain.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+  if (!clean || !clean.includes(".")) return true;
+  return SHARED_HOSTING_SUFFIXES.has(clean) || MULTI_LABEL_PUBLIC_SUFFIXES.has(clean);
+}
+
 export interface DeploymentEnvLike {
   ENVIRONMENT?: "dev" | "staging" | "prod";
   BETTER_AUTH_URL?: string;
@@ -55,9 +132,18 @@ export interface DeploymentEnvLike {
 export function normalizeUiRoutePath(raw: string | undefined, fallback: string): string {
   const trimmed = raw?.trim();
   if (!trimmed) return fallback;
+  if (trimmed.includes("?") || trimmed.includes("#") || trimmed.includes("\\")) return fallback;
   if (!/^\/(?![/\\])[\x21-\x7E]*$/.test(trimmed)) return fallback;
-  const cleaned = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
-  return cleaned || fallback;
+  const sanitized = sanitizeReturnTo(trimmed, "");
+  if (!sanitized || sanitized.includes("?")) return fallback;
+  const cleaned = sanitized.length > 1 ? sanitized.replace(/\/+$/, "") : sanitized;
+  if (!cleaned || cleaned === "/") return fallback;
+  const lower = cleaned.toLowerCase();
+  if (lower === "/sign-up/email") return fallback;
+  if (RESERVED_PROTOCOL_PREFIXES.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`))) {
+    return fallback;
+  }
+  return cleaned;
 }
 
 export function resolvePortalOriginInput(
@@ -103,6 +189,23 @@ export function resolveClientUiRoutes(
   });
 }
 
+function parseSafeFrontendOrigin(rawOrigin: string): string | null {
+  try {
+    const parsed = new URL(rawOrigin);
+    if (
+      !parsed.username &&
+      !parsed.password &&
+      (parsed.protocol === "https:" ||
+        (parsed.protocol === "http:" && isLocalhostHostname(parsed.hostname)))
+    ) {
+      return parsed.origin;
+    }
+  } catch {
+    // invalid url
+  }
+  return null;
+}
+
 /**
  * 解析跨端跳转至用户门户（portal）的安全绝对或站内地址，兼容同源内嵌与独立子域部署。
  */
@@ -114,26 +217,105 @@ export function resolvePortalTargetUrl(
     currentOrigin?: string;
   } = {},
 ): string {
-  const safePath = normalizeUiRoutePath(routePath, DEFAULT_UI_ROUTES.login);
+  const safePath =
+    routePath === "/" ? "/" : normalizeUiRoutePath(routePath, DEFAULT_UI_ROUTES.login);
   const rawOrigin = opts.portalOrigin?.trim() || opts.legacyAuthUiOrigin?.trim() || "";
   if (rawOrigin) {
-    try {
-      const parsed = new URL(rawOrigin);
-      if (
-        !parsed.username &&
-        !parsed.password &&
-        (parsed.protocol === "https:" ||
-          (parsed.protocol === "http:" && isLocalhostHostname(parsed.hostname)))
-      ) {
-        if (!opts.currentOrigin || parsed.origin !== opts.currentOrigin) {
-          return `${parsed.origin}${safePath}`;
-        }
-      }
-    } catch {
-      // fall through to relative safePath
+    const validOrigin = parseSafeFrontendOrigin(rawOrigin);
+    if (validOrigin && (!opts.currentOrigin || validOrigin !== opts.currentOrigin)) {
+      return `${validOrigin}${safePath}`;
     }
   }
   return safePath;
+}
+
+/**
+ * 解析跨端跳转至管理控制台（admin）的安全绝对或站内地址，兼容同源 /adminBase 与独立管理子域。
+ */
+export function resolveAdminTargetUrl(
+  subPath = "/",
+  opts: {
+    adminUiOrigin?: string;
+    adminBase?: string;
+    currentOrigin?: string;
+  } = {},
+): string {
+  const cleanSub = sanitizeReturnTo(subPath.startsWith("/") ? subPath : `/${subPath}`, "/");
+  const normalizedBase = normalizeUiRoutePath(opts.adminBase, DEFAULT_UI_ROUTES.adminBase);
+  const rawOrigin = opts.adminUiOrigin?.trim() || "";
+  if (rawOrigin) {
+    const validOrigin = parseSafeFrontendOrigin(rawOrigin);
+    if (validOrigin && (!opts.currentOrigin || validOrigin !== opts.currentOrigin)) {
+      return `${validOrigin}${cleanSub}`;
+    }
+  }
+  return cleanSub === "/" ? `${normalizedBase}/` : `${normalizedBase}${cleanSub}`;
+}
+
+/**
+ * 校验登录完成后的 return_to 目标：
+ * - 站内相对路径经 sanitizeReturnTo 过滤并排除登录页自身；
+ * - 跨子域绝对地址仅在精确命中显式受信任前端 Origin 白名单时放行。
+ */
+export function sanitizePostLoginReturnTarget(
+  rawReturnTo: unknown,
+  opts: {
+    currentOrigin?: string;
+    trustedOrigins?: Iterable<string>;
+    loginPath?: string;
+    fallback?: string;
+  } = {},
+): string {
+  const fallback = opts.fallback ?? "/";
+  const loginPath = normalizeUiRoutePath(opts.loginPath, DEFAULT_UI_ROUTES.login);
+  if (typeof rawReturnTo !== "string") return fallback;
+  const trimmed = rawReturnTo.trim();
+  if (!trimmed) return fallback;
+
+  const isLoginTarget = (pathname: string): boolean => {
+    const stripped = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+    return stripped === loginPath || stripped.startsWith(`${loginPath}/`);
+  };
+
+  if (trimmed.startsWith("/")) {
+    const safeRel = sanitizeReturnTo(trimmed, "");
+    if (!safeRel) return fallback;
+    try {
+      const checkUrl = new URL(safeRel, "https://placeholder.invalid");
+      if (isLoginTarget(checkUrl.pathname)) return fallback;
+      return safeRel;
+    } catch {
+      return fallback;
+    }
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const validOrigin = parseSafeFrontendOrigin(parsed.origin);
+    if (!validOrigin || parsed.username || parsed.password) return fallback;
+
+    const allowed = new Set<string>();
+    if (opts.currentOrigin) {
+      const safeCurrent = parseSafeFrontendOrigin(opts.currentOrigin);
+      if (safeCurrent) allowed.add(safeCurrent);
+    }
+    for (const item of opts.trustedOrigins ?? []) {
+      const safeItem = parseSafeFrontendOrigin(item.trim());
+      if (safeItem) allowed.add(safeItem);
+    }
+    if (!allowed.has(validOrigin)) return fallback;
+
+    const safePathAndQuery = sanitizeReturnTo(`${parsed.pathname}${parsed.search}`, "");
+    if (!safePathAndQuery) return fallback;
+    const checkUrl = new URL(safePathAndQuery, validOrigin);
+    if (opts.currentOrigin && validOrigin === opts.currentOrigin) {
+      if (isLoginTarget(checkUrl.pathname)) return fallback;
+      return safePathAndQuery;
+    }
+    return `${validOrigin}${safePathAndQuery}`;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
@@ -180,7 +362,7 @@ export function resolveTrustedOriginsList(env: DeploymentEnvLike): string[] {
 }
 
 /**
- * 校验并解析跨子域共享 Cookie 域名（如 `.api.band`）。
+ * 校验并解析跨子域共享 Cookie 域名（如 `.example.com`），拦截公共后缀（PSL）。
  */
 export function resolveCrossSubDomainCookieDomain(
   env: Pick<DeploymentEnvLike, "BETTER_AUTH_URL" | "COOKIE_DOMAIN" | "ENVIRONMENT">,
@@ -201,8 +383,15 @@ export function resolveCrossSubDomainCookieDomain(
     return null;
   }
 
-  const normalizedDomain = rawDomain.replace(/^\.+/, "");
+  const normalizedDomain = rawDomain.replace(/^\.+|\.+$/g, "");
   if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(normalizedDomain)) {
+    return null;
+  }
+  if (isPublicSuffixDomain(normalizedDomain)) {
+    return null;
+  }
+  const lastTwo = normalizedDomain.split(".").slice(-2).join(".");
+  if (SHARED_HOSTING_SUFFIXES.has(lastTwo) && normalizedDomain.split(".").length <= 2) {
     return null;
   }
 
@@ -226,21 +415,29 @@ export function isTrustedSameSiteSubdomain(
     const reqOrigin = new URL(origin);
     const core = new URL(baseUrl);
     if (reqOrigin.origin === core.origin) return true;
+    if (reqOrigin.protocol !== core.protocol) return false;
+
     if (cookieDomain) {
-      if (reqOrigin.protocol !== core.protocol) return false;
-      const suffix = cookieDomain.replace(/^\.+/, "").toLowerCase();
+      const suffix = cookieDomain.replace(/^\.+|\.+$/g, "").toLowerCase();
+      if (isPublicSuffixDomain(suffix)) return false;
       const host = reqOrigin.hostname.toLowerCase();
       return host === suffix || host.endsWith(`.${suffix}`);
     }
+
     const reqParts = reqOrigin.hostname.toLowerCase().split(".");
     const coreParts = core.hostname.toLowerCase().split(".");
-    if (reqParts.length >= 2 && coreParts.length >= 2) {
-      return (
-        reqParts.slice(-2).join(".") === coreParts.slice(-2).join(".") &&
-        reqOrigin.protocol === core.protocol
-      );
+    if (reqParts.length < 2 || coreParts.length < 2) return false;
+
+    const reqTail2 = reqParts.slice(-2).join(".");
+    const coreTail2 = coreParts.slice(-2).join(".");
+    if (reqTail2 !== coreTail2) return false;
+    if (SHARED_HOSTING_SUFFIXES.has(reqTail2)) return false;
+
+    if (MULTI_LABEL_PUBLIC_SUFFIXES.has(reqTail2)) {
+      if (reqParts.length < 3 || coreParts.length < 3) return false;
+      return reqParts.slice(-3).join(".") === coreParts.slice(-3).join(".");
     }
-    return false;
+    return true;
   } catch {
     return false;
   }

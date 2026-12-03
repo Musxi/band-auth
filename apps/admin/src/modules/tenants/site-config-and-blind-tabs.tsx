@@ -1,16 +1,27 @@
 import { Check, CheckCircle2, Copy, KeyRound, Play, Search } from "lucide-react";
 import { Badge, Button, Input, StatusText } from "@idp/ui";
 import type { SiteDetailResponse } from "@/lib/admin-auth";
+import { SiteEditForm } from "./site-edit-form";
 
 export function SiteConfigTab({
   siteDetail,
+  canWriteSites,
+  canToggleSiteStatus,
+  isSuperAdmin,
+  stepUpActive,
   canRotateSecret,
   rotatedSecret,
   copiedRotated,
   onCopyRotated,
   onOpenRotate,
+  onSiteSaved,
+  onSecurityRefresh,
 }: {
   siteDetail: SiteDetailResponse;
+  canWriteSites: boolean;
+  canToggleSiteStatus: boolean;
+  isSuperAdmin: boolean;
+  stepUpActive: boolean;
   canRotateSecret: boolean;
   rotatedSecret: {
     clientId: string;
@@ -20,6 +31,8 @@ export function SiteConfigTab({
   copiedRotated: boolean;
   onCopyRotated: () => void;
   onOpenRotate: () => void;
+  onSiteSaved: (message: string) => Promise<void> | void;
+  onSecurityRefresh: () => void;
 }) {
   return (
     <div className="space-y-4 text-xs">
@@ -51,6 +64,16 @@ export function SiteConfigTab({
           />
         </div>
       </div>
+
+      <SiteEditForm
+        site={siteDetail.site}
+        canWriteSites={canWriteSites}
+        canToggleStatus={canToggleSiteStatus}
+        isSuperAdmin={isSuperAdmin}
+        stepUpActive={stepUpActive}
+        onSaved={onSiteSaved}
+        onSecurityRefresh={onSecurityRefresh}
+      />
 
       {rotatedSecret && (
         <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">

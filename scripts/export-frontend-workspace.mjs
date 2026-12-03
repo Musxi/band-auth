@@ -4,16 +4,32 @@
 //
 // 用法：
 //   node scripts/export-frontend-workspace.mjs --dry-run
-//   node scripts/export-frontend-workspace.mjs --out /tmp/idp-ui-workspace
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+//   node scripts/export-frontend-workspace.mjs --out /tmp/idp-ui-workspace [--force]
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const repoRoot = realpathSync(dirname(dirname(fileURLToPath(import.meta.url))));
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
+const forceOverwrite = args.includes("--force");
 const outIdx = args.indexOf("--out");
-const outDir = outIdx >= 0 && args[outIdx + 1] ? resolve(args[outIdx + 1]) : null;
+const rawOutArg = outIdx >= 0 ? args[outIdx + 1] : undefined;
+if (outIdx >= 0 && (!rawOutArg || rawOutArg.startsWith("--"))) {
+  console.error("[export-ui] FAIL — --out 参数必须指定有效目标目录路径");
+  process.exit(1);
+}
+const outDir = rawOutArg ? resolve(rawOutArg) : null;
 
 const EXPORT_WORKSPACES = [
   "packages/contracts",
@@ -54,12 +70,13 @@ const standalonePkg = {
   packageManager: "pnpm@10.15.0",
   description: "Standalone Identity Platform UI workspace (portal + admin + shared ui & contracts)",
   scripts: {
-    typecheck: "pnpm -r typecheck",
-    build: "pnpm -r --if-present build",
-    "dev:portal": "pnpm --filter @idp/portal dev",
-    "dev:admin": "pnpm --filter @idp/admin dev",
+    typecheck: "corepack pnpm@10.15.0 -r typecheck",
+    build: "corepack pnpm@10.15.0 -r --if-present build",
+    "dev:portal": "corepack pnpm@10.15.0 --filter @idp/portal dev",
+    "dev:admin": "corepack pnpm@10.15.0 --filter @idp/admin dev",
   },
   devDependencies: {
+    "@types/node": "^22.0.0",
     typescript: "^5.7.3",
   },
   engines: {
@@ -69,22 +86,20 @@ const standalonePkg = {
 
 const standaloneTsconfig = {
   compilerOptions: {
-    target: "ES2023",
+    target: "ES2022",
     module: "ESNext",
     moduleResolution: "Bundler",
-    lib: ["ES2023"],
+    lib: ["ES2022"],
     strict: true,
     noUnusedLocals: true,
     noUnusedParameters: true,
-    noUncheckedIndexedAccess: true,
-    noFallthroughCasesInSwitch: true,
-    exactOptionalPropertyTypes: false,
-    skipLibCheck: true,
-    isolatedModules: true,
-    verbatimModuleSyntax: true,
-    resolveJsonModule: true,
     noEmit: true,
-    baseUrl: ".",
+    allowImportingTsExtensions: true,
+    skipLibCheck: true,
+    esModuleInterop: true,
+    allowSyntheticDefaultImports: true,
+    resolveJsonModule: true,
+    isolatedModules: true,
     paths: {
       "@idp/contracts": ["./packages/contracts/src/index.ts"],
       "@idp/ui": ["./packages/ui/src/index.ts"],
@@ -103,10 +118,51 @@ if (dryRun || !outDir) {
   process.exit(0);
 }
 
+function assertSafeExportDir(targetDir) {
+  const normalizedTarget = existsSync(targetDir) ? realpathSync(targetDir) : resolve(targetDir);
+  const rootFs = parse(normalizedTarget).root;
+  const userHome = existsSync(homedir()) ? realpathSync(homedir()) : resolve(homedir());
+
+  if (normalizedTarget === rootFs || normalizedTarget === userHome) {
+    console.error(`[export-ui] FAIL — 禁止将系统根目录或用户主目录作为导出目标: ${normalizedTarget}`);
+    process.exit(1);
+  }
+  if (
+    normalizedTarget === repoRoot ||
+    normalizedTarget.startsWith(`${repoRoot}${sep}`) ||
+    repoRoot.startsWith(`${normalizedTarget}${sep}`)
+  ) {
+    console.error(`[export-ui] FAIL — 导出目录不得为当前仓库自身、子目录或父目录: ${normalizedTarget}`);
+    process.exit(1);
+  }
+}
+
+assertSafeExportDir(outDir);
+
 if (existsSync(outDir)) {
+  const existingEntries = readdirSync(outDir);
+  if (existingEntries.length > 0 && !forceOverwrite) {
+    console.error(`[export-ui] FAIL — 目标目录非空 (${outDir})，请更换空目录或显式附加 --force 覆盖`);
+    process.exit(1);
+  }
   rmSync(outDir, { recursive: true, force: true });
 }
 mkdirSync(outDir, { recursive: true });
+
+function shouldCopyEntry(srcPath) {
+  if (srcPath.includes("/node_modules") || srcPath.includes("/dist") || srcPath.includes("/.wrangler")) {
+    return false;
+  }
+  const name = basename(srcPath);
+  if (name === ".DS_Store" || name.startsWith(".smbdelete")) return false;
+  if (name === ".dev.vars" || (name.startsWith(".dev.vars.") && name !== ".dev.vars.example")) {
+    return false;
+  }
+  if (name === ".env" || (name.startsWith(".env.") && name !== ".env.example")) {
+    return false;
+  }
+  return true;
+}
 
 for (const ws of EXPORT_WORKSPACES) {
   const src = join(repoRoot, ws);
@@ -114,7 +170,7 @@ for (const ws of EXPORT_WORKSPACES) {
   mkdirSync(dirname(dst), { recursive: true });
   cpSync(src, dst, {
     recursive: true,
-    filter: (p) => !p.includes("/node_modules") && !p.includes("/dist"),
+    filter: shouldCopyEntry,
   });
 }
 
@@ -131,6 +187,7 @@ writeFileSync(
     "VITE_APP_NAME=",
     "VITE_AUTH_API_ORIGIN=https://auth.example.com",
     "VITE_PORTAL_ORIGIN=https://portal.example.com",
+    "VITE_ADMIN_UI_ORIGIN=https://admin.example.com",
     "VITE_UI_LOGIN_PATH=/login",
     "VITE_UI_SIGN_UP_PATH=/sign-up",
     "VITE_UI_CONSENT_PATH=/consent",

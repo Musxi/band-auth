@@ -50,6 +50,7 @@ export function buildGovernanceBridgePlugin(params: {
     tombstoneSecret: env.TOMBSTONE_SECRET,
     cookieDomain,
     mailerConfigured: Boolean(env.MAILER || env.RESEND_API_KEY?.trim()),
+    smsConfigured: Boolean(env.SMS_SENDER || (env.ENVIRONMENT === "dev" && env.SMS_API_URL?.trim())),
     mailer: {
       send: (msg) =>
         mailer.send({
@@ -130,6 +131,9 @@ export function buildGovernanceBridgePlugin(params: {
       : {}),
     ...(env.UPGRADE_OIDC_ISSUER?.trim()
       ? { upgradeOidcIssuer: env.UPGRADE_OIDC_ISSUER.trim() }
+      : {}),
+    ...(env.UPGRADE_OIDC_AUDIENCE?.trim()
+      ? { upgradeOidcAudience: env.UPGRADE_OIDC_AUDIENCE.trim() }
       : {}),
     ...(env.UPGRADE_OIDC_JWKS_URL?.trim()
       ? { upgradeOidcJwksUrl: env.UPGRADE_OIDC_JWKS_URL.trim() }

@@ -1,5 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import { Ban, CheckCircle2, RefreshCw, ShieldOff, Unlock, UserCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Ban,
+  CheckCircle2,
+  LogOut,
+  RefreshCw,
+  Search,
+  ShieldOff,
+  Unlock,
+  UserCheck,
+} from "lucide-react";
 import { Button, Card, CardContent, MetadataRow, StatusText } from "@idp/ui";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
@@ -13,6 +22,8 @@ import {
 } from "@/lib/admin-auth";
 import { TombstonesPanel } from "@/modules/users/tombstones-panel";
 import { UserActionsDialog, type UserActionDialogState } from "@/modules/users/user-actions-dialog";
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 export function UsersModule({
   me,
@@ -29,6 +40,7 @@ export function UsersModule({
   const [tenants, setTenants] = useState<TenantListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const [serverQuery, setServerQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -48,27 +60,46 @@ export function UsersModule({
   } | null>(null);
   const [tombLoading, setTombLoading] = useState(false);
 
-  async function loadUsers() {
-    setLoading(true);
-    setError("");
-    try {
-      const [usersRes, tenantsRes, overviewRes] = await Promise.all([
-        adminApi.listUsers({ status: statusFilter || undefined }),
-        adminApi.listTenants(),
-        adminApi.overview().catch(() => null),
-      ]);
-      setUsers(usersRes.users);
-      setTenants(tenantsRes.tenants);
-      setImpersonationCapable(Boolean(overviewRes?.capabilities?.adminImpersonation));
-      if (!selectedTenantId && tenantsRes.tenants[0]) {
-        setSelectedTenantId(tenantsRes.tenants[0].id);
+  // 请求序号用于防止慢响应覆盖最新的服务端检索结果
+  const usersRequestSeqRef = useRef(0);
+  const debounceTimerRef = useRef<number | null>(null);
+  const selectedTenantIdRef = useRef(selectedTenantId);
+  selectedTenantIdRef.current = selectedTenantId;
+
+  const loadUsers = useCallback(
+    async (qOverride?: string, statusOverride?: string) => {
+      const reqSeq = ++usersRequestSeqRef.current;
+      const effectiveQ = (qOverride ?? serverQuery).trim();
+      const effectiveStatus = statusOverride ?? statusFilter;
+      setLoading(true);
+      setError("");
+      try {
+        const [usersRes, tenantsRes, overviewRes] = await Promise.all([
+          adminApi.listUsers({
+            q: effectiveQ || undefined,
+            status: effectiveStatus || undefined,
+          }),
+          adminApi.listTenants(),
+          adminApi.overview().catch(() => null),
+        ]);
+        if (reqSeq !== usersRequestSeqRef.current) return;
+        setUsers(usersRes.users);
+        setTenants(tenantsRes.tenants);
+        setImpersonationCapable(Boolean(overviewRes?.capabilities?.adminImpersonation));
+        if (!selectedTenantIdRef.current && tenantsRes.tenants[0]) {
+          setSelectedTenantId(tenantsRes.tenants[0].id);
+        }
+      } catch (err) {
+        if (reqSeq !== usersRequestSeqRef.current) return;
+        setError(err instanceof Error ? err.message : "加载全局用户列表失败");
+      } finally {
+        if (reqSeq === usersRequestSeqRef.current) {
+          setLoading(false);
+        }
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "加载全局用户列表失败");
-    } finally {
-      setLoading(false);
-    }
-  }
+    },
+    [serverQuery, statusFilter],
+  );
 
   async function loadTombstones(params?: { identifierType?: string; value?: string }) {
     setTombLoading(true);
@@ -83,24 +114,46 @@ export function UsersModule({
     }
   }
 
+  // 搜索框防抖同步到服务端检索条件
   useEffect(() => {
-    void loadUsers();
-  }, [statusFilter]);
+    const trimmed = query.trim();
+    if (trimmed === serverQuery) return;
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      setServerQuery(trimmed);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [query, serverQuery]);
+
+  useEffect(() => {
+    void loadUsers(serverQuery, statusFilter);
+  }, [loadUsers, serverQuery, statusFilter]);
 
   useEffect(() => {
     void loadTombstones({ identifierType: tombTypeFilter || undefined });
   }, [tombTypeFilter]);
 
-  const filteredUsers = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
-        u.email.toLowerCase().includes(q) ||
-        u.name.toLowerCase().includes(q) ||
-        u.id.toLowerCase().includes(q),
-    );
-  }, [users, query]);
+  // 回车或点击「查询」按钮时跳过防抖立即请求服务端
+  function handleImmediateSearch() {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const trimmed = query.trim();
+    if (trimmed !== serverQuery) {
+      setServerQuery(trimmed);
+    } else {
+      void loadUsers(trimmed, statusFilter);
+    }
+  }
 
   async function handleConfirmHighRisk(payload: { reason: string; totpCode?: string }) {
     if (!dialogState) return;
@@ -132,6 +185,14 @@ export function UsersModule({
     } else if (dialogState.mode === "unban") {
       await adminApi.unbanUser(dialogState.user.id, { reason, totpCode: payload.totpCode });
       setNotice(`已解除 ${dialogState.user.email} 的全局封禁状态。`);
+    } else if (dialogState.mode === "revoke_all_sessions") {
+      const res = await adminApi.revokeAllUserSessions(dialogState.user.id, {
+        reason,
+        totpCode: payload.totpCode,
+      });
+      setNotice(
+        `已踢出 ${dialogState.user.email} 的全部设备会话，共撤销 ${res.revokedCount} 个活跃会话并入队 ${res.outboxEventsEnqueued} 条全站登出事件。`,
+      );
     } else if (dialogState.mode === "tenant_block") {
       if (!selectedTenantId) throw new Error("请选择要执行阻断的目标租户");
       const res = await adminApi.tenantBlockUser(dialogState.user.id, {
@@ -198,12 +259,28 @@ export function UsersModule({
         row.memberships.length === 0 ? (
           <span className="text-xs text-muted-foreground">—</span>
         ) : (
-          <MetadataRow
-            items={row.memberships.map((m) => ({
-              label: m.tenantName,
-              value: m.status,
-            }))}
-          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {row.memberships.map((m) =>
+              m.status === "suspended" ? (
+                <span
+                  key={m.tenantId}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs text-destructive"
+                >
+                  <span className="font-medium">{m.tenantName}</span>
+                  <StatusText tone="danger" label="已阻断" className="text-[11px]" />
+                </span>
+              ) : (
+                <span
+                  key={m.tenantId}
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
+                >
+                  <span className="font-medium text-foreground/90">{m.tenantName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{m.status === "active" ? "正常" : m.status}</span>
+                </span>
+              ),
+            )}
+          </div>
         ),
     },
     {
@@ -262,6 +339,16 @@ export function UsersModule({
                   受控冒充
                 </Button>
               )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isSelf}
+              title={isSelf ? "不能在此处踢出当前管理员本人会话" : "立即失效全部会话并派发全站登出"}
+              onClick={() => setDialogState({ mode: "revoke_all_sessions", user: row })}
+            >
+              <LogOut className="mr-1 size-3.5" aria-hidden="true" />
+              踢出全部设备
+            </Button>
             {!row.banned ? (
               <Button
                 size="sm"
@@ -319,7 +406,7 @@ export function UsersModule({
         <div>
           <h1 className="text-xl font-semibold tracking-tight">用户管理</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            全局用户池治理：区分全局封禁与租户级阻断（强制二次确认、原因与 TOTP Step-Up），并提供 365 天多标识符墓碑查询
+            全局用户池治理：区分全局封禁、一键全设备踢出与租户级阻断（强制二次确认、原因与 TOTP Step-Up），并提供 365 天多标识符墓碑查询
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={() => void loadUsers()} disabled={loading}>
@@ -355,31 +442,51 @@ export function UsersModule({
 
         <TabsContent value="pool" className="mt-4">
           <Card>
-            <CardContent className="pt-6">
+            <CardContent
+              className="pt-6"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.target as HTMLElement)?.tagName === "INPUT") {
+                  e.preventDefault();
+                  handleImmediateSearch();
+                }
+              }}
+            >
               <DataTable
                 columns={userColumns}
-                data={filteredUsers}
+                data={users}
                 rowKey={(r) => r.id}
                 searchValue={query}
                 onSearchChange={setQuery}
-                searchPlaceholder="按邮箱、显示名或用户 ID 检索..."
+                searchPlaceholder="按邮箱、显示名或用户 ID 服务端检索（回车立即查询）..."
                 toolbarExtra={
-                  <select
-                    aria-label="按账号状态筛选"
-                    className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                  >
-                    <option value="">全部状态</option>
-                    <option value="active">正常</option>
-                    <option value="banned">全局封禁</option>
-                    <option value="deleting">注销冷静期</option>
-                  </select>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={loading}
+                      onClick={handleImmediateSearch}
+                    >
+                      <Search className="mr-1 size-3.5" aria-hidden="true" />
+                      查询
+                    </Button>
+                    <select
+                      aria-label="按账号状态筛选"
+                      className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                    >
+                      <option value="">全部状态</option>
+                      <option value="active">正常</option>
+                      <option value="banned">全局封禁</option>
+                      <option value="deleting">注销冷静期</option>
+                    </select>
+                  </>
                 }
-                totalLabel={`${filteredUsers.length} 名用户`}
+                totalLabel={loading ? "正在检索…" : `${users.length} 名用户`}
                 emptyTitle={loading ? "正在加载全局用户池…" : "暂无匹配用户"}
                 emptyDescription="用户注册或授权后将自动归入全局用户池，跨租户复用同一身份主键。"
-                footerHint="全局封禁影响全部租户并踢全部会话；租户阻断仅影响所选租户站点。"
+                footerHint="全局封禁影响全部租户并踢全部会话；踢出全部设备仅失效会话不封禁账号；租户阻断仅影响所选租户站点。"
               />
             </CardContent>
           </Card>

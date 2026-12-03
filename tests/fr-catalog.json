@@ -1,9 +1,10 @@
 {
   "version": "1.0",
   "baseline": {
-    "prd": "docs/PRD-中央身份平台-v2.4.0.md",
-    "plan": "docs/PLAN-生产可用与租户一键部署-v1.5.md",
-    "checklist": "docs/CHECKLIST-生产验收-v1.md"
+    "overview": "docs/PRODUCT-OVERVIEW.md",
+    "integration": "docs/TENANT-INTEGRATION-v1.md",
+    "security": "docs/SECURITY-威胁模型-v1.md",
+    "deploy": "docs/DEPLOY-cloudflare.md"
   },
   "statusModel": "待写 → 已实现 → 已通过；部分完成标 已实现（子集）/ 已通过（子集）；被外部条件阻塞时状态仍可写待写，在阻塞/备注列说明。",
   "frs": [
@@ -461,7 +462,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-B38",
@@ -490,7 +491,7 @@
     {
       "case": "TC-FR-B40",
       "fr": "FR-B40",
-      "summary": "必须支持微信扫码登录（v2.4.0：P0 代码接入，TLPU 默认关；unionid 严格拒登）",
+      "summary": "必须支持微信扫码登录（P0 代码接入，默认关闭、按租户开启；unionid 严格拒登）",
       "gate": "A",
       "owner": "平台",
       "wave": 3,
@@ -953,7 +954,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L02",
@@ -965,7 +966,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L03",
@@ -977,19 +978,19 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L04",
       "fr": "FR-L04",
-      "summary": "管理员身份由本站白名单（ZEPH_ADMIN_SUBS）判定，平台不感知业务角色",
+      "summary": "管理员身份由本站白名单（IDP_ADMIN_SUBS）判定，平台不感知业务角色",
       "gate": "A",
       "owner": "租户",
       "wave": 5,
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L05",
@@ -1001,7 +1002,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L06",
@@ -1013,7 +1014,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L07",
@@ -1025,7 +1026,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L08",
@@ -1037,7 +1038,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L09",
@@ -1049,7 +1050,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-L10",
@@ -1061,7 +1062,7 @@
       "level": "e2e",
       "status": "待写",
       "evidence": "—",
-      "blocker": "待 biquan.li staging 联调；口径已按管理员 SSO 重定义"
+      "blocker": "待参考租户 staging 联调；口径已按管理员 SSO 重定义"
     },
     {
       "case": "TC-FR-U01",
@@ -1144,9 +1145,9 @@
       "note": "租户/站点、管理面、策略、SDK"
     },
     {
-      "name": "tplu-e2e",
+      "name": "tenant-e2e",
       "covers": "L01–L10、B37b",
-      "note": "TLPU 双认证、认领、录取、双 schema、业务邮件隔离"
+      "note": "参考租户双认证、认领、双 schema、业务邮件隔离"
     },
     {
       "name": "upgrade-ci",
@@ -1187,7 +1188,7 @@
     },
     {
       "group": "C07 / L08",
-      "relation": "C07 是平台契约；L08 是 TLPU 实例",
+      "relation": "C07 是平台契约；L08 是参考租户实例",
       "handling": "L08 只测实例差异"
     }
   ],

@@ -42,9 +42,9 @@ test("TC-CONTRACT-sub-lookup: 命中返回 user_id（支持 tenant 与 site sect
     "u1",
   );
   assert.equal(
-    resolveActorUserId("sub:tenant-tlpu.u2", [
-      { userId: "u1", sector: "tenant-tlpu" },
-      { userId: "u2", sector: "tenant-tlpu" },
+    resolveActorUserId("sub:tenant-alpha.u2", [
+      { userId: "u1", sector: "tenant-alpha" },
+      { userId: "u2", sector: "tenant-alpha" },
     ], deriver),
     "u2",
   );

@@ -24,12 +24,12 @@ errorResponse,
 getAdapter,
 getAppSecret,
 getBaseUrl,
+getPairwiseSecret,
 getRequestHeaders,jsonResponse,readJsonBody,requireUserSession,
 type AccountRow
 } from "./shared.ts";
 
 export function buildAccountEmailEndpoints(options: GovernancePluginOptions = {}) {
-  const pairwiseSecret = options.pairwiseSecret || "";
   return {
     requestAccountEmailChange: createAuthEndpoint(
       "/platform/account/email/request-change",
@@ -490,7 +490,7 @@ export function buildAccountEmailEndpoints(options: GovernancePluginOptions = {}
             await enqueueUserSecurityEvents(adapter, {
               userId: conflictUser.id,
               eventType: "account_deleted",
-              pairwiseSecret,
+              pairwiseSecret: getPairwiseSecret(options),
               reason: "account_merged_by_owner",
             });
             await revokeUserSessionsInD1(adapter, conflictUser.id);

@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { SiteDetailResponse } from "@/lib/admin-auth";
+import { SiteClaimsTab } from "./site-claims-tab";
 import { SiteBlindMatchTab, SiteConfigTab, SitePreviewTab } from "./site-config-and-blind-tabs";
 import { SitePolicyTab } from "./site-policy-tab";
 
@@ -17,6 +18,10 @@ export interface SiteDetailSheetProps {
   siteDetail: SiteDetailResponse | null;
   loadingDetail: boolean;
   canWriteSites: boolean;
+  canDefineClaim: boolean;
+  canToggleSiteStatus: boolean;
+  isSuperAdmin: boolean;
+  stepUpActive: boolean;
   canRotateSecret: boolean;
   sitePolicySubScope: "" | "tenant" | "site";
   sitePolicySilentSso: "" | "off" | "on" | "ask";
@@ -48,6 +53,8 @@ export interface SiteDetailSheetProps {
   onSilentSsoChange: (v: "" | "off" | "on" | "ask") => void;
   onToggleMethod: (method: string, checked: boolean) => void;
   onSaveSitePolicy: (clearOverrides: boolean) => void;
+  onSiteSaved: (message: string) => Promise<void> | void;
+  onSecurityRefresh: () => void;
   onCopyRotated: () => void;
   onOpenRotate: () => void;
   onBlindTypeChange: (v: "email" | "phone") => void;
@@ -59,7 +66,7 @@ export interface SiteDetailSheetProps {
 export function SiteDetailSheet(p: SiteDetailSheetProps) {
   return (
     <Sheet open={Boolean(p.activeSiteId)} onOpenChange={(open) => !open && p.onClose()}>
-      <SheetContent side="right" className="w-full sm:max-w-xl">
+      <SheetContent side="right" className="w-full sm:max-w-2xl">
         <SheetHeader>
           <SheetTitle>{p.siteDetail?.site.displayName ?? "站点详情"}</SheetTitle>
           <SheetDescription>
@@ -72,11 +79,22 @@ export function SiteDetailSheet(p: SiteDetailSheetProps) {
         ) : (
           <div className="flex-1 overflow-y-auto px-4">
             <Tabs defaultValue="policy" className="space-y-4">
-              <TabsList className="grid w-full grid-cols-4">
-                <TabsTrigger value="policy">三层策略</TabsTrigger>
-                <TabsTrigger value="config">基础与密钥</TabsTrigger>
-                <TabsTrigger value="blind">盲匹配/用户</TabsTrigger>
-                <TabsTrigger value="preview">预演连接</TabsTrigger>
+              <TabsList className="grid w-full grid-cols-5">
+                <TabsTrigger value="policy" className="px-1 text-xs">
+                  三层策略
+                </TabsTrigger>
+                <TabsTrigger value="config" className="px-1 text-xs">
+                  基础与密钥
+                </TabsTrigger>
+                <TabsTrigger value="claims" className="px-1 text-xs">
+                  自定义 Claims
+                </TabsTrigger>
+                <TabsTrigger value="blind" className="px-1 text-xs">
+                  盲匹配/用户
+                </TabsTrigger>
+                <TabsTrigger value="preview" className="px-1 text-xs">
+                  预演连接
+                </TabsTrigger>
               </TabsList>
 
               <TabsContent value="policy">
@@ -97,11 +115,28 @@ export function SiteDetailSheet(p: SiteDetailSheetProps) {
               <TabsContent value="config">
                 <SiteConfigTab
                   siteDetail={p.siteDetail}
+                  canWriteSites={p.canWriteSites}
+                  canToggleSiteStatus={p.canToggleSiteStatus}
+                  isSuperAdmin={p.isSuperAdmin}
+                  stepUpActive={p.stepUpActive}
                   canRotateSecret={p.canRotateSecret}
                   rotatedSecret={p.rotatedSecret}
                   copiedRotated={p.copiedRotated}
                   onCopyRotated={p.onCopyRotated}
                   onOpenRotate={p.onOpenRotate}
+                  onSiteSaved={p.onSiteSaved}
+                  onSecurityRefresh={p.onSecurityRefresh}
+                />
+              </TabsContent>
+
+              <TabsContent value="claims">
+                <SiteClaimsTab
+                  siteDetail={p.siteDetail}
+                  siteUsers={p.siteUsers}
+                  canDefineClaim={p.canDefineClaim}
+                  canWriteSites={p.canWriteSites}
+                  isSuperAdmin={p.isSuperAdmin}
+                  onRefreshSite={p.onSiteSaved}
                 />
               </TabsContent>
 

@@ -1,6 +1,6 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
-AppError,type PlatformPolicy,type SilentSso,
+AppError,type LoginMethod,type PlatformPolicy,type SilentSso,
 type SubScope
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
@@ -32,6 +32,58 @@ syncLoginMethodTable,type TenantPolicyRow,
 type TenantRow
 } from "./shared.ts";
 
+const LOGIN_METHOD_CAPABILITY_MAP: Partial<
+  Record<LoginMethod, { capKey: string; label: string }>
+> = {
+  phone_otp: { capKey: "phoneNumber", label: "手机验证码登录（phone_otp）" },
+  email_otp: { capKey: "emailOtp", label: "邮箱验证码登录（email_otp）" },
+  magic_link: { capKey: "magicLink", label: "免密魔法链接（magic_link）" },
+  passkey: { capKey: "passkey", label: "Passkey 通行密钥（passkey）" },
+  username_password: { capKey: "username", label: "用户名密码登录（username_password）" },
+  wechat_qr: { capKey: "wechatQr", label: "微信扫码登录（wechat_qr）" },
+};
+
+/**
+ * 平台策略防呆校验：
+ * - 仅当 options.capabilities 显式将某底层能力设为 false 时拒绝开启对应登录方式；
+ * - 绝不误拦基础 email_password；
+ * - 当请求开启 phone_otp 且 options.smsConfigured 显式为 false 时同步拒绝。
+ */
+function assertPlatformLoginMethodsReady(
+  methods: readonly LoginMethod[],
+  options: GovernancePluginOptions,
+): void {
+  const capabilities = options.capabilities;
+  for (const method of methods) {
+    if (method === "email_password") continue;
+
+    if (method.startsWith("social_")) {
+      if (capabilities?.socialProviders === false) {
+        throw new AppError(
+          "invalid_request",
+          `底层能力开关 socialProviders 未启用，无法在平台策略中开启社交登录 "${method}"`,
+        );
+      }
+      continue;
+    }
+
+    const mapping = LOGIN_METHOD_CAPABILITY_MAP[method];
+    if (mapping && capabilities?.[mapping.capKey] === false) {
+      throw new AppError(
+        "invalid_request",
+        `底层能力开关 ${mapping.capKey} 未启用，无法在平台策略中开启${mapping.label}`,
+      );
+    }
+
+    if (method === "phone_otp" && options.smsConfigured === false) {
+      throw new AppError(
+        "invalid_request",
+        "短信发送通道尚未配置，无法在平台策略中开启手机验证码登录（phone_otp）",
+      );
+    }
+  }
+}
+
 export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
   return {
     getPlatformPolicy: createAuthEndpoint(
@@ -61,6 +113,8 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
               })),
               wechatConfigured: Boolean(options.wechatConfigured),
               turnstileConfigured: Boolean(options.turnstileSiteKey),
+              mailerConfigured: Boolean(options.mailerConfigured),
+              smsConfigured: Boolean(options.smsConfigured),
             },
             allLoginMethods: ALL_LOGIN_METHODS,
             capabilities: options.capabilities ?? {},
@@ -97,6 +151,9 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
               : [...current.loginMethods];
           if (loginMethods.length === 0) {
             throw new AppError("invalid_request", "平台级至少必须开启一种登录方式");
+          }
+          if (body.loginMethods !== undefined) {
+            assertPlatformLoginMethodsReady(loginMethods, options);
           }
 
           const requireRealEmail =

@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_UI_ROUTES,
+  isPublicSuffixDomain,
   isTrustedSameSiteSubdomain,
+  resolveAdminTargetUrl,
   resolveClientUiRoutes,
   resolveCrossSubDomainCookieDomain,
   resolvePortalOriginInput,
@@ -10,7 +12,9 @@ import {
   resolveTrustedOriginsList,
   resolveUiHostingMode,
   resolveUiRoutes,
+  sanitizePostLoginReturnTarget,
 } from "../../packages/contracts/src/deployment.ts";
+import { sanitizeReturnTo } from "../../packages/contracts/src/url-guard.ts";
 import {
   applyCorsHeaders,
   handleCorsPreflight,
@@ -275,4 +279,114 @@ test("UI_HOSTING_MODE=external redirects UI routes to allowlisted external origi
   );
   assert.ok(unsetRes);
   assert.equal(unsetRes.response.status, 404);
+});
+
+test("sanitizeReturnTo blocks dot-segment normalization open redirect bypasses", () => {
+  assert.equal(sanitizeReturnTo("/admin/tenants?tab=1", "/fallback"), "/admin/tenants?tab=1");
+  for (const payload of [
+    "//evil.com",
+    "/\\evil.com",
+    "/.//evil.com",
+    "/..//evil.com",
+    "/a/..//evil.com",
+    "/%2e//evil.com",
+    "/.%2f/evil.com",
+    "/%5cevil.com",
+  ]) {
+    assert.equal(sanitizeReturnTo(payload, "/fallback"), "/fallback", `should block ${payload}`);
+  }
+});
+
+test("normalizeUiRoutePath blocks reserved protocol prefixes and root slash", () => {
+  const routes = resolveUiRoutes({
+    UI_ADMIN_BASE_PATH: "/oauth2",
+    UI_LOGIN_PATH: "/.well-known/openid-configuration",
+    UI_CONSENT_PATH: "/",
+    UI_SIGN_UP_PATH: "/sign-up/email",
+    UI_ACCOUNT_PATH: "/platform/me",
+  });
+  assert.equal(routes.adminBase, DEFAULT_UI_ROUTES.adminBase);
+  assert.equal(routes.login, DEFAULT_UI_ROUTES.login);
+  assert.equal(routes.consent, DEFAULT_UI_ROUTES.consent);
+  assert.equal(routes.signUp, DEFAULT_UI_ROUTES.signUp);
+  assert.equal(routes.account, DEFAULT_UI_ROUTES.account);
+});
+
+test("PSL guard blocks shared hosting and multi-label public suffixes in cookieDomain and same-site check", () => {
+  assert.equal(isPublicSuffixDomain("workers.dev"), true);
+  assert.equal(isPublicSuffixDomain("co.uk"), true);
+  assert.equal(isPublicSuffixDomain("example.com"), false);
+  assert.equal(
+    resolveCrossSubDomainCookieDomain({
+      BETTER_AUTH_URL: "https://idp.workers.dev",
+      COOKIE_DOMAIN: ".workers.dev",
+    }),
+    null,
+  );
+  assert.equal(
+    resolveCrossSubDomainCookieDomain({
+      BETTER_AUTH_URL: "https://auth.example.co.uk",
+      COOKIE_DOMAIN: ".co.uk",
+    }),
+    null,
+  );
+  assert.equal(
+    isTrustedSameSiteSubdomain("https://tenant-a.workers.dev", "https://tenant-b.workers.dev", null),
+    false,
+  );
+  assert.equal(
+    isTrustedSameSiteSubdomain("https://a.org1.co.uk", "https://b.org2.co.uk", null),
+    false,
+  );
+  assert.equal(
+    isTrustedSameSiteSubdomain("https://portal.org1.co.uk", "https://auth.org1.co.uk", null),
+    true,
+  );
+});
+
+test("sanitizePostLoginReturnTarget and resolveAdminTargetUrl support split-subdomain allowlist", () => {
+  assert.equal(
+    sanitizePostLoginReturnTarget("/account?tab=security", {
+      currentOrigin: "https://portal.example.com",
+      loginPath: "/login",
+    }),
+    "/account?tab=security",
+  );
+  assert.equal(
+    sanitizePostLoginReturnTarget("/login?next=1", {
+      currentOrigin: "https://portal.example.com",
+      loginPath: "/login",
+    }),
+    "/",
+  );
+  assert.equal(
+    sanitizePostLoginReturnTarget("https://admin.example.com/tenants?q=1", {
+      currentOrigin: "https://portal.example.com",
+      trustedOrigins: ["https://admin.example.com"],
+      loginPath: "/login",
+    }),
+    "https://admin.example.com/tenants?q=1",
+  );
+  assert.equal(
+    sanitizePostLoginReturnTarget("https://rogue.example.com/tenants", {
+      currentOrigin: "https://portal.example.com",
+      trustedOrigins: ["https://admin.example.com"],
+      loginPath: "/login",
+    }),
+    "/",
+  );
+  assert.equal(
+    resolveAdminTargetUrl("/users", {
+      adminUiOrigin: "https://admin.example.com",
+      currentOrigin: "https://portal.example.com",
+    }),
+    "https://admin.example.com/users",
+  );
+  assert.equal(
+    resolveAdminTargetUrl("/users", {
+      adminBase: "/console",
+      currentOrigin: "https://auth.example.com",
+    }),
+    "/console/users",
+  );
 });

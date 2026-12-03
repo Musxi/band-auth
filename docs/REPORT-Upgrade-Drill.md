@@ -2,8 +2,8 @@
 
 > 演练日期：2026-12-01  
 > 当前锁定版本：`1.7.29`（零 `patches/`、零 `patch-package`、共 `9` 个 `@idp/auth` 官方依赖精确锁定无 `^`/`~`）  
-> 演练脚本：[scripts/upgrade-drill.mjs](file:///Volumes/工作/Musxi/Studio/Code/auth-api-band/scripts/upgrade-drill.mjs)  
-> 集成与端到端用例：[p6-upgrade-control.test.ts](file:///Volumes/工作/Musxi/Studio/Code/auth-api-band/apps/idp/test/p6-upgrade-control.test.ts)、[p6-upgrades-and-audit.spec.ts](file:///Volumes/工作/Musxi/Studio/Code/auth-api-band/tests/e2e/p6-upgrades-and-audit.spec.ts)
+> 演练脚本：[scripts/upgrade-drill.mjs](../scripts/upgrade-drill.mjs)  
+> 集成与端到端用例：[upgrade-control.test.ts](../apps/idp/test/upgrade-control.test.ts)、[upgrades-and-audit.spec.ts](../tests/e2e/upgrades-and-audit.spec.ts)
 
 ---
 
@@ -38,5 +38,5 @@
    - 验证双人审批隔离：`approvedBy === triggeredBy` 返回 `403`。
    - 验证 Schema Diff 强制确认：存在非空 `schemaDiffSql` 且未传 `acknowledgedSchemaDiff=true` 时返回 `400`。
    - 审批通过仅向 GitHub 触发 `.github/workflows/upgrade-release.yml`（先 D1 书签 → 增量迁移 → staging 冒烟 → 生产 10%/100% 灰度）；取消任务同步关闭远端 PR。
-4. **端到端浏览器验收（`tests/e2e/p6-upgrades-and-audit.spec.ts`）**：
+4. **端到端浏览器验收（`tests/e2e/upgrades-and-audit.spec.ts`）**：
    - 在真实 Chromium 浏览器中完成超管 A 触发 + OIDC 同步 + 超管 B 审阅 Schema Diff 并批准全链路及移动端 `375×812` 零溢出验证，单次耗时 `5.5s`（套件总计 `7.9s`）。

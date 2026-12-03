@@ -1,8 +1,8 @@
 # D1 备份恢复、墓碑重放与 `<5 分钟` 带外回滚演练报告（P6）
 
 > 演练日期：2026-12-01  
-> 演练脚本：[scripts/backup-restore-drill.mjs](file:///Volumes/工作/Musxi/Studio/Code/auth-api-band/scripts/backup-restore-drill.mjs)  
-> 运行环境：Docker 容器 `band-auth-dev` 内 Node.js v22 原生 `node:sqlite` + 真实 `apps/idp/migrations/0001_init.sql`（58 张表）
+> 演练脚本：[scripts/backup-restore-drill.mjs](../scripts/backup-restore-drill.mjs)  
+> 运行环境：Docker 容器 `idp-dev` 内 Node.js v22 原生 `node:sqlite` + 真实 `apps/idp/migrations/0001_init.sql`（58 张表）
 
 ---
 
@@ -32,5 +32,5 @@
      npx wrangler d1 time-travel restore <CLOUDFLARE_D1_DB_NAME> --timestamp=<BOOKMARK_TIMESTAMP>
      ```
 3. **带外验证与审计留档（~30 秒）**：
-   - 运行 `node scripts/smoke.mjs --url https://auth.api.band` 验证 Discovery、`/.well-known/openid-configuration`、`/jwks` 与登录接口恢复 `200`。
+   - 运行 `node scripts/smoke.mjs --url https://auth.example.com` 验证 Discovery、`/.well-known/openid-configuration`、`/jwks` 与登录接口恢复 `200`。
    - 核对恢复库后 `cidDeletedIdentityTombstone` 表与已注销标识符防复活机制正常工作，避免因误恢复旧库窗口导致已注销账号复活。

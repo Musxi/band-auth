@@ -541,11 +541,15 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
   });
 
   it("TC-P2-09/10: three-tier policy merge with field sources & guardrails", async () => {
+    const policyEnv = {
+      ...env,
+      PLATFORM_CAPABILITIES: JSON.stringify({ username: true }),
+    };
     const superAdmin = await promoteAndEnable2fa(await createUser("super-pol"), "super_admin");
 
     // 平台开启 email_password + username_password
     const platRes = await workerFetch(
-      env,
+      policyEnv,
       "/platform/policy",
       {
         method: "PUT",

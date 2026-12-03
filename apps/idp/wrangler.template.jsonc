@@ -1,16 +1,16 @@
 // Cloudflare Workers 配置模板（方案 A）
 //
-// 仓库不保存真实 D1 ID；构建时由 scripts/render-wrangler.mjs 读取
-// Dashboard 的 DEPLOY_D1_DATABASE_ID，渲染出 apps/idp/wrangler.deploy.jsonc。
-// 生成文件已被 .gitignore 忽略。
+// 仓库不保存真实 D1 ID 或特定实例标识；构建时由 scripts/render-wrangler.mjs 读取
+// 构建环境变量（DEPLOY_D1_DATABASE_ID / DEPLOY_WORKER_NAME / DEPLOY_CUSTOM_DOMAIN 等），
+// 渲染出 apps/idp/wrangler.deploy.jsonc（已被 .gitignore 忽略）。
 //
 // Dashboard 负责：
-// - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（生产与 staging 同域托管认证门户时，无需配置 PORTAL_ORIGIN）
+// - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（同域 embedded 模式无需配置 PORTAL_ORIGIN；无头 external 模式必填 PORTAL_ORIGIN）
 // - Secrets：BETTER_AUTH_SECRET / PAIRWISE_SECRET
 // - D1 绑定名：DB（与下方 binding 一致）
 // - 自定义域：由 DEPLOY_CUSTOM_DOMAIN 控制是否写入配置
 {
-  "name": "idp-worker",
+  "name": "__DEPLOY_WORKER_NAME__",
   "main": "src/index.ts",
   "compatibility_date": "2025-11-18",
   "compatibility_flags": ["nodejs_compat"],
@@ -20,12 +20,13 @@
 
   // 同域托管合并后的静态资源（根目录 portal + /admin/ 后台，由 scripts/assemble-assets.mjs 生成），
   // 关闭威胁 A-1（third-party cookie 与 302 死循环）。
-  // /reset-password/:token、/verify-email?token= 与 /admin/* 页面（含 /admin/oauth2/* 拦截）保持先走 Worker。
+  // /reset-password/:token、/verify-email?token= 与 /admin/* 页面（含 /admin/oauth2/* 拦截）保持先走 Worker；
+  // external 无头模式下由 render-wrangler.mjs 渲染为全量先走 Worker（["/*"]）。
   "assets": {
     "directory": ".assets",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/login", "!/sign-up", "!/account", "!/consent", "!/select-account", "!/forgot-password"]
+    "run_worker_first": __DEPLOY_RUN_WORKER_FIRST__
   },
 
   // 保留 Dashboard 上配置的普通变量；Secrets 本身不会被部署覆盖

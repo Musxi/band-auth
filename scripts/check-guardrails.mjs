@@ -85,7 +85,7 @@ const dummyDb = {
 const authOptions = authModule.buildAuthOptions({
   DB: dummyDb,
   BETTER_AUTH_SECRET: "guardrails-test-secret-at-least-32-chars",
-  BETTER_AUTH_URL: "https://auth.api.band",
+  BETTER_AUTH_URL: "https://auth.example.com",
   PAIRWISE_SECRET: "guardrails-pairwise-secret-at-least-32",
 });
 
@@ -158,35 +158,39 @@ ok(
     !/Access-Control-Allow-Origin["']?\s*[:,]\s*["']\*["']/.test(corsSource),
 );
 
-if (!coreOnly && existsSync(join(repoRoot, "apps/portal/src/main.tsx"))) {
-  const uiMainSource = await read("apps/portal/src/main.tsx");
-  const uiRoutesSource = existsSync(join(repoRoot, "apps/portal/src/lib/routes.ts"))
-    ? await read("apps/portal/src/lib/routes.ts")
-    : "";
-  const uiSource = `${uiMainSource}\n${uiRoutesSource}`;
-  const pageSource = await read("apps/portal/src/select-account-page.tsx");
-  const headersFile = await read("apps/portal/public/_headers");
+if (!coreOnly) {
+  const portalMainExists = existsSync(join(repoRoot, "apps/portal/src/main.tsx"));
+  ok("apps/portal 前端门户入口存在", portalMainExists);
+  if (portalMainExists) {
+    const uiMainSource = await read("apps/portal/src/main.tsx");
+    const uiRoutesSource = existsSync(join(repoRoot, "apps/portal/src/lib/routes.ts"))
+      ? await read("apps/portal/src/lib/routes.ts")
+      : "";
+    const uiSource = `${uiMainSource}\n${uiRoutesSource}`;
+    const pageSource = await read("apps/portal/src/select-account-page.tsx");
+    const headersFile = await read("apps/portal/public/_headers");
 
-  ok("portal 有账号选择页路由", /select-account|selectAccount/.test(uiSource));
-  ok(
-    "portal 有找回密码/重置/验证页路由",
-    /forgot-password|forgotPassword/.test(uiSource) &&
-      /reset-password|resetPassword/.test(uiSource) &&
-      /verify-email|verifyEmail/.test(uiSource),
-  );
-  ok("账号选择页调用 oauth2/continue", /oauth2\/continue/.test(pageSource));
-  ok("账号选择页切换会话", /multi-session\/set-active/.test(pageSource));
-  ok(
-    "静态资源 _headers 配置防点击劫持（含密码重置、验证页与管理台）",
-    /frame-ancestors\s+'none'/.test(headersFile) &&
-      /X-Frame-Options:\s*DENY/.test(headersFile) &&
-      /\/forgot-password/.test(headersFile) &&
-      /\/reset-password/.test(headersFile) &&
-      /\/verify-email/.test(headersFile) &&
-      /\/admin\/\*/.test(headersFile),
-  );
+    ok("portal 有账号选择页路由", /select-account|selectAccount/.test(uiSource));
+    ok(
+      "portal 有找回密码/重置/验证页路由",
+      /forgot-password|forgotPassword/.test(uiSource) &&
+        /reset-password|resetPassword/.test(uiSource) &&
+        /verify-email|verifyEmail/.test(uiSource),
+    );
+    ok("账号选择页调用 oauth2/continue", /oauth2\/continue/.test(pageSource));
+    ok("账号选择页切换会话", /multi-session\/set-active/.test(pageSource));
+    ok(
+      "静态资源 _headers 配置防点击劫持（含密码重置、验证页与管理台）",
+      /frame-ancestors\s+'none'/.test(headersFile) &&
+        /X-Frame-Options:\s*DENY/.test(headersFile) &&
+        /\/forgot-password/.test(headersFile) &&
+        /\/reset-password/.test(headersFile) &&
+        /\/verify-email/.test(headersFile) &&
+        /\/admin\/\*/.test(headersFile),
+    );
+  }
 } else {
-  console.log("[guardrails] SKIP UI-only source checks (--core-only 或无 apps/portal)");
+  console.log("[guardrails] SKIP UI-only source checks (--core-only 模式)");
 }
 
 // ---------- 3.5 端点 Allowlist（FR-B46）与用户端 Client 管理禁用（FR-B55 / A-2） ----------

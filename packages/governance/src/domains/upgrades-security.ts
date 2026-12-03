@@ -445,6 +445,28 @@ export async function verifyActionsOidcJwt(
     throw new AppError("unauthorized", "OIDC issuer 不匹配");
   }
 
+  const expectedAudienceRaw = (options.upgradeOidcAudience || options.baseUrl || "").trim();
+  if (expectedAudienceRaw) {
+    const normalizeAud = (val: string): string => {
+      const trimmed = val.trim().replace(/\/$/, "");
+      try {
+        const parsed = new URL(trimmed);
+        return parsed.pathname === "/" ? parsed.origin : `${parsed.origin}${parsed.pathname.replace(/\/$/, "")}`;
+      } catch {
+        return trimmed;
+      }
+    };
+    const expectedAud = normalizeAud(expectedAudienceRaw);
+    const tokenAudList = Array.isArray(payload.aud)
+      ? payload.aud.filter((item): item is string => typeof item === "string").map(normalizeAud)
+      : typeof payload.aud === "string"
+        ? [normalizeAud(payload.aud)]
+        : [];
+    if (!tokenAudList.includes(expectedAud)) {
+      throw new AppError("unauthorized", "OIDC audience 不匹配");
+    }
+  }
+
   const jwksUrl =
     options.upgradeOidcJwksUrl || "https://token.actions.githubusercontent.com/.well-known/jwks";
   const jwksRes = await safeUpgradeFetch(

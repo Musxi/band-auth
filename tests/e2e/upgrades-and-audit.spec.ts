@@ -169,8 +169,9 @@ test.describe("P6 管理后台系统升级控制台与双人审批 E2E（TC-P6-2
       const signRes = await request.post(`${RP_URL}/mock-oidc/sign`, {
         data: {
           iss: `${RP_URL}/mock-oidc`,
-          repository: "Musxi/band-auth",
-          workflow_ref: "Musxi/band-auth/.github/workflows/upgrade-verify.yml@refs/heads/main",
+          aud: IDP_URL,
+          repository: "example-org/idp-platform",
+          workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
           run_id: "e2e_wfr_1",
           sha: "e2e_sha_88",
           jti: `e2e_jti_${Date.now()}`,

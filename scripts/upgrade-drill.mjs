@@ -33,7 +33,7 @@ const authModule = await import(
   pathToFileURL(join(repoRoot, "packages/auth/src/index.ts")).href
 );
 const upgradeEndpoints = await import(
-  pathToFileURL(join(repoRoot, "packages/governance/src/upgrade-endpoints.ts")).href
+  pathToFileURL(join(repoRoot, "packages/governance/src/domains/upgrades-security.ts")).href
 );
 const guardModule = await import(
   pathToFileURL(join(repoRoot, "packages/auth/src/endpoint-guard.ts")).href
@@ -60,7 +60,7 @@ const fullOptions = authModule.buildAuthOptions(
   {
     DB: dummyDb,
     BETTER_AUTH_SECRET: "drill-secret-at-least-32-characters-long",
-    BETTER_AUTH_URL: "https://auth.api.band",
+    BETTER_AUTH_URL: "https://auth.example.com",
     PAIRWISE_SECRET: "drill-pairwise-secret-at-least-32-chars",
   },
   { capabilities: fullCapabilities },

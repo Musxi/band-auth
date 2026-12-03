@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, LogOut } from "lucide-react";
+import { resolveAdminTargetUrl } from "@idp/contracts";
 import { Button } from "@idp/ui";
 import { getAuthBaseUrl } from "@/lib/auth-api";
+import { PORTAL_ROUTES } from "@/lib/routes";
 
 interface SessionImpersonationInfo {
   impersonatedBy: string;
@@ -57,8 +59,14 @@ export function ImpersonationBanner() {
           restoredAdminSession?: boolean;
         } | null;
         if (data?.restoredAdminSession) {
-          const base = getAuthBaseUrl();
-          window.location.assign(base ? `${base}/admin/users` : "/admin/users");
+          const adminUiOrigin =
+            String(import.meta.env?.VITE_ADMIN_UI_ORIGIN ?? "").trim() || getAuthBaseUrl();
+          const target = resolveAdminTargetUrl("/users", {
+            adminUiOrigin,
+            adminBase: PORTAL_ROUTES.adminBase,
+            currentOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+          });
+          window.location.assign(target);
           return;
         }
       }

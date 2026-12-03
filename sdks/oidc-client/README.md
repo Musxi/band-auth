@@ -1,6 +1,6 @@
 # @idp/oidc-client
 
-面向标准中央身份平台的最小 OIDC 客户端。零运行时依赖，Node 18+ / 现代浏览器 / Workers 通用。
+面向标准中央身份平台的最小 OIDC 客户端（v0.2.0）。零运行时依赖，Node 20+ / 现代浏览器 / Cloudflare Workers 通用（原生支持 WebCrypto Ed25519 / RS256 / ES256 验签及 RFC 6749 §2.3.1 标准 URL 编码 Basic Auth）。
 
 它只做四件事：拼授权地址、换票、验 ID Token、验 Back-Channel Logout 令牌。**不管理会话、不存令牌**——这两件事各站点有自己的做法，SDK 不替你做决定。
 

@@ -2,6 +2,7 @@ import {
   resolveClientUiRoutes,
   resolvePortalOriginInput,
   resolvePortalTargetUrl,
+  sanitizeReturnTo,
 } from "@idp/contracts";
 import type { AdminMeResponse, SessionCheckResult } from "./admin-types.ts";
 
@@ -24,8 +25,6 @@ const CONFIGURED_PORTAL_ORIGIN = resolvePortalOriginInput({
   AUTH_UI_ORIGIN: VITE_ENV.VITE_AUTH_UI_ORIGIN,
 });
 
-const PORTAL_ORIGIN = (CONFIGURED_PORTAL_ORIGIN || API_BASE).replace(/\/$/, "");
-
 const CLIENT_ROUTES = resolveClientUiRoutes(VITE_ENV);
 
 export class AdminApiError extends Error {
@@ -41,19 +40,32 @@ export class AdminApiError extends Error {
 }
 
 export function buildAdminLoginUrl(currentHref?: string): string {
-  let returnTo = "/admin/";
+  const defaultAdminPath = `${CLIENT_ROUTES.adminBase}/`;
+  let currentOrigin: string | undefined;
+  let returnTo = defaultAdminPath;
+
   try {
     const parsed = new URL(
-      currentHref || (typeof window !== "undefined" ? window.location.href : "https://idp.example.com/admin/"),
+      currentHref || (typeof window !== "undefined" ? window.location.href : `https://idp.example.com${defaultAdminPath}`),
     );
-    const candidate = `${parsed.pathname}${parsed.search}`;
-    if (candidate.startsWith("/") && !candidate.startsWith("//")) {
-      returnTo = candidate;
+    currentOrigin = parsed.origin;
+    const safeRel = sanitizeReturnTo(`${parsed.pathname}${parsed.search}`, defaultAdminPath);
+    const loginTarget = resolvePortalTargetUrl(CLIENT_ROUTES.login, {
+      portalOrigin: CONFIGURED_PORTAL_ORIGIN || API_BASE,
+      currentOrigin,
+    });
+    if (loginTarget.startsWith("http://") || loginTarget.startsWith("https://")) {
+      returnTo = `${parsed.origin}${safeRel}`;
+    } else {
+      returnTo = safeRel;
     }
+    return `${loginTarget}?return_to=${encodeURIComponent(returnTo)}`;
   } catch {
-    returnTo = "/admin/";
+    const loginTarget = resolvePortalTargetUrl(CLIENT_ROUTES.login, {
+      portalOrigin: CONFIGURED_PORTAL_ORIGIN || API_BASE,
+    });
+    return `${loginTarget}?return_to=${encodeURIComponent(defaultAdminPath)}`;
   }
-  return `${PORTAL_ORIGIN}${CLIENT_ROUTES.login}?return_to=${encodeURIComponent(returnTo)}`;
 }
 
 export function resolvePortalAccountUrl(currentOrigin?: string): string {

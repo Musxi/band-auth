@@ -1,4 +1,5 @@
-import { Building2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Building2, Check, Pencil, Trash2, X } from "lucide-react";
 import {
   Button,
   Card,
@@ -6,6 +7,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Input,
   Label,
   MetadataRow,
   StatusText,
@@ -29,7 +31,11 @@ export interface TenantDirectoryCardProps {
   onSilentSsoChange: (v: "off" | "on" | "ask") => void;
   onRequireRealEmailChange: (v: boolean) => void;
   onSaveTenantPolicy: () => void;
-  onToggleTenantStatus: (tenant: TenantListItem, nextStatus: "active" | "suspended") => void;
+  onRenameTenant: (tenant: TenantListItem, nextName: string) => Promise<void>;
+  onToggleTenantStatus: (
+    tenant: TenantListItem,
+    nextStatus: "active" | "suspended" | "deleted",
+  ) => void;
 }
 
 export function TenantDirectoryCard({
@@ -48,8 +54,33 @@ export function TenantDirectoryCard({
   onSilentSsoChange,
   onRequireRealEmailChange,
   onSaveTenantPolicy,
+  onRenameTenant,
   onToggleTenantStatus,
 }: TenantDirectoryCardProps) {
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
+
+  useEffect(() => {
+    setEditingName(false);
+    setNameDraft(selectedTenant?.name ?? "");
+  }, [selectedTenant?.id, selectedTenant?.name]);
+
+  async function handleConfirmRename() {
+    if (!selectedTenant) return;
+    const trimmed = nameDraft.trim();
+    if (trimmed.length < 2 || trimmed.length > 80) return;
+    setSavingName(true);
+    try {
+      await onRenameTenant(selectedTenant, trimmed);
+      setEditingName(false);
+    } finally {
+      setSavingName(false);
+    }
+  }
+
+  const isSelectedDeleted = selectedTenant?.status === "deleted";
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -124,31 +155,89 @@ export function TenantDirectoryCard({
 
         {selectedTenant && (
           <div className="mt-4 space-y-3 rounded-md border border-border bg-muted/20 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-sm font-medium">
-                  租户级策略：{selectedTenant.name}
-                  <span className="ml-2 font-mono text-xs text-muted-foreground">
-                    {selectedTenant.id}
-                  </span>
-                </div>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1">
+                {editingName ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Input
+                      aria-label="编辑租户名称"
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      placeholder="租户名称（2~80 字符）"
+                      className="h-8 w-56 text-xs"
+                    />
+                    <Button
+                      size="sm"
+                      disabled={savingName || nameDraft.trim().length < 2 || nameDraft.trim().length > 80}
+                      onClick={() => void handleConfirmRename()}
+                    >
+                      <Check className="mr-1 size-3.5" aria-hidden="true" />
+                      {savingName ? "保存中…" : "保存名称"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={savingName}
+                      onClick={() => {
+                        setEditingName(false);
+                        setNameDraft(selectedTenant.name);
+                      }}
+                    >
+                      <X className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                    <span>租户级策略：{selectedTenant.name}</span>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {selectedTenant.id}
+                    </span>
+                    {canCreateTenant && !isSelectedDeleted && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-1.5 text-xs text-muted-foreground"
+                        onClick={() => {
+                          setNameDraft(selectedTenant.name);
+                          setEditingName(true);
+                        }}
+                      >
+                        <Pencil className="mr-1 size-3" aria-hidden="true" />
+                        编辑名称
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <div className="text-xs text-muted-foreground">
-                  租户级配置会覆盖平台默认，并自动向下继承至所有未单独覆盖的站点
+                  {isSelectedDeleted
+                    ? "该租户已软删除归档，其下所有站点与令牌均已禁用且不可恢复。"
+                    : "租户级配置会覆盖平台默认，并自动向下继承至所有未单独覆盖的站点"}
                 </div>
               </div>
-              {canCreateTenant && (
-                <Button
-                  size="sm"
-                  variant={selectedTenant.status === "active" ? "destructive" : "outline"}
-                  onClick={() =>
-                    onToggleTenantStatus(
-                      selectedTenant,
-                      selectedTenant.status === "active" ? "suspended" : "active",
-                    )
-                  }
-                >
-                  {selectedTenant.status === "active" ? "停用该租户" : "恢复该租户"}
-                </Button>
+              {canCreateTenant && !isSelectedDeleted && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={selectedTenant.status === "active" ? "destructive" : "outline"}
+                    onClick={() =>
+                      onToggleTenantStatus(
+                        selectedTenant,
+                        selectedTenant.status === "active" ? "suspended" : "active",
+                      )
+                    }
+                  >
+                    {selectedTenant.status === "active" ? "停用该租户" : "恢复该租户"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                    onClick={() => onToggleTenantStatus(selectedTenant, "deleted")}
+                  >
+                    <Trash2 className="mr-1 size-3.5" aria-hidden="true" />
+                    归档删除
+                  </Button>
+                </div>
               )}
             </div>
 
@@ -159,7 +248,7 @@ export function TenantDirectoryCard({
                 </Label>
                 <select
                   id="tp-sub-scope"
-                  disabled={!canManageSelectedTenant}
+                  disabled={!canManageSelectedTenant || isSelectedDeleted}
                   value={tenantPolicySubScope}
                   onChange={(e) => onSubScopeChange(e.target.value as "tenant" | "site")}
                   className="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
@@ -175,7 +264,7 @@ export function TenantDirectoryCard({
                 </Label>
                 <select
                   id="tp-silent-sso"
-                  disabled={!canManageSelectedTenant}
+                  disabled={!canManageSelectedTenant || isSelectedDeleted}
                   value={tenantPolicySilentSso}
                   onChange={(e) => onSilentSsoChange(e.target.value as "off" | "on" | "ask")}
                   className="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
@@ -190,14 +279,14 @@ export function TenantDirectoryCard({
                 <span className="text-xs">要求真实邮箱</span>
                 <Switch
                   checked={tenantPolicyRequireRealEmail}
-                  disabled={!canManageSelectedTenant}
+                  disabled={!canManageSelectedTenant || isSelectedDeleted}
                   aria-label="租户要求真实邮箱"
                   onCheckedChange={onRequireRealEmailChange}
                 />
               </div>
             </div>
 
-            {canManageSelectedTenant && (
+            {canManageSelectedTenant && !isSelectedDeleted && (
               <div className="flex justify-end">
                 <Button size="sm" disabled={savingTenantPolicy} onClick={onSaveTenantPolicy}>
                   {savingTenantPolicy ? "正在保存…" : "保存租户策略"}

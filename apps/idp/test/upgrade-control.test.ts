@@ -41,7 +41,8 @@ async function createRsaOidcSigner() {
 
   async function signJwt(payload: Record<string, unknown>, customKey?: CryptoKey): Promise<string> {
     const headerSeg = jsonB64Url({ alg: "RS256", typ: "JWT", kid });
-    const payloadSeg = jsonB64Url(payload);
+    const fullPayload = { aud: IDP_ORIGIN, ...payload };
+    const payloadSeg = jsonB64Url(fullPayload);
     const signingInput = new TextEncoder().encode(`${headerSeg}.${payloadSeg}`);
     const sig = await crypto.subtle.sign(
       "RSASSA-PKCS1-v1_5",
@@ -109,7 +110,7 @@ function createMockUpgradeFetch(jwks: unknown, scenario: MockScenario): typeof f
       );
     }
 
-    if (url.includes("/repos/Musxi/band-auth/pulls?state=open")) {
+    if (url.includes("/repos/example-org/idp-platform/pulls?state=open")) {
       const list = scenario.renovatePr
         ? [
             {
@@ -154,7 +155,7 @@ function createMockUpgradeFetch(jwks: unknown, scenario: MockScenario): typeof f
         JSON.stringify({
           number: prNum,
           state: "open",
-          html_url: `https://github.com/Musxi/band-auth/pull/${prNum}`,
+          html_url: `https://github.com/example-org/idp-platform/pull/${prNum}`,
           head: { sha: scenario.remoteHeadSha || "sha_verified_123" },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -227,7 +228,7 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
     const env: Env = {
       ...(baseEnv as unknown as Env),
       ENVIRONMENT: "dev",
-      UPGRADE_GITHUB_REPO: "Musxi/band-auth",
+      UPGRADE_GITHUB_REPO: "example-org/idp-platform",
       UPGRADE_GITHUB_TOKEN: "gh_test_min_token",
       UPGRADE_COOLDOWN_DAYS: "5",
       UPGRADE_FETCH: createMockUpgradeFetch(jwks, scenario),
@@ -271,7 +272,7 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
     scenario.missingSubPkg = undefined;
     scenario.renovatePr = {
       number: 42,
-      url: "https://github.com/Musxi/band-auth/pull/42",
+      url: "https://github.com/example-org/idp-platform/pull/42",
       ref: "renovate/better-auth-1.7.30",
       sha: "sha_verified_123",
       title: "chore(deps): update better-auth to 1.7.30",
@@ -399,7 +400,7 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
     const env: Env = {
       ...(baseEnv as unknown as Env),
       ENVIRONMENT: "dev",
-      UPGRADE_GITHUB_REPO: "Musxi/band-auth",
+      UPGRADE_GITHUB_REPO: "example-org/idp-platform",
       UPGRADE_GITHUB_TOKEN: "gh_test_min_token",
       UPGRADE_FETCH: createMockUpgradeFetch(jwks, scenario),
     };
@@ -428,8 +429,8 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
     const fakeSigJwt = await signJwt(
       {
         iss: "https://token.actions.githubusercontent.com",
-        repository: "Musxi/band-auth",
-        workflow_ref: "Musxi/band-auth/.github/workflows/upgrade-verify.yml@refs/heads/main",
+        repository: "example-org/idp-platform",
+        workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
         run_id: "9001",
         sha: "sha_verified_123",
         jti: "jti_fake_sig",
@@ -467,11 +468,51 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
     });
     expect(wrongRepoRes.status).toBe(403);
 
+    // 2.5 错误受众声明（aud 不匹配）或尝试绕过审批直接写 releasing -> 拦截
+    const wrongAudJwt = await signJwt({
+      iss: "https://token.actions.githubusercontent.com",
+      aud: "https://sts.amazonaws.com",
+      repository: "example-org/idp-platform",
+      workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
+      run_id: "90021",
+      sha: "sha_verified_123",
+      jti: "jti_wrong_aud",
+      exp: Math.floor(Date.now() / 1000) + 300,
+    });
+    const wrongAudRes = await workerFetch(env, `/platform/upgrades/${run.id}/sync`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${wrongAudJwt}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "awaiting_approval", checks: makeAllPassedChecks() }),
+    });
+    expect(wrongAudRes.status).toBe(401);
+
+    const bypassReleasingJwt = await signJwt({
+      iss: "https://token.actions.githubusercontent.com",
+      repository: "example-org/idp-platform",
+      workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
+      run_id: "90022",
+      sha: "sha_verified_123",
+      jti: "jti_bypass_releasing",
+      exp: Math.floor(Date.now() / 1000) + 300,
+    });
+    const bypassReleasingRes = await workerFetch(env, `/platform/upgrades/${run.id}/sync`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${bypassReleasingJwt}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "releasing", checks: makeAllPassedChecks() }),
+    });
+    expect(bypassReleasingRes.status).toBe(400);
+
     // 3. 破坏性 DDL 上报测试（即便 body 声称 all passed，控制面二次扫描强制降级为 failed 且拦截批准）
     const destructiveJwt = await signJwt({
       iss: "https://token.actions.githubusercontent.com",
-      repository: "Musxi/band-auth",
-      workflow_ref: "Musxi/band-auth/.github/workflows/upgrade-verify.yml@refs/heads/main",
+      repository: "example-org/idp-platform",
+      workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
       run_id: "9003",
       sha: "sha_verified_123",
       jti: "jti_destructive_1",
@@ -555,8 +596,8 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
 
     const cleanJwt = await signJwt({
       iss: "https://token.actions.githubusercontent.com",
-      repository: "Musxi/band-auth",
-      workflow_ref: "Musxi/band-auth/.github/workflows/upgrade-verify.yml@refs/heads/main",
+      repository: "example-org/idp-platform",
+      workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
       run_id: "9004",
       sha: "sha_verified_123",
       jti: "jti_clean_verify_1",
@@ -632,8 +673,8 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
     // upgrade-release.yml OIDC 回写 released
     const releaseJwt = await signJwt({
       iss: "https://token.actions.githubusercontent.com",
-      repository: "Musxi/band-auth",
-      workflow_ref: "Musxi/band-auth/.github/workflows/upgrade-release.yml@refs/heads/main",
+      repository: "example-org/idp-platform",
+      workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-release.yml@refs/heads/main",
       run_id: "9005",
       sha: "sha_verified_123",
       jti: "jti_release_done_1",

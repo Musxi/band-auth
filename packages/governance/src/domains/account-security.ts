@@ -25,6 +25,7 @@ errorResponse,
 getAdapter,
 getAppSecret,
 getBaseUrl,
+getPairwiseSecret,
 getRequestHeaders,
 isUsableLoginMethod,
 jsonResponse,readJsonBody,
@@ -33,7 +34,6 @@ type AccountRow
 } from "./shared.ts";
 
 export function buildAccountSecurityEndpoints(options: GovernancePluginOptions = {}) {
-  const pairwiseSecret = options.pairwiseSecret || "";
   const coolingOffDays = options.deletionCoolingOffDays ?? DEFAULT_DELETION_COOLING_OFF_DAYS;
   return {
     unlinkAccountMethod: createAuthEndpoint(
@@ -139,7 +139,7 @@ export function buildAccountSecurityEndpoints(options: GovernancePluginOptions =
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId: authCtx.user.id,
             eventType: "session_revoked",
-            pairwiseSecret,
+            pairwiseSecret: getPairwiseSecret(options),
             sid: sessionId,
             reason: "user_session_revoked",
           });
@@ -222,7 +222,7 @@ export function buildAccountSecurityEndpoints(options: GovernancePluginOptions =
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId: authCtx.user.id,
             eventType: "authorization_revoked",
-            pairwiseSecret,
+            pairwiseSecret: getPairwiseSecret(options),
             clientId: site.clientId,
             reason: "user_revoked_site_grant",
           });

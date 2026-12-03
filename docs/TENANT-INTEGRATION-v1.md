@@ -2,8 +2,7 @@
 
 面向接入方的服务端工程师。目标是：读完本文 + 拿到一组 client 凭据，就能在自己站点完成登录，不需要平台方改代码。
 
-- 适用对象：使用 Band Auth 作为统一登录的站点（下称「租户」）
-- 对应路线图：`docs/ROADMAP-租户对接与管理台-v1.0.md` 阶段 1.2
+- 适用对象：使用中央身份平台（Identity Platform）作为统一登录的站点（下称「租户」）
 - 协议基线：OIDC Core 1.0、OAuth 2.1 授权码 + PKCE
 
 ---
@@ -12,12 +11,12 @@
 
 | 项 | 示例 | 说明 |
 |---|---|---|
-| issuer | `https://auth.api.band` | 所有端点的基地址，也是 token 里的 `iss` |
-| client_id | `cs_live_biquan_xxx` | 站点唯一标识 |
+| issuer | `https://auth.example.com` | 所有端点的基地址，也是 token 里的 `iss` |
+| client_id | `cs_live_app_xxx` | 站点唯一标识 |
 | client_secret | 一次性展示 | 只存哈希，丢失只能轮换，无法找回 |
-| redirect_uri | `https://biquan.li/api/auth/oidc/callback` | 必须与登记值逐字符一致 |
-| post_logout_redirect_uri | `https://biquan.li/` | 可选，用于登出后回跳 |
-| backchannel_logout_uri | `https://biquan.li/api/auth/oidc/backchannel` | 可选，用于接收强制登出 |
+| redirect_uri | `https://app.example.com/api/auth/oidc/callback` | 必须与登记值逐字符一致 |
+| post_logout_redirect_uri | `https://app.example.com/` | 可选，用于登出后回跳 |
+| backchannel_logout_uri | `https://app.example.com/api/auth/oidc/backchannel` | 可选，用于接收强制登出 |
 | scopes | `openid profile email` | 固定三项，不支持自定义 scope |
 
 Discovery 地址固定为 `<issuer>/.well-known/openid-configuration`，请以该文档为准，不要硬编码端点路径。本文列出的路径与当前实现一致，但客户端应以 discovery 为准。
@@ -40,13 +39,13 @@ Discovery 地址固定为 `<issuer>/.well-known/openid-configuration`，请以�
 1. **必须是 confidential client，必须有服务端。** 平台禁止注册 public client，token 端点不接受无认证调用。纯前端 SPA 无法接入。
 2. **只支持授权码模式。** 不支持 implicit、password（ROPC）、client_credentials，也不签发 refresh_token。会话到期只能靠重新授权。
 3. **PKCE 必须用 S256。** 平台只声明 `S256`，不支持 `plain`。
-4. **一个站点只能有一个回调主机。** 同一站点的全部 `redirect_uri` 必须共享相同 host 与端口（`biquan.li` 与 `www.biquan.li` 不能同时登记）。上线前先定规范域名。
+4. **一个站点只能有一个回调主机。** 同一站点的全部 `redirect_uri` 必须共享相同 host 与端口（`app.example.com` 与 `www.app.example.com` 不能同时登记）。上线前先定规范域名。
 5. **`sub` 默认按站点隔离（pairwise）。** 同一用户在不同站点的 `sub` 不同，在同一站点内稳定。**不要用邮箱做主键**，用 `sub`。
 
 ## 四、登录流程
 
 ```
-浏览器                你的服务端                     Band Auth
+浏览器                你的服务端                     Identity Platform
   |  访问受保护页  ->  未登录，生成 state/nonce/verifier
   |  302 授权页   <-   拼接 /oauth2/authorize
   |  --------------------------------------------->  用户完成登录/注册/2FA
@@ -162,16 +161,16 @@ logout_token=<JWT>
 - [ ] 错误分支不把 `error_description` 原样弹给用户
 - [ ] client_secret 只存在服务端环境变量，不进前端产物、不进仓库
 
-## 十一、biquan.li 的落地配置
+## 十一、参考租户落地配置示例
 
 | 项 | 值 |
 |---|---|
-| 规范主机 | `biquan.li`（不启用 `www` 回调，如需 `www` 用 301 统一到主域） |
-| redirect_uri | `https://biquan.li/api/auth/oidc/callback` |
-| post_logout_redirect_uri | `https://biquan.li/` |
-| backchannel_logout_uri | `https://biquan.li/api/auth/oidc/backchannel` |
-| 现有代码 | `src/services/server/oidc/`（discovery、PKCE、验签、状态存储）+ `src/pages/api/auth/oidc/{start,callback,logout,backchannel}` |
-| 首期范围 | 仅管理员 SSO；管理员通过本地 `BAND_AUTH_ADMIN_SUBS` 白名单把 `sub` 映射为管理员 |
+| 规范主机 | `app.example.com`（不启用 `www` 回调，如需 `www` 用 301 统一到主域） |
+| redirect_uri | `https://app.example.com/api/auth/oidc/callback` |
+| post_logout_redirect_uri | `https://app.example.com/` |
+| backchannel_logout_uri | `https://app.example.com/api/auth/oidc/backchannel` |
+| 参考接入结构 | 服务端 OIDC 模块（discovery、PKCE、验签、状态存储）+ `/api/auth/oidc/{start,callback,logout,backchannel}` 路由 |
+| 首期范围 | 仅管理员 SSO；管理员通过本地 `IDP_ADMIN_SUBS` 白名单把 `sub` 映射为管理员 |
 | 二期 | 普通用户登录；本地用户表以 `sub` 为外键 |
 
 ## 十二、常见坑

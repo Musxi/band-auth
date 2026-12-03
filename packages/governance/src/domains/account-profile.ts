@@ -20,12 +20,12 @@ getAdapter,getRequestHeaders,
 isUsableLoginMethod,
 jsonResponse,
 PROVIDER_LABELS,
+getPairwiseSecret,
 readJsonBody,requireUserSession,
 type AccountRow
 } from "./shared.ts";
 
 export function buildAccountProfileEndpoints(options: GovernancePluginOptions = {}) {
-  const pairwiseSecret = options.pairwiseSecret || "";
   return {
     getAccountProfile: createAuthEndpoint(
       "/platform/account/profile",
@@ -351,7 +351,7 @@ export function buildAccountProfileEndpoints(options: GovernancePluginOptions = 
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId: authCtx.user.id,
             eventType: "password_changed",
-            pairwiseSecret,
+            pairwiseSecret: getPairwiseSecret(options),
             reason: "user_password_changed",
           });
 

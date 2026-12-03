@@ -1,6 +1,6 @@
-# Band Auth 平台化测试用例清单（P1–P6）
+# Identity Platform 平台化测试用例清单（P1–P6）
 
-> 关联计划：[docs/PLAN-平台化完善-v1.6.md](../docs/PLAN-平台化完善-v1.6.md)
+> 关联概览：[docs/PRODUCT-OVERVIEW.md](../docs/PRODUCT-OVERVIEW.md)
 > 关联 FR 单一真相源：[tests/fr-catalog.json](./fr-catalog.json)
 
 ---
@@ -9,7 +9,7 @@
 
 | 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
 |---|---|---|---|---|---|
-| TC-P1-01 | `GET /.well-known/openid-configuration` | 集成 | FR-B10, FR-B41 | issuer=`https://auth.api.band`；`grant_types_supported=["authorization_code"]`；scopes 不含 `offline_access`；`code_challenge_methods_supported` 含 `S256` | `apps/idp/test/oidc-runtime.test.ts` |
+| TC-P1-01 | `GET /.well-known/openid-configuration` | 集成 | FR-B10, FR-B41 | issuer=`https://auth.example.com`；`grant_types_supported=["authorization_code"]`；scopes 不含 `offline_access`；`code_challenge_methods_supported` 含 `S256` | `apps/idp/test/oidc-runtime.test.ts` |
 | TC-P1-02 | `GET /jwks` | 集成 | FR-B12 | 返回非对称公钥；不含私钥字段（`d`/`p`/`q`/`dp`/`dq`/`qi`） | `apps/idp/test/oidc-runtime.test.ts` |
 | TC-P1-03 | 未登录访问 `/oauth2/authorize` | 集成 | FR-B11, FR-B48 | 302 到同源 `/login?...`，保留原查询参数 | `apps/idp/test/oidc-runtime.test.ts` |
 | TC-P1-04 | 登录后 authorize（PKCE S256） | 集成 | FR-B11 | 302 回 `redirect_uri`，带 `code` 与原 `state` | `apps/idp/test/oidc-runtime.test.ts` |
@@ -156,7 +156,7 @@
 | 编号 | 场景 | 层级 | 对应 FR | 预期 | 自动化测试位置 |
 |---|---|---|---|---|---|
 | TC-P6-01 | OpenID Conformance — Basic Profile（PKCE S256 / nonce / ID Token / UserInfo） | Conformance | FR-B10, FR-B16, FR-B41 | 授权码 + PKCE S256 严格执行；`nonce` 透传；ID Token/UserInfo pairwise `sub` 一致且无 `user_id`；Code 重放失败 | `apps/idp/test/p6-oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md` |
-| TC-P6-02 | OpenID Conformance — Config Profile（Discovery 与 JWKS 合规） | Conformance | FR-B16, FR-B41 | Discovery issuer=`https://auth.api.band`；仅 `authorization_code`、无 `offline_access`、无 `registration_endpoint`；`/jwks` 不泄露私钥参数 | `apps/idp/test/p6-oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md` |
+| TC-P6-02 | OpenID Conformance — Config Profile（Discovery 与 JWKS 合规） | Conformance | FR-B16, FR-B41 | Discovery issuer=`https://auth.example.com`；仅 `authorization_code`、无 `offline_access`、无 `registration_endpoint`；`/jwks` 不泄露私钥参数 | `apps/idp/test/oidc-conformance.test.ts`、`docs/REPORT-OIDC-Conformance.md` |
 | TC-P6-03 | OpenID Conformance — Dynamic Profile（禁用动态注册及绕过变体） | Conformance | FR-B55, FR-B63 | `/oauth2/register`、`/oauth2/create-client`、双斜杠/大小写/编码绕过及 `/admin/oauth2/clients` 统一返回 `403` | `apps/idp/test/p6-oidc-conformance.test.ts`、`apps/idp/test/endpoint-guard.test.ts` |
 | TC-P6-04 | OpenID Conformance — RP-Initiated & Back-Channel Logout Profile | Conformance | FR-B42, FR-B43 | `end-session` 凭 `id_token_hint` 清空平台会话并 302 回跳；Back-Channel `logout+jwt` 无 `nonce` 且过 `url-guard` SSRF 防护 | `apps/idp/test/p6-oidc-conformance.test.ts`、`apps/idp/test/p3-lifecycle-outbox.test.ts` |
 | TC-P6-05 | 威胁模型安全回归（B-8）：跨站 Origin 与非法 Sec-Fetch-Site 拦截 | 集成 | FR-B25, FR-B48 | 跨源 Origin 或 `Sec-Fetch-Site: cross-site` 对 `/platform/*`（含 `/platform/upgrades/trigger`）返回 `403` | `apps/idp/test/p6-security-regression.test.ts` |
@@ -168,7 +168,7 @@
 | TC-P6-11 | B09 恢复库多标识符墓碑重放防复活 | 运维/演练 | FR-B09, FR-B49 | 在恢复后新库上重放已注销 `email`、`phone`、`wechat_unionid` HMAC 墓碑 100% 命中阻断 | `scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md` |
 | TC-P6-12 | Worker 包体积与 `workerd` `scrypt` 耗时预算核验 | 基准 | FR-B48, FR-B49 | 实测 bundle `raw=7234.7 KiB, gzip=1263.1 KiB / 10240 KiB`；`scrypt` hash `51.0 ms` / verify `49.0 ms` | `scripts/check-idp-bundle.mjs`、`apps/idp/test/scrypt-bench.test.ts` |
 | TC-P6-13 | Cloudflare Workers Paid + D1 + 双流水线生产部署手册校验 | 文档 | FR-B49, FR-B59 | 提供 D1/Secret/Actions 权限、`limits.cpu_ms=30000` 及 `<5m` 带外 `wrangler rollback` 手册 | `docs/DEPLOY-cloudflare.md`、`apps/idp/wrangler.template.jsonc` |
-| TC-P6-14 | 全套离线冒烟与 FR 矩阵闭环核验 | 集成/门禁 | FR-B01~B63 | `smoke.mjs --offline`、`check-fr-catalog.mjs` 与 `generate-fr-matrix.mjs --check` 零失败通过 | `scripts/smoke.mjs`、`docs/FR-TEST-MATRIX.md` |
+| TC-P6-14 | 全套离线冒烟与 FR 矩阵闭环核验 | 集成/门禁 | FR-B01~B63 | `smoke.mjs --offline`、`check-fr-catalog.mjs` 与 `generate-fr-matrix.mjs --check` 零失败通过 | `scripts/smoke.mjs`、`tests/FR-TEST-MATRIX.md` |
 | TC-P6-15 | 版本检测、provenance 校验、同大版本递进与观察期冷却策略 | 集成 | FR-B59 | `GET /platform/upgrades/status` 拦截跨大版本/降级/无 provenance/已废弃版本，默认执行 3–7 天观察期冷却（安全公告勾选豁免时写入审计放行） | `apps/idp/test/p6-upgrade-control.test.ts` |
 | TC-P6-16 | 全 `@better-auth/*` 子包版本齐平校验 | 集成 | FR-B59 | 逐一核对全部已接入 `@better-auth/*` 包版本齐平，任意子包未发布对应版本时标为不可升级 | `apps/idp/test/p6-upgrade-control.test.ts`、`scripts/check-guardrails.mjs` |
 | TC-P6-17 | 一键升级触发权限、2FA step-up、SemVer 与并发锁 | 集成 | FR-B30, FR-B31, FR-B59 | 非 `super_admin`、无 2FA step-up 或跨源请求返回 403；非 `/^\d+\.\d+\.\d+$/` 返回 400；已有 `queued`/`running` 任务时并发触发返回 409 | `apps/idp/test/p6-upgrade-control.test.ts` |

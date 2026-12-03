@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { resolveUiHostingMode, resolveUiRoutes } from "../packages/contracts/src/deployment.ts";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const templatePath = join(repoRoot, "apps/idp/wrangler.template.jsonc");
@@ -25,11 +26,28 @@ if (!existsSync(join(assetsDir, "index.html")) || !existsSync(join(assetsDir, "a
   fail("apps/idp/.assets 缺失或不完整，请先执行 pnpm build && node scripts/assemble-assets.mjs");
 }
 
+const hostingMode = resolveUiHostingMode(process.env);
+const uiRoutes = resolveUiRoutes(process.env);
+const runWorkerFirst =
+  hostingMode === "external"
+    ? ["/*"]
+    : [
+        "/*",
+        `!${uiRoutes.login}`,
+        `!${uiRoutes.signUp}`,
+        `!${uiRoutes.account}`,
+        `!${uiRoutes.consent}`,
+        `!${uiRoutes.selectAccount}`,
+        `!${uiRoutes.forgotPassword}`,
+      ];
+
 let template = await readFile(templatePath, "utf8");
 const customDomainRegion =
   /^[ \t]*\/\/ #region custom-domain[\s\S]*?\/\/ #endregion custom-domain[ \t]*\r?\n?/m;
 template = template
   .replace(customDomainRegion, "")
+  .replaceAll("__DEPLOY_WORKER_NAME__", "idp-dry-run")
+  .replaceAll("__DEPLOY_RUN_WORKER_FIRST__", JSON.stringify(runWorkerFirst))
   .replaceAll("__DEPLOY_D1_DATABASE_ID__", "00000000-0000-0000-0000-000000000000")
   .replaceAll("__DEPLOY_D1_DATABASE_NAME__", "idp-dry-run")
   .replace('"main": "src/index.ts"', `"main": ${JSON.stringify(mainEntry)}`)

@@ -44,8 +44,8 @@ const fakeD1 = {
 const env: AuthEnv = {
   DB: fakeD1 as unknown as D1Database,
   BETTER_AUTH_SECRET: "schema-generation-only-secret-32chars",
-  BETTER_AUTH_URL: "https://auth.api.band",
-  AUTH_UI_ORIGIN: "https://auth.api.band",
+  BETTER_AUTH_URL: "https://auth.example.com",
+  AUTH_UI_ORIGIN: "https://auth.example.com",
   PAIRWISE_SECRET: "schema-generation-only-pairwise-secret-32chars",
 };
 
@@ -66,7 +66,7 @@ async function main() {
 
   const header = `-- 由 packages/auth/scripts/generate-d1-sql.ts 生成，请勿手改。
 -- Better Auth schema 以 packages/auth 安装的版本为准（better-auth 1.7.29 + @better-auth/oauth-provider 1.7.29）。
--- 应用：wrangler d1 migrations apply band-auth --remote
+-- 应用：wrangler d1 migrations apply idp-db --remote
 `;
 
   await mkdir(dirname(outFile), { recursive: true });

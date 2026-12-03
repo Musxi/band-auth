@@ -1,19 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, RefreshCw, Sparkles } from "lucide-react";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  StatusText,
-} from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StatusText } from "@idp/ui";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
-import { HighRiskDialog } from "@/components/high-risk-dialog";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import {
   adminApi,
@@ -26,7 +14,9 @@ import {
 import { CreateTenantDialog } from "@/modules/tenants/create-tenant-dialog";
 import { SiteDetailSheet } from "@/modules/tenants/site-detail-sheet";
 import { SourceBadge } from "@/modules/tenants/site-policy-tab";
+import { TenantActionDialogs, type TenantStatusTarget } from "@/modules/tenants/tenant-action-dialogs";
 import { TenantDirectoryCard } from "@/modules/tenants/tenant-directory-card";
+import { TenantEnterprisePanel } from "@/modules/tenants/tenant-enterprise-panel";
 
 export function TenantsModule({
   me,
@@ -44,6 +34,7 @@ export function TenantsModule({
     silentSso: "off",
     subScope: "tenant",
   });
+  const [capabilities, setCapabilities] = useState<Record<string, boolean>>({});
   const [selectedTenantId, setSelectedTenantId] = useState<string>("");
   const [siteQuery, setSiteQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -79,10 +70,7 @@ export function TenantsModule({
   } | null>(null);
   const [copiedRotated, setCopiedRotated] = useState(false);
 
-  const [tenantStatusTarget, setTenantStatusTarget] = useState<{
-    tenant: TenantListItem;
-    nextStatus: "active" | "suspended";
-  } | null>(null);
+  const [tenantStatusTarget, setTenantStatusTarget] = useState<TenantStatusTarget | null>(null);
 
   const [blindType, setBlindType] = useState<"email" | "phone">("email");
   const [blindValue, setBlindValue] = useState("");
@@ -103,10 +91,10 @@ export function TenantsModule({
   >(null);
   const [drawerPreviewRunning, setDrawerPreviewRunning] = useState(false);
 
+  const isSuperAdmin = me.access.platformRole === "super_admin";
   const canCreateTenant = me.access.canWriteTenants;
   const canCreateSites =
-    (me.access.canCreateSites ??
-      (me.access.platformRole === "super_admin" || me.access.effectiveRole === "tenant_admin")) &&
+    (me.access.canCreateSites ?? (isSuperAdmin || me.access.effectiveRole === "tenant_admin")) &&
     !me.access.isReadOnly;
   const canWriteSites = me.access.canWriteSites && !me.access.isReadOnly;
   const canRotateSecret = me.access.canRotateSecret;
@@ -123,6 +111,7 @@ export function TenantsModule({
       setTenants(tRes.tenants);
       setSites(sRes.sites);
       setPlatformPolicy(pRes.policy);
+      setCapabilities(pRes.capabilities ?? {});
 
       const targetTenant = preserveTenantId ?? selectedTenantId ?? "";
       if (targetTenant && tRes.tenants.some((t) => t.id === targetTenant)) {
@@ -146,11 +135,19 @@ export function TenantsModule({
 
   const canManageSelectedTenant = useMemo(() => {
     if (!selectedTenant || me.access.isReadOnly) return false;
-    if (me.access.platformRole === "super_admin") return true;
+    if (isSuperAdmin) return true;
     return me.access.tenantGrants.some(
       (g) => g.tenantId === selectedTenant.id && g.role === "tenant_admin" && g.siteId === null,
     );
-  }, [selectedTenant, me.access]);
+  }, [selectedTenant, isSuperAdmin, me.access]);
+
+  const canManageActiveSiteTenant = useMemo(() => {
+    if (!siteDetail || me.access.isReadOnly) return false;
+    if (isSuperAdmin) return true;
+    return me.access.tenantGrants.some(
+      (g) => g.tenantId === siteDetail.site.tenantId && g.role === "tenant_admin" && g.siteId === null,
+    );
+  }, [siteDetail, isSuperAdmin, me.access]);
 
   useEffect(() => {
     if (!selectedTenant) return;
@@ -159,27 +156,45 @@ export function TenantsModule({
     setTenantPolicyRequireRealEmail(selectedTenant.effectivePolicy.requireRealEmail);
   }, [selectedTenant]);
 
-  async function openSiteDrawer(siteId: string) {
-    setActiveSiteId(siteId);
-    setLoadingDetail(true);
+  const drawerReqSeqRef = useRef(0);
+  function clearDrawerState() {
+    setSiteDetail(null);
+    setSiteUsers(null);
     setRotatedSecret(null);
+    setCopiedRotated(false);
+    setBlindValue("");
     setBlindResult(null);
     setDrawerPreviewChecks(null);
+  }
+
+  function closeSiteDrawer() {
+    drawerReqSeqRef.current += 1;
+    setActiveSiteId(null);
+    clearDrawerState();
+  }
+
+  async function openSiteDrawer(siteId: string) {
+    const seq = ++drawerReqSeqRef.current;
+    setActiveSiteId(siteId);
+    setLoadingDetail(true);
+    clearDrawerState();
     setError("");
     try {
       const [detail, usersRes] = await Promise.all([
         adminApi.getSiteDetail(siteId),
         adminApi.listSiteUsers(siteId),
       ]);
+      if (seq !== drawerReqSeqRef.current) return;
       setSiteDetail(detail);
       setSitePolicySilentSso((detail.sitePolicy?.silentSso as "" | "off" | "on" | "ask") ?? "");
       setSitePolicySubScope((detail.sitePolicy?.subScope as "" | "tenant" | "site") ?? "");
       setSitePolicyMethods([...detail.site.effectivePolicy.loginMethods]);
       setSiteUsers({ masked: usersRes.masked, users: usersRes.users });
     } catch (err) {
+      if (seq !== drawerReqSeqRef.current) return;
       setError(err instanceof Error ? err.message : "加载站点详情失败");
     } finally {
-      setLoadingDetail(false);
+      if (seq === drawerReqSeqRef.current) setLoadingDetail(false);
     }
   }
 
@@ -200,6 +215,17 @@ export function TenantsModule({
       setError(err instanceof Error ? err.message : "创建租户失败");
     } finally {
       setCreatingTenant(false);
+    }
+  }
+
+  async function handleRenameTenant(tenant: TenantListItem, nextName: string) {
+    setError("");
+    try {
+      await adminApi.updateTenant(tenant.id, { name: nextName });
+      setNotice(`租户名称已更新为「${nextName}」。`);
+      await loadAll(tenant.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "更新租户名称失败");
     }
   }
 
@@ -245,6 +271,15 @@ export function TenantsModule({
       setError(err instanceof Error ? err.message : "保存站点策略失败");
     } finally {
       setSavingSitePolicy(false);
+    }
+  }
+
+  async function handleSiteDetailUpdated(message: string) {
+    setNotice(message);
+    if (activeSiteId) {
+      await Promise.all([openSiteDrawer(activeSiteId), loadAll(selectedTenantId)]);
+    } else {
+      await loadAll(selectedTenantId);
     }
   }
 
@@ -364,7 +399,7 @@ export function TenantsModule({
         <div>
           <h1 className="text-xl font-semibold tracking-tight">租户与站点</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            租户 → 站点两级治理、三层策略继承标注、6 步接入向导、非破坏性密钥轮换与盲匹配
+            租户 → 站点全生命周期治理、三层策略继承、自定义 Claims、企业 SSO/SCIM、密钥轮换与盲匹配
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -420,8 +455,17 @@ export function TenantsModule({
         onSilentSsoChange={setTenantPolicySilentSso}
         onRequireRealEmailChange={setTenantPolicyRequireRealEmail}
         onSaveTenantPolicy={() => void handleSaveTenantPolicy()}
+        onRenameTenant={handleRenameTenant}
         onToggleTenantStatus={(tenant, nextStatus) => setTenantStatusTarget({ tenant, nextStatus })}
       />
+
+      {selectedTenant && (
+        <TenantEnterprisePanel
+          tenant={selectedTenant}
+          capabilities={capabilities}
+          canManageTenant={canManageSelectedTenant}
+        />
+      )}
 
       <Card>
         <CardHeader className="pb-3">
@@ -429,7 +473,9 @@ export function TenantsModule({
             站点列表（OIDC Clients）
             {selectedTenant ? ` · ${selectedTenant.name}` : ""}
           </CardTitle>
-          <CardDescription>点击任意站点行打开右侧详情抽屉，查看三层策略继承标注、轮换密钥与盲匹配</CardDescription>
+          <CardDescription>
+            点击任意站点行打开右侧详情抽屉，在线编辑站点配置、自定义 Claims、轮换密钥与盲匹配
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <DataTable
@@ -455,6 +501,10 @@ export function TenantsModule({
         siteDetail={siteDetail}
         loadingDetail={loadingDetail}
         canWriteSites={canWriteSites}
+        canDefineClaim={canManageActiveSiteTenant}
+        canToggleSiteStatus={canManageActiveSiteTenant}
+        isSuperAdmin={isSuperAdmin}
+        stepUpActive={me.security.stepUpActive}
         canRotateSecret={canRotateSecret}
         sitePolicySubScope={sitePolicySubScope}
         sitePolicySilentSso={sitePolicySilentSso}
@@ -469,7 +519,7 @@ export function TenantsModule({
         siteUsers={siteUsers}
         drawerPreviewChecks={drawerPreviewChecks}
         drawerPreviewRunning={drawerPreviewRunning}
-        onClose={() => setActiveSiteId(null)}
+        onClose={closeSiteDrawer}
         onSubScopeChange={setSitePolicySubScope}
         onSilentSsoChange={setSitePolicySilentSso}
         onToggleMethod={(method, checked) => {
@@ -482,6 +532,8 @@ export function TenantsModule({
           );
         }}
         onSaveSitePolicy={(clear) => void handleSaveSitePolicy(clear)}
+        onSiteSaved={(msg) => void handleSiteDetailUpdated(msg)}
+        onSecurityRefresh={onSecurityRefresh}
         onCopyRotated={async () => {
           if (!rotatedSecret) return;
           await navigator.clipboard.writeText(rotatedSecret.clientSecret).catch(() => {});
@@ -515,69 +567,24 @@ export function TenantsModule({
         onCompleted={() => void loadAll(selectedTenantId)}
       />
 
-      <HighRiskDialog
-        open={rotateOpen}
-        onOpenChange={setRotateOpen}
-        title="确认轮换站点 client_secret？"
-        desc="将生成全新的高熵 client_secret 并仅显示一次；旧密钥在重叠窗口到期后自动失效。"
-        confirmText="确认轮换密钥"
+      <TenantActionDialogs
         stepUpActive={me.security.stepUpActive}
-        onConfirm={async ({ reason, totpCode }) => {
-          if (!siteDetail) return;
-          const res = await adminApi.rotateSiteSecret(siteDetail.site.id, {
-            overlapHours,
-            reason,
-            totpCode,
-          });
+        rotateOpen={rotateOpen}
+        overlapHours={overlapHours}
+        siteDetail={siteDetail}
+        tenantStatusTarget={tenantStatusTarget}
+        onRotateOpenChange={setRotateOpen}
+        onOverlapHoursChange={setOverlapHours}
+        onRotated={(res) => {
           setRotatedSecret(res);
           setNotice("已完成 client_secret 非破坏性轮换，请立即保存一次性明文新密钥。");
-          onSecurityRefresh();
         }}
-      >
-        <div className="space-y-1.5">
-          <Label htmlFor="rotate-overlap-hours" className="text-xs">
-            新旧密钥重叠窗口（小时，默认 24，0 表示旧密钥立即失效）
-          </Label>
-          <Input
-            id="rotate-overlap-hours"
-            type="number"
-            min={0}
-            max={168}
-            value={overlapHours}
-            onChange={(e) => setOverlapHours(Math.max(0, Math.min(168, Number(e.target.value) || 0)))}
-          />
-        </div>
-      </HighRiskDialog>
-
-      <HighRiskDialog
-        open={Boolean(tenantStatusTarget)}
-        onOpenChange={(open) => !open && setTenantStatusTarget(null)}
-        title={
-          tenantStatusTarget?.nextStatus === "suspended"
-            ? `确认停用租户「${tenantStatusTarget.tenant.name}」？`
-            : `确认恢复租户「${tenantStatusTarget?.tenant.name ?? ""}」？`
-        }
-        desc={
-          tenantStatusTarget?.nextStatus === "suspended"
-            ? "停用后将同步禁用该租户下全部 OIDC Client、撤销活跃访问令牌并写入安全事件 Outbox。"
-            : "恢复后未删除站点将立即重新启用，无需重新注册 Client。"
-        }
-        confirmText={tenantStatusTarget?.nextStatus === "suspended" ? "确认停用租户" : "确认恢复租户"}
-        destructive={tenantStatusTarget?.nextStatus === "suspended"}
-        stepUpActive={me.security.stepUpActive}
-        onConfirm={async ({ reason, totpCode }) => {
-          if (!tenantStatusTarget) return;
-          await adminApi.updateTenant(tenantStatusTarget.tenant.id, {
-            status: tenantStatusTarget.nextStatus,
-            reason,
-            totpCode,
-          });
-          setNotice(
-            `租户「${tenantStatusTarget.tenant.name}」状态已变更为 ${tenantStatusTarget.nextStatus}。`,
-          );
-          onSecurityRefresh();
-          await loadAll(tenantStatusTarget.tenant.id);
+        onCloseTenantStatus={() => setTenantStatusTarget(null)}
+        onTenantStatusChanged={async (tenant, nextStatus) => {
+          setNotice(`租户「${tenant.name}」状态已变更为 ${nextStatus}。`);
+          await loadAll(tenant.id);
         }}
+        onSecurityRefresh={onSecurityRefresh}
       />
     </div>
   );

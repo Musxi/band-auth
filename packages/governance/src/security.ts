@@ -52,7 +52,7 @@ export interface OutboxRedeliverResult {
 export interface GovernancePluginOptions {
   /** 展示给用户的应用名称（用于 TOTP issuer 等展示，默认 DEFAULT_APP_NAME） */
   appName?: string;
-  /** IdP issuer / baseURL，如 https://auth.api.band */
+  /** IdP issuer / baseURL，如 https://auth.example.com */
   baseUrl?: string;
   /** 运行环境：dev 允许 localhost HTTP 回调与同站调试 */
   environment?: "dev" | "staging" | "prod";
@@ -68,7 +68,7 @@ export interface GovernancePluginOptions {
   db?: D1DatabaseLike;
   /** 允许的浏览器 Origin 白名单 */
   trustedOrigins?: readonly string[];
-  /** 可选跨子域共享 Cookie 父域（如 .api.band），用于在生产放行受信任同站子域写请求 */
+  /** 可选跨子域共享 Cookie 父域（如 .example.com），用于在生产放行受信任同站子域写请求 */
   cookieDomain?: string | null;
   /** 当前平台能力开关快照 */
   capabilities?: Record<string, boolean>;
@@ -86,6 +86,8 @@ export interface GovernancePluginOptions {
   mailer?: PluginMailerLike;
   /** 明确标识发信通道是否已配置（用于在注册入口提前 fail closed，避免 Better Auth 异步吞错） */
   mailerConfigured?: boolean;
+  /** 明确标识短信通道是否已配置（用于策略防呆与后台通道健康状态展示） */
+  smsConfigured?: boolean;
   /** 注入的单条 outbox 投递函数（供手动一键重投端点使用） */
   deliverOutboxById?: (outboxId: string, opts?: { force?: boolean }) => Promise<OutboxRedeliverResult>;
   /** P4: 已配置凭据的社交 provider ID 列表（用于运行时拦截未配置 provider 并渲染登录页） */
@@ -117,6 +119,8 @@ export interface GovernancePluginOptions {
   upgradeCooldownDays?: number;
   /** P6: GitHub Actions OIDC Issuer（默认 https://token.actions.githubusercontent.com） */
   upgradeOidcIssuer?: string;
+  /** P6: GitHub Actions OIDC 期望受众（aud，默认回退至 baseUrl） */
+  upgradeOidcAudience?: string;
   /** P6: GitHub Actions OIDC JWKS URL */
   upgradeOidcJwksUrl?: string;
   /** P6: npm registry 基地址 */

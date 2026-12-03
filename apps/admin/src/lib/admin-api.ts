@@ -4,6 +4,7 @@ import type {
   AdminMeResponse,
   AdminsListResponse,
   AuditLogsResponse,
+  CreateTenantScimConnectionResponse,
   EffectivePolicyData,
   JwksKeySummaryItem,
   OutboxQueueResponse,
@@ -13,12 +14,19 @@ import type {
   PlatformSecuritySettings,
   PlatformUserItem,
   PolicySource,
+  ReadSiteClaimsResponse,
+  ResolveSiteSubjectResponse,
+  SiteClaimDefinitionItem,
+  SiteClaimValueType,
   SiteDetailResponse,
   SiteItem,
   TenantListItem,
+  TenantScimConnectionItem,
+  TenantSsoBindingItem,
   TombstoneItem,
   UpgradeRunItem,
   UpgradesStatusResponse,
+  WriteSiteClaimResponse,
 } from "./admin-types.ts";
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -109,14 +117,49 @@ export const adminApi = {
       sites: SiteItem[];
     }>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
   updateTenant: (tenantId: string, body: Record<string, unknown>) =>
-    apiFetch<{ tenant: { id: string; name: string; status: string } }>(
-      `/platform/tenants/${encodeURIComponent(tenantId)}`,
-      { method: "PATCH", body },
-    ),
+    apiFetch<{
+      tenant: {
+        id: string;
+        name: string;
+        slug?: string;
+        status: string;
+        createdAt?: string;
+        updatedAt?: string;
+      };
+    }>(`/platform/tenants/${encodeURIComponent(tenantId)}`, { method: "PATCH", body }),
   updateTenantPolicy: (tenantId: string, body: Record<string, unknown>) =>
     apiFetch<{ tenantId: string; effectivePolicy: EffectivePolicyData }>(
       `/platform/tenants/${encodeURIComponent(tenantId)}/policy`,
       { method: "PUT", body },
+    ),
+  listTenantSso: (tenantId: string) =>
+    apiFetch<{ tenantId: string; items: TenantSsoBindingItem[] }>(
+      `/platform/tenants/${encodeURIComponent(tenantId)}/sso`,
+    ),
+  bindTenantSso: (
+    tenantId: string,
+    body: { providerId: string; organizationId?: string | null; enabled?: boolean },
+  ) =>
+    apiFetch<{ ok: boolean; binding: TenantSsoBindingItem }>(
+      `/platform/tenants/${encodeURIComponent(tenantId)}/sso`,
+      { method: "POST", body },
+    ),
+  listTenantScimConnections: (tenantId: string) =>
+    apiFetch<{ tenantId: string; items: TenantScimConnectionItem[] }>(
+      `/platform/tenants/${encodeURIComponent(tenantId)}/scim/connections`,
+    ),
+  createTenantScimConnection: (
+    tenantId: string,
+    body: { connectionId?: string; scopes?: string[] } = {},
+  ) =>
+    apiFetch<CreateTenantScimConnectionResponse>(
+      `/platform/tenants/${encodeURIComponent(tenantId)}/scim/connections`,
+      { method: "POST", body },
+    ),
+  revokeTenantScimConnection: (tenantId: string, connectionId: string) =>
+    apiFetch<{ ok: boolean; connectionId: string; revoked: number }>(
+      `/platform/tenants/${encodeURIComponent(tenantId)}/scim/connections/${encodeURIComponent(connectionId)}`,
+      { method: "DELETE" },
     ),
   listSites: (params?: { tenantId?: string; q?: string }) => {
     const qs = new URLSearchParams();
@@ -202,6 +245,38 @@ export const adminApi = {
         name?: string;
       }>;
     }>(`/platform/sites/${encodeURIComponent(siteId)}/users`),
+  defineSiteClaim: (
+    siteId: string,
+    body: {
+      claimName: string;
+      valueType: SiteClaimValueType;
+      maxLength?: number;
+      tenantWritable?: boolean;
+    },
+  ) =>
+    apiFetch<{ definition: SiteClaimDefinitionItem }>(
+      `/platform/sites/${encodeURIComponent(siteId)}/claims`,
+      { method: "POST", body },
+    ),
+  readSiteClaims: (siteId: string, sub?: string) => {
+    const qs = sub ? `?sub=${encodeURIComponent(sub)}` : "";
+    return apiFetch<ReadSiteClaimsResponse>(
+      `/platform/sites/${encodeURIComponent(siteId)}/claims${qs}`,
+    );
+  },
+  writeSiteClaims: (
+    siteId: string,
+    body: { sub: string; claimName: string; value: unknown },
+  ) =>
+    apiFetch<WriteSiteClaimResponse>(`/platform/sites/${encodeURIComponent(siteId)}/claims`, {
+      method: "PUT",
+      body,
+    }),
+  resolveSiteSubject: (siteId: string, body: { userId?: string; actorSub?: string }) =>
+    apiFetch<ResolveSiteSubjectResponse>(
+      `/platform/sites/${encodeURIComponent(siteId)}/sub-resolve`,
+      { method: "POST", body },
+    ),
   listAdmins: () => apiFetch<AdminsListResponse>("/platform/admins"),
   grantAdmin: (body: Record<string, unknown>) =>
     apiFetch<{ granted: boolean }>("/platform/admins", { method: "POST", body }),
@@ -210,12 +285,25 @@ export const adminApi = {
       method: "DELETE",
       body,
     }),
-  listAuditLogs: (params?: { cursor?: string | null; limit?: number; q?: string; result?: string }) => {
+  listAuditLogs: (params?: {
+    cursor?: string | null;
+    limit?: number;
+    q?: string;
+    result?: string;
+    action?: string;
+    actorId?: string;
+    tenantId?: string;
+    siteId?: string;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.cursor) qs.set("cursor", params.cursor);
     if (params?.limit) qs.set("limit", String(params.limit));
     if (params?.q) qs.set("q", params.q);
     if (params?.result) qs.set("result", params.result);
+    if (params?.action) qs.set("action", params.action);
+    if (params?.actorId) qs.set("actorId", params.actorId);
+    if (params?.tenantId) qs.set("tenantId", params.tenantId);
+    if (params?.siteId) qs.set("siteId", params.siteId);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch<AuditLogsResponse>(`/platform/audit-logs${suffix}`);
   },

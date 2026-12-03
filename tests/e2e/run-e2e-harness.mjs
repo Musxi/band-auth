@@ -106,7 +106,7 @@ const wranglerConfig = {
     PAIRWISE_SECRET: E2E_PAIRWISE_SECRET,
     RESEND_API_KEY: "e2e-mock-resend-key",
     MAIL_API_URL: `${RP_URL}/mock-mail/emails`,
-    MAIL_FROM: "Band Auth <no-reply@auth.api.band>",
+    MAIL_FROM: "Identity Platform <no-reply@auth.example.com>",
     PLATFORM_CAPABILITIES: JSON.stringify({
       wechatQr: true,
       username: true,
@@ -124,7 +124,7 @@ const wranglerConfig = {
     WECHAT_MOCK_BASE_URL: `${RP_URL}/mock-wechat`,
     SMS_API_URL: `${RP_URL}/mock-sms/send`,
     PASSKEY_RP_ID: "localhost",
-    UPGRADE_GITHUB_REPO: "Musxi/band-auth",
+    UPGRADE_GITHUB_REPO: "example-org/idp-platform",
     UPGRADE_GITHUB_TOKEN: "mock-e2e-token",
     UPGRADE_COOLDOWN_DAYS: "5",
     UPGRADE_NPM_REGISTRY_URL: `${RP_URL}/mock-npm`,

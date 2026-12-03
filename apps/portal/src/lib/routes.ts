@@ -15,18 +15,25 @@ function stripTrailingSlash(pathname: string): string {
   return trimmed || "/";
 }
 
-export function matchesConfiguredPath(pathname: string, routePath: string): boolean {
+export function matchesConfiguredPath(
+  pathname: string,
+  routePath: string,
+  allowSubPath = false,
+): boolean {
   const current = stripTrailingSlash(pathname);
   const expected = stripTrailingSlash(routePath);
   if (current === expected) return true;
-  return expected !== "/" && current.endsWith(expected);
+  if (allowSubPath && expected !== "/" && current.startsWith(`${expected}/`)) {
+    return true;
+  }
+  return false;
 }
 
 export function resolveActivePortalRoute(pathname: string): PortalRouteKey {
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.consent)) return "consent";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.selectAccount)) return "selectAccount";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.forgotPassword)) return "forgotPassword";
-  if (matchesConfiguredPath(pathname, PORTAL_ROUTES.resetPassword)) return "resetPassword";
+  if (matchesConfiguredPath(pathname, PORTAL_ROUTES.resetPassword, true)) return "resetPassword";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.verifyEmail)) return "verifyEmail";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.signUp)) return "signUp";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.account)) return "account";

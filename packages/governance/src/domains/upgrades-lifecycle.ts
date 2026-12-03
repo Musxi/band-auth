@@ -213,22 +213,25 @@ export function buildUpgradeLifecycleEndpoints(options: GovernancePluginOptions)
             "running",
             "awaiting_approval",
             "failed",
-            "releasing",
             "released",
           ]);
-          if (requestedStatus && allowedSyncStatuses.has(requestedStatus)) {
-            if (requestedStatus === "awaiting_approval") {
-              nextStatus = anyFailed || !allPassed ? "failed" : "awaiting_approval";
-            } else if (requestedStatus === "released") {
-              if (run.status !== "releasing") {
-                throw new AppError("conflict", "未经管理员双人审批进入 releasing 的任务不可直接标为 released");
-              }
-              nextStatus = "released";
-            } else {
-              nextStatus = requestedStatus;
-            }
-          } else if (anyFailed || hasDestructiveDdl) {
+          if (requestedStatus && !allowedSyncStatuses.has(requestedStatus)) {
+            throw new AppError("invalid_request", `不允许通过同步接口直接设置状态: ${requestedStatus}`);
+          }
+          if (anyFailed || hasDestructiveDdl) {
             nextStatus = "failed";
+          } else if (requestedStatus === "released") {
+            if (run.status !== "releasing") {
+              throw new AppError("conflict", "未经管理员双人审批进入 releasing 的任务不可直接标为 released");
+            }
+            if (!workflowRef.startsWith(releasePrefix)) {
+              throw new AppError("forbidden", "仅 upgrade-release 工作流可将任务标记为 released");
+            }
+            nextStatus = "released";
+          } else if (requestedStatus === "awaiting_approval") {
+            nextStatus = allPassed ? "awaiting_approval" : "failed";
+          } else if (requestedStatus) {
+            nextStatus = requestedStatus;
           } else if (allPassed && (run.status === "queued" || run.status === "running")) {
             nextStatus = "awaiting_approval";
           }

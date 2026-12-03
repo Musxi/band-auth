@@ -22,14 +22,13 @@ toIsoString,type GovernancePluginOptions
 import {
 errorResponse,
 getAdapter,
-getAppSecret,getRequestHeaders,jsonResponse,readJsonBody,
+getAppSecret,getPairwiseSecret,getRequestHeaders,jsonResponse,readJsonBody,
 readParam,
 readQueryParam,
 requireAdminWrite
 } from "./shared.ts";
 
 export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = {}) {
-  const pairwiseSecret = options.pairwiseSecret || "";
   return {
     listUsers: createAuthEndpoint(
       "/platform/users",
@@ -207,7 +206,7 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId,
             eventType: "account_banned",
-            pairwiseSecret,
+            pairwiseSecret: getPairwiseSecret(options),
             reason,
           });
 
@@ -407,7 +406,7 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId,
             eventType: "tenant_blocked",
-            pairwiseSecret,
+            pairwiseSecret: getPairwiseSecret(options),
             tenantId,
             reason,
           });

@@ -37,4 +37,4 @@
   - 保持官方 `organization()` 插件零魔改（100% 跟随 Better Auth 上游升级）；
   - 从设计上杜绝「终端用户建个团队即可访问管理面」的高危水平/垂直越权漏洞。
 - **自动化验证**：
-  - `apps/idp/test/p5-enterprise-extensions.test.ts` 中覆盖校验：`organization` 的 `owner` 调用 `/platform/tenants`、`/platform/sites`、`/platform/policy` 等管理接口全部返回 `403 forbidden`。
+  - `apps/idp/test/enterprise-extensions.test.ts` 中覆盖校验：`organization` 的 `owner` 调用 `/platform/tenants`、`/platform/sites`、`/platform/policy` 等管理接口全部返回 `403 forbidden`。

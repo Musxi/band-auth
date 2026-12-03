@@ -2,9 +2,9 @@
 /**
  * 租户接入自检：在写业务代码之前，先确认平台侧配置是否就绪。
  *
- *   node scripts/tenant-selfcheck.mjs --issuer https://auth.api.band
- *   node scripts/tenant-selfcheck.mjs --issuer https://auth.api.band \
- *     --client-id cs_xxx --redirect-uri https://biquan.li/api/auth/oidc/callback
+ *   node scripts/tenant-selfcheck.mjs --issuer https://auth.example.com
+ *   node scripts/tenant-selfcheck.mjs --issuer https://auth.example.com \
+ *     --client-id cs_xxx --redirect-uri https://app.example.com/api/auth/oidc/callback
  *
  * 只做只读探测，不发送任何凭据，不修改远端状态。
  */
@@ -35,7 +35,7 @@ function parseArgs(argv) {
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.issuer || args.issuer === true) {
-  console.error("用法: node scripts/tenant-selfcheck.mjs --issuer https://auth.api.band [--client-id] [--redirect-uri] [--json]");
+  console.error("用法: node scripts/tenant-selfcheck.mjs --issuer https://auth.example.com [--client-id] [--redirect-uri] [--json]");
   process.exit(2);
 }
 

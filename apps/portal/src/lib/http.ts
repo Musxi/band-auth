@@ -1,6 +1,5 @@
-import { resolvePortalOriginInput } from "@idp/contracts";
-import { matchesConfiguredPath, PORTAL_ROUTES } from "./routes.ts";
-import { isSafeNavigateUrl } from "./safe-navigate.ts";
+import { resolvePortalOriginInput, sanitizePostLoginReturnTarget } from "@idp/contracts";
+import { PORTAL_ROUTES } from "./routes.ts";
 
 /**
  * 浏览器侧认证 HTTP 基础传输与错误映射层。
@@ -198,6 +197,11 @@ export function setStoredLastLoginMethod(method: string): void {
   }
 }
 
+const EXTRA_TRUSTED_RETURN_ORIGINS = String(import.meta.env?.VITE_TRUSTED_ORIGINS ?? "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 export function resolvePostLoginUrl(
   search = typeof window !== "undefined" ? window.location.search : "",
   origin = typeof window !== "undefined" ? window.location.origin : AUTH_BASE_URL,
@@ -206,26 +210,19 @@ export function resolvePostLoginUrl(
   if (params.has("client_id") && params.has("response_type") && params.has("redirect_uri")) {
     return `${AUTH_BASE_URL}/oauth2/authorize${search}`;
   }
-  const returnTo = params.get("return_to")?.trim();
-  if (
-    returnTo &&
-    returnTo.startsWith("/") &&
-    !returnTo.startsWith("//") &&
-    isSafeNavigateUrl(returnTo, origin || undefined)
-  ) {
-    try {
-      const target = new URL(returnTo, origin || "https://placeholder.invalid");
-      if (
-        !matchesConfiguredPath(target.pathname, PORTAL_ROUTES.login) &&
-        !target.pathname.startsWith(`${PORTAL_ROUTES.login}/`)
-      ) {
-        return returnTo;
-      }
-    } catch {
-      return "/";
-    }
-  }
-  return "/";
+  const returnTo = params.get("return_to");
+  const trustedOrigins = [
+    AUTH_BASE_URL,
+    String(import.meta.env?.VITE_ADMIN_UI_ORIGIN ?? "").trim(),
+    ...EXTRA_TRUSTED_RETURN_ORIGINS,
+  ].filter(Boolean);
+
+  return sanitizePostLoginReturnTarget(returnTo, {
+    currentOrigin: origin || undefined,
+    trustedOrigins,
+    loginPath: PORTAL_ROUTES.login,
+    fallback: "/",
+  });
 }
 
 export function getAuthBaseUrl(): string {

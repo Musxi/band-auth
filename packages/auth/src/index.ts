@@ -231,9 +231,7 @@ export function buildAuthOptions(
     } catch {
       defaultRpId = "localhost";
     }
-    const rpId =
-      env.PASSKEY_RP_ID?.trim() ||
-      (deployment.cookieDomain ? deployment.cookieDomain.replace(/^\.+/, "") : defaultRpId);
+    const rpId = env.PASSKEY_RP_ID?.trim() || defaultRpId;
     plugins.push(
       passkey({
         rpID: rpId,

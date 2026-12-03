@@ -23,6 +23,82 @@ import {
   type PlatformSecuritySettings,
 } from "@/lib/admin-auth";
 
+interface MethodReadiness {
+  ready: boolean;
+  label: string;
+  variant: "default" | "secondary" | "outline";
+}
+
+/** 计算单个登录方式在当前运行态能力开关与通道凭据下的就绪状态 */
+function getLoginMethodReadiness(
+  method: string,
+  capabilities: Record<string, boolean>,
+  channels: PlatformChannelsStatus | null,
+): MethodReadiness {
+  if (method === "email_password") {
+    return capabilities.emailPassword === false
+      ? { ready: false, label: "底层能力未启用", variant: "secondary" }
+      : { ready: true, label: "已就绪", variant: "default" };
+  }
+  if (method === "username_password") {
+    return capabilities.username === false
+      ? { ready: false, label: "底层能力未启用", variant: "secondary" }
+      : { ready: true, label: "已就绪", variant: "default" };
+  }
+  if (method === "phone_otp") {
+    if (capabilities.phoneNumber === false) {
+      return { ready: false, label: "底层能力未启用", variant: "secondary" };
+    }
+    if (channels && channels.smsConfigured === false) {
+      return { ready: false, label: "缺短信通道", variant: "outline" };
+    }
+    return { ready: true, label: "已就绪", variant: "default" };
+  }
+  if (method === "email_otp") {
+    if (capabilities.emailOtp === false) {
+      return { ready: false, label: "底层能力未启用", variant: "secondary" };
+    }
+    if (channels && channels.mailerConfigured === false) {
+      return { ready: false, label: "缺邮件通道", variant: "outline" };
+    }
+    return { ready: true, label: "已就绪", variant: "default" };
+  }
+  if (method === "magic_link") {
+    if (capabilities.magicLink === false) {
+      return { ready: false, label: "底层能力未启用", variant: "secondary" };
+    }
+    if (channels && channels.mailerConfigured === false) {
+      return { ready: false, label: "缺邮件通道", variant: "outline" };
+    }
+    return { ready: true, label: "已就绪", variant: "default" };
+  }
+  if (method === "passkey") {
+    return capabilities.passkey === false
+      ? { ready: false, label: "底层能力未启用", variant: "secondary" }
+      : { ready: true, label: "已就绪", variant: "default" };
+  }
+  if (method === "wechat_qr") {
+    if (capabilities.wechatQr === false) {
+      return { ready: false, label: "底层能力未启用", variant: "secondary" };
+    }
+    if (channels && !channels.wechatConfigured) {
+      return { ready: false, label: "缺 OAuth 凭据", variant: "outline" };
+    }
+    return { ready: true, label: "已就绪", variant: "default" };
+  }
+  if (method.startsWith("social_")) {
+    if (capabilities.socialProviders === false) {
+      return { ready: false, label: "底层能力未启用", variant: "secondary" };
+    }
+    const provider = channels?.socialProviders.find((p) => p.methodKey === method);
+    if (provider && !provider.configured) {
+      return { ready: false, label: "缺 OAuth 凭据", variant: "outline" };
+    }
+    return { ready: true, label: "已就绪", variant: "default" };
+  }
+  return { ready: true, label: "已就绪", variant: "default" };
+}
+
 export function PoliciesModule({
   me,
   onSecurityRefresh,
@@ -75,6 +151,11 @@ export function PoliciesModule({
   function togglePlatformMethod(method: string, enabled: boolean) {
     if (!policy) return;
     setError("");
+    const readiness = getLoginMethodReadiness(method, capabilities, channels);
+    if (enabled && !readiness.ready) {
+      setError(`无法开启「${LOGIN_METHOD_LABELS[method] ?? method}」：${readiness.label}`);
+      return;
+    }
     if (!enabled && policy.loginMethods.length <= 1) {
       setError("平台级至少必须开启一种登录方式");
       return;
@@ -209,25 +290,41 @@ export function PoliciesModule({
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">平台级允许的登录方式总开关</div>
+                <div className="text-xs font-medium text-muted-foreground">
+                  平台级允许的登录方式总开关（底层未就绪时自动锁定开启防呆）
+                </div>
                 <div className="max-h-72 overflow-y-auto rounded-md border border-border">
-                  {(allMethods.length > 0 ? allMethods : ["email_password"]).map((method) => (
-                    <div
-                      key={method}
-                      className="flex items-center justify-between border-b border-border px-3 py-2 text-sm last:border-0"
-                    >
-                      <span className="text-xs">
-                        {LOGIN_METHOD_LABELS[method] ?? method}{" "}
-                        <span className="font-mono text-[11px] text-muted-foreground">({method})</span>
-                      </span>
-                      <Switch
-                        checked={policy.loginMethods.includes(method)}
-                        disabled={!canEdit}
-                        aria-label={`平台登录方式 ${method}`}
-                        onCheckedChange={(checked) => togglePlatformMethod(method, checked)}
-                      />
-                    </div>
-                  ))}
+                  {(allMethods.length > 0 ? allMethods : ["email_password"]).map((method) => {
+                    const checked = policy.loginMethods.includes(method);
+                    const readiness = getLoginMethodReadiness(method, capabilities, channels);
+                    const switchDisabled = !canEdit || (!checked && !readiness.ready);
+                    return (
+                      <div
+                        key={method}
+                        className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm last:border-0"
+                      >
+                        <div className="min-w-0 flex-1 text-xs">
+                          <span className="font-medium">{LOGIN_METHOD_LABELS[method] ?? method}</span>{" "}
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            ({method})
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Badge variant={readiness.variant} className="text-[11px]">
+                            {readiness.label}
+                          </Badge>
+                          <Switch
+                            checked={checked}
+                            disabled={switchDisabled}
+                            aria-label={`平台登录方式 ${method}`}
+                            onCheckedChange={(nextChecked) =>
+                              togglePlatformMethod(method, nextChecked)
+                            }
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </CardContent>
@@ -297,29 +394,50 @@ export function PoliciesModule({
               </div>
 
               {channels && (
-                <div className="space-y-2">
-                  <div className="text-xs font-medium text-muted-foreground">
-                    第三方凭据配置状态（共 {channels.socialProviders.filter((p) => p.configured).length} /{" "}
-                    {channels.socialProviders.length} 社交 + 微信）
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {channels.socialProviders.map((p) => (
-                      <Badge key={p.id} variant={p.configured ? "default" : "outline"} className="text-[11px]">
-                        {p.label}：{p.configured ? "已配置" : "未配置"}
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-medium text-muted-foreground">
+                      基础消息通道健康状态
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge
+                        variant={channels.mailerConfigured ? "default" : "destructive"}
+                        className="text-[11px]"
+                      >
+                        事务邮件通道（Resend）：{channels.mailerConfigured ? "已就绪" : "未配置"}
                       </Badge>
-                    ))}
-                    <Badge
-                      variant={channels.wechatConfigured ? "default" : "outline"}
-                      className="text-[11px]"
-                    >
-                      微信扫码：{channels.wechatConfigured ? "已配置" : "未配置"}
-                    </Badge>
-                    <Badge
-                      variant={channels.turnstileConfigured ? "default" : "outline"}
-                      className="text-[11px]"
-                    >
-                      Turnstile：{channels.turnstileConfigured ? "已配置" : "未配置"}
-                    </Badge>
+                      <Badge
+                        variant={channels.smsConfigured ? "default" : "secondary"}
+                        className="text-[11px]"
+                      >
+                        短信通道（前期关闭）：{channels.smsConfigured ? "已就绪" : "未启用"}
+                      </Badge>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-muted-foreground">
+                      第三方凭据配置状态（共 {channels.socialProviders.filter((p) => p.configured).length} /{" "}
+                      {channels.socialProviders.length} 社交 + 微信）
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {channels.socialProviders.map((p) => (
+                        <Badge key={p.id} variant={p.configured ? "default" : "outline"} className="text-[11px]">
+                          {p.label}：{p.configured ? "已配置" : "未配置"}
+                        </Badge>
+                      ))}
+                      <Badge
+                        variant={channels.wechatConfigured ? "default" : "outline"}
+                        className="text-[11px]"
+                      >
+                        微信扫码：{channels.wechatConfigured ? "已配置" : "未配置"}
+                      </Badge>
+                      <Badge
+                        variant={channels.turnstileConfigured ? "default" : "outline"}
+                        className="text-[11px]"
+                      >
+                        Turnstile：{channels.turnstileConfigured ? "已配置" : "未配置"}
+                      </Badge>
+                    </div>
                   </div>
                 </div>
               )}

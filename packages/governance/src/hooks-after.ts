@@ -19,12 +19,12 @@ import {
   type GenericAdapter,
   type GovernancePluginOptions,
 } from "./security.ts";
+import { getPairwiseSecret } from "./domains/shared.ts";
 import { resolveSiteForRequest, upsertActiveSiteGrant } from "./hook-helpers.ts";
 
 export function buildGovernanceAfterHooks(
   options: GovernancePluginOptions,
 ): NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["after"]> {
-  const pairwiseSecret = options.pairwiseSecret || "";
   return [
         // 1. 注册成功后写入租户 membership（未验证前为 pending，FR-B02 / FR-B51）
         {
@@ -166,7 +166,7 @@ export function buildGovernanceAfterHooks(
             const outboxIds = await enqueueUserSecurityEvents(adapter, {
               userId: authCtx.user.id,
               eventType: "password_changed",
-              pairwiseSecret,
+              pairwiseSecret: getPairwiseSecret(options),
               reason: "password_changed",
             });
 

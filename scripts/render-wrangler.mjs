@@ -6,13 +6,15 @@
 // 必填：
 //   DEPLOY_D1_DATABASE_ID    D1 数据库 UUID（Dashboard D1 详情页复制）
 // 可选：
-//   DEPLOY_D1_DATABASE_NAME  默认 idp-db
+//   DEPLOY_WORKER_NAME       Worker 服务名称，默认 idp-worker
+//   DEPLOY_D1_DATABASE_NAME  D1 数据库名称，默认 idp-db
 //   DEPLOY_CUSTOM_DOMAIN     例如 auth.example.com；留空则不写 routes
-//
-// 只做文本替换与区块删除，不解析 JSONC，避免引入依赖。
+//   UI_HOSTING_MODE          embedded（默认）或 external（无头模式，run_worker_first 全走 Worker）
+//   UI_*_PATH                自定义门户路由（embedded 模式下同步生成 run_worker_first 排除项）
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveUiHostingMode, resolveUiRoutes } from "../packages/contracts/src/deployment.ts";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const templatePath = join(repoRoot, "apps/idp/wrangler.template.jsonc");
@@ -29,8 +31,14 @@ function required(name) {
 }
 
 const databaseId = required("DEPLOY_D1_DATABASE_ID");
+const workerName = process.env.DEPLOY_WORKER_NAME?.trim() || "idp-worker";
 const databaseName = process.env.DEPLOY_D1_DATABASE_NAME?.trim() || "idp-db";
 const customDomain = process.env.DEPLOY_CUSTOM_DOMAIN?.trim() || "";
+
+if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(workerName)) {
+  console.error("[render-wrangler] DEPLOY_WORKER_NAME 只能包含小写字母、数字或连字符（1-63位，首尾不能为连字符）");
+  process.exit(1);
+}
 
 if (!/^[a-zA-Z0-9_-]{1,64}$/.test(databaseName)) {
   console.error("[render-wrangler] DEPLOY_D1_DATABASE_NAME 只能包含字母、数字、下划线或连字符（1-64位）");
@@ -51,6 +59,21 @@ if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data
   console.warn("[render-wrangler] DEPLOY_D1_DATABASE_ID 不是标准 UUID，本地开发可用占位值，生产请填真实 D1 ID。");
 }
 
+const hostingMode = resolveUiHostingMode(process.env);
+const uiRoutes = resolveUiRoutes(process.env);
+const runWorkerFirst =
+  hostingMode === "external"
+    ? ["/*"]
+    : [
+        "/*",
+        `!${uiRoutes.login}`,
+        `!${uiRoutes.signUp}`,
+        `!${uiRoutes.account}`,
+        `!${uiRoutes.consent}`,
+        `!${uiRoutes.selectAccount}`,
+        `!${uiRoutes.forgotPassword}`,
+      ];
+
 let config = await readFile(templatePath, "utf8");
 
 if (customDomain) {
@@ -65,6 +88,8 @@ if (customDomain) {
 }
 
 config = config
+  .replaceAll("__DEPLOY_WORKER_NAME__", workerName)
+  .replaceAll("__DEPLOY_RUN_WORKER_FIRST__", JSON.stringify(runWorkerFirst))
   .replaceAll("__DEPLOY_D1_DATABASE_ID__", databaseId)
   .replaceAll("__DEPLOY_D1_DATABASE_NAME__", databaseName);
 
@@ -74,6 +99,7 @@ if (config.includes("__DEPLOY_")) {
 }
 
 const header = `// 由 scripts/render-wrangler.mjs 生成，请勿提交或手改。
+// Worker: ${workerName} (mode=${hostingMode})
 // D1: ${databaseName}
 // Custom domain: ${customDomain || "(未配置)"}
 `;

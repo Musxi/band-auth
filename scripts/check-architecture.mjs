@@ -5,6 +5,8 @@
 // 4. 前端与共享组件库文件名统一 kebab-case，且共享组件库导出不带冗余 Ui* 前缀。
 // 5. 开源去品牌硬编码：源码与 SDK 禁止出现 @band-auth、band_auth_、band-auth- 内部标识符。
 // 6. 单文件行数上限：UI 文件 <= 600 行，后端领域文件 <= 800 行。
+// 7. 内部文档隔离：.gitignore 必须忽略 docs/internal/ 且 docs/internal/ 不得被 Git 跟踪。
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -151,8 +153,8 @@ ok(
   !/\bUi[A-Z]\w*/.test(uiEntrySource),
 );
 
-// ---------- 5. 开源代码与 SDK 去项目名硬编码 ----------
-const BRAND_COUPLED_ID_RE = /@band-auth\/|band_auth_|band-auth-|BandAuth-PasswordChecker/;
+// ---------- 5. 开源代码与 SDK 去项目名硬编码及外部沙箱元数据拦截 ----------
+const BRAND_COUPLED_ID_RE = /@band-auth\/|band_auth_|band-auth-|BandAuth-PasswordChecker|@zeph\/|zeph-auth|aistudio/i;
 const brandViolations = [];
 for (const dir of ["packages", "apps", "sdks"]) {
   const files = walkFiles(
@@ -170,9 +172,18 @@ for (const dir of ["packages", "apps", "sdks"]) {
   }
 }
 ok(
-  "生产源码与客户端 SDK 无项目私有前缀硬编码",
+  "生产源码与客户端 SDK 无项目私有前缀或外部预览工具硬编码",
   brandViolations.length === 0,
   brandViolations.length ? brandViolations.join(", ") : "brand-neutral",
+);
+
+const sandboxArtifacts = ["metadata.json", "public/assets/aistudio", ".aistudio"].filter((rel) =>
+  existsSync(join(repoRoot, rel)),
+);
+ok(
+  "仓库无外部预览沙箱残留文件（metadata.json / aistudio）",
+  sandboxArtifacts.length === 0,
+  sandboxArtifacts.length ? sandboxArtifacts.join(", ") : "clean",
 );
 
 // ---------- 6. 单文件行数上限 ----------
@@ -209,6 +220,33 @@ ok(
   `后端单文件行数 <= ${BACKEND_LINE_LIMIT}`,
   backendOversized.length === 0,
   backendOversized.length ? backendOversized.join(", ") : "all within limit",
+);
+
+// ---------- 7. 内部文档隔离门禁（docs/internal/ 仅本地保留，禁止纳入 Git 跟踪） ----------
+const gitignorePath = join(repoRoot, ".gitignore");
+const gitignoreText = existsSync(gitignorePath) ? readFileSync(gitignorePath, "utf8") : "";
+const hasInternalIgnoreRule = /^\s*docs\/internal\/?\s*$/m.test(gitignoreText);
+let trackedInternalDocs = [];
+if (existsSync(join(repoRoot, ".git"))) {
+  try {
+    const output = execFileSync("git", ["ls-files", "docs/internal"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    trackedInternalDocs = output ? output.split(/\r?\n/).filter(Boolean) : [];
+  } catch {
+    // 非标准 git 环境时仅保留 .gitignore 规则校验
+  }
+}
+ok(
+  "内部文档目录 docs/internal/ 已忽略且未被 Git 跟踪",
+  hasInternalIgnoreRule && trackedInternalDocs.length === 0,
+  !hasInternalIgnoreRule
+    ? ".gitignore 缺少 docs/internal/ 规则"
+    : trackedInternalDocs.length
+      ? `tracked: ${trackedInternalDocs.join(", ")}`
+      : "gitignored & untracked",
 );
 
 if (failures.length) {

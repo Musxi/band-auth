@@ -15,14 +15,13 @@ toIsoString,type GovernancePluginOptions
 } from "../security.ts";
 import {
 errorResponse,
-getAdapter,getRequestHeaders,jsonResponse,readJsonBody,
+getAdapter,getPairwiseSecret,getRequestHeaders,jsonResponse,readJsonBody,
 readParam,
 readQueryParam,
 requireAdminWrite
 } from "./shared.ts";
 
 export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions = {}) {
-  const pairwiseSecret = options.pairwiseSecret || "";
   return {
     listSessions: createAuthEndpoint(
       "/platform/sessions",
@@ -129,7 +128,7 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId: session.userId,
             eventType: "session_revoked",
-            pairwiseSecret,
+            pairwiseSecret: getPairwiseSecret(options),
             sid: sessionId,
             reason,
           });
@@ -185,7 +184,7 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId,
             eventType: "session_revoked",
-            pairwiseSecret,
+            pairwiseSecret: getPairwiseSecret(options),
             sid: null,
             reason,
           });

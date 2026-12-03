@@ -995,4 +995,119 @@ describe("P4 全量登录能力与三层策略强制（workerd + D1）", () => {
     });
     expect(verifiedOld.payload.sub).toBeTruthy();
   });
+
+  it("邮箱优先防呆与通道健康度：phoneNumber=false 或缺短信通道时 PUT /platform/policy 拒绝开启 phone_otp，GET 正确返回 mailerConfigured 与 smsConfigured", async () => {
+    const mailSink = createTestMailSink();
+    const emailFirstEnv: Env = {
+      ...(baseEnv as unknown as Env),
+      ENVIRONMENT: "prod",
+      MAILER: mailSink.mailer,
+      PLATFORM_CAPABILITIES: JSON.stringify({
+        phoneNumber: false,
+        emailOtp: true,
+        magicLink: true,
+        passkey: true,
+      }),
+    };
+    const admin = await createSuperAdminWith2FA(
+      emailFirstEnv,
+      `p4-email-first-adm-${Date.now()}@example.com`,
+    );
+
+    // 1. GET /platform/policy 正确返回通道健康度（mailerConfigured=true, smsConfigured=false）
+    const getRes1 = await workerFetch(emailFirstEnv, "/platform/policy", { method: "GET" }, admin.jar);
+    expect(getRes1.status).toBe(200);
+    const body1 = (await getRes1.json()) as {
+      channels: { mailerConfigured: boolean; smsConfigured: boolean };
+    };
+    expect(body1.channels.mailerConfigured).toBe(true);
+    expect(body1.channels.smsConfigured).toBe(false);
+
+    // 2. 配置 SMS_SENDER 且无 MAILER/RESEND_API_KEY 时，GET 正确返回 mailerConfigured=false, smsConfigured=true
+    const smsOnlyEnv: Env = {
+      ...(baseEnv as unknown as Env),
+      ENVIRONMENT: "prod",
+      SMS_SENDER: async () => {},
+      PLATFORM_CAPABILITIES: JSON.stringify({ phoneNumber: true }),
+    };
+    const getRes2 = await workerFetch(smsOnlyEnv, "/platform/policy", { method: "GET" }, admin.jar);
+    expect(getRes2.status).toBe(200);
+    const body2 = (await getRes2.json()) as {
+      channels: { mailerConfigured: boolean; smsConfigured: boolean };
+    };
+    expect(body2.channels.mailerConfigured).toBe(false);
+    expect(body2.channels.smsConfigured).toBe(true);
+
+    // 3. 当 phoneNumber=false 时，PUT /platform/policy 尝试开启 phone_otp 被 400 拒绝
+    const totp1 = await generateTotpCode(admin.totpSecret);
+    const rejectCapOff = await workerFetch(
+      emailFirstEnv,
+      "/platform/policy",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loginMethods: ["email_password", "phone_otp"],
+          reason: "测试关闭 phoneNumber 时的防呆拦截",
+          totpCode: totp1,
+        }),
+      },
+      admin.jar,
+    );
+    expect(rejectCapOff.status).toBe(400);
+    const rejectCapOffBody = (await rejectCapOff.json()) as {
+      error?: string;
+      errorDescription?: string;
+    };
+    expect(rejectCapOffBody.error).toBe("invalid_request");
+    expect(rejectCapOffBody.errorDescription).toContain("phoneNumber");
+
+    // 4. 当 phoneNumber=true 但未配置短信通道（smsConfigured=false）时，开启 phone_otp 同样被 400 拒绝
+    const noSmsEnv: Env = {
+      ...(baseEnv as unknown as Env),
+      ENVIRONMENT: "prod",
+      MAILER: mailSink.mailer,
+      PLATFORM_CAPABILITIES: JSON.stringify({ phoneNumber: true }),
+    };
+    const totp2 = await generateTotpCode(admin.totpSecret);
+    const rejectNoSms = await workerFetch(
+      noSmsEnv,
+      "/platform/policy",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loginMethods: ["email_password", "phone_otp"],
+          reason: "测试缺短信通道时的防呆拦截",
+          totpCode: totp2,
+        }),
+      },
+      admin.jar,
+    );
+    expect(rejectNoSms.status).toBe(400);
+    const rejectNoSmsBody = (await rejectNoSms.json()) as {
+      error?: string;
+      errorDescription?: string;
+    };
+    expect(rejectNoSmsBody.error).toBe("invalid_request");
+    expect(rejectNoSmsBody.errorDescription).toContain("短信");
+
+    // 5. 邮箱优先已就绪的登录方式（email_password + email_otp + magic_link）允许正常保存
+    const totp3 = await generateTotpCode(admin.totpSecret);
+    const okEmailFirst = await workerFetch(
+      emailFirstEnv,
+      "/platform/policy",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loginMethods: ["email_password", "email_otp", "magic_link"],
+          reason: "邮箱优先生产策略更新",
+          totpCode: totp3,
+        }),
+      },
+      admin.jar,
+    );
+    expect(okEmailFirst.status).toBe(200);
+  });
 });

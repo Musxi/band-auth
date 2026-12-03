@@ -6,7 +6,7 @@ import { escapeHtml, resolveViteAppName } from "@idp/contracts";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, "VITE_");
-  const appName = resolveViteAppName(env, process.env);
+  const appName = resolveViteAppName(process.env.VITE_APP_NAME, env.VITE_APP_NAME);
 
   return {
     plugins: [

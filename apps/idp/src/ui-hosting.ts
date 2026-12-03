@@ -1,7 +1,7 @@
 /**
  * 可插拔交互层静态托管与独立子域重定向适配器：
- * - embedded（默认）：通过 Cloudflare Workers Static Assets 同源托管 auth-ui 与 admin。
- * - external：核心引擎无头运行，将交互页面 GET/HEAD 请求安全 302 至白名单 AUTH_UI_ORIGIN / ADMIN_UI_ORIGIN。
+ * - embedded（默认）：通过 Cloudflare Workers Static Assets 同源托管 portal 与 admin。
+ * - external：核心引擎无头运行，将交互页面 GET/HEAD 请求安全 302 至白名单 PORTAL_ORIGIN / ADMIN_UI_ORIGIN。
  */
 import {
   normalizeTrustedOrigin,
@@ -20,8 +20,7 @@ export interface UiHostingEnv extends DeploymentEnvLike {
   ASSETS?: Fetcher;
 }
 
-const ADMIN_ROOT_STATIC_FILE_RE =
-  /^\/admin\/[^/]+\.(?:ico|svg|png|jpe?g|webp|gif|woff2?|ttf|webmanifest|txt)$/i;
+const STATIC_ROOT_ASSET_FILE_RE = /^[^/]+\.(?:ico|svg|png|jpe?g|webp|gif|woff2?|ttf|webmanifest|txt)$/i;
 const HTML_EXT_RE = /\.html?$/i;
 
 function buildUiPagePathSet(env: UiHostingEnv): Set<string> {
@@ -58,7 +57,10 @@ function isAdminStaticAssetPath(pathname: string, env: UiHostingEnv): boolean {
   const canonical = canonicalizeSecurityPathname(pathname);
   if (canonical === null) return false;
   const adminBase = resolveUiRoutes(env).adminBase;
-  return canonical.startsWith(`${adminBase}/assets/`) || ADMIN_ROOT_STATIC_FILE_RE.test(canonical);
+  if (canonical.startsWith(`${adminBase}/assets/`)) return true;
+  if (!canonical.startsWith(`${adminBase}/`)) return false;
+  const rest = canonical.slice(adminBase.length + 1);
+  return STATIC_ROOT_ASSET_FILE_RE.test(rest);
 }
 
 function isUserStaticAssetPath(pathname: string): boolean {
@@ -73,7 +75,7 @@ function resolveExternalRedirectOrigin(
   requestOrigin: string,
 ): string | null {
   const mode = resolveUiHostingMode(env);
-  const environment = env.ENVIRONMENT ?? "dev";
+  const environment = env.ENVIRONMENT ?? "prod";
   if (mode !== "external" && environment !== "dev") return null;
   const validated = normalizeTrustedOrigin(rawOrigin, environment);
   if (!validated || validated === requestOrigin) return null;

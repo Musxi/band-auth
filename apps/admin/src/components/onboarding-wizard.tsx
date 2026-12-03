@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@idp/ui";
 import {
@@ -107,11 +107,16 @@ export function OnboardingWizard({
     setPreviewChecks(null);
   }
 
+  useEffect(() => {
+    if (open) {
+      resetAll();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   function handleOpenChange(next: boolean) {
     if (!next) {
       resetAll();
-    } else if (!selectedTenantId && tenants[0]?.id) {
-      setSelectedTenantId(tenants[0].id);
     }
     onOpenChange(next);
   }
@@ -177,6 +182,8 @@ export function OnboardingWizard({
           slug: newTenantSlug.trim().toLowerCase(),
         });
         targetTenantId = res.tenant.id;
+        setSelectedTenantId(res.tenant.id);
+        setCreateNewTenant(false);
       }
 
       const redirectUris = redirectUri

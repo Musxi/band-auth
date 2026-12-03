@@ -87,7 +87,7 @@ describe("P1 Endpoint Guard, /admin/* Headers and Capabilities (workerd + D1)", 
       expect(res.headers.get("referrer-policy")).toBe("no-referrer");
 
       const html = await res.text();
-      expect(html).toContain("Band Auth 管理平台");
+      expect(html).toContain("Identity Platform 管理平台");
     }
   });
 

@@ -1,9 +1,14 @@
 /**
  * Central Identity Provider Worker — 核心协议与治理入口。
  * 支持两种交互层部署形态：
- *   - embedded（默认）：Workers Static Assets 同源托管 auth-ui 与 admin
+ *   - embedded（默认）：Workers Static Assets 同源托管 portal 与 admin
  *   - external：无头模式运行，配合白名单 CORS 与跨子域签名会话 Cookie 服务独立子域前端
  */
+import {
+  normalizeTrustedOrigin,
+  resolvePortalOriginInput,
+  resolveUiHostingMode,
+} from "@idp/contracts";
 import {
   createAuth,
   evaluateEndpointGuard,
@@ -22,7 +27,7 @@ export interface Env extends AuthEnv {
 
 export { isAdminPath };
 
-function validateEnv(env: Env): boolean {
+export function validateEnv(env: Env): boolean {
   if (typeof env.BETTER_AUTH_SECRET !== "string" || env.BETTER_AUTH_SECRET.length < 32) {
     return false;
   }
@@ -32,17 +37,26 @@ function validateEnv(env: Env): boolean {
   if (typeof env.BETTER_AUTH_URL !== "string" || !env.BETTER_AUTH_URL) {
     return false;
   }
+  const environment = env.ENVIRONMENT ?? "prod";
+  let baseOrigin: string;
   try {
     const base = new URL(env.BETTER_AUTH_URL);
-    const environment = env.ENVIRONMENT ?? "dev";
     if (environment !== "dev" && base.protocol !== "https:") {
       return false;
     }
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       return false;
     }
+    baseOrigin = base.origin;
   } catch {
     return false;
+  }
+
+  if (resolveUiHostingMode(env) === "external") {
+    const portalOrigin = normalizeTrustedOrigin(resolvePortalOriginInput(env), environment);
+    if (!portalOrigin || portalOrigin === baseOrigin) {
+      return false;
+    }
   }
   return true;
 }

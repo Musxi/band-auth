@@ -12,11 +12,14 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, "VITE_");
   const appName = resolveViteAppName(process.env.VITE_APP_NAME, env.VITE_APP_NAME);
 
+  const allowedHosts = String(process.env.VITE_ALLOWED_HOSTS || env.VITE_ALLOWED_HOSTS || "")
+    .split(",")
+    .map((h: string) => h.trim())
+    .filter(Boolean);
+
   return {
     base,
-    server: {
-      allowedHosts: true,
-    },
+    ...(allowedHosts.length > 0 ? { server: { allowedHosts } } : {}),
     plugins: [
       react(),
       tailwindcss(),

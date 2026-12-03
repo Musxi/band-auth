@@ -17,14 +17,25 @@ export function sanitizeReturnTo(
   const trimmed = value.trim();
   if (!trimmed) return fallback;
   if (!/^\/(?![/\\])[\x21-\x7E]*$/.test(trimmed)) return fallback;
+  if (trimmed.includes("\\") || /%5c/i.test(trimmed)) return fallback;
   const decoded = trimmed.replace(/%[0-9a-fA-F]{2}/g, (match) =>
     String.fromCharCode(Number.parseInt(match.slice(1), 16)),
   );
-  if (/[\x00-\x1f\x7f]/.test(decoded)) return fallback;
+  if (/[\x00-\x1f\x7f\\]/.test(decoded)) return fallback;
   try {
     const parsed = new URL(trimmed, PLACEHOLDER_ORIGIN);
     if (parsed.origin !== PLACEHOLDER_ORIGIN) return fallback;
-    return parsed.pathname + parsed.search;
+    if (/%2f|%5c/i.test(parsed.pathname)) return fallback;
+    const normalized = parsed.pathname + parsed.search;
+    if (
+      !normalized.startsWith("/") ||
+      normalized.startsWith("//") ||
+      normalized.startsWith("/\\") ||
+      /[\x00-\x1f\x7f\\]/.test(normalized)
+    ) {
+      return fallback;
+    }
+    return normalized;
   } catch {
     return fallback;
   }

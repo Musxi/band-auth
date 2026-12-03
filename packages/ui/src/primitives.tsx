@@ -244,6 +244,9 @@ export function StatePanel({
 /**
  * 通用轻量模态框原语：供双应用复用的聚焦确认框与二次验证框。
  */
+const FOCUSABLE_SELECTOR =
+  'input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   open,
   title,
@@ -259,21 +262,80 @@ export function Modal({
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
+  const titleId = React.useId();
+  const descId = React.useId();
+  const dialogRef = React.useRef<HTMLDivElement | null>(null);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
+  React.useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const container = dialogRef.current;
+    if (container && !container.contains(document.activeElement)) {
+      const firstInput = container.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled])");
+      const firstFocusable = firstInput ?? container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      firstFocusable?.focus();
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const nodes = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        if (nodes.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = nodes[0]!;
+        const last = nodes[nodes.length - 1]!;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+      prevFocused?.focus?.();
+    };
+  }, [open]);
+
   if (!open) return null;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
     >
-      <div className="w-full max-w-md rounded-lg border border-border bg-card text-card-foreground shadow-lg">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-md rounded-lg border border-border bg-card text-card-foreground shadow-lg"
+      >
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div className="space-y-1">
-            <h3 id="modal-title" className="text-base font-semibold text-foreground">
+            <h3 id={titleId} className="text-base font-semibold text-foreground">
               {title}
             </h3>
-            {description && <p className="text-xs text-muted-foreground">{description}</p>}
+            {description && (
+              <p id={descId} className="text-xs text-muted-foreground">
+                {description}
+              </p>
+            )}
           </div>
           <button
             type="button"
