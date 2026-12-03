@@ -17,7 +17,7 @@ interface AuthShellProps {
 export function AuthShell({
   title,
   pageTitle,
-  subtitle = `统一身份 · ${APP_HOST}`,
+  subtitle = APP_HOST,
   icon,
   footer,
   children,

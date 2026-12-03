@@ -123,7 +123,7 @@ export default function AccountPage() {
             <div className="min-w-0">
               <h1 className="truncate text-base font-semibold tracking-tight">账号自助中心</h1>
               <p className="truncate text-xs text-muted-foreground">
-                {profile?.user.name || `${APP_NAME} 统一身份`} ·{" "}
+                {profile?.user.name || `${APP_NAME} 账号`} ·{" "}
                 {profile?.user.isSyntheticEmail
                   ? "合成占位邮箱（零发信）"
                   : profile?.user.email || APP_HOST}

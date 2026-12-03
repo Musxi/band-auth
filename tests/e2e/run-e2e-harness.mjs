@@ -106,7 +106,7 @@ const wranglerConfig = {
     PAIRWISE_SECRET: E2E_PAIRWISE_SECRET,
     RESEND_API_KEY: "e2e-mock-resend-key",
     MAIL_API_URL: `${RP_URL}/mock-mail/emails`,
-    MAIL_FROM: "Identity Platform <no-reply@auth.example.com>",
+    MAIL_FROM: "Band Auth <no-reply@auth.example.com>",
     PLATFORM_CAPABILITIES: JSON.stringify({
       wechatQr: true,
       username: true,

@@ -23,7 +23,7 @@ export function Sidebar({
         <ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden="true" />
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold tracking-tight">{APP_NAME}</div>
-          <div className="truncate text-[11px] text-muted-foreground">统一身份管理台</div>
+          <div className="truncate text-[11px] text-muted-foreground">管理控制台</div>
         </div>
       </div>
 

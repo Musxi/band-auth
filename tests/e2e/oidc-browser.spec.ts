@@ -30,7 +30,7 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 }
 
 async function signInThroughLoginPage(page: Page) {
-  await expect(page.getByRole("heading", { name: "登录 Identity Platform" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录 Band Auth" })).toBeVisible();
   await page.getByLabel("邮箱").fill(ADMIN_EMAIL);
   await page.getByLabel("密码", { exact: true }).fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "登录" }).click();

@@ -1,4 +1,4 @@
-# Identity Platform 威胁模型 v1
+# Band Auth 威胁模型 v1
 
 - 日期：2026-11-30
 - 范围：平台（IdP Worker + 自有插件 + 后台）与租户接入链路

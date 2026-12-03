@@ -13,7 +13,7 @@ import { PORTAL_ROUTES } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 /**
- * 统一身份注册页（/sign-up，FR-B01 / FR-B02 / FR-B57）。
+ * 账号注册页（/sign-up，FR-B01 / FR-B02 / FR-B57）。
  * 禁止注册平台保留合成邮箱域 @no-reply.idp.internal；
  * 注册完成后引导邮箱验证并提供重发验证邮件入口。
  */
@@ -93,7 +93,7 @@ export default function SignUpPage() {
       icon={<UserPlus className="size-5" aria-hidden="true" />}
       footer={
         <p>
-          已有统一身份账号？{" "}
+          已有账号？{" "}
           <a
             href={`${PORTAL_ROUTES.login}${window.location.search}`}
             className="underline underline-offset-4 hover:text-foreground"

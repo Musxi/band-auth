@@ -1,6 +1,6 @@
 # Cloudflare 生产部署与运维手册（Workers Paid + D1 + Static Assets）
 
-> 适用版本：Identity Platform v1.x（Better Auth 1.7.29 零 fork）  
+> 适用版本：Band Auth v1.x（Better Auth 1.7.29 零 fork）  
 > 目标域名示例：`https://auth.example.com`（支持 `embedded` 同域托管门户 `/` 与管理台 `/admin/*`，或 `external` 独立子域无头模式）  
 > 配置模板：[apps/idp/wrangler.template.jsonc](../apps/idp/wrangler.template.jsonc)
 
@@ -55,7 +55,7 @@ npx wrangler secret put UPGRADE_GITHUB_TOKEN      # （可选）最小权限令�
 ### 3. 核对 `vars` 生产红线
 
 - 确认 `ENVIRONMENT = "prod"`（`embedded` 同域模式下无需配置 `PORTAL_ORIGIN` / `ADMIN_UI_ORIGIN`；`external` 无头模式下必须配置合法 HTTPS `PORTAL_ORIGIN`）。
-- 配置 `APP_NAME`（自定义展示品牌名，默认 `Identity Platform`）、`BETTER_AUTH_URL = "https://auth.example.com"`、`MAIL_FROM`。
+- 配置 `APP_NAME`（自定义展示品牌名，默认 `Band Auth`）、`BETTER_AUTH_URL = "https://auth.example.com"`、`MAIL_FROM`。
 - 按最小暴露原则配置 `PLATFORM_CAPABILITIES` JSON（危险/企业能力按需打开，默认关闭）。前期以邮箱认证体系为主、关闭手机号登录时，推荐在 Cloudflare Dashboard `vars` 中配置如下 `PLATFORM_CAPABILITIES`：
 
 ```json

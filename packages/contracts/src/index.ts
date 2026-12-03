@@ -4,7 +4,7 @@
  */
 
 /** 默认对外展示应用名称，可通过环境变量 APP_NAME / VITE_APP_NAME 覆盖 */
-export const DEFAULT_APP_NAME = "Identity Platform";
+export const DEFAULT_APP_NAME = "Band Auth";
 
 const APP_NAME_CONTROL_CHARS_RE = /[\x00-\x1f\x7f]+/g;
 

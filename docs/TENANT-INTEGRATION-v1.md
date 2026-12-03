@@ -2,7 +2,7 @@
 
 面向接入方的服务端工程师。目标是：读完本文 + 拿到一组 client 凭据，就能在自己站点完成登录，不需要平台方改代码。
 
-- 适用对象：使用中央身份平台（Identity Platform）作为统一登录的站点（下称「租户」）
+- 适用对象：使用中央身份平台（Band Auth）作为统一登录的站点（下称「租户」）
 - 协议基线：OIDC Core 1.0、OAuth 2.1 授权码 + PKCE
 
 ---
@@ -45,7 +45,7 @@ Discovery 地址固定为 `<issuer>/.well-known/openid-configuration`，请以�
 ## 四、登录流程
 
 ```
-浏览器                你的服务端                     Identity Platform
+浏览器                你的服务端                     Band Auth
   |  访问受保护页  ->  未登录，生成 state/nonce/verifier
   |  302 授权页   <-   拼接 /oauth2/authorize
   |  --------------------------------------------->  用户完成登录/注册/2FA

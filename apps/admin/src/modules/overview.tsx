@@ -57,7 +57,7 @@ export function OverviewModule({
         <div>
           <h1 className="text-xl font-semibold tracking-tight">总览</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            统一身份平台实时运行指标、协议安全基线与能力开关状态（当前视角：
+            实时运行指标、协议安全基线与能力开关状态（当前视角：
             {ROLE_LABELS[me.access.effectiveRole] ?? me.access.effectiveRole}）
           </p>
         </div>

@@ -214,9 +214,9 @@ const server = createServer(async (req, res) => {
     sendHtml(
       res,
       200,
-      "Identity Platform Reference RP",
+      "Band Auth Reference RP",
       `<p>测试用 OIDC Relying Party（仅授权码 + PKCE S256）。</p>
-       <p><a id="start-login" href="/start-login">使用 Identity Platform 登录</a></p>`,
+       <p><a id="start-login" href="/start-login">使用 Band Auth 登录</a></p>`,
     );
     return;
   }

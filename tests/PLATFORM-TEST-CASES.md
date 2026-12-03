@@ -1,4 +1,4 @@
-# Identity Platform 平台化测试用例清单（P1–P6）
+# Band Auth 平台化测试用例清单（P1–P6）
 
 > 关联概览：[docs/PRODUCT-OVERVIEW.md](../docs/PRODUCT-OVERVIEW.md)
 > 关联 FR 单一真相源：[tests/fr-catalog.json](./fr-catalog.json)

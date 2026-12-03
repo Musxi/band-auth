@@ -297,7 +297,7 @@ export default function LoginPage() {
           </p>
           {showTerms && (
             <div className="rounded-md border border-border bg-background p-3 text-left text-[11px] leading-relaxed text-muted-foreground">
-              {brandName} 仅作为统一身份认证平台，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
+              {brandName} 仅提供账号认证服务，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
             </div>
           )}
         </div>

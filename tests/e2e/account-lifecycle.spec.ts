@@ -63,7 +63,7 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 }
 
 async function signIn(page: Page, email: string, password = PASSWORD) {
-  await expect(page.getByRole("heading", { name: "登录 Identity Platform" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录 Band Auth" })).toBeVisible();
   await page.getByLabel("邮箱").fill(email);
   await page.getByLabel("密码", { exact: true }).fill(password);
   await page.getByRole("button", { name: "登录" }).click();
@@ -78,7 +78,7 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.goto(`${IDP_URL}/sign-up`);
-    await expect(page.getByRole("heading", { name: "注册 Identity Platform 账号" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "注册 Band Auth 账号" })).toBeVisible();
     await assertNoHorizontalOverflow(page, "P3 注册页桌面端");
 
     // 1. 保留域 @no-reply.idp.internal 拦截提示

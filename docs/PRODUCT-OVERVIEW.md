@@ -1,4 +1,4 @@
-# 统一身份平台（Identity Platform）项目概览
+# Band Auth 项目概览
 
 > 面向第一次打开本仓库的读者。本文回答三件事：**这个项目做什么、边界在哪、目前做到哪一步**。细节以文末「文档地图」中的基线文档为准。
 > 最后更新：2026-12-03
@@ -7,7 +7,7 @@
 
 ## 1. 一句话定位
 
-**Identity Platform 是部署在 Cloudflare 上的多租户中央身份平台（Central Identity Platform）**，以 OIDC 授权服务器的形式，为多个机构或网站提供统一登录。
+**Band Auth 是部署在 Cloudflare 上的多租户中央身份平台（Central Identity Platform）**，以 OIDC 授权服务器的形式，为多个机构或网站提供统一登录。
 
 核心边界一句话：**平台回答「你是谁」，租户回答「你能做什么」。**
 
@@ -40,7 +40,7 @@
 
 | 角色 | 负责 | 不负责 |
 |---|---|---|
-| **平台（Identity Platform）** | 全局用户池与身份主键 `user_id`；所有登录方式的注册与策略；OIDC 授权服务器（discovery / JWKS / code + PKCE / ID token / UserInfo / introspection / revocation / end-session / back-channel logout）；租户与站点治理、审计、事件回执、墓碑；邮件验证/找回密码/OTP 闭环；升级门禁 | 入学申请、录取、课程、成绩等业务；租户自己的角色与授权体系；业务 profile |
+| **平台（Band Auth）** | 全局用户池与身份主键 `user_id`；所有登录方式的注册与策略；OIDC 授权服务器（discovery / JWKS / code + PKCE / ID token / UserInfo / introspection / revocation / end-session / back-channel logout）；租户与站点治理、审计、事件回执、墓碑；邮件验证/找回密码/OTP 闭环；升级门禁 | 入学申请、录取、课程、成绩等业务；租户自己的角色与授权体系；业务 profile |
 | **租户（机构）** | 在平台登记的 `client_id`、回调地址、域名、登录方式配置、管理员资格；本站 RBAC、业务流程与业务数据；本站用户页 | 身份真实性判定；口令存储；跨站身份合并策略 |
 | **站点** | 机构下的一个网站，关联一个 `oauthClient`；可覆盖租户级策略（如 `subScope`、静默 SSO） | 独立的用户池 |
 | **最终用户** | 选择登录方式、绑定/解绑标识符、完成验证与 2FA | 绕过验证直接获得授权 |

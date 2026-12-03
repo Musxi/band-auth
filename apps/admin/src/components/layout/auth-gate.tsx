@@ -101,7 +101,7 @@ export function AuthGate({
           <CardDescription>
             {impersonatedBy
               ? `当前正以受控冒充身份（目标用户 ${me.user.email}，原操作管理员 ID：${impersonatedBy}）访问；请先退出冒充或前往用户端自助中心。`
-              : `当前账号 ${me.user.email} 未被授予任何平台、租户或站点管理员角色，无法进入统一身份管理台。`}
+              : `当前账号 ${me.user.email} 未被授予任何平台、租户或站点管理员角色，无法进入管理控制台。`}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">

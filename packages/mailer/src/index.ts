@@ -101,8 +101,8 @@ function resolveLocale(data: MailTemplateData, explicit?: MailLocale): MailLocal
 function wrapHtml(title: string, bodyHtml: string, locale: MailLocale, appName: string): string {
   const footer =
     locale === "en-US"
-      ? `Sent by ${appName} Central Identity Platform. If you did not initiate this request, you can safely ignore this message.`
-      : `此邮件由 ${appName} 统一身份平台发送，如非本人操作请忽略或立即联系管理员。`;
+      ? `Sent by ${appName}. If you did not initiate this request, you can safely ignore this message.`
+      : `此邮件由 ${appName} 发送，如非本人操作请忽略或立即联系管理员。`;
   return `<!doctype html>
 <html lang="${locale}">
 <body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#18181b;">
@@ -220,7 +220,7 @@ export function renderMailTemplate(
       const org = data.tenantName?.trim() || (isEn ? "Partner Organization" : "合作机构");
       const subject = isEn
         ? `Access invitation from ${org} via ${appName}`
-        : `来自 ${org} 的统一身份访问邀请`;
+        : `来自 ${org} 的账号访问邀请`;
       const text = isEn
         ? `${greeting}\n\n${org} invited you to confirm your access via ${appName}:\n${safeUrl}\n`
         : `${greeting}\n\n${org} 邀请你通过 ${appName} 确认访问权限：\n${safeUrl}\n`;

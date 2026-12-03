@@ -43,7 +43,7 @@ test("TC-FR-B57-resend: 真实邮箱发信成功，HTTP 500 失败 fail closed�
   let fetchCalls = 0;
   const okMailer = createResendMailer({
     apiKey: "re_test_key",
-    from: "Identity Platform <no-reply@auth.example.com>",
+    from: "Band Auth <no-reply@auth.example.com>",
     fetchImpl: async () => {
       fetchCalls++;
       return new Response(JSON.stringify({ id: "msg_123" }), { status: 200 });
@@ -69,7 +69,7 @@ test("TC-FR-B57-resend: 真实邮箱发信成功，HTTP 500 失败 fail closed�
 
   const failingMailer = createResendMailer({
     apiKey: "re_test_key",
-    from: "Identity Platform <no-reply@auth.example.com>",
+    from: "Band Auth <no-reply@auth.example.com>",
     fetchImpl: async () => new Response("server error", { status: 500 }),
   });
   await assert.rejects(
@@ -295,7 +295,7 @@ test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOpt
 
   // 3. 含控制字符/CRLF 与 RFC 5322 特殊字符的 APP_NAME 被安全净化，防止邮件头注入
   assert.equal(resolveAppName({ APP_NAME: "Acme\r\nAuth" }), "Acme Auth");
-  assert.equal(resolveAppName({ APP_NAME: "   \t\r\n  " }), "Identity Platform");
+  assert.equal(resolveAppName({ APP_NAME: "   \t\r\n  " }), "Band Auth");
   const rendered = renderMailTemplate("verify_email", {
     url: "https://auth.api.band/verify-email?token=tok12",
     appName: "Acme\r\n<Auth>",

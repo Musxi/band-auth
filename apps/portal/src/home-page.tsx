@@ -92,7 +92,7 @@ export default function HomePage() {
             </>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">当前未登录统一身份账号。</p>
+              <p className="text-xs text-muted-foreground">当前未登录 {APP_NAME} 账号。</p>
               <Button className="w-full" onClick={() => safeNavigate(PORTAL_ROUTES.login)}>
                 前往登录
               </Button>

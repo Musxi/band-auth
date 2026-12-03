@@ -5,7 +5,7 @@ PAIRWISE_SECRET=replace-with-at-least-32-random-chars
 
 # 事务邮件通道（Resend）：生产必填 RESEND_API_KEY（作为 Secret）与 MAIL_FROM
 # RESEND_API_KEY=re_replace_with_real_key
-# MAIL_FROM="Identity Platform <no-reply@auth.example.com>"
+# MAIL_FROM="Band Auth <no-reply@auth.example.com>"
 
 # 邮箱优先生产推荐能力开关示例（前期显式关闭 phoneNumber，按需开启邮箱/无密码与安全加固能力）
 PLATFORM_CAPABILITIES='{"phoneNumber":false,"emailOtp":true,"magicLink":true,"passkey":true,"haveIBeenPwned":true,"lastLoginMethod":true,"adminImpersonation":false}'
