@@ -47,7 +47,7 @@
     {
       "case": "TC-FR-B04",
       "fr": "FR-B04",
-      "summary": "密码必须用 scrypt 哈希",
+      "summary": "密码必须采用强加盐慢哈希（默认 PBKDF2-SHA256 100k 适配 Workers Free，可切换 scrypt 且验密双格式兼容）",
       "gate": "A",
       "owner": "平台",
       "wave": 2,

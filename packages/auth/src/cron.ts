@@ -105,6 +105,8 @@ function parseJsonRecord(raw: string): Record<string, unknown> {
 export interface OutboxDeliveryRunOptions extends BackchannelDeliveryOptions {
   /** 强制立即投递（用于后台一键手动重投 dead_letter/failed/pending 事件） */
   force?: boolean;
+  /** 是否按分钟取模降频执行低频清理与域名轮询（生产 Cron 启用，默认 false 全量执行以兼容测试） */
+  respectScheduleCadence?: boolean;
   /** 可选覆盖当前时间戳（毫秒），便于确定性单测退避窗口与到期清理 */
   nowMs?: number;
   /** 可选注入 Cloudflare for SaaS fetch 实现（便于测试自定义域名轮询） */
@@ -521,127 +523,132 @@ export async function runScheduledMaintenance(
 
   const nowIso = new Date(nowMs).toISOString();
   const useSql = hasD1Database(env);
+  const minuteOfHour = Math.floor(nowMs / 60_000) % 60;
+  const runEvery5Min = !opts.respectScheduleCadence || minuteOfHour % 5 === 0;
+  const runHourly = !opts.respectScheduleCadence || minuteOfHour === 0;
 
-  // 1. 执行到期冷静期的永久注销 + 写 365 天多标识符 HMAC 墓碑 + 入队 account_deleted outbox（SQL 下推防饿死）
+  // 1. 执行到期冷静期的永久注销 + 写 365 天多标识符 HMAC 墓碑 + 入队 account_deleted outbox（生产 Cron 每 5 分钟执行）
   let processedDeletions = 0;
-  let dueDeletions: Array<{
-    id: string;
-    userId: string;
-    poolId?: string | null;
-    status: string;
-    reason?: string | null;
-    scheduledDeleteAt: Date | string;
-  }>;
-
-  if (useSql) {
-    const q = await env.DB.prepare(
-      `SELECT r."id", r."userId", u."poolId" AS "poolId", r."status", r."reason", r."scheduledDeleteAt"
-       FROM "cidAccountDeletionRequest" r
-       LEFT JOIN "user" u ON u."id" = r."userId"
-       WHERE r."status" = 'cooling_down'
-         AND ((typeof(r."scheduledDeleteAt") = 'text' AND r."scheduledDeleteAt" <= ?)
-           OR (typeof(r."scheduledDeleteAt") IN ('integer', 'real') AND r."scheduledDeleteAt" <= ?))
-       ORDER BY r."scheduledDeleteAt" ASC
-       LIMIT 100`,
-    )
-      .bind(nowIso, nowMs)
-      .all<{
-        id: string;
-        userId: string;
-        poolId?: string | null;
-        status: string;
-        reason?: string | null;
-        scheduledDeleteAt: string;
-      }>();
-    dueDeletions = q.results ?? [];
-  } else {
-    const coolingRequests = await adapter.findMany<{
+  if (runEvery5Min) {
+    let dueDeletions: Array<{
       id: string;
       userId: string;
+      poolId?: string | null;
       status: string;
       reason?: string | null;
       scheduledDeleteAt: Date | string;
-    }>({
-      model: "cidAccountDeletionRequest",
-      where: [{ field: "status", value: "cooling_down" }],
-      limit: 100,
-    });
-    dueDeletions = coolingRequests.filter((req) => toEpochMs(req.scheduledDeleteAt) <= nowMs);
-  }
+    }>;
 
-  const poolAdapterCache = new Map<
-    string,
-    { adapter: GenericAdapter; poolContext: PoolContext }
-  >([["platform", { adapter, poolContext: buildDefaultPlatformPoolContext(env.BETTER_AUTH_URL) }]]);
-  for (const req of dueDeletions) {
-    const targetPoolId = req.poolId?.trim() || "platform";
-    let targetEntry = poolAdapterCache.get(targetPoolId);
-    if (!targetEntry) {
-      const poolContext = await resolvePoolContextByIds(env, targetPoolId);
-      const poolAuth = createAuth(env, { poolContext });
-      const targetAdapter = (await poolAuth.$context).adapter as unknown as GenericAdapter;
-      targetEntry = { adapter: targetAdapter, poolContext };
-      poolAdapterCache.set(targetPoolId, targetEntry);
+    if (useSql) {
+      const q = await env.DB.prepare(
+        `SELECT r."id", r."userId", u."poolId" AS "poolId", r."status", r."reason", r."scheduledDeleteAt"
+         FROM "cidAccountDeletionRequest" r
+         LEFT JOIN "user" u ON u."id" = r."userId"
+         WHERE r."status" = 'cooling_down'
+           AND ((typeof(r."scheduledDeleteAt") = 'text' AND r."scheduledDeleteAt" <= ?)
+             OR (typeof(r."scheduledDeleteAt") IN ('integer', 'real') AND r."scheduledDeleteAt" <= ?))
+         ORDER BY r."scheduledDeleteAt" ASC
+         LIMIT 100`,
+      )
+        .bind(nowIso, nowMs)
+        .all<{
+          id: string;
+          userId: string;
+          poolId?: string | null;
+          status: string;
+          reason?: string | null;
+          scheduledDeleteAt: string;
+        }>();
+      dueDeletions = q.results ?? [];
+    } else {
+      const coolingRequests = await adapter.findMany<{
+        id: string;
+        userId: string;
+        status: string;
+        reason?: string | null;
+        scheduledDeleteAt: Date | string;
+      }>({
+        model: "cidAccountDeletionRequest",
+        where: [{ field: "status", value: "cooling_down" }],
+        limit: 100,
+      });
+      dueDeletions = coolingRequests.filter((req) => toEpochMs(req.scheduledDeleteAt) <= nowMs);
     }
-    // 兼容直接 SQL 插入且未指定 poolId 的历史/测试 account 行（poolId IS NULL），确保 unionid/phone 墓碑不遗漏
-    const extraIdentifiers: Array<{ type: "email" | "phone" | "unionid"; value: string }> = [];
-    if (useSql && targetPoolId === "platform") {
-      try {
-        const legacyAccounts = await env.DB.prepare(
-          `SELECT "providerId", "accountId" FROM "account" WHERE "userId" = ? AND "poolId" IS NULL LIMIT 50`,
-        )
-          .bind(req.userId)
-          .all<{ providerId: string; accountId: string }>();
-        for (const acc of legacyAccounts.results ?? []) {
-          const provider = String(acc.providerId || "").toLowerCase();
-          const accountId = String(acc.accountId || "").trim();
-          if (!accountId) continue;
-          if (provider === "wechat" || provider === "weixin") {
-            extraIdentifiers.push({ type: "unionid", value: accountId });
-          } else if (provider === "phone" || provider === "phone-number") {
-            extraIdentifiers.push({ type: "phone", value: accountId });
-          }
-        }
-      } catch {
-        // ignore if schema/mock db lacks column
+
+    const poolAdapterCache = new Map<
+      string,
+      { adapter: GenericAdapter; poolContext: PoolContext }
+    >([["platform", { adapter, poolContext: buildDefaultPlatformPoolContext(env.BETTER_AUTH_URL) }]]);
+    for (const req of dueDeletions) {
+      const targetPoolId = req.poolId?.trim() || "platform";
+      let targetEntry = poolAdapterCache.get(targetPoolId);
+      if (!targetEntry) {
+        const poolContext = await resolvePoolContextByIds(env, targetPoolId);
+        const poolAuth = createAuth(env, { poolContext });
+        const targetAdapter = (await poolAuth.$context).adapter as unknown as GenericAdapter;
+        targetEntry = { adapter: targetAdapter, poolContext };
+        poolAdapterCache.set(targetPoolId, targetEntry);
       }
+      // 兼容直接 SQL 插入且未指定 poolId 的历史/测试 account 行（poolId IS NULL），确保 unionid/phone 墓碑不遗漏
+      const extraIdentifiers: Array<{ type: "email" | "phone" | "unionid"; value: string }> = [];
+      if (useSql && targetPoolId === "platform") {
+        try {
+          const legacyAccounts = await env.DB.prepare(
+            `SELECT "providerId", "accountId" FROM "account" WHERE "userId" = ? AND "poolId" IS NULL LIMIT 50`,
+          )
+            .bind(req.userId)
+            .all<{ providerId: string; accountId: string }>();
+          for (const acc of legacyAccounts.results ?? []) {
+            const provider = String(acc.providerId || "").toLowerCase();
+            const accountId = String(acc.accountId || "").trim();
+            if (!accountId) continue;
+            if (provider === "wechat" || provider === "weixin") {
+              extraIdentifiers.push({ type: "unionid", value: accountId });
+            } else if (provider === "phone" || provider === "phone-number") {
+              extraIdentifiers.push({ type: "phone", value: accountId });
+            }
+          }
+        } catch {
+          // ignore if schema/mock db lacks column
+        }
+      }
+
+      const poolMailer =
+        targetEntry.poolContext.mode === "platform"
+          ? mailer
+          : resolveMailer(env, {
+              tenantId: targetEntry.poolContext.tenantId,
+              appName: targetEntry.poolContext.brandName?.trim() || undefined,
+              brandName: targetEntry.poolContext.brandName,
+              logoUrl: targetEntry.poolContext.logoUrl,
+              hidePlatformBrand: true,
+              poolMode: targetEntry.poolContext.mode,
+              poolHostname: targetEntry.poolContext.hostname,
+              baseUrl: targetEntry.poolContext.baseURL,
+            });
+
+      const outcome = await executePermanentUserDeletion(targetEntry.adapter, {
+        userId: req.userId,
+        tombstoneSecret,
+        pairwiseSecret: env.PAIRWISE_SECRET,
+        poolId: targetPoolId,
+        poolContext: targetEntry.poolContext,
+        reason: req.reason,
+        ...(extraIdentifiers.length > 0 ? { extraIdentifiers } : {}),
+        mailer: {
+          send: (msg) =>
+            poolMailer.send({
+              to: msg.to,
+              template: msg.template as never,
+              data: msg.data as never,
+              locale: msg.locale,
+              idempotencyKey: msg.idempotencyKey,
+            }),
+        },
+        nowMs,
+      });
+      if (outcome.deleted) processedDeletions++;
     }
-
-    const poolMailer =
-      targetEntry.poolContext.mode === "platform"
-        ? mailer
-        : resolveMailer(env, {
-            tenantId: targetEntry.poolContext.tenantId,
-            appName: targetEntry.poolContext.brandName?.trim() || undefined,
-            brandName: targetEntry.poolContext.brandName,
-            logoUrl: targetEntry.poolContext.logoUrl,
-            hidePlatformBrand: true,
-            poolMode: targetEntry.poolContext.mode,
-            poolHostname: targetEntry.poolContext.hostname,
-            baseUrl: targetEntry.poolContext.baseURL,
-          });
-
-    const outcome = await executePermanentUserDeletion(targetEntry.adapter, {
-      userId: req.userId,
-      tombstoneSecret,
-      pairwiseSecret: env.PAIRWISE_SECRET,
-      poolId: targetPoolId,
-      poolContext: targetEntry.poolContext,
-      reason: req.reason,
-      ...(extraIdentifiers.length > 0 ? { extraIdentifiers } : {}),
-      mailer: {
-        send: (msg) =>
-          poolMailer.send({
-            to: msg.to,
-            template: msg.template as never,
-            data: msg.data as never,
-            locale: msg.locale,
-            idempotencyKey: msg.idempotencyKey,
-          }),
-      },
-      nowMs,
-    });
-    if (outcome.deleted) processedDeletions++;
   }
 
   // 2. 扫描到期 pending Outbox 并可靠投递（SQL 下推 nextAttemptAt <= now + ASC 排序，彻底防止未来退避事件饿死新事件）
@@ -689,75 +696,81 @@ export async function runScheduledMaintenance(
     else retriedEvents++;
   }
 
-  // 3. 清理已过期的墓碑记录（SQL 直接按 expiresAt <= now 批量清理，永不因活跃墓碑数量超过 limit 而饿死，FR-B09）
+  // 3. 清理已过期的墓碑记录（生产 Cron 每小时执行，FR-B09）
   let purgedTombstones = 0;
-  if (useSql) {
-    const delRes = await env.DB.prepare(
-      `DELETE FROM "cidDeletedIdentityTombstone"
-       WHERE (typeof("expiresAt") = 'text' AND "expiresAt" <= ?)
-          OR (typeof("expiresAt") IN ('integer', 'real') AND "expiresAt" <= ?)`,
-    )
-      .bind(nowIso, nowMs)
-      .run();
-    purgedTombstones = typeof delRes.meta?.changes === "number" ? delRes.meta.changes : 0;
-  } else {
-    const tombstones = await adapter.findMany<{ id: string; expiresAt: Date | string }>({
-      model: "cidDeletedIdentityTombstone",
-      limit: 500,
-    });
-    for (const t of tombstones) {
-      if (toEpochMs(t.expiresAt) <= nowMs) {
-        await adapter.delete({
-          model: "cidDeletedIdentityTombstone",
-          where: [{ field: "id", value: t.id }],
-        });
-        purgedTombstones++;
+  if (runHourly) {
+    if (useSql) {
+      const delRes = await env.DB.prepare(
+        `DELETE FROM "cidDeletedIdentityTombstone"
+         WHERE (typeof("expiresAt") = 'text' AND "expiresAt" <= ?)
+            OR (typeof("expiresAt") IN ('integer', 'real') AND "expiresAt" <= ?)`,
+      )
+        .bind(nowIso, nowMs)
+        .run();
+      purgedTombstones = typeof delRes.meta?.changes === "number" ? delRes.meta.changes : 0;
+    } else {
+      const tombstones = await adapter.findMany<{ id: string; expiresAt: Date | string }>({
+        model: "cidDeletedIdentityTombstone",
+        limit: 500,
+      });
+      for (const t of tombstones) {
+        if (toEpochMs(t.expiresAt) <= nowMs) {
+          await adapter.delete({
+            model: "cidDeletedIdentityTombstone",
+            where: [{ field: "id", value: t.id }],
+          });
+          purgedTombstones++;
+        }
       }
     }
   }
 
-  // 4. 清理超过留存期（180–400 天，默认 365 天）的审计日志（SQL 直接按 createdAt <= cutoff 清理，永不饿死，FR-B29）
-  const parsedRetention = Number(env.AUDIT_RETENTION_DAYS);
-  const retentionDays = clampAuditRetentionDays(
-    Number.isFinite(parsedRetention) ? parsedRetention : undefined,
-  );
-  const auditCutoffMs = nowMs - retentionDays * 24 * 60 * 60 * 1000;
-  const auditCutoffIso = new Date(auditCutoffMs).toISOString();
+  // 4. 清理超过留存期（180–400 天，默认 365 天）的审计日志（生产 Cron 每小时执行，FR-B29）
   let purgedAuditLogs = 0;
+  if (runHourly) {
+    const parsedRetention = Number(env.AUDIT_RETENTION_DAYS);
+    const retentionDays = clampAuditRetentionDays(
+      Number.isFinite(parsedRetention) ? parsedRetention : undefined,
+    );
+    const auditCutoffMs = nowMs - retentionDays * 24 * 60 * 60 * 1000;
+    const auditCutoffIso = new Date(auditCutoffMs).toISOString();
 
-  if (useSql) {
-    const delAudit = await env.DB.prepare(
-      `DELETE FROM "cidAuditLog"
-       WHERE (typeof("createdAt") = 'text' AND "createdAt" <= ?)
-          OR (typeof("createdAt") IN ('integer', 'real') AND "createdAt" <= ?)`,
-    )
-      .bind(auditCutoffIso, auditCutoffMs)
-      .run();
-    purgedAuditLogs = typeof delAudit.meta?.changes === "number" ? delAudit.meta.changes : 0;
-  } else {
-    const auditRows = await adapter.findMany<{ id: string; createdAt: Date | string }>({
-      model: "cidAuditLog",
-      limit: 500,
-    });
-    for (const row of auditRows) {
-      if (toEpochMs(row.createdAt) <= auditCutoffMs) {
-        await adapter.delete({
-          model: "cidAuditLog",
-          where: [{ field: "id", value: row.id }],
-        });
-        purgedAuditLogs++;
+    if (useSql) {
+      const delAudit = await env.DB.prepare(
+        `DELETE FROM "cidAuditLog"
+         WHERE (typeof("createdAt") = 'text' AND "createdAt" <= ?)
+            OR (typeof("createdAt") IN ('integer', 'real') AND "createdAt" <= ?)`,
+      )
+        .bind(auditCutoffIso, auditCutoffMs)
+        .run();
+      purgedAuditLogs = typeof delAudit.meta?.changes === "number" ? delAudit.meta.changes : 0;
+    } else {
+      const auditRows = await adapter.findMany<{ id: string; createdAt: Date | string }>({
+        model: "cidAuditLog",
+        limit: 500,
+      });
+      for (const row of auditRows) {
+        if (toEpochMs(row.createdAt) <= auditCutoffMs) {
+          await adapter.delete({
+            model: "cidAuditLog",
+            where: [{ field: "id", value: row.id }],
+          });
+          purgedAuditLogs++;
+        }
       }
     }
   }
 
-  // 5. 轮询 pending 的 Cloudflare for SaaS 自定义域名验证与 SSL 签发状态
-  const domainPoll = await pollPendingCustomDomains({
-    env,
-    adapter,
-    useSql,
-    nowMs,
-    fetchImpl: opts.cfSaasFetch,
-  });
+  // 5. 轮询 pending 的 Cloudflare for SaaS 自定义域名验证与 SSL 签发状态（生产 Cron 每 5 分钟执行）
+  const domainPoll = runEvery5Min
+    ? await pollPendingCustomDomains({
+        env,
+        adapter,
+        useSql,
+        nowMs,
+        fetchImpl: opts.cfSaasFetch,
+      })
+    : { checkedDomains: 0, activatedDomains: 0, failedDomains: 0 };
 
   return {
     processedDeletions,

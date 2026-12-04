@@ -6,6 +6,9 @@
 //
 // Dashboard 负责：
 // - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（同域 embedded 模式无需配置 PORTAL_ORIGIN；无头 external 模式必填 PORTAL_ORIGIN）
+// - 部署档位与密码算法（免费档优先 + 无缝升 Paid）：
+//   * DEPLOY_WORKERS_PLAN：free（默认，移除 Paid 专属 limits.cpu_ms）或 paid（启用 limits.cpu_ms: 30000）
+//   * PASSWORD_HASH_ALGO：pbkdf2（默认，Web Crypto PBKDF2-SHA256 100k 适配 Free 10ms CPU）或 scrypt（Paid 档可回退重参数，验密双向自动兼容）
 // - 多租户用户池路由（ADR-004）：
 //   * PLATFORM_HOST：平台主入口域名（例如 auth.example.com）；命中该 Host 时，标准路径走平台池，`/t/:tenantSlug/:poolSlug?/*` 走兜底路径池（禁用 Passkey）
 //   * PLATFORM_SIGNUP_ENABLED：平台主域名默认池注册开关（生产默认 false 防止路人注册；dev/测试按需设为 "true"）
@@ -19,9 +22,11 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-11-18",
   "compatibility_flags": ["nodejs_compat"],
+  // #region paid-limits
   "limits": {
     "cpu_ms": 30000
   },
+  // #endregion paid-limits
 
   // 同域托管合并后的静态资源（根目录 portal + /admin/ 后台，由 scripts/assemble-assets.mjs 生成），
   // 关闭威胁 A-1（third-party cookie 与 302 死循环）。

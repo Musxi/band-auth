@@ -73,7 +73,7 @@ interface CachedPoolEntry {
   allowedCorsOrigins: string[];
 }
 
-const RESOLVER_CACHE_TTL_MS = 5000;
+const RESOLVER_CACHE_TTL_MS = 30_000;
 const RESOLVER_CACHE_MAX_SIZE = 200;
 const resolverCache = new Map<string, CachedPoolEntry>();
 

@@ -53,4 +53,5 @@ corepack pnpm release:sdk --dry-run  # SDK 发版打包预览（支持 --version
 ## 部署
 
 配置通过 Cloudflare Dashboard / Secrets 注入，仓库内不保存真实 D1 ID、私人域名或密钥。
-`apps/idp/wrangler.template.jsonc` 由 `scripts/render-wrangler.mjs` 渲染为本地忽略的 `wrangler.deploy.jsonc`，自定义域名与 SaaS 配置详见 [`docs/DEPLOY-cloudflare.md`](docs/DEPLOY-cloudflare.md)。
+默认优先兼容 **Cloudflare 免费档（Workers Free + D1 Free）**：`DEPLOY_WORKERS_PLAN=free`（不输出 Paid 专属 `limits.cpu_ms`）且 `PASSWORD_HASH_ALGO=pbkdf2`（Web Crypto 原生 `PBKDF2-SHA256 100k`，规避 Free 10 ms CPU 超限）。自部署用户可随时通过这两个环境变量一键切换为 `paid`（`cpu_ms=30000`）与 `scrypt`（升级过程对存量账号零迁移兼容）。
+`apps/idp/wrangler.template.jsonc` 由 `scripts/render-wrangler.mjs` 渲染为本地忽略的 `wrangler.deploy.jsonc`，自定义域名、模式切换与 SaaS 配置详见 [`docs/DEPLOY-cloudflare.md`](docs/DEPLOY-cloudflare.md)。

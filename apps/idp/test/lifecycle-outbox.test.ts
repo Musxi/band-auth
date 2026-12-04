@@ -1173,10 +1173,11 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       )
       .run();
 
-    // 验证 worker.scheduled() 入口真实可执行
+    // 验证 worker.scheduled() 入口真实可执行（对齐整点以覆盖每小时审计留存清理）
+    const scheduledHourTick = now - (now % 3_600_000);
     const waited: Promise<unknown>[] = [];
     await worker.scheduled(
-      { cron: "* * * * *", scheduledTime: now } as ScheduledController,
+      { cron: "* * * * *", scheduledTime: scheduledHourTick } as ScheduledController,
       env,
       { waitUntil: (p: Promise<unknown>) => waited.push(p), passThroughOnException: () => {} } as ExecutionContext,
     );

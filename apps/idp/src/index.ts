@@ -21,7 +21,16 @@ import {
 } from "@idp/auth";
 import { applyCorsHeaders, handleCorsPreflight, matchAllowedCorsOrigin } from "./cors.ts";
 import { filterTenantOpenApiDocument } from "./openapi-tenant.ts";
-import { resolvePoolRoute } from "./tenant-resolver.ts";
+import {
+  applyPublicCacheHeaders,
+  buildPublicCacheKeyRequest,
+  computePublicEnvFingerprint,
+  matchEdgeCache,
+  resolvePublicCachePolicy,
+  shouldUseEdgeCache,
+  storeInEdgeCache,
+} from "./public-cache.ts";
+import { clearTenantResolverCache, resolvePoolRoute } from "./tenant-resolver.ts";
 import { handleUiHostingRequest, isAdminPath } from "./ui-hosting.ts";
 
 export interface Env extends AuthEnv {
@@ -115,8 +124,10 @@ function isPlatformGovernanceOrDocPath(pathname: string): boolean {
   );
 }
 
+let publicCacheEpoch = 0;
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === "/health") {
@@ -252,7 +263,32 @@ export default {
         })()
       : request;
 
-    // 4. OpenAPI 文档与 Schema（管理员全量 /reference & /open-api/generate-schema；租户裁剪 /platform/openapi/tenant.json）
+    // 4. 公开只读元数据边缘缓存查询（跳过 D1 与 createAuth 初始化；命中后再按当前 Origin 附加 CORS）
+    const publicCachePolicy = resolvePublicCachePolicy(
+      request.method,
+      isBrandingAlias ? "/platform/branding" : canonicalPathname,
+      request,
+    );
+    const useEdgeCache = Boolean(publicCachePolicy && shouldUseEdgeCache(env));
+    const publicCacheKey = publicCachePolicy
+      ? buildPublicCacheKeyRequest({
+          url,
+          strippedPrefix: resolved.strippedPrefix,
+          policy: publicCachePolicy,
+          poolId: poolContext.poolId,
+          poolMode: poolContext.mode,
+          envFingerprint: `${publicCacheEpoch}:${computePublicEnvFingerprint(env, capabilities)}`,
+        })
+      : null;
+
+    if (useEdgeCache && publicCacheKey) {
+      const cached = await matchEdgeCache(publicCacheKey);
+      if (cached) {
+        return withSecurityHeaders(cached, false, corsOrigin);
+      }
+    }
+
+    // 5. OpenAPI 文档与 Schema（管理员全量 /reference & /open-api/generate-schema；租户裁剪 /platform/openapi/tenant.json）
     const auth = createAuth(env, {
       capabilities,
       poolContext,
@@ -278,14 +314,14 @@ export default {
       try {
         const rawDoc = (await schemaResp.json()) as Record<string, unknown>;
         const tenantDoc = filterTenantOpenApiDocument(rawDoc, capabilities, poolContext);
-        return withSecurityHeaders(
-          Response.json(tenantDoc, {
-            status: 200,
-            headers: { "Cache-Control": "no-store" },
-          }),
-          false,
-          corsOrigin,
-        );
+        let tenantResp = Response.json(tenantDoc, { status: 200 });
+        if (publicCachePolicy) {
+          tenantResp = applyPublicCacheHeaders(tenantResp, publicCachePolicy);
+          if (useEdgeCache && publicCacheKey) {
+            storeInEdgeCache(publicCacheKey, tenantResp, ctx);
+          }
+        }
+        return withSecurityHeaders(tenantResp, false, corsOrigin);
       } catch {
         return withSecurityHeaders(
           Response.json(
@@ -363,9 +399,24 @@ export default {
       return withSecurityHeaders(rawResponse, false, corsOrigin);
     }
 
-    // 5. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
+    // 6. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
     try {
-      const response = await auth.handler(authRequest);
+      let response = await auth.handler(authRequest);
+      if (
+        request.method !== "GET" &&
+        request.method !== "HEAD" &&
+        response.status < 400 &&
+        isPlatformGovernanceOrDocPath(effectivePathname)
+      ) {
+        clearTenantResolverCache();
+        publicCacheEpoch += 1;
+      }
+      if (publicCachePolicy) {
+        response = applyPublicCacheHeaders(response, publicCachePolicy);
+        if (useEdgeCache && publicCacheKey) {
+          storeInEdgeCache(publicCacheKey, response, ctx);
+        }
+      }
       return withSecurityHeaders(response, false, corsOrigin);
     } catch (err) {
       if (err && typeof err === "object") {
@@ -395,12 +446,16 @@ export default {
   },
 
   async scheduled(
-    _controller: ScheduledController,
+    controller: ScheduledController,
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
     if (!validateEnv(env)) return;
-    const job = runScheduledMaintenance(env);
+    const isProdLike = env.ENVIRONMENT === "prod" || env.ENVIRONMENT === "staging";
+    const job = runScheduledMaintenance(env, {
+      nowMs: controller?.scheduledTime ?? Date.now(),
+      respectScheduleCadence: isProdLike,
+    });
     if (ctx && typeof ctx.waitUntil === "function") {
       ctx.waitUntil(job);
     }

@@ -77,6 +77,8 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   TOMBSTONE_SECRET?: string;
   /** 账号注销冷静期天数（默认 7） */
   DELETION_COOLING_OFF_DAYS?: string;
+  /** 密码哈希算法：默认 "pbkdf2"（Workers Free 10ms 兼容，Web Crypto PBKDF2-SHA256 100k）；设为 "scrypt" 可切换回 Better Auth 默认 scrypt（Workers Paid）；验密自动双格式兼容 */
+  PASSWORD_HASH_ALGO?: "pbkdf2" | "scrypt" | string;
   /** 审计日志保留天数（180-400，默认 365） */
   AUDIT_RETENTION_DAYS?: string;
   /** 盲匹配单站每日配额覆盖（默认 200） */

@@ -58,6 +58,7 @@ import {
   type AuthEnv,
   type BuildAuthOptionsConfig,
 } from "./env.ts";
+import { createPasswordHandler, resolvePasswordHashAlgo } from "./password.ts";
 import {
   buildEnterprisePreGovernancePlugins,
   buildScimPostGovernancePlugin,
@@ -519,6 +520,7 @@ export function buildAuthOptions(
       requireEmailVerification: capabilities.emailVerification,
       minPasswordLength: 12,
       maxPasswordLength: 128,
+      password: createPasswordHandler(resolvePasswordHashAlgo(env)),
       async sendResetPassword({ user, url }) {
         if (isSyntheticEmail(user.email)) {
           throw new AppError("forbidden", "该账号不支持通过邮箱找回密码");
@@ -676,3 +678,12 @@ export {
   resolvePoolDynamicOrigins,
   resolveSafeSiteCustomUi,
 } from "./custom-ui-redirect.ts";
+export {
+  PBKDF2_ITERATIONS,
+  PBKDF2_MIN_ITERATIONS,
+  createPasswordHandler,
+  hashPasswordPbkdf2,
+  resolvePasswordHashAlgo,
+  verifyPasswordPbkdf2,
+  type PasswordHashAlgo,
+} from "./password.ts";

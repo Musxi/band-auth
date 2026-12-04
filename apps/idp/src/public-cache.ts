@@ -1,0 +1,175 @@
+/**
+ * 公开只读元数据端点边缘缓存与浏览器缓存头工具（Cloudflare Workers Free 优化）：
+ * - 仅缓存公开只读、无用户态、无 Authorization 的 200 JSON 响应；
+ * - 写入 caches.default 前剥离 Access-Control-* 与 Vary，命中后再按白名单 CORS 动态附加，严防 CORS 串缓存；
+ * - 仅将受控查询参数纳入缓存键，防止随机参数造成缓存击穿或投毒。
+ */
+import type { AuthEnv, PlatformCapabilities } from "@idp/auth";
+
+export interface PublicCachePolicy {
+  canonicalPath: string;
+  maxAge: number;
+  sMaxAge: number;
+  swr: number;
+  varyByClientId: boolean;
+}
+
+const PUBLIC_CACHE_RULES: Record<string, Omit<PublicCachePolicy, "canonicalPath">> = {
+  "/.well-known/openid-configuration": { maxAge: 300, sMaxAge: 300, swr: 600, varyByClientId: false },
+  "/.well-known/oauth-authorization-server": {
+    maxAge: 300,
+    sMaxAge: 300,
+    swr: 600,
+    varyByClientId: false,
+  },
+  "/jwks": { maxAge: 60, sMaxAge: 300, swr: 600, varyByClientId: false },
+  "/platform/branding": { maxAge: 30, sMaxAge: 60, swr: 300, varyByClientId: true },
+  "/platform/login-methods": { maxAge: 30, sMaxAge: 60, swr: 300, varyByClientId: true },
+  "/platform/openapi/tenant.json": { maxAge: 300, sMaxAge: 300, swr: 600, varyByClientId: false },
+};
+
+/**
+ * 解析当前请求是否命中公开只读缓存策略；携带 Authorization 的请求一律绕过。
+ */
+export function resolvePublicCachePolicy(
+  method: string,
+  canonicalPathname: string | null,
+  request: Request,
+): PublicCachePolicy | null {
+  if (method !== "GET" || !canonicalPathname) return null;
+  if (request.headers.get("authorization")) return null;
+  const normalizedPath =
+    canonicalPathname === "/api/platform/branding" ? "/platform/branding" : canonicalPathname;
+  const rule = PUBLIC_CACHE_RULES[normalizedPath];
+  if (!rule) return null;
+  return { canonicalPath: normalizedPath, ...rule };
+}
+
+/**
+ * 仅在 staging / prod 且运行时提供 caches.default 时启用边缘缓存，避免 dev 与测试态产生陈旧脏数据。
+ */
+export function shouldUseEdgeCache(env: { ENVIRONMENT?: string }): boolean {
+  if (env.ENVIRONMENT !== "prod" && env.ENVIRONMENT !== "staging") return false;
+  const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches;
+  return Boolean(cacheStorage?.default);
+}
+
+/**
+ * 依据有效能力与公开运行时特性生成确定性指纹，隔离不同运行配置下的元数据缓存。
+ */
+export function computePublicEnvFingerprint(
+  env: AuthEnv,
+  capabilities: PlatformCapabilities | Record<string, boolean>,
+): string {
+  const capRecord = capabilities as unknown as Record<string, boolean>;
+  const capFlags = Object.keys(capRecord)
+    .sort()
+    .map((k) => `${k}:${capRecord[k] ? 1 : 0}`)
+    .join(",");
+  const hasTurnstile = Boolean(env.TURNSTILE_SITE_KEY?.trim());
+  const hasMailer = Boolean(env.MAILER || env.RESEND_API_KEY?.trim() || env.MAIL_API_URL?.trim());
+  const hasSms = Boolean(env.SMS_SENDER || env.SMS_API_URL?.trim());
+  const hasGoogle = Boolean(env.OAUTH_GOOGLE_CLIENT_ID?.trim() || env.GOOGLE_CLIENT_ID?.trim());
+  const flags = `t${hasTurnstile ? 1 : 0}m${hasMailer ? 1 : 0}s${hasSms ? 1 : 0}g${hasGoogle ? 1 : 0}`;
+  return `${flags}|${capFlags}`;
+}
+
+/**
+ * 构造受控公开缓存键：剥离未登记查询参数，仅保留租户池上下文与可选 client_id。
+ */
+export function buildPublicCacheKeyRequest(params: {
+  url: URL;
+  strippedPrefix: string;
+  policy: PublicCachePolicy;
+  poolId: string;
+  poolMode: string;
+  envFingerprint: string;
+}): Request {
+  const cacheUrl = new URL(`${params.url.origin}${params.strippedPrefix}${params.policy.canonicalPath}`);
+  cacheUrl.searchParams.set("_ba_pool", params.poolId);
+  cacheUrl.searchParams.set("_ba_mode", params.poolMode);
+  cacheUrl.searchParams.set("_ba_fp", params.envFingerprint);
+  if (params.policy.varyByClientId) {
+    const clientId = params.url.searchParams.get("client_id")?.trim();
+    if (clientId) cacheUrl.searchParams.set("client_id", clientId);
+  }
+  return new Request(cacheUrl.toString(), { method: "GET" });
+}
+
+function isCacheableJsonResponse(response: Response): boolean {
+  if (response.status !== 200) return false;
+  if (response.headers.has("set-cookie")) return false;
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  return contentType.includes("application/json");
+}
+
+/**
+ * 为可缓存的 200 JSON 公开响应设置 Cache-Control 与 CDN-Cache-Control 头。
+ */
+export function applyPublicCacheHeaders(
+  response: Response,
+  policy: PublicCachePolicy,
+): Response {
+  if (!isCacheableJsonResponse(response)) return response;
+  const headers = new Headers(response.headers);
+  headers.set(
+    "Cache-Control",
+    `public, max-age=${policy.maxAge}, s-maxage=${policy.sMaxAge}, stale-while-revalidate=${policy.swr}`,
+  );
+  headers.set(
+    "CDN-Cache-Control",
+    `public, s-maxage=${policy.sMaxAge}, stale-while-revalidate=${policy.swr}`,
+  );
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+/**
+ * 从 Cloudflare caches.default 安全读取公开缓存（失败静默回退回源）。
+ */
+export async function matchEdgeCache(cacheKeyReq: Request): Promise<Response | null> {
+  try {
+    const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches;
+    const defaultCache = cacheStorage?.default;
+    if (!defaultCache) return null;
+    const hit = await defaultCache.match(cacheKeyReq);
+    return hit ? new Response(hit.body, hit) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 将纯净公开响应写入 caches.default：写入前移除所有 Access-Control-* 与 Vary，严防跨域头串缓存。
+ */
+export function storeInEdgeCache(
+  cacheKeyReq: Request,
+  response: Response,
+  ctx?: ExecutionContext,
+): void {
+  if (!isCacheableJsonResponse(response)) return;
+  const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches;
+  const defaultCache = cacheStorage?.default;
+  if (!defaultCache) return;
+
+  const cloned = response.clone();
+  const headers = new Headers(cloned.headers);
+  for (const key of Array.from(headers.keys())) {
+    if (key.toLowerCase().startsWith("access-control-") || key.toLowerCase() === "vary") {
+      headers.delete(key);
+    }
+  }
+  const pureResponse = new Response(cloned.body, {
+    status: cloned.status,
+    statusText: cloned.statusText,
+    headers,
+  });
+
+  const writePromise = defaultCache.put(cacheKeyReq, pureResponse).catch(() => undefined);
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(writePromise);
+  }
+}

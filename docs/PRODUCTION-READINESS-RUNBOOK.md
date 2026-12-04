@@ -24,7 +24,7 @@ corepack pnpm@10.15.0 test:idp
    - `check-migration.mjs` & `check-fr-catalog.mjs` & `generate-fr-matrix.mjs --check`；
 4. **全量单测与离线冒烟**：Regression + Infra + 8 个 SDK 包 `node --test` 与 `smoke.mjs --offline`；
 5. **SDK 包契约与 Gzip 预算门禁**：`check-sdk.mjs`（ESM、`sideEffects`、`exports` 与 8 包产物 gzip 字节级上限）；
-6. **Workerd + D1 集成测试**：`pnpm test:idp` 实测完整 Worker、D1 迁移、scrypt 哈希与全链路协议。
+6. **Workerd + D1 集成测试**：`pnpm test:idp` 实测完整 Worker、D1 迁移、双模式密码哈希（默认 PBKDF2-SHA256 100k，可切换 scrypt）与全链路协议。
 
 ---
 
@@ -32,7 +32,7 @@ corepack pnpm@10.15.0 test:idp
 
 | 核查项 | 验收标准 | 参考文档 |
 |---|---|---|
-| Cloudflare Workers & D1 | `wrangler.deploy.jsonc` 由 `render-wrangler.mjs` 渲染；生产 Secrets 已注入，仓库零真实密钥/D1 ID | [DEPLOY-cloudflare.md](./DEPLOY-cloudflare.md) |
+| Cloudflare Workers & D1 | `wrangler.deploy.jsonc` 由 `render-wrangler.mjs` 渲染；支持通过 `DEPLOY_WORKERS_PLAN`（`free`/`paid`）与 `PASSWORD_HASH_ALGO`（`pbkdf2`/`scrypt`）按需切换运行档位；生产 Secrets 已注入，仓库零真实密钥/D1 ID | [DEPLOY-cloudflare.md](./DEPLOY-cloudflare.md) |
 | D1 数据库迁移 | 生产 D1 已执行全部基线与增量迁移（`apps/idp/migrations/*.sql`），且升级状态无待审批差异 | [UPGRADING.md](../UPGRADING.md) |
 | 平台主域安全基线 | `PLATFORM_SIGNUP_ENABLED` 注册默认关闭（留空或 `false`）；`tenantSelfSignup` 默认关闭；管理员全部绑定 TOTP | [SECURITY-威胁模型-v1.md](./SECURITY-威胁模型-v1.md) |
 | 自定义域名 & SSL | 租户自定义域名 CNAME 与所有权 TXT 验证均为 `active` | [TENANT-INTEGRATION-GUIDE.md](./TENANT-INTEGRATION-GUIDE.md) |

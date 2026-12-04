@@ -143,7 +143,7 @@
 |---|---|
 | 本文 `docs/PRODUCT-OVERVIEW.md` | 快速了解项目定位、边界与三层隔离架构 |
 | `docs/TENANT-INTEGRATION-v1.md` | 租户接入规范：兜底地址与自定义域名、端点、PKCE、回调校验、back-channel、错误码与自检清单 |
-| `docs/DEPLOY-cloudflare.md` | Cloudflare Workers Paid + D1 + Static Assets 生产部署与运维手册 |
+| `docs/DEPLOY-cloudflare.md` | Cloudflare Workers（Free 优先 / Paid 可切换）+ D1 + Static Assets 部署与运维手册 |
 | `docs/SOCIAL-PROVIDERS.md` | 9 大官方社交 Provider 与微信开放平台接入配置指南 |
 | `tests/FR-TEST-MATRIX.md` | 92 条需求的可追踪矩阵（由 `tests/fr-catalog.json` 生成） |
 | `tests/PLATFORM-TEST-CASES.md` | 平台化自动化测试用例清单 |

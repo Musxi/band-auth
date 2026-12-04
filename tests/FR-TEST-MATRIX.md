@@ -17,7 +17,7 @@
 | TC-FR-B01 | FR-B01 | 必须支持邮箱 + 密码注册 | A | 平台 | 2 | e2e | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts` | — |
 | TC-FR-B02 | FR-B02 | 必须支持邮箱验证，未验证邮箱不得登录、不得授权（发信闭环见 B57） | A | 平台 | 2 | e2e | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/account-lifecycle.spec.ts` | — |
 | TC-FR-B03 | FR-B03 | 必须支持找回密码（发信闭环见 B57） | A | 平台 | 2 | e2e | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts`、`tests/regression/mailer.test.mjs` | — |
-| TC-FR-B04 | FR-B04 | 密码必须用 scrypt 哈希 | A | 平台 | 2 | unit | 已通过 | `apps/idp/test/scrypt-bench.test.ts` | — |
+| TC-FR-B04 | FR-B04 | 密码必须采用强加盐慢哈希（默认 PBKDF2-SHA256 100k 适配 Workers Free，可切换 scrypt 且验密双格式兼容） | A | 平台 | 2 | unit | 已通过 | `apps/idp/test/scrypt-bench.test.ts` | — |
 | TC-FR-B05 | FR-B05 | 邮箱域策略必须分两层 | A | 平台 | 2 | e2e | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts` | — |
 | TC-FR-B06 | FR-B06 | 登录与验证类端点必须限流 | A | 平台 | 2 | unit | 已通过 | `packages/auth/src/index.ts`、`apps/idp/test/lifecycle-outbox.test.ts`、`tests/e2e/upgrades-and-audit.spec.ts` | D1 限流 customRules、盲匹配原子配额与多并发测试 IP 桶隔离已通过 |
 | TC-FR-B07 | FR-B07 | 会话状态必须以 D1 为准 | A | 平台 | 2 | integration | 已通过 | `apps/idp/test/lifecycle-outbox.test.ts`、`scripts/check-guardrails.mjs` | — |

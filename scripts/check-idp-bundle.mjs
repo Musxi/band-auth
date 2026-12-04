@@ -15,6 +15,7 @@ const templatePath = join(repoRoot, "apps/idp/wrangler.template.jsonc");
 const mainEntry = join(repoRoot, "apps/idp/src/index.ts");
 const assetsDir = join(repoRoot, "apps/idp/.assets");
 
+// Cloudflare 平台现已统一执行 64 MiB 未压缩上限，此处保留 10 MiB gzip 作为更严格的内部包体预警门禁。
 const WORKERS_PAID_GZIP_LIMIT_BYTES = 10 * 1024 * 1024;
 
 function fail(message) {
@@ -44,8 +45,11 @@ const runWorkerFirst =
 let template = await readFile(templatePath, "utf8");
 const customDomainRegion =
   /^[ \t]*\/\/ #region custom-domain[\s\S]*?\/\/ #endregion custom-domain[ \t]*\r?\n?/m;
+const paidLimitsRegion =
+  /^[ \t]*\/\/ #region paid-limits[\s\S]*?\/\/ #endregion paid-limits[ \t]*\r?\n?/m;
 template = template
   .replace(customDomainRegion, "")
+  .replace(paidLimitsRegion, "")
   .replaceAll("__DEPLOY_WORKER_NAME__", "idp-dry-run")
   .replaceAll("__DEPLOY_RUN_WORKER_FIRST__", JSON.stringify(runWorkerFirst))
   .replaceAll("__DEPLOY_D1_DATABASE_ID__", "00000000-0000-0000-0000-000000000000")

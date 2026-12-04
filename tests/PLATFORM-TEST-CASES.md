@@ -29,7 +29,7 @@
 | TC-P1-18 | `/admin/` 页面 | 集成 | FR-B48 | 200 HTML，带 `X-Frame-Options: DENY`、CSP `frame-ancestors 'none'` | `apps/idp/test/endpoint-guard.test.ts` |
 | TC-P1-19 | 未登录打开 `/admin/` | 浏览器 | FR-B48 | 跳转 `/login?return_to=...`，登录后回到 `/admin/` | `tests/e2e/p1-browser.spec.ts` |
 | TC-P1-20 | 能力开关关闭某插件 | 集成 | FR-B58, FR-B59 | 该插件端点 404；全开模式生成的迁移 SQL 不变 | `apps/idp/test/endpoint-guard.test.ts` |
-| TC-P1-21 | `scrypt` 基准 | 基准 | FR-B04 | 单次哈希耗时记录在报告中，≤ Workers Paid 预算 | `apps/idp/test/scrypt-bench.test.ts` |
+| TC-P1-21 | 双模式密码哈希基准（`PBKDF2` / `scrypt`） | 基准 | FR-B04 | 默认 `PBKDF2-SHA256 100k` 适配 Free 10 ms，支持切回 `scrypt` 且跨模式兼容与非法配置 Fail-Closed | `apps/idp/test/scrypt-bench.test.ts` |
 | TC-P1-22 | 后台外壳导航（桌面/移动） | 浏览器 | — | 7 个模块可切换；移动端抽屉可开关；主题/命令面板/抽屉/确认框可用；无横向溢出 | `tests/e2e/p1-browser.spec.ts` |
 
 ---
@@ -166,8 +166,8 @@
 | TC-P6-09 | Better Auth 5 大核心耦合点自动化回归与增量迁移演练 | 运维/演练 | FR-B59 | 5 耦合点回归 8/8 PASS + 合法 `ADD COLUMN` 与破坏性 DDL 拦截（含注释对抗）共 10/10 PASS（343 ms） | `scripts/upgrade-drill.mjs`、`docs/REPORT-Upgrade-Drill.md` |
 | TC-P6-10 | D1 全库导出恢复重建与外键完整性演练 | 运维/演练 | FR-B49 | 58 张表 SQL Dump 导出与全新库重建行数 100% 一致，`PRAGMA foreign_key_check` 零异常（12 ms < 5 分钟） | `scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md` |
 | TC-P6-11 | B09 恢复库多标识符墓碑重放防复活 | 运维/演练 | FR-B09, FR-B49 | 在恢复后新库上重放已注销 `email`、`phone`、`wechat_unionid` HMAC 墓碑 100% 命中阻断 | `scripts/backup-restore-drill.mjs`、`docs/REPORT-Backup-Rollback-Drill.md` |
-| TC-P6-12 | Worker 包体积与 `workerd` `scrypt` 耗时预算核验 | 基准 | FR-B48, FR-B49 | 实测 bundle `raw=7234.7 KiB, gzip=1263.1 KiB / 10240 KiB`；`scrypt` hash `51.0 ms` / verify `49.0 ms` | `scripts/check-idp-bundle.mjs`、`apps/idp/test/scrypt-bench.test.ts` |
-| TC-P6-13 | Cloudflare Workers Paid + D1 + 双流水线生产部署手册校验 | 文档 | FR-B49, FR-B59 | 提供 D1/Secret/Actions 权限、`limits.cpu_ms=30000` 及 `<5m` 带外 `wrangler rollback` 手册 | `docs/DEPLOY-cloudflare.md`、`apps/idp/wrangler.template.jsonc` |
+| TC-P6-12 | Worker 包体积与 `workerd` 密码哈希耗时预算核验 | 基准 | FR-B48, FR-B49 | 实测 bundle `raw=7640.1 KiB, gzip=1337.9 KiB / 10240 KiB`；默认 `PBKDF2` 适配 Free 10 ms 且 `scrypt` 仍 ≤ 5000 ms Paid 预算 | `scripts/check-idp-bundle.mjs`、`apps/idp/test/scrypt-bench.test.ts` |
+| TC-P6-13 | Cloudflare Workers（Free 优先 / Paid 可切换）+ D1 + 双流水线部署手册校验 | 文档 | FR-B49, FR-B59 | 提供 D1/Secret/Actions 权限、`DEPLOY_WORKERS_PLAN=free|paid` 与 `PASSWORD_HASH_ALGO=pbkdf2|scrypt` 切换说明及 `<5m` 带外 `wrangler rollback` 手册 | `docs/DEPLOY-cloudflare.md`、`apps/idp/wrangler.template.jsonc` |
 | TC-P6-14 | 全套离线冒烟与 FR 矩阵闭环核验 | 集成/门禁 | FR-B01~B63 | `smoke.mjs --offline`、`check-fr-catalog.mjs` 与 `generate-fr-matrix.mjs --check` 零失败通过 | `scripts/smoke.mjs`、`tests/FR-TEST-MATRIX.md` |
 | TC-P6-15 | 版本检测、provenance 校验、同大版本递进与观察期冷却策略 | 集成 | FR-B59 | `GET /platform/upgrades/status` 拦截跨大版本/降级/无 provenance/已废弃版本，默认执行 3–7 天观察期冷却（安全公告勾选豁免时写入审计放行） | `apps/idp/test/p6-upgrade-control.test.ts` |
 | TC-P6-16 | 全 `@better-auth/*` 子包版本齐平校验 | 集成 | FR-B59 | 逐一核对全部已接入 `@better-auth/*` 包版本齐平，任意子包未发布对应版本时标为不可升级 | `apps/idp/test/p6-upgrade-control.test.ts`、`scripts/check-guardrails.mjs` |

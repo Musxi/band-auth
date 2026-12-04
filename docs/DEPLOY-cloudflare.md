@@ -1,4 +1,4 @@
-# Cloudflare 生产部署与运维手册（Workers Paid + D1 + Static Assets）
+# Cloudflare 部署与运维手册（Workers Free 优先验证 + Paid 平滑升级）
 
 > 适用版本：Band Auth v1.x（Better Auth 1.7.29 零 fork）  
 > 目标域名示例：`https://auth.example.com`（支持 `embedded` 同域托管门户 `/` 与管理台 `/admin/*`，或 `external` 独立子域无头模式）  
@@ -6,16 +6,19 @@
 
 ---
 
-## 一、资源规格与容器实测基线
+## 一、免费档（Free）优先验证 vs 付费档（Paid）一键升级
 
-| 维度 | 配置要求 / 容器实测指标 | 限额预算 |
+本项目默认面向 **Cloudflare 免费档（Workers Free + D1 Free）** 开箱即用，并支持通过环境变量零迁移平滑切换回 Workers Paid 强安全档位：
+
+| 维度 | 免费档默认配置（`$0/月`，适合先期验证） | Paid 档切换配置（`$5/月`，适合多租户正式生产） |
 |---|---|---|
-| **Worker 运行计划** | Cloudflare **Workers Paid**（`limits.cpu_ms = 30000`） | 最大 30,000 ms CPU / 请求 |
-| **Bundle 打包体积** | `check-idp-bundle.mjs` 实测：`raw = 7234.7 KiB`, `gzip = 1263.1 KiB` | Workers Paid 上限 `10,240 KiB`（占 ~12.3%） |
-| **密码哈希 (`scrypt`) 耗时** | 容器 `workerd` 实测：注册 `hash = 51.0 ms`、登录 `verify = 49.0 ms` | `< 5000 ms` 预算，充裕余量 |
-| **D1 数据库与表规模** | 单库全开基线 `0001_init.sql`（58 张表，含 `cidUpgradeRun` 与 31 个外键约束） | 开启 D1 Time Travel（Paid 30 天回溯） |
+| **`DEPLOY_WORKERS_PLAN`** | `free`（默认，渲染时不写入 `limits.cpu_ms`） | `paid`（渲染保留 `limits.cpu_ms = 30000`） |
+| **`PASSWORD_HASH_ALGO`** | `pbkdf2`（默认，Web Crypto 原生 C++ `PBKDF2-SHA256` 100k，适配 10 ms CPU 上限） | `scrypt`（可选回退 Better Auth 原生 `@noble/hashes/scrypt`，单次 ~50 ms CPU） |
+| **存量账号兼容** | Free → Paid 升级零迁移无缝兼容；**注意**：Paid → Free 反向降级时，存量 `scrypt` 账号受 Free 10 ms CPU 限制会触发超时，需重置密码为 PBKDF2 或保持 Paid | 验密逻辑按前缀（`pbkdf2$` vs 原 `scrypt`）自动分流识别，升级过程不锁死存量用户 |
+| **Worker 请求 & D1 配额** | 10 万请求/天；D1 读 500 万行/天、**写 10 万行/天**（约 4,000–8,000 次完整 OIDC 登录/天，超限停服至 UTC 0:00） | 1,000 万请求/月；D1 写 5,000 万行/月，Time Travel 30 天回溯 |
+| **Bundle 打包体积** | `check-idp-bundle.mjs` 实测：`raw = 7640.1 KiB`, `gzip = 1337.9 KiB` | 均远低于 Cloudflare 64 MiB 未压缩上限 |
 | **Static Assets 路由** | `scripts/assemble-assets.mjs` 合并 `portal`（`/`）与 `admin`（`/admin/`）到 `apps/idp/.assets/` | 全静态页面挂安全头 `X-Frame-Options: DENY` + `CSP frame-ancestors 'none'` |
-| **Cron Triggers** | `* * * * *`（每分钟执行：Outbox 退避重投、`0/1m/5m/25m/dead_letter`、墓碑与审计到期清理） | Worker `scheduled()` 入口 |
+| **Cron Triggers** | `* * * * *`（每分钟执行：Outbox 重投、冷静期删号、墓碑与审计清理；占约 1,440 次请求/天；若免费档负载升高可在模板调低至如 `*/5 * * * *`） | Worker `scheduled()` 入口 |
 
 > 注：冷启动与真边缘 TLS RTT 将在部署至 Staging/Production 后经由 `node scripts/smoke.mjs --url https://<domain>` 实测补录。
 
@@ -35,6 +38,7 @@ npx wrangler d1 create idp-db
 - `DEPLOY_WORKER_NAME`（可选，默认 `idp-worker`）：目标 Cloudflare Worker 服务名称
 - `DEPLOY_D1_DATABASE_NAME`（可选，默认 `idp-db`）：D1 数据库名称
 - `DEPLOY_CUSTOM_DOMAIN`（可选）：自定义域名路由（如 `auth.example.com`）
+- `DEPLOY_WORKERS_PLAN`（可选，默认 `free`）：`free` 不输出 `limits.cpu_ms` 直接兼容免费档；升级 Paid 时设为 `paid` 启用 `cpu_ms: 30000`
 
 ### 2. 配置 Secrets（严禁写入 `wrangler.jsonc` 明文）
 
@@ -55,6 +59,7 @@ npx wrangler secret put UPGRADE_GITHUB_TOKEN      # （可选）最小权限令�
 ### 3. 核对 `vars` 生产红线
 
 - 确认 `ENVIRONMENT = "prod"`（`embedded` 同域模式下无需配置 `PORTAL_ORIGIN` / `ADMIN_UI_ORIGIN`；`external` 无头模式下必须配置合法 HTTPS `PORTAL_ORIGIN`）。
+- 确认 `PASSWORD_HASH_ALGO`：免费档保持未配置或设为 `pbkdf2`（默认）；正式切换至 Workers Paid 后可按需设为 `scrypt` 提高抗离线破解强度，存量 PBKDF2 账号仍可无缝登录（非法拼写会 Fail-Closed 报错以防误降级；若从 Paid 反向降级回 Free，存量 `scrypt` 用户需重置密码为 `pbkdf2`）。
 - 配置 `APP_NAME`（自定义展示品牌名，默认 `Band Auth`）、`BETTER_AUTH_URL = "https://auth.example.com"`、`MAIL_FROM`。
 - 按最小暴露原则配置 `PLATFORM_CAPABILITIES` JSON（危险/企业能力按需打开，默认关闭）。前期以邮箱认证体系为主、关闭手机号登录时，推荐在 Cloudflare Dashboard `vars` 中配置如下 `PLATFORM_CAPABILITIES`：
 
