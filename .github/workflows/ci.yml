@@ -79,7 +79,7 @@ jobs:
           rm -rf /tmp/idp-ui-export
           trap 'rm -rf /tmp/idp-ui-export' EXIT
           node scripts/export-frontend-workspace.mjs --out /tmp/idp-ui-export --force
-          pnpm --dir /tmp/idp-ui-export install --offline --no-frozen-lockfile
+          pnpm --dir /tmp/idp-ui-export install --prefer-offline --no-frozen-lockfile
           pnpm --dir /tmp/idp-ui-export -r typecheck
 
       - name: Migration diff
