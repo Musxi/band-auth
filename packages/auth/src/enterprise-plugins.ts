@@ -88,7 +88,10 @@ export function buildEnterprisePreGovernancePlugins(
   const plugins: BetterAuthPlugin[] = [];
 
   if (capabilities.organization) {
-    const inviteBaseUrl = (runtimeContext?.inviteBaseUrl || env.BETTER_AUTH_URL || "").replace(/\/$/, "");
+    const fallbackInviteBaseUrl = env.BETTER_AUTH_URL
+      ? `${env.BETTER_AUTH_URL.replace(/\/$/, "")}/accept-invitation`
+      : "/accept-invitation";
+    const inviteBaseUrl = (runtimeContext?.inviteBaseUrl || fallbackInviteBaseUrl).replace(/\/$/, "");
     const poolMailer = runtimeContext?.mailer;
     plugins.push(
       organization({
@@ -120,7 +123,12 @@ export function buildEnterprisePreGovernancePlugins(
     plugins.push(sso());
   }
   if (capabilities.apiKey) {
-    plugins.push(apiKey());
+    plugins.push(
+      apiKey([
+        { configId: "default", references: "user" },
+        { configId: "organization", references: "organization" },
+      ]),
+    );
   }
   if (capabilities.deviceAuthorization) {
     plugins.push(deviceAuthorization({ verificationUri: "/device" }));

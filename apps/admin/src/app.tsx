@@ -102,6 +102,8 @@ export default function App() {
   async function refreshMe() {
     try {
       const next = await adminApi.me();
+      const impBy = !next.access.isAnyAdmin ? await fetchImpersonatedBy() : null;
+      setImpersonatedBy(impBy);
       setAuthState({ status: "authenticated", me: next });
     } catch {
       // ignore transient
@@ -212,7 +214,7 @@ export default function App() {
           onOpenSignOut={() => setSignOutConfirmOpen(true)}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 p-4 sm:p-6">
+        <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-4 p-4 sm:p-6">
           {impersonatedBy && (
             <div
               role="status"

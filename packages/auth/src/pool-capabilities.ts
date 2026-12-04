@@ -3,28 +3,16 @@
  * - 定义允许用户池在平台上限范围内自主开关的能力集合 POOL_TOGGLEABLE_CAPABILITIES；
  * - 实现 resolveEffectiveCapabilities(platformCaps, poolCapsJson)，始终满足「有效能力 <= 平台上限」。
  */
+import {
+  POOL_TOGGLEABLE_CAPABILITIES,
+  POOL_TOGGLEABLE_CAPABILITY_SET,
+  type PoolToggleableCapability,
+} from "@idp/contracts";
 import type { PlatformCapabilities } from "./capabilities.ts";
 
-export const POOL_TOGGLEABLE_CAPABILITIES = [
-  "organization",
-  "apiKey",
-  "deviceAuthorization",
-  "sso",
-  "oneTap",
-  "anonymous",
-  "lastLoginMethod",
-  "captcha",
-  "passkey",
-  "emailOtp",
-  "magicLink",
-  "username",
-  "phoneNumber",
-  "socialProviders",
-] as const;
+export { POOL_TOGGLEABLE_CAPABILITIES, type PoolToggleableCapability };
 
-export type PoolToggleableCapability = (typeof POOL_TOGGLEABLE_CAPABILITIES)[number];
-
-const POOL_TOGGLEABLE_SET = new Set<string>(POOL_TOGGLEABLE_CAPABILITIES);
+const POOL_TOGGLEABLE_SET = POOL_TOGGLEABLE_CAPABILITY_SET;
 
 /**
  * 安全解析用户池 capabilitiesJson（或布尔映射对象），忽略非布尔字段与损坏 JSON。

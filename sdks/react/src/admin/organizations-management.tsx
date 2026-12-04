@@ -17,7 +17,7 @@ import {
   formatIsoDateTime,
 } from "@idp/ui";
 import { Building2, Plus, RefreshCw, Search, Trash2, Users } from "lucide-react";
-import { AdminConfirmModal, AdminNoticeBanner, useAdminEnv } from "./admin-shared.js";
+import { AdminConfirmModal, AdminNoticeBanner, useAdminEnv, useDebouncedValue } from "./admin-shared.js";
 import type { AdminComponentBaseProps } from "./admin-types.js";
 import type { BandAuthAdminClient } from "./widget-client.js";
 
@@ -36,12 +36,13 @@ export function OrganizationsManagement({
   onSelectOrganization,
   ...baseProps
 }: OrganizationsManagementProps) {
-  const { client, adminClient, isWidget, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { client, adminClient, isWidget, readOnly, t, slot, formatErr } = useAdminEnv(baseProps);
 
   const [orgs, setOrgs] = useState<OrganizationRecord[]>(initialOrganizations ?? []);
   const [selectedOrg, setSelectedOrg] = useState<FullOrganizationRecord | null>(null);
   const [loading, setLoading] = useState(initialOrganizations === undefined);
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, 250);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [orgName, setOrgName] = useState("");
@@ -81,7 +82,7 @@ export function OrganizationsManagement({
   }, [initialOrganizations, loadOrganizations]);
 
   const filteredOrgs = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     if (!q) return orgs;
     return orgs.filter(
       (o) =>
@@ -89,7 +90,7 @@ export function OrganizationsManagement({
         o.slug.toLowerCase().includes(q) ||
         o.id.toLowerCase().includes(q),
     );
-  }, [orgs, query]);
+  }, [debouncedQuery, orgs]);
 
   async function openOrgDetails(org: OrganizationRecord) {
     onSelectOrganization?.(org);
@@ -238,10 +239,12 @@ export function OrganizationsManagement({
                 <RefreshCw className="ba:size-3.5" />
                 {t.common.refresh}
               </Button>
-              <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="ba:size-3.5" />
-                {t.orgs.createOrg}
-              </Button>
+              {!readOnly && (
+                <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                  <Plus className="ba:size-3.5" />
+                  {t.orgs.createOrg}
+                </Button>
+              )}
             </div>
           }
         />
@@ -288,7 +291,7 @@ export function OrganizationsManagement({
                     <Users className="ba:size-3.5" />
                     {t.orgs.members}
                   </Button>
-                  {!isWidget && (
+                  {!isWidget && !readOnly && (
                     <Button
                       type="button"
                       size="sm"
@@ -340,7 +343,7 @@ export function OrganizationsManagement({
       >
         {selectedOrg && (
           <div className="ba:space-y-4">
-            {!isWidget && (
+            {!isWidget && !readOnly && (
               <form onSubmit={handleUpdateOrg} className="ba:grid ba:grid-cols-2 ba:gap-2">
                 <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
                 <Input value={editSlug} onChange={(e) => setEditSlug(e.target.value)} />
@@ -349,22 +352,24 @@ export function OrganizationsManagement({
                 </Button>
               </form>
             )}
-            <form onSubmit={handleAddMember} className="ba:flex ba:gap-2">
-              <Input
-                value={memberTarget}
-                onChange={(e) => setMemberTarget(e.target.value)}
-                placeholder={isWidget ? t.roles.targetSub : t.invitations.email}
-                required
-              />
-              <Input
-                value={memberRole}
-                onChange={(e) => setMemberRole(e.target.value)}
-                className="ba:w-28"
-              />
-              <Button type="submit" size="sm" disabled={busy}>
-                {t.orgs.addMember}
-              </Button>
-            </form>
+            {!readOnly && (
+              <form onSubmit={handleAddMember} className="ba:flex ba:gap-2">
+                <Input
+                  value={memberTarget}
+                  onChange={(e) => setMemberTarget(e.target.value)}
+                  placeholder={isWidget ? t.roles.targetSub : t.invitations.email}
+                  required
+                />
+                <Input
+                  value={memberRole}
+                  onChange={(e) => setMemberRole(e.target.value)}
+                  className="ba:w-28"
+                />
+                <Button type="submit" size="sm" disabled={busy}>
+                  {t.orgs.addMember}
+                </Button>
+              </form>
+            )}
             <div className="ba:max-h-56 ba:divide-y ba:divide-border ba:overflow-y-auto ba:rounded-md ba:border ba:border-border">
               {selectedOrg.members.length === 0 ? (
                 <p className="ba:p-3 ba:text-xs ba:text-muted-foreground">{t.orgs.noMembers}</p>
@@ -375,14 +380,16 @@ export function OrganizationsManagement({
                       <div className="ba:font-medium">{m.user?.name || m.user?.email || m.userId}</div>
                       <div className="ba:text-muted-foreground">{m.role}</div>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleRemoveMember(m.id)}
-                    >
-                      {t.orgs.removeMember}
-                    </Button>
+                    {!isWidget && !readOnly && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleRemoveMember(m.id)}
+                      >
+                        {t.orgs.removeMember}
+                      </Button>
+                    )}
                   </div>
                 ))
               )}

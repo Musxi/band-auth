@@ -1,8 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import {
-  buildEndpointUrl,
-  parseBandAuthError,
+  createHttpTransport,
   type BandAuthClient,
   type BandAuthTransport,
   type OrganizationInvitationRecord,
@@ -95,41 +94,23 @@ export async function requestOrgJson<T>(
     body?: unknown;
   },
 ): Promise<T> {
-  const url = buildEndpointUrl(client.baseUrl, path, options?.query);
-  const headers: Record<string, string> = { Accept: "application/json" };
-
-  if (transport?.kind === "widget") {
-    const token = (await transport.getToken())?.trim();
-    if (token) headers.Authorization = `Bearer ${token}`;
+  if (typeof (client as { request?: unknown }).request === "function") {
+    return client.request<T>(method, path, options);
   }
-
-  let bodyStr: string | undefined;
-  if (options?.body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    bodyStr = JSON.stringify(options.body);
-  }
-
-  const response = await fetch(url, {
-    method,
-    headers,
-    ...(transport?.kind === "widget" ? {} : { credentials: "include" as RequestCredentials }),
-    ...(bodyStr !== undefined ? { body: bodyStr } : {}),
+  const fallbackTransport: BandAuthTransport =
+    transport ??
+    (client.kind === "console"
+      ? { kind: "console", baseUrl: client.baseUrl }
+      : {
+          kind: "session",
+          baseUrl: client.baseUrl,
+          ...(client.clientId ? { clientId: client.clientId } : {}),
+        });
+  const http = createHttpTransport({
+    transport: fallbackTransport,
+    ...(client.clientId ? { clientId: client.clientId } : {}),
   });
-
-  const text = await response.text().catch(() => "");
-  let parsed: unknown = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = { message: text };
-    }
-  }
-
-  if (!response.ok) {
-    throw parseBandAuthError(response.status, parsed);
-  }
-  return parsed as T;
+  return http.request<T>(method, path, options);
 }
 
 export interface OrgTextBundle {

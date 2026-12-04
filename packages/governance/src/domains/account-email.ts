@@ -309,9 +309,73 @@ export function buildAccountEmailEndpoints(options: GovernancePluginOptions = {}
           const adapter = getAdapter(ctx);
           const body = await readJsonBody(ctx);
           const token = typeof body.token === "string" ? body.token.trim() : "";
-          const confirmMerge = body.confirmMerge === true;
+          const confirmMerge = body.confirmMerge;
 
-          if (!token || !confirmMerge) {
+          if (confirmMerge === false) {
+            if (token) {
+              const tokenHash = await sha256Base64Url(token);
+              const reqRow = await adapter.findOne<{
+                id: string;
+                userId: string;
+                status: string;
+              }>({
+                model: "cidEmailChangeRequest",
+                where: [{ field: "tokenHash", value: tokenHash }],
+              });
+              if (!reqRow || reqRow.userId !== authCtx.user.id || reqRow.status !== "conflict_pending") {
+                throw new AppError("not_found", "待合并的邮箱更改请求不存在或已失效");
+              }
+              await adapter.update({
+                model: "cidEmailChangeRequest",
+                where: [{ field: "id", value: reqRow.id }],
+                update: { status: "cancelled" },
+              });
+              await writeAuditLog(adapter, {
+                actorId: authCtx.user.id,
+                actorRole: "user",
+                action: "account.email.merge_cancelled",
+                targetType: "user",
+                targetId: authCtx.user.id,
+                result: "success",
+                snapshot: { requestId: reqRow.id },
+                ipAddress: getClientIp(getRequestHeaders(ctx)),
+              });
+              return jsonResponse({ cancelled: true, merged: false, requestId: reqRow.id });
+            }
+
+            const pendingRows = await adapter.findMany<{ id: string; status: string }>({
+              model: "cidEmailChangeRequest",
+              where: [{ field: "userId", value: authCtx.user.id }],
+              limit: 20,
+            });
+            const conflictRows = pendingRows.filter((r) => r.status === "conflict_pending");
+            for (const row of conflictRows) {
+              await adapter.update({
+                model: "cidEmailChangeRequest",
+                where: [{ field: "id", value: row.id }],
+                update: { status: "cancelled" },
+              });
+            }
+            if (conflictRows.length > 0) {
+              await writeAuditLog(adapter, {
+                actorId: authCtx.user.id,
+                actorRole: "user",
+                action: "account.email.merge_cancelled",
+                targetType: "user",
+                targetId: authCtx.user.id,
+                result: "success",
+                snapshot: { cancelledCount: conflictRows.length },
+                ipAddress: getClientIp(getRequestHeaders(ctx)),
+              });
+            }
+            return jsonResponse({
+              cancelled: true,
+              merged: false,
+              cancelledCount: conflictRows.length,
+            });
+          }
+
+          if (!token || confirmMerge !== true) {
             throw new AppError("invalid_request", "本人确认合并必须提供有效令牌并显式勾选确认（confirmMerge=true）");
           }
 

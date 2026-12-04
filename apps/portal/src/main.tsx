@@ -40,18 +40,16 @@ function getClientIdFromQuery(): string | undefined {
 function PortalProviderRoot({ children }: { children: ReactNode }) {
   const clientId = getClientIdFromQuery();
   return (
-    <BrandingProvider>
-      <BandAuthProvider
-        baseUrl={getAuthBaseUrl()}
-        clientId={clientId}
-        localization={PORTAL_LOCALIZATION}
-        navigate={(url) => {
-          safeNavigate(url);
-        }}
-      >
-        {children}
-      </BandAuthProvider>
-    </BrandingProvider>
+    <BandAuthProvider
+      baseUrl={getAuthBaseUrl()}
+      clientId={clientId}
+      localization={PORTAL_LOCALIZATION}
+      navigate={(url) => {
+        safeNavigate(url);
+      }}
+    >
+      <BrandingProvider>{children}</BrandingProvider>
+    </BandAuthProvider>
   );
 }
 

@@ -21,6 +21,15 @@ const WIDGET_TOKEN_ENDPOINT =
 type ActiveTab = "account" | "admin-widget";
 type AuthView = "signIn" | "signUp";
 
+function isSafeHttpRedirectUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 向接入方自己的 BFF 接口申请 15 分钟短期 Widget Token（服务端使用 issueWidgetToken）。
  * 401 `widget_token_expired` 时由 SDK 自动重新调用 getToken 并重试 1 次。
@@ -168,7 +177,7 @@ function EmbeddedAccountPortal() {
           oauthQuery={oauthQuery}
           onSignUpClick={() => setAuthView("signUp")}
           onSuccess={(payload) => {
-            if (payload.redirectUrl) {
+            if (payload.redirectUrl && isSafeHttpRedirectUrl(payload.redirectUrl)) {
               window.location.assign(payload.redirectUrl);
             }
           }}

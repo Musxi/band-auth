@@ -59,7 +59,7 @@ export function WebhooksManagement({
   initialWebhooks,
   ...baseProps
 }: WebhooksManagementProps) {
-  const { adminClient, isConsole, locale, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { adminClient, isConsole, readOnly, locale, t, slot, formatErr } = useAdminEnv(baseProps);
   const { runWithStepUp, stepUpElement } = useStepUpRunner(locale);
 
   const [tenantId, setTenantId] = useState(tenantIdProp ?? "");
@@ -125,7 +125,7 @@ export function WebhooksManagement({
 
   async function handleSaveWebhook(e: FormEvent) {
     e.preventDefault();
-    if (!isConsole || !tenantId.trim() || !url.trim() || busy) return;
+    if (!isConsole || readOnly || !tenantId.trim() || !url.trim() || busy) return;
     const events = eventsText
       .split(/[,\s]+/)
       .map((s) => s.trim())
@@ -136,6 +136,7 @@ export function WebhooksManagement({
     setError("");
     setNotice("");
     try {
+      let ok = true;
       if (editing) {
         await adminClient.updateWebhook(editing.id, {
           url: url.trim(),
@@ -144,7 +145,7 @@ export function WebhooksManagement({
         });
         setFormOpen(false);
       } else {
-        await runWithStepUp(async (totpCode) => {
+        ok = await runWithStepUp(async (totpCode) => {
           const res = await adminClient.createWebhook(tenantId.trim(), {
             url: url.trim(),
             events,
@@ -157,6 +158,7 @@ export function WebhooksManagement({
           setFormOpen(false);
         }, t.webhooks.createWebhook);
       }
+      if (!ok) return;
       await loadWebhooks();
     } catch (err) {
       setError(formatErr(err));
@@ -166,7 +168,7 @@ export function WebhooksManagement({
   }
 
   async function handleTest(wh: AdminWebhookRecord) {
-    if (!isConsole || busy) return;
+    if (!isConsole || readOnly || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -185,16 +187,17 @@ export function WebhooksManagement({
   }
 
   async function handleRotateSecret(wh: AdminWebhookRecord) {
-    if (!isConsole || busy) return;
+    if (!isConsole || readOnly || busy) return;
     setBusy(true);
     setError("");
     try {
-      await runWithStepUp(async (totpCode) => {
+      const ok = await runWithStepUp(async (totpCode) => {
         const res = await adminClient.rotateWebhookSecret(wh.id, totpCode);
         setShownSecret(res.secret);
         setCopiedSecret(false);
-        await loadWebhooks();
       }, t.webhooks.rotateSecret);
+      if (!ok) return;
+      await loadWebhooks();
     } catch (err) {
       setError(formatErr(err));
     } finally {
@@ -214,15 +217,16 @@ export function WebhooksManagement({
   }
 
   async function handleDeleteWebhook() {
-    if (!deleteTarget || !isConsole || busy) return;
+    if (!deleteTarget || !isConsole || readOnly || busy) return;
     setBusy(true);
     setError("");
     try {
-      await runWithStepUp(async (totpCode) => {
+      const ok = await runWithStepUp(async (totpCode) => {
         await adminClient.deleteWebhook(deleteTarget.id, totpCode);
-        setDeleteTarget(null);
-        await loadWebhooks();
       }, t.webhooks.deleteWebhook);
+      if (!ok) return;
+      setDeleteTarget(null);
+      await loadWebhooks();
     } catch (err) {
       setError(formatErr(err));
     } finally {
@@ -246,10 +250,12 @@ export function WebhooksManagement({
                   <RefreshCw className="ba:size-3.5" />
                   {t.common.refresh}
                 </Button>
-                <Button type="button" size="sm" disabled={!tenantId.trim()} onClick={openCreate}>
-                  <Plus className="ba:size-3.5" />
-                  {t.webhooks.createWebhook}
-                </Button>
+                {!readOnly && (
+                  <Button type="button" size="sm" disabled={!tenantId.trim()} onClick={openCreate}>
+                    <Plus className="ba:size-3.5" />
+                    {t.webhooks.createWebhook}
+                  </Button>
+                )}
               </div>
             ) : undefined
           }
@@ -338,24 +344,32 @@ export function WebhooksManagement({
                         />
                       </div>
                       <div className="ba:flex ba:flex-wrap ba:gap-1.5">
-                        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleTest(wh)}>
-                          <Send className="ba:size-3.5" />
-                          {t.webhooks.testSend}
-                        </Button>
-                        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleRotateSecret(wh)}>
-                          <RotateCw className="ba:size-3.5" />
-                          {t.webhooks.rotateSecret}
-                        </Button>
+                        {!readOnly && (
+                          <>
+                            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleTest(wh)}>
+                              <Send className="ba:size-3.5" />
+                              {t.webhooks.testSend}
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleRotateSecret(wh)}>
+                              <RotateCw className="ba:size-3.5" />
+                              {t.webhooks.rotateSecret}
+                            </Button>
+                          </>
+                        )}
                         <Button type="button" size="sm" variant="outline" onClick={() => void handleOpenDeliveries(wh)}>
                           <History className="ba:size-3.5" />
                           {t.webhooks.deliveries}
                         </Button>
-                        <Button type="button" size="sm" variant="outline" onClick={() => openEdit(wh)}>
-                          <Pencil className="ba:size-3.5" />
-                        </Button>
-                        <Button type="button" size="sm" variant="outline" onClick={() => setDeleteTarget(wh)}>
-                          <Trash2 className="ba:size-3.5" />
-                        </Button>
+                        {!readOnly && (
+                          <>
+                            <Button type="button" size="sm" variant="outline" onClick={() => openEdit(wh)}>
+                              <Pencil className="ba:size-3.5" />
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" onClick={() => setDeleteTarget(wh)}>
+                              <Trash2 className="ba:size-3.5" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -6,21 +6,15 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
   AppError,
-  PLATFORM_POOL_ID,
-  WIDGET_SCOPES,
-  normalizeSubScope,
-  type M2mScope,
   type WidgetScope,
   type WidgetTokenResponseDto,
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import { generateRandomId } from "../crypto.ts";
-import { resolveEffectivePoolCapabilities } from "../policy.ts";
 import {
   canAccessSite,
-  getClientIp,
+  canAccessTenant,
   resolveActorAccess,
-  type GenericAdapter,
   type GovernancePluginOptions,
 } from "../security.ts";
 import {
@@ -36,290 +30,31 @@ import {
   m2mWriteSiteClaim,
   resolvePoolUserBySub,
   resolveTargetSubInput,
-  type M2mAuthorizedContext,
 } from "./m2m-auth.ts";
 import {
   errorResponse,
-  getAdapter,
   getAppSecret,
   getBaseUrl,
-  getRequestHeaders,
   jsonResponse,
-  loadSiteBundle,
   readJsonBody,
   readQueryParam,
-  resolveTargetPoolAdapter,
   type AnyEndpointCtx,
 } from "./shared.ts";
+import {
+  WIDGET_JWT_AUD,
+  WIDGET_SCOPE_SET,
+  WIDGET_TTL_SEC,
+  WIDGET_TO_M2M_SCOPE,
+  signWidgetJwt,
+  verifyWidgetBearerContext,
+} from "./widget-jwt.ts";
 
-const WIDGET_JWT_TYP = "band-auth-widget+jwt";
-const WIDGET_JWT_AUD = "band-auth:widgets";
-const WIDGET_TTL_SEC = 900;
-const WIDGET_SCOPE_SET = new Set<string>(WIDGET_SCOPES);
-
-const WIDGET_TO_M2M_SCOPE: Record<WidgetScope, M2mScope> = {
-  "widgets:users:read": "users:read",
-  "widgets:users:manage": "users:manage",
-  "widgets:claims:write": "claims:write",
-  "widgets:orgs:manage": "orgs:manage",
-  "widgets:sso:manage": "sso:manage",
-  "widgets:audit:read": "audit:read",
-};
-
-interface JwkTableRow {
-  id: string;
-  alg?: string | null;
-  crv?: string | null;
-  publicKey: string;
-  privateKey: string;
-  createdAt: Date | string;
-  expiresAt?: Date | string | null;
-}
-
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-
-function toBase64UrlBytes(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function fromBase64UrlBytes(b64u: string): Uint8Array<ArrayBuffer> {
-  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-  const binary = atob(pad);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
-function getWebCryptoParams(jwk: JsonWebKey, algHint?: string | null): {
-  alg: string;
-  importAlg: { name: string; namedCurve?: string; hash?: string };
-  signAlg: { name: string; hash?: string };
-} {
-  if (jwk.kty === "OKP" && jwk.crv === "Ed25519") {
-    return {
-      alg: "EdDSA",
-      importAlg: { name: "Ed25519" },
-      signAlg: { name: "Ed25519" },
-    };
-  }
-  if (jwk.kty === "EC") {
-    const crv = jwk.crv === "P-384" ? "P-384" : "P-256";
-    const hash = crv === "P-384" ? "SHA-384" : "SHA-256";
-    return {
-      alg: algHint || (crv === "P-384" ? "ES384" : "ES256"),
-      importAlg: { name: "ECDSA", namedCurve: crv },
-      signAlg: { name: "ECDSA", hash },
-    };
-  }
-  return {
-    alg: algHint || "RS256",
-    importAlg: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    signAlg: { name: "RSASSA-PKCS1-v1_5" },
-  };
-}
-
-async function decryptJwkPrivateKey(
-  storedPrivateKey: string,
-  options: GovernancePluginOptions,
-): Promise<JsonWebKey> {
-  let candidate = storedPrivateKey.trim();
-  if (candidate.startsWith('"')) {
-    try {
-      const unwrapped: unknown = JSON.parse(candidate);
-      if (typeof unwrapped === "string") candidate = unwrapped;
-    } catch {
-      // keep raw
-    }
-  }
-
-  let plainJson = candidate;
-  if (options.twoFactorCrypto && !candidate.startsWith("{")) {
-    plainJson = await options.twoFactorCrypto.decrypt(candidate);
-  }
-  const parsed = JSON.parse(plainJson) as JsonWebKey;
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error("invalid jwk object");
-  }
-  return parsed;
-}
-
-async function signWidgetJwt(params: {
-  poolAdapter: GenericAdapter;
-  options: GovernancePluginOptions;
-  appSecret: string;
-  payload: Record<string, unknown>;
-}): Promise<string> {
-  const nowMs = Date.now();
-  let keys = await params.poolAdapter.findMany<JwkTableRow>({
-    model: "jwks",
-    limit: 20,
-    sortBy: { field: "createdAt", direction: "desc" },
-  });
-  let activeKey = keys.find(
-    (k) => !k.expiresAt || new Date(k.expiresAt).getTime() > nowMs,
-  );
-  if (!activeKey && params.options.rotateJwkKey) {
-    await params.options.rotateJwkKey({
-      adapter: params.poolAdapter,
-      secret: params.appSecret,
-    });
-    keys = await params.poolAdapter.findMany<JwkTableRow>({
-      model: "jwks",
-      limit: 20,
-      sortBy: { field: "createdAt", direction: "desc" },
-    });
-    activeKey = keys.find((k) => !k.expiresAt || new Date(k.expiresAt).getTime() > nowMs);
-  }
-  if (!activeKey) {
-    throw new AppError("internal_error", "当前用户池缺少可用的 JWKS 签名密钥");
-  }
-
-  const privateJwk = await decryptJwkPrivateKey(activeKey.privateKey, params.options);
-  const cryptoParams = getWebCryptoParams(privateJwk, activeKey.alg);
-  const signingKey = await crypto.subtle.importKey(
-    "jwk",
-    privateJwk,
-    cryptoParams.importAlg as never,
-    false,
-    ["sign"],
-  );
-  const headerB64 = toBase64UrlBytes(
-    textEncoder.encode(
-      JSON.stringify({ alg: cryptoParams.alg, typ: WIDGET_JWT_TYP, kid: activeKey.id }),
-    ),
-  );
-  const payloadB64 = toBase64UrlBytes(textEncoder.encode(JSON.stringify(params.payload)));
-  const signingInput = `${headerB64}.${payloadB64}`;
-  const sigBuf = await crypto.subtle.sign(
-    cryptoParams.signAlg as never,
-    signingKey,
-    textEncoder.encode(signingInput),
-  );
-  return `${signingInput}.${toBase64UrlBytes(new Uint8Array(sigBuf))}`;
-}
-
-async function verifyWidgetBearerContext(
-  ctx: AnyEndpointCtx,
-  options: GovernancePluginOptions,
-  requiredScope?: WidgetScope,
-): Promise<{ auth: M2mAuthorizedContext; claims: Record<string, unknown>; scopes: WidgetScope[] }> {
-  const headers = getRequestHeaders(ctx);
-  const authHeader = headers.get("authorization")?.trim() || "";
-  if (!authHeader.toLowerCase().startsWith("bearer ")) {
-    throw new AppError("unauthorized", "缺少 Widget Bearer 令牌");
-  }
-  const token = authHeader.slice(7).trim();
-  const parts = token.split(".");
-  if (parts.length !== 3) {
-    throw new AppError("unauthorized", "Widget 令牌格式无效");
-  }
-
-  let headerObj: { alg?: string; typ?: string; kid?: string };
-  let payloadObj: Record<string, unknown>;
-  try {
-    headerObj = JSON.parse(textDecoder.decode(fromBase64UrlBytes(parts[0]!)));
-    payloadObj = JSON.parse(textDecoder.decode(fromBase64UrlBytes(parts[1]!)));
-  } catch {
-    throw new AppError("unauthorized", "Widget 令牌编码解析失败");
-  }
-
-  if (headerObj.typ !== WIDGET_JWT_TYP || payloadObj.aud !== WIDGET_JWT_AUD) {
-    throw new AppError("unauthorized", "Widget 令牌 typ 或 aud 无效");
-  }
-
-  const tokenPoolId = typeof payloadObj.pool_id === "string" ? payloadObj.pool_id : "";
-  const currentPoolId = options.poolContext?.poolId ?? PLATFORM_POOL_ID;
-  if (!tokenPoolId || (options.poolContext && tokenPoolId !== currentPoolId)) {
-    throw new AppError("pool_mismatch", "Widget 令牌所属用户池与当前入口不匹配");
-  }
-
-  const adapter = getAdapter(ctx);
-  const poolAdapter = resolveTargetPoolAdapter(options, adapter, tokenPoolId);
-  const keyRow = headerObj.kid
-    ? await poolAdapter.findOne<JwkTableRow>({
-        model: "jwks",
-        where: [{ field: "id", value: headerObj.kid }],
-      })
-    : null;
-  if (!keyRow) {
-    throw new AppError("unauthorized", "未找到匹配的 JWKS 公钥");
-  }
-
-  let verified = false;
-  try {
-    const publicJwk = JSON.parse(keyRow.publicKey) as JsonWebKey;
-    const cryptoParams = getWebCryptoParams(publicJwk, keyRow.alg ?? headerObj.alg);
-    const verifyKey = await crypto.subtle.importKey(
-      "jwk",
-      publicJwk,
-      cryptoParams.importAlg as never,
-      false,
-      ["verify"],
-    );
-    verified = await crypto.subtle.verify(
-      cryptoParams.signAlg as never,
-      verifyKey,
-      fromBase64UrlBytes(parts[2]!),
-      textEncoder.encode(`${parts[0]}.${parts[1]}`),
-    );
-  } catch {
-    verified = false;
-  }
-  if (!verified) {
-    throw new AppError("unauthorized", "Widget 令牌签名校验失败");
-  }
-
-  const expSec = typeof payloadObj.exp === "number" ? payloadObj.exp : 0;
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (!expSec || nowSec >= expSec) {
-    throw new AppError("widget_token_expired", "Widget 访问令牌已过期，请刷新后重试");
-  }
-
-  const rawScopes =
-    typeof payloadObj.scope === "string"
-      ? payloadObj.scope
-          .split(/\s+/)
-          .map((s) => s.trim())
-          .filter((s): s is WidgetScope => WIDGET_SCOPE_SET.has(s))
-      : [];
-  if (requiredScope && !rawScopes.includes(requiredScope)) {
-    throw new AppError("forbidden", `Widget 令牌缺少作用域 "${requiredScope}"`);
-  }
-
-  const siteId = typeof payloadObj.site_id === "string" ? payloadObj.site_id : "";
-  const bundle = await loadSiteBundle(adapter, siteId, options);
-  if ((bundle.site.poolId || PLATFORM_POOL_ID) !== tokenPoolId) {
-    throw new AppError("pool_mismatch", "Widget 所属应用与当前池不匹配");
-  }
-
-  const auth: M2mAuthorizedContext = {
-    adapter,
-    poolAdapter,
-    site: bundle.site,
-    tenant: bundle.tenant,
-    pool: bundle.pool,
-    client: bundle.client,
-    tenantId: bundle.tenant.id,
-    poolId: tokenPoolId,
-    poolSlug: bundle.pool?.slug ?? options.poolContext?.poolSlug ?? "main",
-    subScope: normalizeSubScope(bundle.effectivePolicy.subScope),
-    scopes: new Set(rawScopes),
-    effectiveCapabilities: resolveEffectivePoolCapabilities({
-      platformCapabilities: options.capabilities,
-      contextCapabilities: options.poolContext?.capabilities,
-      poolCapabilitiesJson: bundle.pool?.capabilitiesJson,
-    }),
-    actorId: `widget:${String(payloadObj.act_sub || bundle.site.clientId)}`,
-    actorRole: "widget",
-    ipAddress: getClientIp(headers),
-  };
-
-  return { auth, claims: payloadObj, scopes: rawScopes };
-}
+const POOL_WIDE_WIDGET_SCOPES = new Set<WidgetScope>([
+  "widgets:users:manage",
+  "widgets:orgs:manage",
+  "widgets:sso:manage",
+  "widgets:audit:read",
+]);
 
 export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
   async function handleWidgetBanToggle(ctx: AnyEndpointCtx, banned: boolean) {
@@ -355,7 +90,21 @@ export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
       const { auth } = await verifyWidgetBearerContext(ctx, options, "widgets:users:manage");
       const body = await readJsonBody(ctx);
       const sub = resolveTargetSubInput(ctx, body);
-      return jsonResponse(await m2mRevokeUserSessions(auth, options, sub));
+      const res = await m2mRevokeUserSessions(auth, options, sub);
+      await writeAuditLog(auth.adapter, {
+        actorId: auth.actorId,
+        actorRole: "widget",
+        action: "widget.users.sessions_revoke",
+        tenantId: auth.tenantId,
+        poolId: auth.poolId,
+        siteId: auth.site.id,
+        targetType: "user",
+        targetId: sub,
+        result: "success",
+        snapshot: { revokedCount: res.revokedCount },
+        ipAddress: auth.ipAddress,
+      });
+      return jsonResponse(res);
     } catch (err) {
       return errorResponse(err);
     }
@@ -411,7 +160,21 @@ export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
                 `站点未被授予 "${requiredM2m}"，无法代签 "${wScope}"`,
               );
             }
-            grantedScopes.push(wScope);
+            if (!grantedScopes.includes(wScope)) {
+              grantedScopes.push(wScope);
+            }
+          }
+          if (grantedScopes.length === 0) {
+            throw new AppError("invalid_request", "签发 Widget 令牌至少需要包含一个有效 scope");
+          }
+          if (
+            grantedScopes.some((s) => POOL_WIDE_WIDGET_SCOPES.has(s)) &&
+            !canAccessTenant(access, auth.tenantId, "manage")
+          ) {
+            throw new AppError(
+              "forbidden",
+              "申请池级管理 Widget scope 需要具备目标租户的管理权限（禁止单站管理员越权）",
+            );
           }
 
           const nowSec = Math.floor(Date.now() / 1000);
@@ -428,7 +191,7 @@ export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
               site_id: auth.site.id,
               client_id: auth.site.clientId,
               act_sub: actorSub,
-              sub: actorUser.id,
+              sub: actorSub,
               scope: grantedScopes.join(" "),
               iat: nowSec,
               exp: expSec,
@@ -585,7 +348,20 @@ export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
       async (ctx) => {
         try {
           const { auth } = await verifyWidgetBearerContext(ctx, options, "widgets:claims:write");
-          return jsonResponse(await m2mWriteSiteClaim(auth, options, await readJsonBody(ctx)));
+          const res = await m2mWriteSiteClaim(auth, options, await readJsonBody(ctx));
+          await writeAuditLog(auth.adapter, {
+            actorId: auth.actorId,
+            actorRole: "widget",
+            action: "widget.claims.write",
+            tenantId: auth.tenantId,
+            poolId: auth.poolId,
+            siteId: auth.site.id,
+            targetType: "site_claim",
+            targetId: res.claimName,
+            result: "success",
+            ipAddress: auth.ipAddress,
+          });
+          return jsonResponse(res);
         } catch (err) {
           return errorResponse(err);
         }
@@ -613,11 +389,26 @@ export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
           const { auth } = await verifyWidgetBearerContext(ctx, options, "widgets:orgs:manage");
           const body = await readJsonBody(ctx);
           const action =
-            body.action === "set_role" || body.action === "add_member" ? body.action : "create";
-          return jsonResponse(
-            await m2mManageOrganizations(auth, action, options, body),
-            action === "create" ? 201 : 200,
-          );
+            body.action === "set_role" || body.action === "add_member"
+              ? body.action
+              : body.action === "create" || body.action === undefined
+                ? "create"
+                : (() => {
+                    throw new AppError("invalid_request", "不支持的组织操作 action");
+                  })();
+          const res = await m2mManageOrganizations(auth, action, options, body);
+          await writeAuditLog(auth.adapter, {
+            actorId: auth.actorId,
+            actorRole: "widget",
+            action: `widget.orgs.${action}`,
+            tenantId: auth.tenantId,
+            poolId: auth.poolId,
+            siteId: auth.site.id,
+            targetType: "organization",
+            result: "success",
+            ipAddress: auth.ipAddress,
+          });
+          return jsonResponse(res, action === "create" ? 201 : 200);
         } catch (err) {
           return errorResponse(err);
         }
@@ -659,7 +450,7 @@ export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
             limit: 100,
           });
           return jsonResponse({
-            items: rows.filter((r) => !r.poolId || r.poolId === auth.poolId),
+            items: rows.filter((r) => r.poolId === auth.poolId),
           });
         } catch (err) {
           return errorResponse(err);
@@ -685,17 +476,34 @@ export function buildWidgetEndpoints(options: GovernancePluginOptions = {}) {
               ? body.organizationId.trim()
               : null;
 
-          const existing = await auth.adapter.findOne<{ id: string; tenantId: string }>({
+          const bindings = await auth.adapter.findMany<{
+            id: string;
+            tenantId: string;
+            poolId?: string | null;
+          }>({
             model: "cidSsoTenantBinding",
             where: [{ field: "providerId", value: providerId }],
+            limit: 50,
           });
-          if (existing && existing.tenantId !== auth.tenantId) {
+          const samePool = bindings.find((b) => b.poolId === auth.poolId);
+          if (samePool && samePool.tenantId !== auth.tenantId) {
             throw new AppError("forbidden", "该 SSO providerId 已归属其他租户");
           }
-          if (existing) {
+          if (!samePool) {
+            if (bindings.some((b) => b.tenantId === auth.tenantId && !b.poolId)) {
+              throw new AppError("forbidden", "租户级 SSO 绑定禁止通过单池 Widget 修改");
+            }
+            if (bindings.some((b) => b.tenantId === auth.tenantId && b.poolId && b.poolId !== auth.poolId)) {
+              throw new AppError("pool_mismatch", "该 SSO providerId 归属同租户其他用户池");
+            }
+            if (bindings.some((b) => b.tenantId !== auth.tenantId && (!b.poolId || b.poolId === auth.poolId))) {
+              throw new AppError("forbidden", "该 SSO providerId 已归属其他租户");
+            }
+          }
+          if (samePool) {
             await auth.adapter.update({
               model: "cidSsoTenantBinding",
-              where: [{ field: "id", value: existing.id }],
+              where: [{ field: "id", value: samePool.id }],
               update: { poolId: auth.poolId, organizationId, enabled },
             });
           } else {

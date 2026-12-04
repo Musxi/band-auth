@@ -29,9 +29,19 @@ export interface DevicePollTokenInput {
   client_id?: string;
 }
 
+export interface DeviceInfoResponse {
+  user_code?: string;
+  userCode?: string;
+  client_id?: string;
+  clientId?: string;
+  scope?: string;
+  status?: string;
+}
+
 export interface DeviceApi {
   requestCode(input?: DeviceCodeInput): Promise<DeviceCodeResponse>;
   pollToken(input: DevicePollTokenInput): Promise<AuthSessionResult>;
+  getInfo(input: string | { userCode: string }): Promise<DeviceInfoResponse>;
   approve(input: string | { userCode: string }): Promise<{ success: boolean }>;
   deny(input: string | { userCode: string }): Promise<{ success: boolean }>;
 }
@@ -60,6 +70,13 @@ export function createDeviceApi(transport: HttpTransport): DeviceApi {
           device_code: deviceCode,
           ...(clientId ? { client_id: clientId } : {}),
         },
+      });
+    },
+
+    getInfo(input) {
+      const userCode = (typeof input === "string" ? input : input.userCode).trim();
+      return transport.request<DeviceInfoResponse>("GET", "/device", {
+        query: { user_code: userCode },
       });
     },
 

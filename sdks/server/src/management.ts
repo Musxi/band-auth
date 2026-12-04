@@ -1,7 +1,4 @@
-/**
- * @band-auth/server — M2M 服务端管理客户端（对接 `/platform/m2m/*`）。
- * 支持 HTTP Basic Auth（默认）及可选 client_credentials 换票与令牌缓存。
- */
+/** @band-auth/server — M2M 管理客户端与 Widget Token 签发 */
 
 import {
   BandAuthServerError,
@@ -13,7 +10,11 @@ export interface ManagementClientConfig {
   baseUrl: string;
   clientId: string;
   clientSecret: string;
-  /** 可选 OAuth2 client_credentials 换票地址；未提供时使用 HTTP Basic Auth 直连 `/platform/m2m/*` */
+  /**
+   * 可选外部网关的 OAuth2 `client_credentials` 换票地址。
+   * 注意：平台原生 `/platform/m2m/*` 仅使用 HTTP Basic Auth，不提供 `client_credentials` 端点；
+   * 该字段仅用于接入方自建了外部代理/令牌中继网关的场景。
+   */
   tokenEndpoint?: string;
   scope?: string;
   fetch?: typeof fetch;
@@ -79,7 +80,7 @@ export interface ManagementClient {
   createOrganization(input: {
     name: string;
     slug: string;
-    metadata?: Record<string, unknown>;
+    metadata?: Record<string, unknown> | string;
   }): Promise<{ organization: M2mOrganizationItem }>;
   addOrganizationMember(input: {
     organizationId: string;
@@ -94,7 +95,78 @@ export interface ManagementClient {
   listAuditLogs(query?: { limit?: number }): Promise<{ items: M2mAuditLogItem[] }>;
 }
 
-/** 创建 M2M 服务端管理客户端。 */
+function normalizeOrgMetadata(org: M2mOrganizationItem): M2mOrganizationItem {
+  if (!org || typeof org.metadata !== "string") return org;
+  try {
+    const parsed = JSON.parse(org.metadata) as unknown;
+    return {
+      ...org,
+      metadata: parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null,
+    };
+  } catch {
+    return { ...org, metadata: null };
+  }
+}
+
+export type WidgetScope =
+  | "widgets:users:read"
+  | "widgets:users:manage"
+  | "widgets:claims:write"
+  | "widgets:orgs:manage"
+  | "widgets:sso:manage"
+  | "widgets:audit:read";
+
+export interface IssueWidgetTokenConfig {
+  baseUrl: string;
+  clientId: string;
+  clientSecret: string;
+  fetch?: typeof fetch;
+}
+
+export interface IssueWidgetTokenInput {
+  actorSub: string;
+  scopes?: WidgetScope[];
+}
+
+export interface WidgetTokenResponse {
+  token: string;
+  tokenType: "Bearer";
+  expiresIn: number;
+  expiresAt: string;
+  scopes: WidgetScope[];
+  poolId: string;
+  siteId: string;
+}
+
+function throwIfRedirect(status: number, label: string): void {
+  if (status >= 300 && status < 400) {
+    throw new BandAuthServerError(
+      "unexpected_redirect",
+      `${label}遭遇异常重定向 (${status})`,
+      502,
+    );
+  }
+}
+
+function throwApiError(payload: Record<string, unknown> | null, status: number, fallback: string): never {
+  const code =
+    typeof payload?.error === "string"
+      ? payload.error
+      : typeof payload?.code === "string"
+        ? payload.code
+        : `http_${status}`;
+  const message =
+    typeof payload?.errorDescription === "string"
+      ? payload.errorDescription
+      : typeof payload?.message === "string"
+        ? payload.message
+        : `${fallback} (${status})`;
+  throw new BandAuthServerError(code, message, status);
+}
+
+/** 创建 M2M 管理客户端 */
 export function createManagementClient(config: ManagementClientConfig): ManagementClient {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   const fetchImpl = config.fetch ?? globalThis.fetch;
@@ -118,6 +190,7 @@ export function createManagementClient(config: ManagementClientConfig): Manageme
     });
     const res = await fetchImpl(config.tokenEndpoint, {
       method: "POST",
+      redirect: "manual",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
         accept: "application/json",
@@ -125,6 +198,7 @@ export function createManagementClient(config: ManagementClientConfig): Manageme
       },
       body: body.toString(),
     });
+    throwIfRedirect(res.status, "tokenEndpoint ");
     const payload = (await res.json().catch(() => ({}))) as {
       access_token?: string;
       expires_in?: number;
@@ -160,6 +234,7 @@ export function createManagementClient(config: ManagementClientConfig): Manageme
     const authHeader = await getAuthHeader();
     const res = await fetchImpl(url.toString(), {
       method,
+      redirect: "manual",
       headers: {
         accept: "application/json",
         authorization: authHeader,
@@ -167,21 +242,10 @@ export function createManagementClient(config: ManagementClientConfig): Manageme
       },
       ...(opts?.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
     });
+    throwIfRedirect(res.status, "M2M 请求");
     const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) {
-      const code =
-        typeof payload?.error === "string"
-          ? payload.error
-          : typeof payload?.code === "string"
-            ? payload.code
-            : `http_${res.status}`;
-      const message =
-        typeof payload?.errorDescription === "string"
-          ? payload.errorDescription
-          : typeof payload?.message === "string"
-            ? payload.message
-            : `M2M 请求失败 (${res.status})`;
-      throw new BandAuthServerError(code, message, res.status);
+      throwApiError(payload, res.status, "M2M 请求失败");
     }
     return payload as T;
   };
@@ -211,13 +275,39 @@ export function createManagementClient(config: ManagementClientConfig): Manageme
     writeClaim(input) {
       return request("PUT", "/platform/m2m/claims", { body: input });
     },
-    listOrganizations() {
-      return request("GET", "/platform/m2m/organizations");
+    async listOrganizations() {
+      const res = await request<{ organizations: M2mOrganizationItem[] }>(
+        "GET",
+        "/platform/m2m/organizations",
+      );
+      return {
+        organizations: Array.isArray(res.organizations)
+          ? res.organizations.map(normalizeOrgMetadata)
+          : [],
+      };
     },
-    createOrganization(input) {
-      return request("POST", "/platform/m2m/organizations", {
-        body: { action: "create", ...input },
-      });
+    async createOrganization(input) {
+      let metadata = input.metadata;
+      if (typeof metadata === "string") {
+        try {
+          metadata = JSON.parse(metadata) as Record<string, unknown>;
+        } catch {
+          throw new BandAuthServerError("invalid_request", "metadata 字符串必须是合法 JSON 对象", 400);
+        }
+      }
+      const res = await request<{ organization: M2mOrganizationItem }>(
+        "POST",
+        "/platform/m2m/organizations",
+        {
+          body: {
+            action: "create",
+            name: input.name,
+            slug: input.slug,
+            ...(metadata !== undefined ? { metadata } : {}),
+          },
+        },
+      );
+      return { organization: normalizeOrgMetadata(res.organization) };
     },
     addOrganizationMember(input) {
       return request("POST", "/platform/m2m/organizations", {
@@ -233,4 +323,37 @@ export function createManagementClient(config: ManagementClientConfig): Manageme
       return request("GET", "/platform/m2m/audit-logs", { query });
     },
   };
+}
+
+/** 签发 15 分钟短期 Widget Token */
+export async function issueWidgetToken(
+  config: IssueWidgetTokenConfig,
+  input: IssueWidgetTokenInput,
+): Promise<WidgetTokenResponse> {
+  if (!input.actorSub?.trim()) {
+    throw new BandAuthServerError("invalid_request", "签发 Widget 令牌必须提供 actorSub", 400);
+  }
+  const fetchImpl = config.fetch ?? globalThis.fetch;
+  if (typeof fetchImpl !== "function") {
+    throw new Error("@band-auth/server requires a fetch implementation");
+  }
+  const res = await fetchImpl(`${normalizeBaseUrl(config.baseUrl)}/platform/widgets/token`, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      authorization: encodeBasicAuthHeader(config.clientId, config.clientSecret),
+    },
+    body: JSON.stringify({
+      actorSub: input.actorSub.trim(),
+      ...(input.scopes ? { scopes: input.scopes } : {}),
+    }),
+  });
+  throwIfRedirect(res.status, "Widget Token 请求");
+  const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok) {
+    throwApiError(payload, res.status, "签发 Widget Token 失败");
+  }
+  return payload as unknown as WidgetTokenResponse;
 }

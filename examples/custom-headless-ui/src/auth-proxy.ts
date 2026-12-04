@@ -16,86 +16,45 @@ export interface ProxyEnv {
   IDP_CLIENT_ID?: string;
 }
 
-function rewriteUpstreamSetCookie(rawCookie: string, isHttps: boolean): string {
-  const parts = rawCookie
-    .split(";")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return rawCookie;
-
-  const [nameValue, ...attrs] = parts;
-  const nextAttrs: string[] = [];
-  for (const attr of attrs) {
-    const lower = attr.toLowerCase();
-    // 剥离上游认证域名与子路径，使 Cookie 绑定到当前接入站点的同源根路径
-    if (lower.startsWith("domain=") || lower.startsWith("path=")) continue;
-    if (lower === "secure" && !isHttps) continue;
-    nextAttrs.push(attr);
-  }
-  nextAttrs.push("Path=/");
-  if (isHttps && !nextAttrs.some((a) => a.toLowerCase() === "secure")) {
-    nextAttrs.push("Secure");
-  }
-  if (!nextAttrs.some((a) => a.toLowerCase().startsWith("samesite="))) {
-    nextAttrs.push("SameSite=Lax");
-  }
-  if (!nextAttrs.some((a) => a.toLowerCase() === "httponly")) {
-    nextAttrs.push("HttpOnly");
-  }
-  return [nameValue, ...nextAttrs].join("; ");
-}
+const ALLOWED_PROXY_PATH_PREFIXES = [
+  "/sign-in",
+  "/sign-up",
+  "/sign-out",
+  "/get-session",
+  "/session",
+  "/two-factor",
+  "/forget-password",
+  "/reset-password",
+  "/verify-email",
+  "/send-verification-email",
+  "/email-otp",
+  "/phone-number",
+  "/passkey",
+  "/one-tap",
+  "/oauth2",
+  "/device",
+  "/multi-session",
+  "/organization",
+  "/platform/branding",
+  "/platform/login-methods",
+  "/platform/sso",
+  "/platform/account",
+] as const;
 
 export function createAuthProxyApp() {
   const app = new Hono<{ Bindings: ProxyEnv }>();
 
-  app.all("/api/auth/*", async (c) => {
-    const reqUrl = new URL(c.req.url);
-    const subPath = reqUrl.pathname.slice("/api/auth".length) || "/";
-
-    // 防路径遍历与控制字符注入
-    if (
-      subPath.includes("..") ||
-      subPath.includes("\\") ||
-      /%2e/i.test(subPath) ||
-      /[\x00-\x1f\x7f]/.test(subPath)
-    ) {
-      return c.json({ error: "invalid_request" }, 400);
-    }
-
-    const upstreamReq = new Request(c.req.raw);
-    if (c.env.IDP_CLIENT_ID && !upstreamReq.headers.has("x-idp-client-id")) {
-      upstreamReq.headers.set("x-idp-client-id", c.env.IDP_CLIENT_ID);
-    }
-
-    const proxy = authProxy({
+  app.all("/api/auth/*", (c) =>
+    authProxy({
       targetBaseUrl: c.env.IDP_BASE_URL,
       prefix: "/api/auth",
-    });
-    const upstreamResponse = await proxy(upstreamReq);
-
-    const headers = new Headers(upstreamResponse.headers);
-    const getSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
-    const setCookies =
-      typeof getSetCookie === "function"
-        ? getSetCookie.call(headers)
-        : headers.get("set-cookie")
-          ? [headers.get("set-cookie")!]
-          : [];
-
-    if (setCookies.length > 0) {
-      headers.delete("set-cookie");
-      const isHttps = reqUrl.protocol === "https:";
-      for (const cookie of setCookies) {
-        headers.append("set-cookie", rewriteUpstreamSetCookie(cookie, isHttps));
-      }
-    }
-
-    return new Response(upstreamResponse.body, {
-      status: upstreamResponse.status,
-      statusText: upstreamResponse.statusText,
-      headers,
-    });
-  });
+      allowedPathPrefixes: ALLOWED_PROXY_PATH_PREFIXES,
+      // 当配置 IDP_CLIENT_ID 时由服务端无条件覆盖，防止客户端伪造跨站点标识
+      extraHeaders: c.env.IDP_CLIENT_ID
+        ? { "x-idp-client-id": c.env.IDP_CLIENT_ID }
+        : undefined,
+    })(c),
+  );
 
   return app;
 }

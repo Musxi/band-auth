@@ -38,7 +38,7 @@ export function TeamsManagement({
   initialTeams,
   ...baseProps
 }: TeamsManagementProps) {
-  const { client, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { client, transport, isConsole, readOnly, t, slot, formatErr } = useAdminEnv(baseProps);
 
   const [orgId, setOrgId] = useState(orgIdProp ?? "");
   const [teams, setTeams] = useState<OrganizationTeamRecord[]>(initialTeams ?? []);
@@ -61,7 +61,7 @@ export function TeamsManagement({
   }, [orgIdProp]);
 
   const loadTeams = useCallback(async () => {
-    if (!orgId.trim()) return;
+    if (!isConsole || !orgId.trim()) return;
     setLoading(true);
     setError("");
     try {
@@ -76,21 +76,22 @@ export function TeamsManagement({
     } finally {
       setLoading(false);
     }
-  }, [client, formatErr, orgId]);
+  }, [client, formatErr, isConsole, orgId]);
 
   useEffect(() => {
-    if (initialTeams === undefined && orgId.trim() && typeof window !== "undefined") {
+    if (initialTeams === undefined && isConsole && orgId.trim() && typeof window !== "undefined") {
       void loadTeams();
     }
-  }, [initialTeams, loadTeams, orgId]);
+  }, [initialTeams, isConsole, loadTeams, orgId]);
 
   async function openManageTeam(team: OrganizationTeamRecord) {
     setEditingTeam(team);
     setEditName(team.name);
+    if (!isConsole) return;
     try {
       const list = await requestOrgJson<OrganizationTeamMemberRecord[]>(
         client,
-        baseProps.transport,
+        transport,
         "GET",
         "/organization/list-team-members",
         { query: { teamId: team.id } },
@@ -204,80 +205,92 @@ export function TeamsManagement({
           title={t.teams.title}
           description={t.teams.description}
           actions={
-            <div className="ba:flex ba:gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void loadTeams()}>
-                <RefreshCw className="ba:size-3.5" />
-                {t.common.refresh}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!orgId.trim()}
-                onClick={() => setCreateOpen(true)}
-              >
-                <Plus className="ba:size-3.5" />
-                {t.teams.createTeam}
-              </Button>
-            </div>
+            isConsole ? (
+              <div className="ba:flex ba:gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => void loadTeams()}>
+                  <RefreshCw className="ba:size-3.5" />
+                  {t.common.refresh}
+                </Button>
+                {!readOnly && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!orgId.trim()}
+                    onClick={() => setCreateOpen(true)}
+                  >
+                    <Plus className="ba:size-3.5" />
+                    {t.teams.createTeam}
+                  </Button>
+                )}
+              </div>
+            ) : undefined
           }
         />
       </CardHeader>
 
       <CardContent className={slot("content", "ba:space-y-4")}>
-        <div className="ba:space-y-1">
-          <Label>{t.roles.orgIdLabel}</Label>
-          <Input
-            value={orgId}
-            onChange={(e) => setOrgId(e.target.value)}
-            placeholder="org_..."
-            className={slot("input")}
-          />
-        </div>
-
-        <AdminNoticeBanner error={error} notice={notice} />
-
-        {loading ? (
-          <StatePanel mode="loading" />
-        ) : teams.length === 0 ? (
-          <StatePanel mode="empty" title={t.teams.noTeams} />
+        {!isConsole ? (
+          <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
         ) : (
-          <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
-            {teams.map((team) => (
-              <div
-                key={team.id}
-                className="ba:flex ba:items-center ba:justify-between ba:gap-3 ba:p-3.5"
-              >
-                <div>
-                  <div className="ba:flex ba:items-center ba:gap-2 ba:text-sm ba:font-medium">
-                    <Users className="ba:size-4 ba:text-muted-foreground" />
-                    <span>{team.name}</span>
-                  </div>
-                  <div className="ba:text-xs ba:text-muted-foreground">
-                    {formatIsoDateTime(team.createdAt)}
-                  </div>
-                </div>
-                <div className="ba:flex ba:gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void openManageTeam(team)}
+          <>
+            <div className="ba:space-y-1">
+              <Label>{t.roles.orgIdLabel}</Label>
+              <Input
+                value={orgId}
+                onChange={(e) => setOrgId(e.target.value)}
+                placeholder="org_..."
+                className={slot("input")}
+              />
+            </div>
+
+            <AdminNoticeBanner error={error} notice={notice} />
+
+            {loading ? (
+              <StatePanel mode="loading" />
+            ) : teams.length === 0 ? (
+              <StatePanel mode="empty" title={t.teams.noTeams} />
+            ) : (
+              <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
+                {teams.map((team) => (
+                  <div
+                    key={team.id}
+                    className="ba:flex ba:items-center ba:justify-between ba:gap-3 ba:p-3.5"
                   >
-                    <Pencil className="ba:size-3.5" />
-                    {t.teams.manageMembers}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleDeleteTeam(team.id)}
-                  >
-                    <Trash2 className="ba:size-3.5" />
-                  </Button>
-                </div>
+                    <div>
+                      <div className="ba:flex ba:items-center ba:gap-2 ba:text-sm ba:font-medium">
+                        <Users className="ba:size-4 ba:text-muted-foreground" />
+                        <span>{team.name}</span>
+                      </div>
+                      <div className="ba:text-xs ba:text-muted-foreground">
+                        {formatIsoDateTime(team.createdAt)}
+                      </div>
+                    </div>
+                    <div className="ba:flex ba:gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void openManageTeam(team)}
+                      >
+                        <Pencil className="ba:size-3.5" />
+                        {t.teams.manageMembers}
+                      </Button>
+                      {!readOnly && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleDeleteTeam(team.id)}
+                        >
+                          <Trash2 className="ba:size-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </CardContent>
 
@@ -305,38 +318,42 @@ export function TeamsManagement({
       >
         {editingTeam && (
           <div className="ba:space-y-4">
-            <form onSubmit={handleRenameTeam} className="ba:flex ba:gap-2">
-              <Input value={editName} onChange={(e) => setEditName(e.target.value)} required />
-              <Button type="submit" size="sm" disabled={busy}>
-                {t.common.save}
-              </Button>
-            </form>
-            <form onSubmit={handleAddMember} className="ba:flex ba:gap-2">
-              {members.length > 0 ? (
-                <select
-                  value={selectedUserId}
-                  onChange={(e) => setSelectedUserId(e.target.value)}
-                  className="ba:h-9 ba:flex-1 ba:rounded-md ba:border ba:border-input ba:bg-background ba:px-2 ba:text-xs"
-                >
-                  <option value="">--</option>
-                  {members.map((m) => (
-                    <option key={m.userId} value={m.userId}>
-                      {m.user?.name || m.user?.email || m.userId}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <Input
-                  value={selectedUserId}
-                  onChange={(e) => setSelectedUserId(e.target.value)}
-                  placeholder="userId"
-                />
-              )}
-              <Button type="submit" size="sm" disabled={busy || !selectedUserId.trim()}>
-                <UserPlus className="ba:size-3.5" />
-                {t.teams.addMember}
-              </Button>
-            </form>
+            {!readOnly && (
+              <>
+                <form onSubmit={handleRenameTeam} className="ba:flex ba:gap-2">
+                  <Input value={editName} onChange={(e) => setEditName(e.target.value)} required />
+                  <Button type="submit" size="sm" disabled={busy}>
+                    {t.common.save}
+                  </Button>
+                </form>
+                <form onSubmit={handleAddMember} className="ba:flex ba:gap-2">
+                  {members.length > 0 ? (
+                    <select
+                      value={selectedUserId}
+                      onChange={(e) => setSelectedUserId(e.target.value)}
+                      className="ba:h-9 ba:flex-1 ba:rounded-md ba:border ba:border-input ba:bg-background ba:px-2 ba:text-xs"
+                    >
+                      <option value="">--</option>
+                      {members.map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.user?.name || m.user?.email || m.userId}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      value={selectedUserId}
+                      onChange={(e) => setSelectedUserId(e.target.value)}
+                      placeholder="userId"
+                    />
+                  )}
+                  <Button type="submit" size="sm" disabled={busy || !selectedUserId.trim()}>
+                    <UserPlus className="ba:size-3.5" />
+                    {t.teams.addMember}
+                  </Button>
+                </form>
+              </>
+            )}
             <div className="ba:max-h-48 ba:divide-y ba:divide-border ba:overflow-y-auto ba:rounded-md ba:border ba:border-border">
               {teamMembers.length === 0 ? (
                 <p className="ba:p-3 ba:text-xs ba:text-muted-foreground">{t.teams.noMembers}</p>
@@ -346,14 +363,16 @@ export function TeamsManagement({
                   return (
                     <div key={tm.id} className="ba:flex ba:items-center ba:justify-between ba:p-2.5 ba:text-xs">
                       <span>{found?.user?.name || found?.user?.email || tm.userId}</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleRemoveMember(tm.userId)}
-                      >
-                        {t.teams.removeMember}
-                      </Button>
+                      {!readOnly && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleRemoveMember(tm.userId)}
+                        >
+                          {t.teams.removeMember}
+                        </Button>
+                      )}
                     </div>
                   );
                 })

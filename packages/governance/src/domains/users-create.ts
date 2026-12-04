@@ -18,6 +18,7 @@ import {
   readJsonBody,
   resolveTargetPoolAdapter,
   type PoolRow,
+  type TenantRow,
 } from "./shared.ts";
 
 export function buildUserCreateEndpoint(options: GovernancePluginOptions = {}) {
@@ -32,7 +33,29 @@ export function buildUserCreateEndpoint(options: GovernancePluginOptions = {}) {
           const requestedPoolId = typeof body.poolId === "string" ? body.poolId.trim() : "";
           const requestedTenantId = typeof body.tenantId === "string" ? body.tenantId.trim() : "";
 
-          let targetTenantId: string | null = requestedTenantId || null;
+          // R1-1：在查询 cidUserPool 或 ensureTenantDefaultPool 写库之前，先完成 Origin、会话、RBAC 与 Step-Up 守卫
+          const preCheckTenantId =
+            requestedTenantId ||
+            (options.poolContext && options.poolContext.tenantId !== "platform"
+              ? options.poolContext.tenantId
+              : null);
+
+          const { actor } = await guardWriteRequest({
+            ctx,
+            options,
+            action: "user.admin.create",
+            targetType: "user",
+            tenantId: preCheckTenantId,
+            requireStepUp: true,
+            totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
+            checkRole: (a) => {
+              if (a.platformRole === "super_admin" || a.platformRole === "operator") return true;
+              if (preCheckTenantId) return canAccessTenant(a, preCheckTenantId, "manage");
+              return a.tenantGrants.some((g) => g.role === "tenant_admin" && g.siteId === null);
+            },
+          });
+
+          let targetTenantId: string | null = preCheckTenantId;
           let targetPoolId = requestedPoolId || options.poolContext?.poolId || PLATFORM_POOL_ID;
 
           if (requestedPoolId && requestedPoolId !== PLATFORM_POOL_ID) {
@@ -40,33 +63,37 @@ export function buildUserCreateEndpoint(options: GovernancePluginOptions = {}) {
               model: "cidUserPool",
               where: [{ field: "id", value: requestedPoolId }],
             });
-            if (!pool) throw new AppError("not_found", "指定的用户池不存在");
+            // 未命中或跨租户越权时统一拒绝，绝不向非平台管理员泄露池存在性
+            if (!pool) {
+              if (actor.isPlatformAdmin) {
+                throw new AppError("not_found", "指定的用户池不存在");
+              }
+              throw new AppError("forbidden", "无权在目标用户池创建用户");
+            }
+            if (!actor.isPlatformAdmin && !canAccessTenant(actor, pool.tenantId, "manage")) {
+              throw new AppError("forbidden", "无权在目标用户池创建用户");
+            }
             if (requestedTenantId && pool.tenantId !== requestedTenantId) {
               throw new AppError("pool_mismatch", "指定的用户池不属于目标租户");
             }
             targetTenantId = pool.tenantId;
             targetPoolId = pool.id;
           } else if (requestedTenantId) {
+            const tenant = await adapter.findOne<TenantRow>({
+              model: "cidTenant",
+              where: [{ field: "id", value: requestedTenantId }],
+            });
+            if (!tenant) {
+              throw new AppError("not_found", "目标租户不存在");
+            }
             const defaultPool = await ensureTenantDefaultPool(adapter, requestedTenantId);
             targetPoolId = defaultPool.id;
           } else if (options.poolContext && options.poolContext.tenantId !== "platform") {
             targetTenantId = options.poolContext.tenantId;
             targetPoolId = options.poolContext.poolId;
+          } else if (!actor.isPlatformAdmin) {
+            throw new AppError("forbidden", "缺少目标租户或用户池权限范围");
           }
-
-          const { actor } = await guardWriteRequest({
-            ctx,
-            options,
-            action: "user.admin.create",
-            targetType: "user",
-            tenantId: targetTenantId,
-            requireStepUp: true,
-            totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
-            checkRole: (a) => {
-              if (a.platformRole === "super_admin" || a.platformRole === "operator") return true;
-              return Boolean(targetTenantId && canAccessTenant(a, targetTenantId, "manage"));
-            },
-          });
 
           if (
             options.poolContext &&

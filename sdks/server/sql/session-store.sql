@@ -22,3 +22,6 @@ create table if not exists "auth_logout_jti" (
   "jti" text primary key not null,
   "expiresAt" integer not null
 );
+
+create index if not exists "idx_auth_logout_jti_expires"
+  on "auth_logout_jti" ("expiresAt");

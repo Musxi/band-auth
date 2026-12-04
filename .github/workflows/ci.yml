@@ -53,6 +53,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Check SDK contracts & gzip budgets
+        run: node scripts/check-sdk.mjs
+
       - name: Assemble Static Assets (portal + /admin/)
         run: node scripts/assemble-assets.mjs
 
@@ -71,14 +74,22 @@ jobs:
           node scripts/check-architecture.mjs
           node scripts/export-frontend-workspace.mjs --dry-run
 
+      - name: Frontend workspace export smoke & typecheck
+        run: |
+          rm -rf /tmp/idp-ui-export
+          trap 'rm -rf /tmp/idp-ui-export' EXIT
+          node scripts/export-frontend-workspace.mjs --out /tmp/idp-ui-export --force
+          pnpm --dir /tmp/idp-ui-export install --offline --no-frozen-lockfile
+          pnpm --dir /tmp/idp-ui-export -r typecheck
+
       - name: Migration diff
         run: node scripts/check-migration.mjs
 
       - name: Regression (security / contracts / infra)
         run: node --test tests/regression/*.test.mjs tests/infra.test.mjs
 
-      - name: Tenant SDK (oidc-client) tests
-        run: node --test sdks/oidc-client/test/*.test.mjs
+      - name: SDK unit tests (all 8 packages)
+        run: pnpm test:sdk
 
       - name: Cloudflare Workers runtime integration (workerd + D1)
         run: pnpm --filter @idp/worker exec vitest run

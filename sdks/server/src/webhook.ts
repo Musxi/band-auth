@@ -1,9 +1,5 @@
 /**
- * @band-auth/server — Standard Webhooks 入站验签与防重放校验器。
- * 100% 对齐 `packages/governance/src/domains/standard-webhook.ts` 签名格式：
- * - 校验请求头 `webhook-id` / `webhook-timestamp` / `webhook-signature`
- * - 签名原文 `${msgId}.${timestampSec}.${rawBody}`，算法 HMAC-SHA256，格式 `v1,<base64>`
- * - 恒定时间比对、默认 ±5 分钟时间窗、支持多密钥数组平滑轮换与防重放
+ * @band-auth/server — Standard Webhooks & 短信网关入站验签。
  */
 
 import { BandAuthServerError, constantTimeEqualBytes, fromBase64 } from "./crypto.js";
@@ -92,10 +88,7 @@ function parseV1Signatures(headerValue: string): Uint8Array<ArrayBuffer>[] {
   return list;
 }
 
-/**
- * 校验 Standard Webhooks 请求签名与时间窗，并解析 JSON 载荷。
- * 支持传入单个密钥或轮换期间的 `[currentSecret, prevSecret]` 密钥数组。
- */
+/** 校验 Standard Webhooks 请求签名、时间窗与防重放，返回解析载荷。 */
 export async function verifyWebhook<TPayload = Record<string, unknown>>(
   requestOrHeaders: WebhookHeadersLike,
   rawBody: string,
@@ -107,11 +100,7 @@ export async function verifyWebhook<TPayload = Record<string, unknown>>(
   const sigHeader = getHeader(requestOrHeaders, "webhook-signature")?.trim();
 
   if (!msgId || !timestampRaw || !sigHeader) {
-    throw new BandAuthServerError(
-      "missing_webhook_headers",
-      "缺少 Standard Webhooks 必需签名头（webhook-id / webhook-timestamp / webhook-signature）",
-      401,
-    );
+    throw new BandAuthServerError("missing_webhook_headers", "缺少 Webhook 签名头", 401);
   }
 
   const timestampSec = Number(timestampRaw);
@@ -122,18 +111,7 @@ export async function verifyWebhook<TPayload = Record<string, unknown>>(
   const toleranceSec = options.toleranceSec ?? DEFAULT_TOLERANCE_SEC;
   const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
   if (Math.abs(nowSec - timestampSec) > toleranceSec) {
-    throw new BandAuthServerError(
-      "webhook_timestamp_expired",
-      `Webhook 时间戳超出允许窗口（±${toleranceSec}s）`,
-      401,
-    );
-  }
-
-  if (options.isDuplicateId && (await options.isDuplicateId(msgId))) {
-    throw new BandAuthServerError("webhook_replay_detected", "检测到重复的 webhook-id（重放拦截）", 409);
-  }
-  if (options.replayStore && (await options.replayStore.has(msgId))) {
-    throw new BandAuthServerError("webhook_replay_detected", "检测到重复的 webhook-id（重放拦截）", 409);
+    throw new BandAuthServerError("webhook_timestamp_expired", "Webhook 时间戳超出允许窗口", 401);
   }
 
   const candidates = parseV1Signatures(sigHeader);
@@ -170,6 +148,13 @@ export async function verifyWebhook<TPayload = Record<string, unknown>>(
     throw new BandAuthServerError("invalid_webhook_signature", "Webhook HMAC-SHA256 签名校验失败", 401);
   }
 
+  if (options.isDuplicateId && (await options.isDuplicateId(msgId))) {
+    throw new BandAuthServerError("webhook_replay_detected", "重复 webhook-id（重放拦截）", 409);
+  }
+  if (options.replayStore && (await options.replayStore.has(msgId))) {
+    throw new BandAuthServerError("webhook_replay_detected", "重复 webhook-id（重放拦截）", 409);
+  }
+
   if (options.replayStore) {
     await options.replayStore.add(msgId, toleranceSec * 2);
   }
@@ -185,5 +170,76 @@ export async function verifyWebhook<TPayload = Record<string, unknown>>(
     id: msgId,
     timestamp: timestampSec,
     payload,
+  };
+}
+
+export interface SmsGatewayPayload {
+  event: "sms.otp.send" | "sms.gateway.test" | string;
+  poolId: string;
+  tenantId: string;
+  phoneNumber: string;
+  code: string;
+  purpose?: string;
+  timestamp: string;
+}
+
+export interface VerifiedSmsGatewayRequest {
+  id: string;
+  timestamp: number;
+  event: string;
+  phone: string;
+  phoneNumber: string;
+  code: string;
+  purpose: string;
+  poolId: string;
+  tenantId: string;
+  rawTimestamp: string;
+}
+
+/** 校验平台自定义短信网关入站回调签名。 */
+export async function verifySmsGatewayRequest(
+  requestOrHeaders: WebhookHeadersLike,
+  rawBody: string,
+  secretOrSecrets: string | readonly string[],
+  options?: VerifyWebhookOptions,
+): Promise<VerifiedSmsGatewayRequest> {
+  const verified = await verifyWebhook<Partial<SmsGatewayPayload>>(
+    requestOrHeaders,
+    rawBody,
+    secretOrSecrets,
+    options,
+  );
+  const p = verified.payload;
+  const phone = typeof p?.phoneNumber === "string" ? p.phoneNumber.trim() : "";
+  const code = typeof p?.code === "string" ? p.code.trim() : "";
+  const poolId = typeof p?.poolId === "string" ? p.poolId.trim() : "";
+  const event = typeof p?.event === "string" ? p.event.trim() : "";
+
+  if (!phone || !code || !poolId || !event) {
+    throw new BandAuthServerError(
+      "invalid_sms_gateway_payload",
+      "短信网关载荷缺少必需字段（event/poolId/phoneNumber/code）",
+      400,
+    );
+  }
+
+  const purpose =
+    typeof p?.purpose === "string" && p.purpose.trim()
+      ? p.purpose.trim()
+      : event === "sms.gateway.test"
+        ? "gateway_test"
+        : "otp";
+
+  return {
+    id: verified.id,
+    timestamp: verified.timestamp,
+    event,
+    phone,
+    phoneNumber: phone,
+    code,
+    purpose,
+    poolId,
+    tenantId: typeof p?.tenantId === "string" ? p.tenantId : "",
+    rawTimestamp: typeof p?.timestamp === "string" ? p.timestamp : new Date().toISOString(),
   };
 }

@@ -16,7 +16,7 @@ import {
   StatePanel,
   StatusText,
 } from "@idp/ui";
-import { Globe, Link2, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Link2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { AdminNoticeBanner, useAdminEnv } from "./admin-shared.js";
 import type {
   AdminComponentBaseProps,
@@ -31,13 +31,14 @@ export interface SsoScimPortalProps extends AdminComponentBaseProps {
   adminClient?: BandAuthAdminClient;
   tenantId?: string;
   organizationId?: string;
-  defaultTab?: "providers" | "domains" | "scim";
+  /** 本期隐藏未接通的 DNS 域名验证 Tab，保留 "providers" | "scim"（兼容旧值回落至 providers） */
+  defaultTab?: "providers" | "scim" | "domains";
 }
 
 /**
  * 企业 SSO 与 SCIM 2.0 自助门户组件：
- * - console 模式：注册/删除 OIDC 与 SAML 提供商、DNS TXT 域名所有权验证、租户 SSO 绑定与 SCIM Bearer Token 签发吊销；
- * - widget 模式：通过 `/platform/widgets/api/sso` 查看与绑定当前用户池授权的 SSO 提供商。
+ * - console 模式：注册/删除 OIDC 与 SAML 提供商、租户 SSO 绑定与 SCIM Bearer Token 签发吊销；
+ * - widget 模式：通过 `/platform/widgets/api/sso` 查看与绑定当前用户池授权的 SSO 提供商，对 SCIM 标签降级只读提示。
  */
 export function SsoScimPortal({
   tenantId: tenantIdProp,
@@ -45,9 +46,11 @@ export function SsoScimPortal({
   defaultTab = "providers",
   ...baseProps
 }: SsoScimPortalProps) {
-  const { adminClient, isConsole, isWidget, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { adminClient, isConsole, isWidget, readOnly, t, slot, formatErr } = useAdminEnv(baseProps);
 
-  const [tab, setTab] = useState<"providers" | "domains" | "scim">(defaultTab);
+  const [tab, setTab] = useState<"providers" | "scim">(
+    defaultTab === "scim" ? "scim" : "providers",
+  );
   const [tenantId, setTenantId] = useState(tenantIdProp ?? "");
   const [providers, setProviders] = useState<AdminSsoProviderRecord[]>([]);
   const [bindings, setBindings] = useState<AdminTenantSsoBinding[]>([]);
@@ -64,7 +67,6 @@ export function SsoScimPortal({
   const [clientSecret, setClientSecret] = useState("");
   const [entryPoint, setEntryPoint] = useState("");
   const [cert, setCert] = useState("");
-  const [dnsTokens, setDnsTokens] = useState<Record<string, string>>({});
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -140,10 +142,7 @@ export function SsoScimPortal({
             callbackUrl: `${adminClient.baseUrl}/sso/saml2/sp/acs/${encodeURIComponent(providerId.trim())}`,
           };
         }
-        const created = await adminClient.registerSsoProvider(payload);
-        if (created?.domainVerificationToken) {
-          setDnsTokens((prev) => ({ ...prev, [providerId.trim()]: created.domainVerificationToken! }));
-        }
+        await adminClient.registerSsoProvider(payload);
         if (tenantId.trim()) {
           await adminClient
             .bindTenantSso(tenantId.trim(), {
@@ -158,6 +157,11 @@ export function SsoScimPortal({
       setProviderId("");
       setIssuer("");
       setDomain("");
+      setDiscoveryEndpoint("");
+      setClientId("");
+      setClientSecret("");
+      setEntryPoint("");
+      setCert("");
       setNotice(t.sso.registerProvider);
       await loadAll();
     } catch (err) {
@@ -168,40 +172,11 @@ export function SsoScimPortal({
   }
 
   async function handleDeleteProvider(pid: string) {
-    if (!isConsole || busy) return;
+    if (!isConsole || readOnly || busy) return;
     setBusy(true);
     setError("");
     try {
       await adminClient.deleteSsoProvider(pid);
-      await loadAll();
-    } catch (err) {
-      setError(formatErr(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleRequestVerification(pid: string) {
-    if (!isConsole || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await adminClient.requestSsoDomainVerification(pid);
-      setDnsTokens((prev) => ({ ...prev, [pid]: res.domainVerificationToken }));
-    } catch (err) {
-      setError(formatErr(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleVerifyDomain(pid: string) {
-    if (!isConsole || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await adminClient.verifySsoDomain(pid);
-      setNotice(t.sso.verified);
       await loadAll();
     } catch (err) {
       setError(formatErr(err));
@@ -222,10 +197,12 @@ export function SsoScimPortal({
                 <RefreshCw className="ba:size-3.5" />
                 {t.common.refresh}
               </Button>
-              <Button type="button" size="sm" onClick={() => setRegOpen(true)}>
-                <Plus className="ba:size-3.5" />
-                {isWidget ? t.sso.bindTenantSso : t.sso.registerProvider}
-              </Button>
+              {!readOnly && (
+                <Button type="button" size="sm" onClick={() => setRegOpen(true)}>
+                  <Plus className="ba:size-3.5" />
+                  {isWidget ? t.sso.bindTenantSso : t.sso.registerProvider}
+                </Button>
+              )}
             </div>
           }
         />
@@ -244,7 +221,6 @@ export function SsoScimPortal({
           onChange={setTab}
           options={[
             { value: "providers", label: t.sso.providersTab },
-            { value: "domains", label: t.sso.domainsTab },
             { value: "scim", label: t.sso.scimTab },
           ]}
         />
@@ -275,7 +251,7 @@ export function SsoScimPortal({
                         ]}
                       />
                     </div>
-                    {isConsole && (
+                    {isConsole && !readOnly && (
                       <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleDeleteProvider(p.providerId)}>
                         <Trash2 className="ba:size-3.5" />
                       </Button>
@@ -293,52 +269,11 @@ export function SsoScimPortal({
           </div>
         )}
 
-        {tab === "domains" && (
-          <div className="ba:space-y-3">
-            {!isConsole ? (
-              <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
-            ) : providers.length === 0 ? (
-              <StatePanel mode="empty" title={t.sso.noProviders} />
-            ) : (
-              providers.map((p) => {
-                const tok = dnsTokens[p.providerId] ?? p.domainVerificationToken;
-                return (
-                  <div key={p.providerId} className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3.5">
-                    <div className="ba:flex ba:items-center ba:justify-between">
-                      <div className="ba:flex ba:items-center ba:gap-2 ba:text-sm ba:font-medium">
-                        <Globe className="ba:size-4 ba:text-muted-foreground" />
-                        <span>{p.domain}</span>
-                        <StatusText tone={p.domainVerified ? "nominal" : "warning"} label={p.domainVerified ? t.sso.verified : t.sso.unverified} />
-                      </div>
-                      {!p.domainVerified && (
-                        <div className="ba:flex ba:gap-1.5">
-                          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleRequestVerification(p.providerId)}>
-                            {t.sso.requestVerification}
-                          </Button>
-                          <Button type="button" size="sm" disabled={busy} onClick={() => void handleVerifyDomain(p.providerId)}>
-                            <ShieldCheck className="ba:size-3.5" />
-                            {t.sso.verifyDomain}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                    {tok && (
-                      <div className="ba:rounded ba:bg-muted ba:p-2 ba:font-mono ba:text-[11px]">
-                        <div>{t.sso.txtHost}: _better-auth-token-{p.providerId}</div>
-                        <div>{t.sso.txtValue}: {tok}</div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-
         {tab === "scim" && (
           <ScimConnectionsSection
             adminClient={adminClient}
             isConsole={isConsole}
+            readOnly={readOnly}
             tenantId={tenantId}
             scimConns={scimConns}
             t={t}

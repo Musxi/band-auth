@@ -1,5 +1,5 @@
 // 独立交互层拆仓导出脚本：
-// 验证并导出可独立部署与独立建仓的前端工作区（apps/portal + apps/admin + packages/ui + packages/contracts），
+// 验证并导出可独立部署与独立建仓的前端工作区（apps/portal + apps/admin + packages/ui + packages/contracts + sdks/js + sdks/react，含 @band-auth/js 与 @band-auth/react），
 // 不携带任何后端核心代码（packages/auth、packages/governance、apps/idp 等），并生成纯净的前端 tsconfig.base.json。
 //
 // 用法：
@@ -77,7 +77,8 @@ const standalonePkg = {
   version: "0.1.0",
   private: true,
   packageManager: "pnpm@10.15.0",
-  description: "Standalone Identity Platform UI workspace (portal + admin + shared ui & contracts)",
+  description:
+    "Standalone Identity Platform UI workspace (portal + admin + shared ui/contracts + @band-auth/js & @band-auth/react)",
   scripts: {
     typecheck: "corepack pnpm@10.15.0 -r typecheck",
     build: "corepack pnpm@10.15.0 -r --if-present build",
@@ -114,6 +115,8 @@ const standaloneTsconfig = {
       "@idp/ui": ["./packages/ui/src/index.ts"],
       "@band-auth/js": ["./sdks/js/src/index.ts"],
       "@band-auth/react": ["./sdks/react/src/index.ts"],
+      "@band-auth/react/admin": ["./sdks/react/src/admin/index.ts"],
+      "@band-auth/react/styles.css": ["./sdks/react/src/styles/band-auth.css"],
     },
   },
 };

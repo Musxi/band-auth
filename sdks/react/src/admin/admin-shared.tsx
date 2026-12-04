@@ -1,6 +1,6 @@
 // Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Input, Label, Modal, StatusText, StepUpModal } from "@idp/ui";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import {
@@ -22,7 +22,7 @@ export interface UseAdminEnvOptions extends AdminComponentBaseProps {
 }
 
 export function useAdminEnv(props: UseAdminEnvOptions) {
-  const { client, locale, classNames: providerClassNames } = useBandAuth();
+  const { client, transport, locale, classNames: providerClassNames } = useBandAuth();
   const capabilities = useCapabilities();
   const adminClient = useAdminClient(props.transport, props.adminClient);
   const t = useAdminLocalization(props.localization);
@@ -40,15 +40,27 @@ export function useAdminEnv(props: UseAdminEnvOptions) {
 
   return {
     client,
+    transport: props.transport ?? transport,
     adminClient,
     isConsole: adminClient.transportKind === "console",
     isWidget: adminClient.transportKind === "widget",
+    readOnly: Boolean(props.readOnly),
     locale,
     capabilities,
     t,
     slot,
     formatErr,
   };
+}
+
+/** 通用输入防抖 Hook，避免高频搜索输入触发连续网络请求。 */
+export function useDebouncedValue<T>(value: T, delayMs = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
 }
 
 export function AdminNoticeBanner({
@@ -152,6 +164,10 @@ export function AdminConfirmModal({
   const [typed, setTyped] = useState("");
   const matchOk = !requireMatch || typed.trim() === requireMatch;
 
+  useEffect(() => {
+    if (!open) setTyped("");
+  }, [open]);
+
   return (
     <Modal
       open={open}
@@ -180,7 +196,12 @@ export function AdminConfirmModal({
             variant={destructive ? "destructive" : "default"}
             size="sm"
             disabled={loading || !matchOk}
-            onClick={() => void onConfirm()}
+            onClick={() => {
+              void Promise.resolve(onConfirm()).then(
+                () => setTyped(""),
+                () => {},
+              );
+            }}
           >
             {confirmLabel}
           </Button>
@@ -213,19 +234,25 @@ export function useStepUpRunner(locale: "zh-CN" | "en-US" = "zh-CN") {
   const [pendingTask, setPendingTask] = useState<{
     reason?: string;
     run: (totpCode?: string) => Promise<void>;
+    resolve: (ok: boolean) => void;
   } | null>(null);
   const [stepUpBusy, setStepUpBusy] = useState(false);
   const [stepUpError, setStepUpError] = useState<string | null>(null);
 
   const runWithStepUp = useCallback(
-    async (task: (totpCode?: string) => Promise<void>, reason?: string) => {
+    async (task: (totpCode?: string) => Promise<void>, reason?: string): Promise<boolean> => {
       try {
         await task(undefined);
+        return true;
       } catch (err) {
         if (isStepUpRequiredError(err)) {
           setStepUpError(null);
-          setPendingTask({ reason, run: task });
-          return;
+          return new Promise<boolean>((resolve) => {
+            setPendingTask((prev) => {
+              prev?.resolve(false);
+              return { reason, run: task, resolve };
+            });
+          });
         }
         throw err;
       }
@@ -240,8 +267,10 @@ export function useStepUpRunner(locale: "zh-CN" | "en-US" = "zh-CN") {
       loading={stepUpBusy}
       error={stepUpError}
       onCancel={() => {
+        const resolver = pendingTask?.resolve;
         setPendingTask(null);
         setStepUpError(null);
+        resolver?.(false);
       }}
       onSubmit={async (code) => {
         if (!pendingTask || stepUpBusy) return;
@@ -249,7 +278,9 @@ export function useStepUpRunner(locale: "zh-CN" | "en-US" = "zh-CN") {
         setStepUpError(null);
         try {
           await pendingTask.run(code);
+          const resolver = pendingTask.resolve;
           setPendingTask(null);
+          resolver(true);
         } catch (err) {
           setStepUpError(mapAdminErrorMessage(err, locale));
         } finally {

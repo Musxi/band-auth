@@ -84,3 +84,86 @@ test("createPagesAuthMiddleware 自动识别 env.DB 构建 d1SessionStore 并处
   assert.equal(sessRes.status, 200);
   assert.deepEqual(await sessRes.json(), { authenticated: false, session: null, user: null });
 });
+
+test("R3-6 createPagesAuthHandler 跨请求复用顶层 JwksCache 并保持 30s 冷却窗口", async () => {
+  const b64u = (v) => Buffer.from(v).toString("base64url");
+  const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const pub = { ...(await crypto.subtle.exportKey("jwk", kp.publicKey)), kid: "pages-k1", alg: "EdDSA", use: "sig" };
+  let jwksCalls = 0;
+
+  const mkConfig = () => ({
+    issuer: "https://pages-shared-jwks.example.test",
+    clientId: "cid_pages_shared",
+    clientSecret: "sec_pages_shared",
+    redirectUri: "https://pages.example.test/api/auth/callback",
+    cookieSecret: "pages-cookie-secret-at-least-32-chars",
+  });
+
+  const signLogout = async (kid) => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = b64u(JSON.stringify({ alg: "EdDSA", typ: "logout+jwt", kid }));
+    const p = b64u(
+      JSON.stringify({
+        iss: "https://pages-shared-jwks.example.test",
+        aud: "cid_pages_shared",
+        sub: "u1",
+        sid: "s1",
+        jti: `jti_${kid}`,
+        iat: now,
+        exp: now + 60,
+        events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+      }),
+    );
+    const sig = await crypto.subtle.sign({ name: "Ed25519" }, kp.privateKey, new TextEncoder().encode(`${h}.${p}`));
+    return `${h}.${p}.${b64u(sig)}`;
+  };
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/jwks")) {
+      jwksCalls += 1;
+      return new Response(JSON.stringify({ keys: [pub] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  try {
+    const { createPagesAuthHandler: createFreshHandler } = await import(`../dist/index.js?r36=${Date.now()}`);
+    const handler1 = createFreshHandler(mkConfig);
+    const handler2 = createFreshHandler(mkConfig);
+    const fakeDb = createFakeD1();
+
+    // 第 1 次：有效 kid 触发 1 次 /jwks
+    const res1 = await handler1({
+      request: new Request("https://pages.example.test/api/auth/backchannel", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ logout_token: await signLogout("pages-k1") }).toString(),
+      }),
+      env: { DB: fakeDb },
+      data: {},
+      next: async () => new Response("noop"),
+    });
+    assert.equal(res1.status, 200);
+    assert.equal(jwksCalls, 1);
+
+    // 第 2 次（不同 handler 实例、未知随机 kid）：命中顶层共享 JwksCache 30s 冷却窗口，不再出站拉取 /jwks
+    const res2 = await handler2({
+      request: new Request("https://pages.example.test/api/auth/backchannel", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ logout_token: await signLogout("unknown-flood-kid") }).toString(),
+      }),
+      env: { DB: fakeDb },
+      data: {},
+      next: async () => new Response("noop"),
+    });
+    assert.equal(res2.status, 400);
+    assert.equal(jwksCalls, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

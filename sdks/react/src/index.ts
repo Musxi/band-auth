@@ -22,6 +22,12 @@ export { UserButton } from "./user-button.js";
 export { UserProfile } from "./user-profile.js";
 export { resolveThemeCssVariables } from "./styles.js";
 export {
+  extractSafeOrigin,
+  navigateSafely,
+  sanitizeNavigationUrl,
+  type SanitizeNavigationUrlOptions,
+} from "./safe-url.js";
+export {
   BAND_AUTH_LOCALIZATIONS,
   enUS,
   formatMessage,

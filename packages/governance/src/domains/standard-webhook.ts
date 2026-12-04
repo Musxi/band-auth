@@ -2,7 +2,12 @@
  * Standard Webhooks 出站签名、秘密加解密与 SSRF 安全投递公共助手（ADR-005 / M2）。
  * 供 sms-gateway.ts 与 tenant-webhooks.ts 共同复用，杜绝重复实现。
  */
-import { AppError, assertResolvedPublicHost, isSafePublicUrl } from "@idp/contracts";
+import {
+  AppError,
+  assertResolvedPublicHost,
+  createCloudflareDohResolver,
+  isSafePublicUrl,
+} from "@idp/contracts";
 import { decryptTotpSecret, encryptTotpSecret, generateRandomId } from "../crypto.ts";
 import { validateOptionalHttpsUrl } from "../policy.ts";
 import type { GovernancePluginOptions } from "../security.ts";
@@ -29,6 +34,23 @@ export function generateWebhookSecret(): string {
   return `whsec_${toBase64(bytes)}`;
 }
 
+const defaultCloudflareDohResolver = createCloudflareDohResolver();
+
+function resolveEncryptionSecret(
+  options: GovernancePluginOptions,
+  fallbackSecret: string,
+): string {
+  const secret =
+    fallbackSecret.trim() ||
+    options.appSecret?.trim() ||
+    options.pairwiseSecret?.trim() ||
+    "";
+  if (!secret) {
+    throw new AppError("internal_error", "缺少治理密钥，无法加解密出站凭据");
+  }
+  return secret;
+}
+
 /** 对网关或 Webhook 密钥进行对称加密落库 */
 export async function encryptStoredSecret(
   plain: string,
@@ -38,7 +60,7 @@ export async function encryptStoredSecret(
   if (options.twoFactorCrypto) {
     return `tfc:${await options.twoFactorCrypto.encrypt(plain)}`;
   }
-  return encryptTotpSecret(plain, fallbackSecret || "governance-secret-fallback");
+  return encryptTotpSecret(plain, resolveEncryptionSecret(options, fallbackSecret));
 }
 
 /** 解密落库的网关或 Webhook 密钥 */
@@ -55,7 +77,7 @@ export async function decryptStoredSecret(
       return null;
     }
   }
-  return decryptTotpSecret(stored, fallbackSecret || "governance-secret-fallback");
+  return decryptTotpSecret(stored, resolveEncryptionSecret(options, fallbackSecret));
 }
 
 function decodeWebhookSecretBytes(secret: string): Uint8Array<ArrayBuffer> {
@@ -136,13 +158,17 @@ export async function executeSignedWebhookRequest(
 
   const isLocalDev =
     allowHttpLocalhost &&
+    (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+    !parsed.username &&
+    !parsed.password &&
     (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
   if (!isLocalDev && !isSafePublicUrl(params.url)) {
     return { ok: false, latencyMs: 0, errorReason: "blocked_private_or_insecure_url" };
   }
-  if (!isLocalDev && options.outboundDnsResolver) {
+  if (!isLocalDev) {
+    const dnsResolver = options.outboundDnsResolver ?? defaultCloudflareDohResolver;
     try {
-      await assertResolvedPublicHost(parsed.hostname, options.outboundDnsResolver);
+      await assertResolvedPublicHost(parsed.hostname, dnsResolver);
     } catch (err) {
       return {
         ok: false,
@@ -186,6 +212,7 @@ export async function executeSignedWebhookRequest(
       body: params.payloadJson,
     });
     const latencyMs = Date.now() - startMs;
+    await res.body?.cancel().catch(() => {});
     if (res.status >= 300 && res.status < 400) {
       return { ok: false, statusCode: res.status, latencyMs, errorReason: "redirect_blocked_ssrf" };
     }

@@ -56,6 +56,7 @@ const EXPECTED_COMPOSITE_UNIQUE_INDEXES = [
   'create unique index "account_poolId_providerId_accountId_uidx" on "account" ("poolId", "providerId", "accountId");',
   'create unique index "organization_poolId_slug_uidx" on "organization" ("poolId", "slug");',
   'create unique index "ssoProvider_poolId_providerId_uidx" on "ssoProvider" ("poolId", "providerId");',
+  'create unique index "cidSsoTenantBinding_poolId_providerId_uidx" on "cidSsoTenantBinding" ("poolId", "providerId");',
 ] as const;
 
 const INDEX_UPGRADE_MAP = new Map<string, string>([
@@ -82,6 +83,10 @@ const INDEX_UPGRADE_MAP = new Map<string, string>([
   [
     'create index "ssoProvider_poolId_providerId_idx" on "ssoProvider" ("poolId", "providerId");',
     'create unique index "ssoProvider_poolId_providerId_uidx" on "ssoProvider" ("poolId", "providerId");',
+  ],
+  [
+    'create index "cidSsoTenantBinding_poolId_providerId_idx" on "cidSsoTenantBinding" ("poolId", "providerId");',
+    'create unique index "cidSsoTenantBinding_poolId_providerId_uidx" on "cidSsoTenantBinding" ("poolId", "providerId");',
   ],
 ]);
 

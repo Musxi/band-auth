@@ -1,10 +1,35 @@
-import { verifyWebhook } from "@band-auth/server";
+import {
+  BandAuthServerError,
+  verifyWebhook,
+  type WebhookReplayStore,
+} from "@band-auth/server";
 
-const replayIds = new Set<string>();
+/**
+ * 带 TTL 过期的内存防重放存储示例（生产多实例部署请替换为 D1 / KV / Redis 等持久化存储）。
+ */
+const replayMap = new Map<string, number>();
+const replayStore: WebhookReplayStore = {
+  has(id) {
+    const exp = replayMap.get(id);
+    if (!exp) return false;
+    if (exp <= Date.now()) {
+      replayMap.delete(id);
+      return false;
+    }
+    return true;
+  },
+  add(id, ttlSec = 600) {
+    const now = Date.now();
+    for (const [k, exp] of replayMap) {
+      if (exp <= now) replayMap.delete(k);
+    }
+    replayMap.set(id, now + ttlSec * 1000);
+  },
+};
 
 /**
  * Astro Standard Webhooks 接收路由示例（`POST /api/webhooks/band-auth`）。
- * 支持双密钥数组轮换与防重放校验。
+ * 支持双密钥数组轮换与带 TTL 的防重放校验。
  */
 export async function POST(context: { request: Request }): Promise<Response> {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
@@ -15,15 +40,13 @@ export async function POST(context: { request: Request }): Promise<Response> {
 
   const rawBody = await context.request.text();
   try {
-    const event = await verifyWebhook(context.request, rawBody, secrets, {
-      isDuplicateId: (id) => replayIds.has(id),
-    });
-    replayIds.add(event.id);
+    const event = await verifyWebhook(context.request, rawBody, secrets, { replayStore });
     return Response.json({ ok: true, id: event.id, event: event.payload });
   } catch (err) {
+    const status = err instanceof BandAuthServerError ? err.status : 400;
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : "invalid_signature" },
-      { status: 400 },
+      { status },
     );
   }
 }

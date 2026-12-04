@@ -4,6 +4,7 @@
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { createAuthMiddleware } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
+import { PLATFORM_POOL_ID } from "@idp/contracts";
 import { writeAuditLog } from "./audit.ts";
 import { isSyntheticEmailAddress, sha256Base64Url } from "./crypto.ts";
 import {
@@ -25,6 +26,7 @@ import {
   getClientIp,
   resolveActorAccess,
   resolveAuthenticatedSession,
+  safeParseJsonObject,
   type GenericAdapter,
   type GovernancePluginOptions,
 } from "./security.ts";
@@ -431,11 +433,30 @@ export function buildGovernanceBeforeHooks(
                   });
                 }
               }
+              const currentPoolId = options.poolContext?.poolId ?? PLATFORM_POOL_ID;
+              let effectiveCooldown = options.smsCooldownSeconds ?? 60;
+              let effectiveDailyLimit = options.smsDailyLimit ?? 5;
+              if (currentPoolId !== PLATFORM_POOL_ID) {
+                const poolRow = await adapter
+                  .findOne<{ smsGatewayJson?: string | null }>({
+                    model: "cidUserPool",
+                    where: [{ field: "id", value: currentPoolId }],
+                  })
+                  .catch(() => null);
+                const gw = safeParseJsonObject(poolRow?.smsGatewayJson);
+                if (gw && gw.enabled === true && gw.verified === true) {
+                  const cd = Number(gw.cooldownSeconds);
+                  const dl = Number(gw.dailyLimit);
+                  if (Number.isFinite(cd) && cd > 0) effectiveCooldown = Math.floor(cd);
+                  if (Number.isFinite(dl) && dl > 0) effectiveDailyLimit = Math.floor(dl);
+                }
+              }
               await checkAndConsumeSmsQuota(adapter, {
+                poolId: currentPoolId,
                 phoneNumber,
                 secret: secret || getClientIp(headers) || "idp-sms",
-                cooldownSeconds: options.smsCooldownSeconds ?? 60,
-                dailyLimit: options.smsDailyLimit ?? 5,
+                cooldownSeconds: effectiveCooldown,
+                dailyLimit: effectiveDailyLimit,
               });
             }
 
@@ -675,15 +696,23 @@ export function buildGovernanceBeforeHooks(
 
             if (!providerId) return;
 
-            const binding = await adapter.findOne<{
+            const currentPoolId = options.poolContext?.poolId ?? PLATFORM_POOL_ID;
+            const bindings = await adapter.findMany<{
               id: string;
               tenantId: string;
+              poolId?: string | null;
               providerId: string;
               enabled: boolean | number;
             }>({
               model: "cidSsoTenantBinding",
               where: [{ field: "providerId", value: providerId }],
+              limit: 50,
             });
+            const binding =
+              bindings.find((b) => b.poolId === currentPoolId) ??
+              bindings.find((b) => !b.poolId) ??
+              bindings[0] ??
+              null;
 
             const site = await resolveSiteForRequest(adapter, req, body, options);
             const requestedTenantId =

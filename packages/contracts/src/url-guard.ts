@@ -165,6 +165,64 @@ export type DnsResolver = (
   hostname: string,
 ) => Promise<string | { address: string } | Array<string | { address: string }>>;
 
+const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/**
+ * 构建基于 Cloudflare DoH（https://cloudflare-dns.com/dns-query）的默认安全 DNS 解析器：
+ * - IPv4/IPv6 字面量直接返回供后续公网校验；
+ * - 域名并发查询 A/AAAA 记录（短超时），任意异常或空解析按 fail-closed 抛错拒绝。
+ */
+export function createCloudflareDohResolver(
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 2500,
+): DnsResolver {
+  return async (hostname: string): Promise<string[]> => {
+    const cleanHost = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+    if (!cleanHost) throw new Error("DNS_EMPTY_HOST");
+    if (IPV4_LITERAL_RE.test(cleanHost) || cleanHost.includes(":")) {
+      return [cleanHost];
+    }
+
+    const queryType = async (rrType: "A" | "AAAA"): Promise<string[]> => {
+      const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(cleanHost)}&type=${rrType}`;
+      const res = await fetchImpl(url, {
+        method: "GET",
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { Accept: "application/dns-json" },
+      });
+      try {
+        if (!res.ok) {
+          throw new Error(`DNS_DOH_HTTP_${res.status}`);
+        }
+        const payload = (await res.json()) as {
+          Status?: number;
+          Answer?: Array<{ type?: number; data?: string }>;
+        };
+        if (typeof payload?.Status === "number" && payload.Status !== 0) {
+          return [];
+        }
+        const expectedType = rrType === "A" ? 1 : 28;
+        return (payload.Answer ?? [])
+          .filter((ans) => ans.type === expectedType && typeof ans.data === "string" && ans.data.trim())
+          .map((ans) => ans.data!.trim());
+      } finally {
+        await res.body?.cancel().catch(() => {});
+      }
+    };
+
+    const [v4Res, v6Res] = await Promise.allSettled([queryType("A"), queryType("AAAA")]);
+    const addresses: string[] = [];
+    if (v4Res.status === "fulfilled") addresses.push(...v4Res.value);
+    if (v6Res.status === "fulfilled") addresses.push(...v6Res.value);
+
+    if (addresses.length === 0) {
+      throw new Error("DNS_DOH_NO_PUBLIC_RECORD");
+    }
+    return addresses;
+  };
+}
+
 /**
  * DNS 解析后校验：防止域名解析指向私网或回环地址。
  */

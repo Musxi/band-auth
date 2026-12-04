@@ -7,6 +7,97 @@ import type { PoolContext } from "@idp/contracts";
 import { evaluateEndpointGuard, type PlatformCapabilities } from "@idp/auth";
 
 const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete"]);
+const SCHEMA_REF_PREFIX = "#/components/schemas/";
+const ADMIN_TAG_NAMES = new Set(["admin", "governance", "platform"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function decodeJsonPointerToken(token: string): string {
+  return token.replace(/~1/g, "/").replace(/~0/g, "~");
+}
+
+function extractSchemaRefs(value: unknown, targetRefs: Set<string>): void {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      extractSchemaRefs(item, targetRefs);
+    }
+    return;
+  }
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.$ref === "string" && obj.$ref.startsWith(SCHEMA_REF_PREFIX)) {
+    const rawName = obj.$ref.slice(SCHEMA_REF_PREFIX.length);
+    if (rawName && !rawName.includes("/")) {
+      targetRefs.add(decodeJsonPointerToken(rawName));
+    } else if (rawName) {
+      const topName = rawName.split("/")[0];
+      if (topName) targetRefs.add(decodeJsonPointerToken(topName));
+    }
+  }
+  for (const child of Object.values(obj)) {
+    extractSchemaRefs(child, targetRefs);
+  }
+}
+
+function collectReferencedSchemas(
+  filteredPaths: Record<string, Record<string, unknown>>,
+  rawSchemas: Record<string, unknown>,
+): Record<string, unknown> {
+  const initialRefs = new Set<string>();
+  extractSchemaRefs(filteredPaths, initialRefs);
+
+  const queue = Array.from(initialRefs);
+  const visited = new Set<string>();
+  const filteredSchemas: Record<string, unknown> = {};
+
+  while (queue.length > 0) {
+    const schemaName = queue.shift()!;
+    if (visited.has(schemaName)) continue;
+    visited.add(schemaName);
+
+    if (!Object.prototype.hasOwnProperty.call(rawSchemas, schemaName)) continue;
+    const schemaDef = rawSchemas[schemaName];
+    filteredSchemas[schemaName] = schemaDef;
+
+    const nestedRefs = new Set<string>();
+    extractSchemaRefs(schemaDef, nestedRefs);
+    for (const nested of nestedRefs) {
+      if (!visited.has(nested)) {
+        queue.push(nested);
+      }
+    }
+  }
+
+  return filteredSchemas;
+}
+
+function isAdminTagName(tagName: string): boolean {
+  return ADMIN_TAG_NAMES.has(tagName.trim().toLowerCase());
+}
+
+function collectUsedOperationTags(
+  filteredPaths: Record<string, Record<string, unknown>>,
+): Set<string> {
+  const usedTags = new Set<string>();
+  for (const pathSpec of Object.values(filteredPaths)) {
+    for (const [key, op] of Object.entries(pathSpec)) {
+      if (!HTTP_METHODS.has(key.toLowerCase()) || !isPlainRecord(op)) continue;
+      if (!Array.isArray(op.tags)) continue;
+      const safeTags = op.tags.filter(
+        (tag): tag is string => typeof tag === "string" && !isAdminTagName(tag),
+      );
+      if (safeTags.length !== op.tags.length) {
+        op.tags = safeTags;
+      }
+      for (const tag of safeTags) {
+        usedTags.add(tag);
+      }
+    }
+  }
+  return usedTags;
+}
 
 function isAllowedTenantPlatformPath(pathKey: string): boolean {
   if (
@@ -33,15 +124,14 @@ export function filterTenantOpenApiDocument(
   capabilities: PlatformCapabilities,
   poolContext: PoolContext,
 ): Record<string, unknown> {
-  const rawPaths =
-    rawDoc.paths && typeof rawDoc.paths === "object" && !Array.isArray(rawDoc.paths)
-      ? (rawDoc.paths as Record<string, Record<string, unknown>>)
-      : {};
+  const rawPaths = isPlainRecord(rawDoc.paths)
+    ? (rawDoc.paths as Record<string, Record<string, unknown>>)
+    : {};
 
   const filteredPaths: Record<string, Record<string, unknown>> = {};
 
   for (const [pathKey, spec] of Object.entries(rawPaths)) {
-    if (!spec || typeof spec !== "object" || Array.isArray(spec)) continue;
+    if (!isPlainRecord(spec)) continue;
     if (
       pathKey === "/reference" ||
       pathKey === "/open-api/generate-schema" ||
@@ -56,7 +146,7 @@ export function filterTenantOpenApiDocument(
       if (!isAllowedTenantPlatformPath(pathKey)) {
         continue;
       }
-      filteredPaths[pathKey] = spec;
+      filteredPaths[pathKey] = { ...spec };
       continue;
     }
 
@@ -66,7 +156,7 @@ export function filterTenantOpenApiDocument(
     for (const [key, op] of Object.entries(spec)) {
       if (HTTP_METHODS.has(key.toLowerCase())) {
         if (evaluateEndpointGuard(key.toUpperCase(), guardPath, capabilities).allowed) {
-          allowedMethods[key] = op;
+          allowedMethods[key] = isPlainRecord(op) ? { ...op } : op;
           hasMethod = true;
         }
       } else {
@@ -78,10 +168,32 @@ export function filterTenantOpenApiDocument(
     }
   }
 
-  const rawInfo =
-    rawDoc.info && typeof rawDoc.info === "object" && !Array.isArray(rawDoc.info)
-      ? (rawDoc.info as Record<string, unknown>)
-      : {};
+  const rawInfo = isPlainRecord(rawDoc.info) ? rawDoc.info : {};
+  const usedTags = collectUsedOperationTags(filteredPaths);
+
+  const filteredComponents = isPlainRecord(rawDoc.components)
+    ? {
+        ...rawDoc.components,
+        ...(isPlainRecord(rawDoc.components.schemas)
+          ? {
+              schemas: collectReferencedSchemas(
+                filteredPaths,
+                rawDoc.components.schemas,
+              ),
+            }
+          : {}),
+      }
+    : undefined;
+
+  const filteredTags = Array.isArray(rawDoc.tags)
+    ? rawDoc.tags.filter(
+        (tag): tag is Record<string, unknown> =>
+          isPlainRecord(tag) &&
+          typeof tag.name === "string" &&
+          !isAdminTagName(tag.name) &&
+          usedTags.has(tag.name),
+      )
+    : undefined;
 
   return {
     ...rawDoc,
@@ -93,5 +205,7 @@ export function filterTenantOpenApiDocument(
     },
     servers: [{ url: poolContext.issuer }],
     paths: filteredPaths,
+    ...(filteredComponents !== undefined ? { components: filteredComponents } : {}),
+    ...(filteredTags !== undefined ? { tags: filteredTags } : {}),
   };
 }

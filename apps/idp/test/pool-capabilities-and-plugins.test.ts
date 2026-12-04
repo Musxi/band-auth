@@ -693,6 +693,7 @@ describe("M2 池级能力开关、插件多池隔离、短信网关、设备码�
         deviceAuthorization: true,
         sso: true,
         organization: true,
+        openAPI: true,
       }),
     };
     const superAdmin = await createSuperAdmin(testEnv);
@@ -745,6 +746,7 @@ describe("M2 池级能力开关、插件多池隔离、短信网关、设备码�
     expect(deviceHtmlBare.status).toBe(200);
     expect((deviceHtmlBare.headers.get("content-type") ?? "").toLowerCase()).toContain("text/html");
     expect(deviceHtmlBare.headers.get("x-frame-options")).toBe("DENY");
+    await deviceHtmlBare.text();
 
     const deviceHtmlWithCode = await workerFetch(
       testEnv,
@@ -753,6 +755,7 @@ describe("M2 池级能力开关、插件多池隔离、短信网关、设备码�
     );
     expect(deviceHtmlWithCode.status).toBe(200);
     expect((deviceHtmlWithCode.headers.get("content-type") ?? "").toLowerCase()).toContain("text/html");
+    await deviceHtmlWithCode.text();
 
     // Better Auth 1.7.29 设备码流程：带 Accept: application/json（或无 text/html）调用 GET /device?user_code=... 透传 API 认领
     const claimDeviceRes = await workerFetch(
@@ -763,6 +766,7 @@ describe("M2 池级能力开关、插件多池隔离、短信网关、设备码�
     );
     expect(claimDeviceRes.status, `device claim failed: ${claimDeviceRes.status}`).toBe(200);
     expect((claimDeviceRes.headers.get("content-type") ?? "").toLowerCase()).toContain("application/json");
+    await claimDeviceRes.text();
 
     const approveRes = await workerFetch(
       testEnv,
@@ -775,6 +779,7 @@ describe("M2 池级能力开关、插件多池隔离、短信网关、设备码�
       poolUser.jar,
     );
     expect(approveRes.status, `device/approve failed: ${approveRes.status}`).toBe(200);
+    await approveRes.text();
 
     const tokenRes = await workerFetch(testEnv, `/t/${slugA}/device/token`, {
       method: "POST",
@@ -838,6 +843,7 @@ describe("M2 池级能力开关、插件多池隔离、短信网关、设备码�
         headers: { "Content-Type": "application/json", "cf-connecting-ip": discoverIp },
         body: JSON.stringify({ email: `probe-${i}@unknown.example` }),
       });
+      await r.text();
       if (r.status === 429) {
         rateLimited = true;
         break;
@@ -862,5 +868,154 @@ describe("M2 池级能力开关、插件多池隔离、短信网关、设备码�
     expect(pathKeys.some((p) => p === "/platform/admins" || p.startsWith("/platform/admins/"))).toBe(false);
     expect(pathKeys.some((p) => p === "/admin" || p.startsWith("/admin/"))).toBe(false);
     expect(pathKeys.some((p) => p === "/platform/settings")).toBe(false);
+
+    // 平台未开启 openAPI 能力 -> 返回 404
+    const closedOpenApiEnv: Env = {
+      ...testEnv,
+      PLATFORM_CAPABILITIES: JSON.stringify({ openAPI: false }),
+    };
+    const closedOpenApiRes = await workerFetch(closedOpenApiEnv, `/t/${slugB}/platform/openapi/tenant.json`, {
+      method: "GET",
+    });
+    expect(closedOpenApiRes.status).toBe(404);
+    await closedOpenApiRes.text();
+    // 等待 Better Auth 内置 rateLimit 异步落盘完成，避免 vitest-pool-workers 回收 D1 孤立存储时残留 -shm
+    await new Promise((r) => setTimeout(r, 50));
+  });
+
+  it("9) R2-2 & R4: 组织级 API Key 创建与列表查询闭环（不落入个人 Key）及跨池同 providerId 的 cidSsoTenantBinding 不冲突", async () => {
+    const testEnv: Env = {
+      ...env,
+      ENVIRONMENT: "dev",
+      PLATFORM_SIGNUP_ENABLED: "true",
+      PLATFORM_CAPABILITIES: JSON.stringify({ organization: true, apiKey: true, sso: true }),
+    };
+    const superAdmin = await createSuperAdmin(testEnv);
+    const slugA = nextId("orgkey-a");
+    const slugB = nextId("orgkey-b");
+    const { tenant: tenantA, defaultPool: poolA } = await createTenantPool(
+      testEnv,
+      superAdmin,
+      "OrgKey Org A",
+      slugA,
+    );
+    const { tenant: tenantB, defaultPool: poolB } = await createTenantPool(
+      testEnv,
+      superAdmin,
+      "OrgKey Org B",
+      slugB,
+    );
+
+    expect(
+      (await setPoolCapabilities(testEnv, superAdmin, poolA.id, { organization: true, apiKey: true, sso: true })).status,
+    ).toBe(200);
+    expect(
+      (await setPoolCapabilities(testEnv, superAdmin, poolB.id, { organization: true, apiKey: true, sso: true })).status,
+    ).toBe(200);
+
+    const ownerA = await registerVerifyAndSignIn(
+      testEnv,
+      { email: `orgkey-owner-${nextId("u")}@example.com`, password: "StrongUserPassword#2026!", name: "OrgKey Owner" },
+      undefined,
+      `/t/${slugA}`,
+    );
+
+    const createOrgRes = await workerFetch(
+      testEnv,
+      `/t/${slugA}/organization/create`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Keyed Corp", slug: `keyed-${slugA}` }),
+      },
+      ownerA.jar,
+    );
+    expect(createOrgRes.status).toBe(200);
+    const orgA = (await createOrgRes.json()) as { id: string };
+
+    // 1. 创建个人 Key 与组织级 API Key（configId: "organization", organizationId: orgA.id）
+    const personalKeyRes = await workerFetch(
+      testEnv,
+      `/t/${slugA}/api-key/create`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Personal Key" }),
+      },
+      ownerA.jar,
+    );
+    expect(personalKeyRes.status, `create personal api-key failed: ${personalKeyRes.status}`).toBe(200);
+    const personalKey = (await personalKeyRes.json()) as { id: string; configId?: string; referenceId?: string };
+
+    const orgKeyRes = await workerFetch(
+      testEnv,
+      `/t/${slugA}/api-key/create`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Organization Key",
+          configId: "organization",
+          organizationId: orgA.id,
+        }),
+      },
+      ownerA.jar,
+    );
+    expect(orgKeyRes.status, `create org api-key failed: ${orgKeyRes.status}`).toBe(200);
+    const orgKey = (await orgKeyRes.json()) as { id: string; configId?: string; referenceId?: string };
+    expect(orgKey.id).toBeTruthy();
+    expect(orgKey.configId).toBe("organization");
+    expect(orgKey.referenceId).toBe(orgA.id);
+
+    // 个人列表只含个人 Key，不含组织 Key；组织列表只含组织 Key，不含个人 Key
+    const listPersonalRes = await workerFetch(
+      testEnv,
+      `/t/${slugA}/api-key/list`,
+      { method: "GET" },
+      ownerA.jar,
+    );
+    expect(listPersonalRes.status).toBe(200);
+    const listPersonalBody = (await listPersonalRes.json()) as { apiKeys?: Array<{ id: string }> } | Array<{ id: string }>;
+    const personalItems = Array.isArray(listPersonalBody) ? listPersonalBody : (listPersonalBody.apiKeys ?? []);
+    expect(personalItems.some((k) => k.id === personalKey.id)).toBe(true);
+    expect(personalItems.some((k) => k.id === orgKey.id)).toBe(false);
+
+    const listOrgRes = await workerFetch(
+      testEnv,
+      `/t/${slugA}/api-key/list?configId=organization&organizationId=${encodeURIComponent(orgA.id)}`,
+      { method: "GET" },
+      ownerA.jar,
+    );
+    expect(listOrgRes.status, `list org api-key failed: ${listOrgRes.status}`).toBe(200);
+    const listOrgBody = (await listOrgRes.json()) as { apiKeys?: Array<{ id: string; configId?: string }> } | Array<{ id: string; configId?: string }>;
+    const orgItems = Array.isArray(listOrgBody) ? listOrgBody : (listOrgBody.apiKeys ?? []);
+    expect(orgItems.some((k) => k.id === orgKey.id)).toBe(true);
+    expect(orgItems.some((k) => k.id === personalKey.id)).toBe(false);
+
+    // 2. R4: cidSsoTenantBinding 使用 (poolId, providerId) 复合唯一，跨池同 providerId 不冲突，同池重复冲突
+    const sharedProviderId = `shared-oidc-${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    await testEnv.DB.prepare(
+      `INSERT INTO "cidSsoTenantBinding" ("id", "tenantId", "poolId", "providerId", "enabled", "createdBy", "createdAt")
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    )
+      .bind(`sb_a_${Date.now()}`, tenantA.id, poolA.id, sharedProviderId, superAdmin.userId, nowIso)
+      .run();
+
+    await testEnv.DB.prepare(
+      `INSERT INTO "cidSsoTenantBinding" ("id", "tenantId", "poolId", "providerId", "enabled", "createdBy", "createdAt")
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    )
+      .bind(`sb_b_${Date.now()}`, tenantB.id, poolB.id, sharedProviderId, superAdmin.userId, nowIso)
+      .run();
+
+    await expect(
+      testEnv.DB.prepare(
+        `INSERT INTO "cidSsoTenantBinding" ("id", "tenantId", "poolId", "providerId", "enabled", "createdBy", "createdAt")
+         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      )
+        .bind(`sb_dup_${Date.now()}`, tenantA.id, poolA.id, sharedProviderId, superAdmin.userId, nowIso)
+        .run(),
+    ).rejects.toThrow();
   });
 });

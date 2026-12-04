@@ -11,7 +11,6 @@ import {
   type OrganizationRecord,
 } from "@band-auth/js";
 import { useBandAuth } from "../auth-context.js";
-import type { BandAuthLocale } from "../i18n.js";
 import type {
   AdminAuditLogsResponse,
   AdminClaimDefinition,
@@ -30,50 +29,7 @@ import type {
 
 const DEFAULT_WIDGET_BASE_PATH = "/platform/widgets/api";
 
-const ERROR_TEXT_ZH: Record<string, string> = {
-  step_up_required: "此高危操作需要完成 6 位 TOTP 二次验证（Step-Up）",
-  STEP_UP_REQUIRED: "此高危操作需要完成 6 位 TOTP 二次验证（Step-Up）",
-  two_factor_required: "请先绑定管理员 TOTP 双因素认证后再执行写操作",
-  widget_token_expired: "Widget 访问令牌已过期，正在尝试自动续期",
-  unauthorized: "会话或令牌已失效，请重新登录或刷新令牌",
-  forbidden: "当前账号或令牌缺少执行此操作的权限",
-  pool_mismatch: "目标资源不属于当前用户池，已拦截跨池操作",
-  tenant_mismatch: "目标资源不属于当前租户，已拦截跨租户操作",
-  identity_tombstoned: "该邮箱处于注销冷静期墓碑期内，暂不可重新创建",
-  invalid_origin: "当前请求来源 Origin 不在允许白名单内",
-  capability_disabled: "当前用户池未启用该项功能能力",
-  conflict: "资源已存在或当前状态冲突",
-  not_found: "未找到目标记录或服务端未开放该端点",
-  rate_limited: "操作过于频繁，请稍后再试",
-  RATE_LIMITED: "操作过于频繁，请稍后再试",
-};
-
-/** 将后端错误对象或错误码映射为可读提示文案。 */
-export function mapAdminErrorMessage(error: unknown, locale: BandAuthLocale = "zh-CN"): string {
-  if (error instanceof BandAuthError) {
-    if (locale === "zh-CN" && ERROR_TEXT_ZH[error.code]) {
-      return error.message && error.message !== error.code
-        ? `${ERROR_TEXT_ZH[error.code]}（${error.message}）`
-        : ERROR_TEXT_ZH[error.code]!;
-    }
-    return error.message || error.code;
-  }
-  if (error instanceof Error) {
-    return error.message || (locale === "en-US" ? "Operation failed" : "操作失败");
-  }
-  return locale === "en-US" ? "Unknown error" : "未知错误";
-}
-
-/** 判断错误是否要求管理员完成 Step-Up TOTP 二次验证。 */
-export function isStepUpRequiredError(error: unknown): boolean {
-  if (!(error instanceof BandAuthError)) return false;
-  return (
-    error.code === BandAuthErrorCode.step_up_required ||
-    error.code === "STEP_UP_REQUIRED" ||
-    error.error === BandAuthErrorCode.step_up_required ||
-    error.error === "STEP_UP_REQUIRED"
-  );
-}
+export { isStepUpRequiredError, mapAdminErrorMessage } from "./admin-errors.js";
 
 export interface CreateAdminClientOptions {
   transport: BandAuthTransport;
@@ -96,13 +52,13 @@ export interface BandAuthAdminClient {
   listUsers(params?: { q?: string; status?: string; poolId?: string; tenantId?: string; limit?: number }): Promise<{ users: AdminUserRecord[]; total: number }>;
   getUserBySub(sub: string): Promise<{ user: AdminUserRecord }>;
   createUser(input: { email: string; name: string; password?: string; emailVerified?: boolean; poolId?: string; tenantId?: string; reason?: string; totpCode?: string }): Promise<{ user: AdminUserRecord }>;
-  updateUser(input: { userId: string; data: { name?: string; email?: string; emailVerified?: boolean; role?: string } }): Promise<{ user: Record<string, unknown> }>;
-  setUserPassword(input: { userId: string; newPassword: string }): Promise<{ status: boolean }>;
+  updateUser(input: { userId: string; data?: { name?: string; email?: string; emailVerified?: boolean; role?: string }; name?: string; email?: string; emailVerified?: boolean; role?: string; reason?: string; totpCode?: string }): Promise<{ user: AdminUserRecord | Record<string, unknown> }>;
+  setUserPassword(input: { userId: string; newPassword?: string; password?: string; reason?: string; totpCode?: string }): Promise<{ status?: boolean; updated?: boolean }>;
   setUserRole(input: { userId?: string; email?: string; role: string; poolId?: string; totpCode?: string }): Promise<{ granted?: boolean }>;
   banUser(input: { userIdOrSub: string; reason: string; banExpiresIn?: number; totpCode?: string }): Promise<{ banned: boolean; revokedSessions?: number }>;
   unbanUser(input: { userIdOrSub: string; reason: string; totpCode?: string }): Promise<{ banned: boolean }>;
   revokeUserSessions(input: { userIdOrSub: string; reason?: string; totpCode?: string }): Promise<{ revokedCount?: number }>;
-  deleteUser(input: { userId: string }): Promise<{ success: boolean }>;
+  deleteUser(input: { userId: string; reason?: string; totpCode?: string }): Promise<{ success?: boolean; deleted?: boolean }>;
   impersonateUser(input: { targetUserId: string; reason: string; totpCode?: string }): Promise<AdminImpersonationResult>;
   stopImpersonating(): Promise<{ ok: boolean; restoredAdminSession?: boolean }>;
   readSiteClaims(siteId: string, sub?: string): Promise<{ clientId?: string; definitions?: AdminClaimDefinition[]; sub?: string; claims?: Record<string, unknown> }>;
@@ -118,7 +74,9 @@ export interface BandAuthAdminClient {
   registerSsoProvider(input: Record<string, unknown>): Promise<AdminSsoProviderRecord>;
   updateSsoProvider(input: Record<string, unknown>): Promise<AdminSsoProviderRecord>;
   deleteSsoProvider(providerId: string): Promise<{ success: boolean }>;
+  /** @deprecated 本期未启用（服务端尚未接通），仅限 console 传输层预留 */
   requestSsoDomainVerification(providerId: string): Promise<{ domainVerificationToken: string }>;
+  /** @deprecated 本期未启用（服务端尚未接通），仅限 console 传输层预留 */
   verifySsoDomain(providerId: string): Promise<void>;
   listTenantSso(tenantId: string): Promise<{ tenantId?: string; items: AdminTenantSsoBinding[] }>;
   bindTenantSso(tenantId: string, input: { providerId: string; organizationId?: string | null; enabled?: boolean }): Promise<{ ok: boolean; binding?: AdminTenantSsoBinding }>;
@@ -273,13 +231,31 @@ export function createAdminClient(options: CreateAdminClientOptions): BandAuthAd
     },
 
     async updateUser(input) {
-      assertConsoleOnly(transportKind, "/admin/update-user");
-      return http.request("POST", "/admin/update-user", { body: input });
+      assertConsoleOnly(transportKind, "/platform/users/:userId");
+      const fields = input.data ?? {};
+      const body = {
+        ...((fields.name ?? input.name) !== undefined ? { name: fields.name ?? input.name } : {}),
+        ...((fields.email ?? input.email) !== undefined ? { email: fields.email ?? input.email } : {}),
+        ...((fields.emailVerified ?? input.emailVerified) !== undefined
+          ? { emailVerified: fields.emailVerified ?? input.emailVerified }
+          : {}),
+        ...((fields.role ?? input.role) !== undefined ? { role: fields.role ?? input.role } : {}),
+        ...(input.reason ? { reason: input.reason } : {}),
+        ...(input.totpCode ? { totpCode: input.totpCode } : {}),
+      };
+      return http.request("PATCH", `/platform/users/${encodeURIComponent(input.userId)}`, { body });
     },
 
     async setUserPassword(input) {
-      assertConsoleOnly(transportKind, "/admin/set-user-password");
-      return http.request("POST", "/admin/set-user-password", { body: input });
+      assertConsoleOnly(transportKind, "/platform/users/:userId/set-password");
+      const password = input.password ?? input.newPassword ?? "";
+      return http.request("POST", `/platform/users/${encodeURIComponent(input.userId)}/set-password`, {
+        body: {
+          password,
+          ...(input.reason ? { reason: input.reason } : {}),
+          ...(input.totpCode ? { totpCode: input.totpCode } : {}),
+        },
+      });
     },
 
     async setUserRole(input) {
@@ -343,8 +319,13 @@ export function createAdminClient(options: CreateAdminClientOptions): BandAuthAd
     },
 
     async deleteUser(input) {
-      assertConsoleOnly(transportKind, "/admin/remove-user");
-      return http.request("POST", "/admin/remove-user", { body: input });
+      assertConsoleOnly(transportKind, "/platform/users/:userId");
+      return http.request("DELETE", `/platform/users/${encodeURIComponent(input.userId)}`, {
+        body: {
+          ...(input.reason ? { reason: input.reason } : {}),
+          ...(input.totpCode ? { totpCode: input.totpCode } : {}),
+        },
+      });
     },
 
     async impersonateUser(input) {
@@ -438,28 +419,44 @@ export function createAdminClient(options: CreateAdminClientOptions): BandAuthAd
       });
     },
 
-    listSsoProviders() {
+    async listSsoProviders() {
+      assertConsoleOnly(transportKind, "/sso/providers");
       return http.request("GET", "/sso/providers");
     },
 
-    registerSsoProvider(input) {
+    async registerSsoProvider(input) {
+      assertConsoleOnly(transportKind, "/sso/register");
       return http.request("POST", "/sso/register", { body: input });
     },
 
-    updateSsoProvider(input) {
+    async updateSsoProvider(input) {
+      assertConsoleOnly(transportKind, "/sso/update-provider");
       return http.request("POST", "/sso/update-provider", { body: input });
     },
 
-    deleteSsoProvider(providerId) {
+    async deleteSsoProvider(providerId) {
+      assertConsoleOnly(transportKind, "/sso/delete-provider");
       return http.request("POST", "/sso/delete-provider", { body: { providerId } });
     },
 
-    requestSsoDomainVerification(providerId) {
-      return http.request("POST", "/sso/request-domain-verification", { body: { providerId } });
+    async requestSsoDomainVerification(_providerId) {
+      assertConsoleOnly(transportKind, "/sso/request-domain-verification");
+      throw new BandAuthError({
+        status: 400,
+        code: BandAuthErrorCode.CAPABILITY_DISABLED,
+        error: BandAuthErrorCode.CAPABILITY_DISABLED,
+        message: "SSO 域名 TXT 自动校验本期暂未启用，仅保留 console 契约占位",
+      });
     },
 
-    verifySsoDomain(providerId) {
-      return http.request("POST", "/sso/verify-domain", { body: { providerId } });
+    async verifySsoDomain(_providerId) {
+      assertConsoleOnly(transportKind, "/sso/verify-domain");
+      throw new BandAuthError({
+        status: 400,
+        code: BandAuthErrorCode.CAPABILITY_DISABLED,
+        error: BandAuthErrorCode.CAPABILITY_DISABLED,
+        message: "SSO 域名 TXT 自动校验本期暂未启用，仅保留 console 契约占位",
+      });
     },
 
     listTenantSso(tenantId) {

@@ -261,6 +261,50 @@ export function buildAccountSecurityEndpoints(options: GovernancePluginOptions =
           const adapter = getAdapter(ctx);
           const body = await readJsonBody(ctx);
           const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 200) : "";
+          const password = typeof body.password === "string" ? body.password : "";
+          const totpCode = typeof body.totpCode === "string" ? body.totpCode.trim() : "";
+
+          // R2-6：高危注销申请强制二次验证（含口令账号校验密码；开启 2FA 账号校验 TOTP）
+          const credAccount = await adapter.findOne<AccountRow>({
+            model: "account",
+            where: [
+              { field: "userId", value: authCtx.user.id },
+              { field: "providerId", value: "credential" },
+            ],
+          });
+          if (credAccount?.password) {
+            if (!password) {
+              throw new AppError("forbidden", "申请注销账号必须先验证当前登录密码");
+            }
+            const passwordHelper = ctx.context.password as {
+              verify: (args: { hash: string; password: string }) => Promise<boolean>;
+            };
+            const pwdMatched = await passwordHelper.verify({
+              hash: credAccount.password,
+              password,
+            });
+            if (!pwdMatched) {
+              throw new AppError("forbidden", "当前密码验证失败，已拒绝账号注销申请");
+            }
+          }
+          if (authCtx.user.twoFactorEnabled) {
+            if (!totpCode) {
+              throw new AppError("step_up_required", "已开启双因素认证的账号申请注销必须验证 TOTP 动态码");
+            }
+            const totpOk = await verifyUserTotp(
+              adapter,
+              authCtx.user.id,
+              totpCode,
+              getAppSecret(ctx, options),
+              {
+                requireVerified: true,
+                twoFactorCrypto: options.twoFactorCrypto,
+              },
+            );
+            if (!totpOk) {
+              throw new AppError("forbidden", "TOTP 动态码无效，已拒绝账号注销申请");
+            }
+          }
 
           const existing = await adapter.findOne<{
             id: string;

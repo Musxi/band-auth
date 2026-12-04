@@ -280,6 +280,21 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
 
       await page.getByRole("button", { name: "启用 TOTP 2FA" }).click();
       await expect(page.getByPlaceholder("输入 6 位动态验证码激活")).toBeVisible();
+      const secretText = await page.getByText(/密钥：/).textContent();
+      const totpSecret = secretText?.match(/密钥：\s*([A-Z2-7=]+)/)?.[1] ?? "";
+      expect(totpSecret.length).toBeGreaterThanOrEqual(16);
+      await page.getByPlaceholder("输入 6 位动态验证码激活").fill(computeTotp(totpSecret));
+      await page.getByRole("button", { name: "确认激活 2FA" }).click();
+      await expect(page.getByText("已开启 TOTP 双因素认证")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "恢复备份码" })).toBeVisible();
+      await page.getByRole("button", { name: "关闭", exact: true }).click();
+      await expect(page.locator("[data-band-auth-two-factor-card]").getByText("已启用", { exact: true })).toBeVisible();
+
+      // 关闭 2FA 闭环验证（同时避免后续用例密码登录被二次校验拦截）
+      await page.getByPlaceholder("输入当前 6 位 TOTP 码关闭").fill(computeTotp(totpSecret));
+      await page.getByRole("button", { name: "关闭 2FA" }).click();
+      await expect(page.getByText("已关闭 TOTP 双因素认证")).toBeVisible();
+      await expect(page.locator("[data-band-auth-two-factor-card]").getByText("未启用", { exact: true })).toBeVisible();
 
       // 3. 设备与授权卡片
       await page.getByRole("button", { name: "设备与授权" }).click();
@@ -293,6 +308,9 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
       await page.getByRole("button", { name: "创建 API Key" }).click();
       await expect(page.getByText(/请立即复制完整密钥/)).toBeVisible();
       await expect(page.getByText("E2E Personal CLI")).toBeVisible();
+      await page.locator("[data-band-auth-api-keys-card]").getByRole("button", { name: "删除" }).first().click();
+      await expect(page.getByText("E2E Personal CLI")).toHaveCount(0);
+      await expect(page.getByText("暂无个人 API Key。")).toBeVisible();
 
       // 5. 账号注销卡片：申请进入冷静期并立即撤销
       await page.getByRole("button", { name: "账号注销" }).click();
@@ -402,13 +420,24 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
       expect(inviteAndRoleRes.inviteStatus).toBe(200);
       expect(inviteAndRoleRes.invitationId).toBeTruthy();
 
-      // 4. 受邀成员在真实浏览器访问 /accept-invitation?id=... 点击「接受邀请」加入组织
+      // 4. 先退出登录验证 /accept-invitation?id=... 未登录跳转 /login?return_to=... 登录后回跳闭环，再点击「接受邀请」
+      await memberCtx.clearCookies();
       await memberPage.goto(
         `${IDP_URL}${prefix}/accept-invitation?id=${encodeURIComponent(inviteAndRoleRes.invitationId)}`,
       );
+      await expect(memberPage.getByRole("button", { name: "登录后处理邀请" })).toBeVisible();
+      await memberPage.getByRole("button", { name: "登录后处理邀请" }).click();
+      await memberPage.waitForURL((u) => u.pathname.endsWith("/login"));
+      const inviteLoginUrl = new URL(memberPage.url());
+      expect(inviteLoginUrl.searchParams.get("return_to")).toContain(`/accept-invitation?id=${inviteAndRoleRes.invitationId}`);
+      await memberPage.getByLabel("邮箱").fill(memberEmail);
+      await memberPage.locator('input[type="password"]').first().fill(userPassword);
+      await memberPage.getByRole("button", { name: "登录", exact: true }).click();
+      await memberPage.waitForURL((u) => u.pathname.endsWith("/accept-invitation"));
       await expect(memberPage.getByRole("button", { name: "接受邀请" })).toBeVisible();
       await memberPage.getByRole("button", { name: "接受邀请" }).click();
       await expect(memberPage.getByText(/已接受|加入/)).toBeVisible();
+      await memberPage.waitForURL((u) => u.pathname.endsWith("/organization"));
 
       // 5. 校验动态角色权限拦截生效：e2e_viewer 尝试 organization:update 被拒（has-permission=false 且 update 返 403）
       const viewerCheck = await memberPage.evaluate(
@@ -520,9 +549,17 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
       expect(deviceCode).toBeTruthy();
       expect(userCode).toBeTruthy();
 
-      // 2. 用户登录并访问 /device?user_code=...，自动认领后点击「同意授权」
-      await signInAtPath(page, `${prefix}/login`, ownerEmail, "PoolUserNew#2026!");
+      // 2. 先在未登录状态下访问 /device?user_code=... 验证跳转 /login?return_to=... 登录成功回跳闭环，再认领并批准
       await page.goto(`${IDP_URL}${prefix}/device?user_code=${encodeURIComponent(userCode)}`);
+      await expect(page.getByRole("button", { name: "前往登录并回跳" })).toBeVisible();
+      await page.getByRole("button", { name: "前往登录并回跳" }).click();
+      await page.waitForURL((u) => u.pathname.endsWith("/login"));
+      const deviceLoginUrl = new URL(page.url());
+      expect(deviceLoginUrl.searchParams.get("return_to")).toContain(`/device?user_code=${userCode}`);
+      await page.getByLabel("邮箱").fill(ownerEmail);
+      await page.locator('input[type="password"]').first().fill("PoolUserNew#2026!");
+      await page.getByRole("button", { name: "登录", exact: true }).click();
+      await page.waitForURL((u) => u.pathname.endsWith("/device"));
       await expect(page.getByRole("heading", { name: "设备授权确认" }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "同意授权" })).toBeVisible();
       await assertNoHorizontalOverflow(page, "M6 设备码确认页");

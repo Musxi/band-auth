@@ -30,6 +30,7 @@ import {
   DEFAULT_PLATFORM_POLICY,
   isSilentSso,
   isSubScope,
+  parseLoginMethodsJson,
   resolveEffectivePolicy,
   resolveEffectivePoolCapabilities,
 } from "./policy.ts";
@@ -257,74 +258,102 @@ export async function isMethodAllowedByRuntimeConfig(
     }
   }
 
-  // 2. 计算有效策略（平台上限 ∩ 站点生效策略）
+  // 2. 计算有效策略（平台 ∩ 租户 ∩ 用户池 ∩ 站点）
   let effectiveMethods: readonly LoginMethod[] = platformPolicy.loginMethods;
+  const parseMethods = (raw?: string | null) => {
+    if (!raw) return undefined;
+    const arr = safeParseJsonArray(raw).filter((m): m is LoginMethod =>
+      (ALL_LOGIN_METHODS as readonly string[]).includes(m),
+    );
+    return arr.length > 0 ? arr : undefined;
+  };
+  let targetTenantId: string | null =
+    options.poolContext && options.poolContext.tenantId !== "platform"
+      ? options.poolContext.tenantId
+      : null;
+  let targetPoolId: string | null =
+    options.poolContext && options.poolContext.poolId !== PLATFORM_POOL_ID
+      ? options.poolContext.poolId
+      : null;
+  let siteIdForPolicy: string | null = null;
+
   if (clientId) {
-    const site = await adapter.findOne<{ id: string; tenantId: string }>({
+    const site = await adapter.findOne<{ id: string; tenantId: string; poolId?: string | null }>({
       model: "cidTenantSite",
       where: [{ field: "clientId", value: clientId }],
     });
     if (site) {
-      const [tenantRow, siteRow] = await Promise.all([
-        adapter.findOne<{
-          loginMethodsJson?: string | null;
-          requireRealEmail?: boolean | number | null;
-          sessionTtl?: number | null;
-          claimPolicyJson?: string | null;
-          silentSso?: string | null;
-          subScope?: string | null;
-        }>({
-          model: "cidTenantPolicy",
-          where: [{ field: "tenantId", value: site.tenantId }],
-        }),
-        adapter.findOne<{
-          loginMethodsJson?: string | null;
-          requireRealEmail?: boolean | null;
-          sessionTtl?: number | null;
-          claimPolicyJson?: string | null;
-          silentSso?: string | null;
-          subScope?: string | null;
-        }>({
-          model: "cidSitePolicy",
-          where: [{ field: "siteId", value: site.id }],
-        }),
-      ]);
-
-      const parseMethods = (raw?: string | null) => {
-        if (!raw) return undefined;
-        const arr = safeParseJsonArray(raw).filter((m): m is LoginMethod =>
-          (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-        );
-        return arr.length > 0 ? arr : undefined;
-      };
-
-      const effective = resolveEffectivePolicy({
-        platform: platformPolicy,
-        tenant: tenantRow
-          ? {
-              loginMethods: parseMethods(tenantRow.loginMethodsJson),
-              requireRealEmail:
-                tenantRow.requireRealEmail == null ? undefined : Boolean(tenantRow.requireRealEmail),
-              sessionTtl: typeof tenantRow.sessionTtl === "number" ? tenantRow.sessionTtl : undefined,
-              claimPolicy: safeParseJsonObject(tenantRow.claimPolicyJson) ?? undefined,
-              silentSso: isSilentSso(tenantRow.silentSso) ? tenantRow.silentSso : undefined,
-              subScope: isSubScope(tenantRow.subScope) ? normalizeSubScope(tenantRow.subScope) : undefined,
-            }
-          : null,
-        site: siteRow
-          ? {
-              loginMethods: parseMethods(siteRow.loginMethodsJson),
-              requireRealEmail:
-                siteRow.requireRealEmail == null ? undefined : Boolean(siteRow.requireRealEmail),
-              sessionTtl: typeof siteRow.sessionTtl === "number" ? siteRow.sessionTtl : undefined,
-              claimPolicy: safeParseJsonObject(siteRow.claimPolicyJson) ?? undefined,
-              silentSso: isSilentSso(siteRow.silentSso) ? siteRow.silentSso : undefined,
-              subScope: isSubScope(siteRow.subScope) ? normalizeSubScope(siteRow.subScope) : undefined,
-            }
-          : null,
-      });
-      effectiveMethods = effective.loginMethods;
+      siteIdForPolicy = site.id;
+      targetTenantId = site.tenantId;
+      if (site.poolId && site.poolId !== PLATFORM_POOL_ID) {
+        targetPoolId = site.poolId;
+      }
     }
+  }
+
+  if (targetTenantId || targetPoolId || siteIdForPolicy) {
+    const [tenantRow, poolRow, siteRow] = await Promise.all([
+      targetTenantId
+        ? adapter.findOne<{
+            loginMethodsJson?: string | null;
+            requireRealEmail?: boolean | number | null;
+            sessionTtl?: number | null;
+            claimPolicyJson?: string | null;
+            silentSso?: string | null;
+            subScope?: string | null;
+          }>({
+            model: "cidTenantPolicy",
+            where: [{ field: "tenantId", value: targetTenantId }],
+          })
+        : Promise.resolve(null),
+      targetPoolId
+        ? adapter.findOne<{ loginMethodsJson?: string | null }>({
+            model: "cidUserPool",
+            where: [{ field: "id", value: targetPoolId }],
+          })
+        : Promise.resolve(null),
+      siteIdForPolicy
+        ? adapter.findOne<{
+            loginMethodsJson?: string | null;
+            requireRealEmail?: boolean | null;
+            sessionTtl?: number | null;
+            claimPolicyJson?: string | null;
+            silentSso?: string | null;
+            subScope?: string | null;
+          }>({
+            model: "cidSitePolicy",
+            where: [{ field: "siteId", value: siteIdForPolicy }],
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const effective = resolveEffectivePolicy({
+      platform: platformPolicy,
+      tenant: tenantRow
+        ? {
+            loginMethods: parseMethods(tenantRow.loginMethodsJson),
+            requireRealEmail:
+              tenantRow.requireRealEmail == null ? undefined : Boolean(tenantRow.requireRealEmail),
+            sessionTtl: typeof tenantRow.sessionTtl === "number" ? tenantRow.sessionTtl : undefined,
+            claimPolicy: safeParseJsonObject(tenantRow.claimPolicyJson) ?? undefined,
+            silentSso: isSilentSso(tenantRow.silentSso) ? tenantRow.silentSso : undefined,
+            subScope: isSubScope(tenantRow.subScope) ? normalizeSubScope(tenantRow.subScope) : undefined,
+          }
+        : null,
+      pool: poolRow ? { loginMethods: parseLoginMethodsJson(poolRow.loginMethodsJson) } : null,
+      site: siteRow
+        ? {
+            loginMethods: parseMethods(siteRow.loginMethodsJson),
+            requireRealEmail:
+              siteRow.requireRealEmail == null ? undefined : Boolean(siteRow.requireRealEmail),
+            sessionTtl: typeof siteRow.sessionTtl === "number" ? siteRow.sessionTtl : undefined,
+            claimPolicy: safeParseJsonObject(siteRow.claimPolicyJson) ?? undefined,
+            silentSso: isSilentSso(siteRow.silentSso) ? siteRow.silentSso : undefined,
+            subScope: isSubScope(siteRow.subScope) ? normalizeSubScope(siteRow.subScope) : undefined,
+          }
+        : null,
+    });
+    effectiveMethods = effective.loginMethods;
   }
 
   if (!effectiveMethods.includes(method)) {
@@ -344,18 +373,20 @@ export async function isMethodAllowedByRuntimeConfig(
 export async function checkAndConsumeSmsQuota(
   adapter: GenericAdapter,
   params: {
+    poolId?: string | null;
     phoneNumber: string;
     secret: string;
     cooldownSeconds?: number;
     dailyLimit?: number;
   },
 ): Promise<void> {
+  const effectivePoolId = params.poolId?.trim() || PLATFORM_POOL_ID;
   const normalized = params.phoneNumber.trim();
   const cooldownMs = Math.max(1, params.cooldownSeconds ?? 60) * 1000;
   const dailyLimit = Math.max(1, params.dailyLimit ?? 5);
   const now = new Date();
   const dayKey = now.toISOString().slice(0, 10);
-  const phoneHash = await sha256Base64Url(`${params.secret}:sms:${normalized}`);
+  const phoneHash = await sha256Base64Url(`${params.secret}:sms:${effectivePoolId}:${normalized}`);
 
   const existing = await adapter.findOne<{
     id: string;
@@ -364,6 +395,7 @@ export async function checkAndConsumeSmsQuota(
   }>({
     model: "cidSmsQuota",
     where: [
+      { field: "poolId", value: effectivePoolId },
       { field: "phoneHash", value: phoneHash },
       { field: "dayKey", value: dayKey },
     ],
@@ -396,6 +428,7 @@ export async function checkAndConsumeSmsQuota(
     await adapter.create({
       model: "cidSmsQuota",
       data: {
+        poolId: effectivePoolId,
         phoneHash,
         dayKey,
         count: 1,
@@ -475,9 +508,9 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
           const platformPolicy = await loadPlatformPolicyDetails(adapter);
           const configuredSet = new Set(options.configuredSocialProviders ?? []);
 
-          let effectiveMethods: readonly LoginMethod[] = platformPolicy.loginMethods;
           let siteName: string | null = null;
           let siteUi: SiteUiConfigInfo | null = null;
+          let matchedSiteId: string | null = null;
           let resolvedTenantId: string | null =
             options.poolContext && options.poolContext.tenantId !== "platform"
               ? options.poolContext.tenantId
@@ -498,20 +531,24 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
               model: "cidTenantSite",
               where: [{ field: "clientId", value: clientId }],
             });
-            if (site) {
+            const isAllowedPoolSite =
+              Boolean(site) &&
+              !site!.deletedAt &&
+              (!options.poolContext ||
+                (options.poolContext.mode === "platform" && !site!.poolId) ||
+                (site!.poolId || PLATFORM_POOL_ID) === options.poolContext.poolId);
+            if (site && isAllowedPoolSite) {
               siteName = site.displayName;
-              const isAllowedPoolSite =
-                !site.deletedAt &&
-                (!options.poolContext ||
-                  (options.poolContext.mode === "platform" && !site.poolId) ||
-                  (site.poolId || PLATFORM_POOL_ID) === options.poolContext.poolId);
-              if (isAllowedPoolSite) {
-                siteUi = resolveSafeSiteUiInfo(site, (options.environment ?? "prod") === "dev");
-                resolvedTenantId = site.tenantId;
-                resolvedPoolId = site.poolId || resolvedPoolId;
-              }
-              const [tenantRow, siteRow] = await Promise.all([
-                adapter.findOne<{
+              siteUi = resolveSafeSiteUiInfo(site, (options.environment ?? "prod") === "dev");
+              matchedSiteId = site.id;
+              resolvedTenantId = site.tenantId;
+              resolvedPoolId = site.poolId || resolvedPoolId;
+            }
+          }
+
+          const [tenantRow, siteRow, poolRow, ssoDomains] = await Promise.all([
+            resolvedTenantId
+              ? adapter.findOne<{
                   loginMethodsJson?: string | null;
                   requireRealEmail?: boolean | number | null;
                   sessionTtl?: number | null;
@@ -519,9 +556,11 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
                   subScope?: string | null;
                 }>({
                   model: "cidTenantPolicy",
-                  where: [{ field: "tenantId", value: site.tenantId }],
-                }),
-                adapter.findOne<{
+                  where: [{ field: "tenantId", value: resolvedTenantId }],
+                })
+              : Promise.resolve(null),
+            matchedSiteId
+              ? adapter.findOne<{
                   loginMethodsJson?: string | null;
                   requireRealEmail?: boolean | null;
                   sessionTtl?: number | null;
@@ -529,58 +568,56 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
                   subScope?: string | null;
                 }>({
                   model: "cidSitePolicy",
-                  where: [{ field: "siteId", value: site.id }],
-                }),
-              ]);
-              const parseM = (raw?: string | null) => {
-                if (!raw) return undefined;
-                const arr = safeParseJsonArray(raw).filter((m): m is LoginMethod =>
-                  (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-                );
-                return arr.length > 0 ? arr : undefined;
-              };
-              const resolved = resolveEffectivePolicy({
-                platform: platformPolicy,
-                tenant: tenantRow
-                  ? {
-                      loginMethods: parseM(tenantRow.loginMethodsJson),
-                      requireRealEmail:
-                        tenantRow.requireRealEmail == null
-                          ? undefined
-                          : Boolean(tenantRow.requireRealEmail),
-                      sessionTtl:
-                        typeof tenantRow.sessionTtl === "number" ? tenantRow.sessionTtl : undefined,
-                      silentSso: isSilentSso(tenantRow.silentSso) ? tenantRow.silentSso : undefined,
-                      subScope: isSubScope(tenantRow.subScope) ? normalizeSubScope(tenantRow.subScope) : undefined,
-                    }
-                  : null,
-                site: siteRow
-                  ? {
-                      loginMethods: parseM(siteRow.loginMethodsJson),
-                      requireRealEmail:
-                        siteRow.requireRealEmail == null
-                          ? undefined
-                          : Boolean(siteRow.requireRealEmail),
-                      sessionTtl:
-                        typeof siteRow.sessionTtl === "number" ? siteRow.sessionTtl : undefined,
-                      silentSso: isSilentSso(siteRow.silentSso) ? siteRow.silentSso : undefined,
-                      subScope: isSubScope(siteRow.subScope) ? normalizeSubScope(siteRow.subScope) : undefined,
-                    }
-                  : null,
-              });
-              effectiveMethods = resolved.loginMethods;
-            }
-          }
-
-          const [poolRow, ssoDomains] = await Promise.all([
+                  where: [{ field: "siteId", value: matchedSiteId }],
+                })
+              : Promise.resolve(null),
             resolvedPoolId && resolvedPoolId !== PLATFORM_POOL_ID
-              ? adapter.findOne<{ capabilitiesJson?: string | null }>({
+              ? adapter.findOne<{ loginMethodsJson?: string | null; capabilitiesJson?: string | null }>({
                   model: "cidUserPool",
                   where: [{ field: "id", value: resolvedPoolId }],
                 })
               : Promise.resolve(null),
             listPoolSsoDomains(adapter, options, resolvedTenantId, resolvedPoolId),
           ]);
+
+          const parseM = (raw?: string | null) => {
+            if (!raw) return undefined;
+            const arr = safeParseJsonArray(raw).filter((m): m is LoginMethod =>
+              (ALL_LOGIN_METHODS as readonly string[]).includes(m),
+            );
+            return arr.length > 0 ? arr : undefined;
+          };
+          const resolved = resolveEffectivePolicy({
+            platform: platformPolicy,
+            tenant: tenantRow
+              ? {
+                  loginMethods: parseM(tenantRow.loginMethodsJson),
+                  requireRealEmail:
+                    tenantRow.requireRealEmail == null
+                      ? undefined
+                      : Boolean(tenantRow.requireRealEmail),
+                  sessionTtl:
+                    typeof tenantRow.sessionTtl === "number" ? tenantRow.sessionTtl : undefined,
+                  silentSso: isSilentSso(tenantRow.silentSso) ? tenantRow.silentSso : undefined,
+                  subScope: isSubScope(tenantRow.subScope) ? normalizeSubScope(tenantRow.subScope) : undefined,
+                }
+              : null,
+            pool: poolRow ? { loginMethods: parseLoginMethodsJson(poolRow.loginMethodsJson) } : null,
+            site: siteRow
+              ? {
+                  loginMethods: parseM(siteRow.loginMethodsJson),
+                  requireRealEmail:
+                    siteRow.requireRealEmail == null
+                      ? undefined
+                      : Boolean(siteRow.requireRealEmail),
+                  sessionTtl:
+                    typeof siteRow.sessionTtl === "number" ? siteRow.sessionTtl : undefined,
+                  silentSso: isSilentSso(siteRow.silentSso) ? siteRow.silentSso : undefined,
+                  subScope: isSubScope(siteRow.subScope) ? normalizeSubScope(siteRow.subScope) : undefined,
+                }
+              : null,
+          });
+          const effectiveMethods = resolved.loginMethods;
           const capabilities = resolveEffectivePoolCapabilities({
             platformCapabilities: options.capabilities,
             contextCapabilities: options.poolContext?.capabilities,
@@ -626,6 +663,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             siteName,
             appName: normalizeAppName(options.appName),
             effectiveMethods: filteredEffective,
+            capabilities,
             anonymousEnabled:
               Boolean(platformPolicy.anonymousEnabled) && capabilities.anonymous !== false,
             oneTapEnabled:

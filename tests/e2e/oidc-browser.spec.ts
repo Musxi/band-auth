@@ -30,10 +30,10 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 }
 
 async function signInThroughLoginPage(page: Page) {
-  await expect(page.getByRole("heading", { name: "登录 Band Auth" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^登录\s+/ })).toBeVisible();
   await page.getByLabel("邮箱").fill(ADMIN_EMAIL);
-  await page.getByLabel("密码", { exact: true }).fill(ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "登录" }).click();
+  await page.locator('input[type="password"]').first().fill(ADMIN_PASSWORD);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
 }
 
 test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference RP）", () => {
@@ -95,7 +95,7 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     const desktopNav = page.locator("aside nav");
     for (const mod of modules) {
       await desktopNav.getByRole("button", { name: mod.label }).click();
-      await expect(page.getByRole("heading", { name: mod.heading, exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: mod.heading, exact: true, level: 1 })).toBeVisible();
       await assertNoHorizontalOverflow(page, `桌面端模块-${mod.label}`);
     }
 
@@ -167,7 +167,7 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
         await page.screenshot({ path: `${SCREENSHOT_DIR}/admin-mobile-drawer.png` });
       }
       await drawerNav.getByRole("button", { name: label }).click();
-      await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: heading, exact: true, level: 1 })).toBeVisible();
       await assertNoHorizontalOverflow(page, `移动端模块-${label}`);
     }
 

@@ -11,6 +11,7 @@ import {
   isSilentSso,
   isSubScope,
   normalizeLoginMethods,
+  parseLoginMethodsJson,
   resolveEffectivePolicy,
 } from "../policy.ts";
 import {
@@ -22,6 +23,7 @@ import {
 import {
 SOCIAL_PROVIDERS,loadPlatformPolicyDetails
 } from "../policy-enforcement.ts";
+import { assertPhoneOtpChannelReady } from "./sms-gateway.ts";
 import {
 errorResponse,getAdapter,getRequestHeaders,
 guardWriteRequest,
@@ -32,7 +34,7 @@ mapSitePolicyRow,
 mapTenantPolicyRow,
 readJsonBody,
 readParam,requireSessionAndActor,
-syncLoginMethodTable,type TenantPolicyRow,
+syncLoginMethodTable,type PoolRow,type TenantPolicyRow,
 type TenantRow
 } from "./shared.ts";
 
@@ -371,16 +373,32 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             const methods = normalizeLoginMethods(body.loginMethods);
             assertValidLoginMethods(methods, platformPolicy.loginMethods);
             if (methods.includes("phone_otp") && options.smsConfigured === false) {
-              const tPools = await adapter.findMany<{ smsGatewayJson?: string | null }>({
+              const tPools = await adapter.findMany<PoolRow>({
                 model: "cidUserPool",
                 where: [{ field: "tenantId", value: tenantId }],
-                limit: 50,
+                limit: 200,
               });
-              if (!tPools.some((p) => hasVerifiedPoolSmsGatewayJson(p.smsGatewayJson))) {
-                throw new AppError(
-                  "invalid_request",
+              if (tPools.length === 0) {
+                await assertPhoneOtpChannelReady(
+                  adapter,
+                  options,
+                  null,
                   "平台短信通道与租户用户池自定义短信网关均未就绪，无法开启手机验证码登录（phone_otp）",
                 );
+              } else {
+                const affectedPools = tPools.filter((p) => {
+                  const poolMethods = parseLoginMethodsJson(p.loginMethodsJson);
+                  return !poolMethods || poolMethods.includes("phone_otp");
+                });
+                const poolsToVerify = affectedPools.length > 0 ? affectedPools : tPools;
+                for (const p of poolsToVerify) {
+                  await assertPhoneOtpChannelReady(
+                    adapter,
+                    options,
+                    p,
+                    "租户下存在尚未测通自定义短信网关的受影响用户池，无法开启手机验证码登录（phone_otp）",
+                  );
+                }
               }
             }
             loginMethodsJson = JSON.stringify(methods);
@@ -587,13 +605,11 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           } else if (body.loginMethods !== undefined) {
             const methods = normalizeLoginMethods(body.loginMethods);
             assertValidLoginMethods(methods, bundle.platformPolicy.loginMethods);
-            if (
-              methods.includes("phone_otp") &&
-              options.smsConfigured === false &&
-              !hasVerifiedPoolSmsGatewayJson(bundle.pool?.smsGatewayJson)
-            ) {
-              throw new AppError(
-                "invalid_request",
+            if (methods.includes("phone_otp")) {
+              await assertPhoneOtpChannelReady(
+                adapter,
+                options,
+                bundle.pool,
                 "平台短信通道与该站点所属用户池自定义短信网关均未就绪，无法开启手机验证码登录（phone_otp）",
               );
             }

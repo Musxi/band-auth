@@ -3,8 +3,14 @@
  */
 
 import {
+  BandAuthServerError,
+  buildProxyRequestHeaders,
+  buildSafeProxyTarget,
   createBandAuthHandlers,
+  jsonResponse,
   parseCookies,
+  parseSessionCookiePayload,
+  rewriteUpstreamSetCookie,
   verifyCookiePayload,
   type BandAuthHandlers,
   type BandAuthServerConfig,
@@ -20,11 +26,17 @@ export interface NextMiddlewareOptions {
   cookieName?: string;
   /** 可选自定义放行响应构建器（如传入 `() => NextResponse.next()`） */
   next?: () => Response;
+  /** 可选在线会话校验回调（如查数据库/Redis 确认 sid 未被吊销） */
+  verifySession?: (sessionId: string, req: Request) => Promise<boolean>;
 }
 
 export interface NextAuthProxyOptions {
   targetBaseUrl: string;
   prefix?: string;
+  allowedPathPrefixes?: readonly string[];
+  rewriteOrigin?: boolean;
+  cookiePath?: string;
+  extraHeaders?: Record<string, string>;
   fetch?: typeof fetch;
 }
 
@@ -69,9 +81,15 @@ export function createNextMiddleware(
     }
     const cookies = parseCookies(req.headers.get("cookie"));
     const signed = cookies.get(cookieName);
-    const sessionId = signed ? await verifyCookiePayload(signed, options.cookieSecret) : null;
-    if (sessionId) {
-      return nextResponse();
+    const verified = signed ? await verifyCookiePayload(signed, options.cookieSecret, "session") : null;
+    const parsed = verified ? parseSessionCookiePayload(verified) : null;
+    if (parsed && parsed.exp > Date.now()) {
+      const sessionValid = options.verifySession
+        ? await options.verifySession(parsed.sid, req).catch(() => false)
+        : true;
+      if (sessionValid) {
+        return nextResponse();
+      }
     }
     const loginUrl = new URL(loginPath, reqUrl.origin);
     loginUrl.searchParams.set("return_to", `${reqUrl.pathname}${reqUrl.search}`);
@@ -99,8 +117,6 @@ export function createNextAuthRouteHandler(
 
 /** 创建 Next.js App Router 同域反代 Route Handler（`GET` / `POST` / `PUT` / `PATCH` / `DELETE`）。 */
 export function createNextAuthProxy(options: NextAuthProxyOptions) {
-  const targetBase = options.targetBaseUrl.trim().replace(/\/+$/u, "");
-  const cleanPrefix = options.prefix ? `/${options.prefix.replace(/^\/+|\/+$/gu, "")}` : "";
   const fetchImpl = options.fetch ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") {
     throw new Error("@band-auth/next createNextAuthProxy requires a fetch implementation");
@@ -108,29 +124,40 @@ export function createNextAuthProxy(options: NextAuthProxyOptions) {
 
   const proxyHandler = async (req: Request): Promise<Response> => {
     const reqUrl = new URL(req.url);
-    let forwardPath = reqUrl.pathname;
-    if (cleanPrefix && (forwardPath === cleanPrefix || forwardPath.startsWith(`${cleanPrefix}/`))) {
-      forwardPath = forwardPath.slice(cleanPrefix.length) || "/";
+    let targetUrl: URL;
+    try {
+      targetUrl = buildSafeProxyTarget(options.targetBaseUrl, reqUrl.pathname, reqUrl.search, {
+        prefix: options.prefix,
+        allowedPathPrefixes: options.allowedPathPrefixes,
+      });
+    } catch (err) {
+      if (err instanceof BandAuthServerError) {
+        return jsonResponse({ error: err.code, message: err.message }, err.status);
+      }
+      throw err;
     }
-    const headers = new Headers(req.headers);
-    headers.delete("host");
-    headers.delete("content-length");
-    headers.set("x-forwarded-host", reqUrl.host);
-    headers.set("x-forwarded-proto", reqUrl.protocol.replace(/:$/u, ""));
+
+    const headers = buildProxyRequestHeaders(req.headers, reqUrl, {
+      rewriteOrigin: options.rewriteOrigin ? targetUrl.origin : undefined,
+      extraHeaders: options.extraHeaders,
+    });
 
     const method = req.method.toUpperCase();
     const hasBody = method !== "GET" && method !== "HEAD";
-    const upstream = await fetchImpl(`${targetBase}${forwardPath}${reqUrl.search}`, {
+    const upstream = await fetchImpl(targetUrl.toString(), {
       method,
       headers,
       redirect: "manual",
       ...(hasBody && req.body ? { body: req.body, duplex: "half" } : {}),
     } as RequestInit);
 
+    const resHeaders = rewriteUpstreamSetCookie(upstream.headers, reqUrl.protocol === "https:", {
+      cookiePath: options.cookiePath,
+    });
     return new Response(upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
-      headers: new Headers(upstream.headers),
+      headers: resHeaders,
     });
   };
 

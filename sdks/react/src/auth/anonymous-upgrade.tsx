@@ -6,6 +6,7 @@ import { Button } from "@idp/ui";
 import { UserCheck } from "lucide-react";
 import { useBandAuth, useCapabilities, useSession } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
+import { navigateSafely, sanitizeNavigationUrl } from "../safe-url.js";
 import { alertInfoStyle, outlineButtonStyle } from "../styles.js";
 
 export interface AnonymousSignInButtonProps {
@@ -83,18 +84,21 @@ export function AnonymousUpgradeBanner({
   classNames,
 }: AnonymousUpgradeBannerProps): JSX.Element | null {
   const { user } = useSession();
-  const { localization, navigate, classNames: providerClassNames } = useBandAuth();
+  const { client, localization, navigate, classNames: providerClassNames } = useBandAuth();
 
   if (!user?.isAnonymous) return null;
+
+  const safeUpgradeUrl = sanitizeNavigationUrl(upgradeUrl, {
+    allowedOrigins: [client.baseUrl],
+  });
 
   function handleUpgrade() {
     if (onUpgradeClick) {
       onUpgradeClick();
       return;
     }
-    if (upgradeUrl) {
-      if (navigate) navigate(upgradeUrl);
-      else if (typeof window !== "undefined") window.location.assign(upgradeUrl);
+    if (safeUpgradeUrl) {
+      navigateSafely(safeUpgradeUrl, navigate, { allowedOrigins: [client.baseUrl] });
     }
   }
 
@@ -122,7 +126,7 @@ export function AnonymousUpgradeBanner({
           {localization.auth.anonymousUpgradeHint}
         </div>
       </div>
-      {(onUpgradeClick || upgradeUrl) && (
+      {(onUpgradeClick || safeUpgradeUrl) && (
         <Button
           type="button"
           variant="outline"

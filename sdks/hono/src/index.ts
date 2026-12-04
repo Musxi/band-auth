@@ -3,7 +3,12 @@
  */
 
 import {
+  BandAuthServerError,
+  buildProxyRequestHeaders,
+  buildSafeProxyTarget,
   createBandAuthHandlers,
+  jsonResponse,
+  rewriteUpstreamSetCookie,
   type BandAuthHandlers,
   type BandAuthServerConfig,
   type ServerSessionRecord,
@@ -29,6 +34,14 @@ export interface AuthProxyOptions {
   targetBaseUrl: string;
   /** 本地挂载前缀（如 `/api/auth`），匹配时自动剥离该前缀再拼至 `targetBaseUrl` */
   prefix?: string;
+  /** 允许转发的相对路径前缀白名单（剥离 prefix 后匹配） */
+  allowedPathPrefixes?: readonly string[];
+  /** 是否重写上游请求的 Origin 为目标站点 Origin */
+  rewriteOrigin?: boolean;
+  /** 归一化后的响应 Set-Cookie Path，默认 `/` */
+  cookiePath?: string;
+  /** 由服务端无条件覆盖的额外请求头 */
+  extraHeaders?: Record<string, string>;
   fetch?: typeof fetch;
 }
 
@@ -67,8 +80,6 @@ export function mountHonoAuthRoutes(
 export function authProxy(
   options: AuthProxyOptions,
 ): (input: Request | HonoContextLike) => Promise<Response> {
-  const targetBase = options.targetBaseUrl.trim().replace(/\/+$/u, "");
-  const cleanPrefix = options.prefix ? `/${options.prefix.replace(/^\/+|\/+$/gu, "")}` : "";
   const fetchImpl = options.fetch ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") {
     throw new Error("@band-auth/hono authProxy requires a fetch implementation");
@@ -77,28 +88,37 @@ export function authProxy(
   return async (input) => {
     const req = input instanceof Request ? input : input.req.raw;
     const reqUrl = new URL(req.url);
-    let forwardPath = reqUrl.pathname;
-    if (cleanPrefix && (forwardPath === cleanPrefix || forwardPath.startsWith(`${cleanPrefix}/`))) {
-      forwardPath = forwardPath.slice(cleanPrefix.length) || "/";
-    }
-    const targetUrl = `${targetBase}${forwardPath}${reqUrl.search}`;
 
-    const headers = new Headers(req.headers);
-    headers.delete("host");
-    headers.delete("content-length");
-    headers.set("x-forwarded-host", reqUrl.host);
-    headers.set("x-forwarded-proto", reqUrl.protocol.replace(/:$/u, ""));
+    let targetUrl: URL;
+    try {
+      targetUrl = buildSafeProxyTarget(options.targetBaseUrl, reqUrl.pathname, reqUrl.search, {
+        prefix: options.prefix,
+        allowedPathPrefixes: options.allowedPathPrefixes,
+      });
+    } catch (err) {
+      if (err instanceof BandAuthServerError) {
+        return jsonResponse({ error: err.code, message: err.message }, err.status);
+      }
+      throw err;
+    }
+
+    const headers = buildProxyRequestHeaders(req.headers, reqUrl, {
+      rewriteOrigin: options.rewriteOrigin ? targetUrl.origin : undefined,
+      extraHeaders: options.extraHeaders,
+    });
 
     const method = req.method.toUpperCase();
     const hasBody = method !== "GET" && method !== "HEAD";
-    const upstream = await fetchImpl(targetUrl, {
+    const upstream = await fetchImpl(targetUrl.toString(), {
       method,
       headers,
       redirect: "manual",
       ...(hasBody && req.body ? { body: req.body, duplex: "half" } : {}),
     } as RequestInit);
 
-    const resHeaders = new Headers(upstream.headers);
+    const resHeaders = rewriteUpstreamSetCookie(upstream.headers, reqUrl.protocol === "https:", {
+      cookiePath: options.cookiePath,
+    });
     return new Response(upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,

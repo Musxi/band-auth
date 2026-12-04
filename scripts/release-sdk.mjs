@@ -1,7 +1,8 @@
 // @band-auth/* SDK 统一发版打包脚本：
 // - --version <semver>  校验并统一更新 sdks/*/package.json 版本号
 // - --dry-run           仅校验包配置并输出预览摘要（不写盘、不打包、不发布）
-// - 默认（无参数）      清理重建 dist-sdk/，打包全部 8 个 .tgz 并生成 dist-sdk/CHANGELOG.md
+// - --skip-build        跳过打包前的默认 pnpm build + check-sdk.mjs 预检（用于刚完成 build 的流水线）
+// - 默认（无参数）      先执行 pnpm build 与 check-sdk.mjs，再重建 dist-sdk/、打包 8 个 .tgz 并核验 tarball 内容
 // - --publish           按依赖拓扑顺序执行 pnpm publish --access public --no-git-checks
 // - --tag <distTag>     可选发布 dist-tag（如 next / beta）
 import { execFileSync } from "node:child_process";
@@ -30,13 +31,14 @@ const RELEASE_ORDER = [
   "next",
 ];
 
-const SEMVER_RE =
-  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+// 严格限制为标准 npm SemVer（X.Y.Z[-prerelease]），拒绝 +build 元数据
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 function parseArgs(argv) {
   let version = null;
   let dryRun = false;
   let publish = false;
+  let skipBuild = false;
   let tag = null;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -45,6 +47,8 @@ function parseArgs(argv) {
       dryRun = true;
     } else if (arg === "--publish") {
       publish = true;
+    } else if (arg === "--skip-build") {
+      skipBuild = true;
     } else if (arg === "--version") {
       version = argv[i + 1] ?? null;
       i += 1;
@@ -57,7 +61,7 @@ function parseArgs(argv) {
       tag = arg.slice("--tag=".length);
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "用法: node scripts/release-sdk.mjs [--version <semver>] [--dry-run] [--publish] [--tag <distTag>]",
+        "用法: node scripts/release-sdk.mjs [--version <semver>] [--dry-run] [--skip-build] [--publish] [--tag <distTag>]",
       );
       process.exit(0);
     } else {
@@ -68,7 +72,7 @@ function parseArgs(argv) {
   if (version !== null && !SEMVER_RE.test(version)) {
     throw new Error(`非法 semver 版本号: ${version}`);
   }
-  return { version, dryRun, publish, tag };
+  return { version, dryRun, publish, skipBuild, tag };
 }
 
 function readSdkPackages() {
@@ -88,12 +92,78 @@ function expectedTarballName(pkgName, version) {
   return `${safeName}-${version}.tgz`;
 }
 
-function runPnpm(args, cwd) {
+function runPnpm(args, cwd, inheritIo = false) {
   return execFileSync("corepack", ["pnpm@10.15.0", ...args], {
     cwd,
     encoding: "utf8",
+    stdio: inheritIo ? "inherit" : ["ignore", "pipe", "pipe"],
+  });
+}
+
+function collectExportTargets(value, out = []) {
+  if (typeof value === "string") {
+    out.push(value);
+    return out;
+  }
+  if (value && typeof value === "object") {
+    for (const val of Object.values(value)) {
+      collectExportTargets(val, out);
+    }
+  }
+  return out;
+}
+
+function verifyTarballContents(tgzPath, pkgName) {
+  const tarOutput = execFileSync("tar", ["-tzf", tgzPath], {
+    encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
+  const tarEntries = new Set(
+    tarOutput
+      .split(/\r?\n/)
+      .map((line) => line.trim().replace(/^\.\//u, ""))
+      .filter(Boolean),
+  );
+  if (!tarEntries.has("package/package.json")) {
+    throw new Error(`${pkgName} tarball 缺少 package/package.json`);
+  }
+
+  const packedPkgRaw = execFileSync(
+    "tar",
+    ["-xOf", tgzPath, "package/package.json"],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  if (packedPkgRaw.includes('"workspace:')) {
+    throw new Error(`${pkgName} tarball 内 package.json 残留 "workspace:" 引用`);
+  }
+  const packedPkg = JSON.parse(packedPkgRaw);
+  for (const sec of [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+  ]) {
+    for (const [dep, ver] of Object.entries(packedPkg[sec] ?? {})) {
+      if (String(ver).includes("workspace:")) {
+        throw new Error(
+          `${pkgName} tarball 内 ${sec}.${dep} 残留 workspace 协议: ${String(ver)}`,
+        );
+      }
+    }
+  }
+
+  const exportTargets = collectExportTargets(packedPkg.exports);
+  for (const target of exportTargets) {
+    const normalized = `package/${target.replace(/^\.\//u, "")}`;
+    if (!tarEntries.has(normalized)) {
+      throw new Error(
+        `${pkgName} tarball 缺失 exports 目标文件: ${normalized}`,
+      );
+    }
+  }
 }
 
 function validateMetadata(packages) {
@@ -113,6 +183,12 @@ function validateMetadata(packages) {
     }
     if (!Array.isArray(pkg.files) || pkg.files.length === 0) {
       errors.push(`${pkg.name}: files 列表不能为空`);
+    }
+    if (pkg.publishConfig?.access !== "public") {
+      errors.push(`${pkg.name}: publishConfig.access 必须为 "public"`);
+    }
+    if (!pkg.repository?.url || !pkg.repository?.directory) {
+      errors.push(`${pkg.name}: 缺少完整的 repository.{url,directory} 配置`);
     }
   }
   if (errors.length > 0) {
@@ -145,7 +221,9 @@ function buildChangelog(packages, targetVersion) {
 }
 
 function main() {
-  const { version, dryRun, publish, tag } = parseArgs(process.argv.slice(2));
+  const { version, dryRun, publish, skipBuild, tag } = parseArgs(
+    process.argv.slice(2),
+  );
   const packages = readSdkPackages();
   validateMetadata(packages);
 
@@ -173,6 +251,19 @@ function main() {
     }
   }
 
+  if (!skipBuild) {
+    console.log("[release-sdk] 打包前执行全量构建 (corepack pnpm@10.15.0 build)...");
+    runPnpm(["build"], repoRoot, true);
+    console.log("[release-sdk] 打包前执行 SDK 契约与产物体积校验 (scripts/check-sdk.mjs)...");
+    execFileSync(process.execPath, [join(repoRoot, "scripts/check-sdk.mjs")], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: "inherit",
+    });
+  } else {
+    console.log("[release-sdk] 已指定 --skip-build，跳过预构建与 check-sdk.mjs");
+  }
+
   // 默认打包全部 8 个 .tgz 到 dist-sdk/ 并生成 CHANGELOG.md
   rmSync(distSdkDir, { recursive: true, force: true });
   mkdirSync(distSdkDir, { recursive: true });
@@ -184,6 +275,8 @@ function main() {
     if (!existsSync(tgzPath)) {
       throw new Error(`打包后未找到期望文件: ${tgzPath}`);
     }
+    verifyTarballContents(tgzPath, pkg.name);
+    console.log(`[release-sdk] tarball 内容核验通过: ${expectedTarballName(pkg.name, pkg.version)}`);
   }
 
   const changelogPath = join(distSdkDir, "CHANGELOG.md");

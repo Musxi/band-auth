@@ -63,7 +63,10 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 async function signInAdminAndEnsure2FA(browser: Browser, email: string) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
-    extraHTTPHeaders: { "cf-connecting-ip": "198.51.100.66" },
+  });
+  await context.route(`${IDP_URL}/**`, async (route) => {
+    const headers = { ...route.request().headers(), "cf-connecting-ip": "198.51.100.66" };
+    await route.continue({ headers });
   });
   const page = await context.newPage();
   const errors = trackPageErrors(page);
@@ -72,7 +75,7 @@ async function signInAdminAndEnsure2FA(browser: Browser, email: string) {
     waitUntil: "networkidle",
   });
   await page.getByLabel("邮箱").fill(email);
-  await page.getByLabel("密码", { exact: true }).fill(PASSWORD);
+  await page.locator('input[type="password"]').first().fill(PASSWORD);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await page.waitForURL((u) => u.pathname.startsWith("/admin"), { timeout: 15_000 });
 
@@ -108,10 +111,11 @@ async function signInAdminAndEnsure2FA(browser: Browser, email: string) {
   return { context, page, errors, totpSecret };
 }
 
-test.use({
-  extraHTTPHeaders: {
-    "cf-connecting-ip": "198.51.100.66",
-  },
+test.beforeEach(async ({ context }) => {
+  await context.route(`${IDP_URL}/**`, async (route) => {
+    const headers = { ...route.request().headers(), "cf-connecting-ip": "198.51.100.66" };
+    await route.continue({ headers });
+  });
 });
 
 test.describe("P6 管理后台系统升级控制台与双人审批 E2E（TC-P6-28）", () => {

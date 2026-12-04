@@ -12,7 +12,7 @@ export default function SignUpPage() {
   const branding = useBranding();
   const searchSuffix = typeof window !== "undefined" ? window.location.search : "";
   const loginUrl = `${withPortalPrefix(PORTAL_ROUTES.login)}${searchSuffix}`;
-  const verifyCallbackUrl = `${typeof window !== "undefined" ? window.location.origin : ""}${withPortalPrefix(PORTAL_ROUTES.verifyEmail)}`;
+  const verifyCallbackUrl = `${typeof window !== "undefined" ? window.location.origin : ""}${withPortalPrefix(PORTAL_ROUTES.verifyEmail)}?verified=1`;
 
   const signUpTitle = branding.copy.signUpTitle?.trim() || `注册 ${branding.brandName} 账号`;
   const signUpSubtitle =

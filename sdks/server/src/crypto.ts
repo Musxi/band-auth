@@ -1,9 +1,9 @@
-/**
- * @band-auth/server — WebCrypto 编码、HMAC 签名 Cookie、Basic Auth 与错误工具。
- */
+/** @band-auth/server — 编码、Cookie 签名/加密、代理安全与错误工具 */
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/u;
+const MIN_COOKIE_SECRET_LENGTH = 32;
 
 export class BandAuthServerError extends Error {
   readonly code: string;
@@ -62,10 +62,15 @@ export function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-async function importHmacKey(secret: string): Promise<CryptoKey> {
-  if (!secret || secret.length < 16) {
-    throw new BandAuthServerError("invalid_config", "cookieSecret 长度至少需要 16 个字符", 500);
+/** 校验 cookieSecret 至少 32 字符 */
+export function assertCookieSecret(secret: string): void {
+  if (!secret || secret.length < MIN_COOKIE_SECRET_LENGTH) {
+    throw new BandAuthServerError("invalid_config", "cookieSecret 至少需要 32 个字符", 500);
   }
+}
+
+async function importHmacKey(secret: string): Promise<CryptoKey> {
+  assertCookieSecret(secret);
   return crypto.subtle.importKey(
     "raw",
     textEncoder.encode(secret),
@@ -75,32 +80,126 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-/** 签名任意字符串载荷：`payloadB64u.sigB64u` */
-export async function signCookiePayload(payload: string, secret: string): Promise<string> {
+async function deriveAesGcmKey(secret: string, purpose: string): Promise<CryptoKey> {
+  assertCookieSecret(secret);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    textEncoder.encode(`band-auth:aes-256-gcm:${purpose}:${secret}`),
+  );
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
+
+/** 签名载荷（带用途域分离） */
+export async function signCookiePayload(
+  payload: string,
+  secret: string,
+  purpose = "session",
+): Promise<string> {
   const key = await importHmacKey(secret);
   const payloadB64 = toBase64Url(textEncoder.encode(payload));
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, textEncoder.encode(payloadB64)));
+  const sig = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, textEncoder.encode(`${purpose}:${payloadB64}`)),
+  );
   return `${payloadB64}.${toBase64Url(sig)}`;
 }
 
-/** 验证并还原签名载荷，校验失败返回 null */
-export async function verifyCookiePayload(signed: string, secret: string): Promise<string | null> {
-  const dot = signed.indexOf(".");
-  if (dot <= 0) return null;
-  const payloadB64 = signed.slice(0, dot);
-  const sigB64 = signed.slice(dot + 1);
-  if (!payloadB64 || !sigB64) return null;
+/** 验签并还原载荷 */
+export async function verifyCookiePayload(
+  signed: string,
+  secret: string,
+  purpose = "session",
+): Promise<string | null> {
+  const parts = signed.split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64 || !BASE64URL_RE.test(payloadB64) || !BASE64URL_RE.test(sigB64)) {
+    return null;
+  }
 
   try {
     const key = await importHmacKey(secret);
     const expectedSig = new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, textEncoder.encode(payloadB64)),
+      await crypto.subtle.sign("HMAC", key, textEncoder.encode(`${purpose}:${payloadB64}`)),
     );
     const actualSig = fromBase64Url(sigB64);
     if (!constantTimeEqualBytes(expectedSig, actualSig)) {
       return null;
     }
     return textDecoder.decode(fromBase64Url(payloadB64));
+  } catch {
+    return null;
+  }
+}
+
+/** AES-256-GCM 加密敏感 Cookie 载荷 */
+export async function encryptCookiePayload(
+  plaintext: string,
+  secret: string,
+  purpose = "pending",
+): Promise<string> {
+  const key = await deriveAesGcmKey(secret, purpose);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: textEncoder.encode(purpose) },
+      key,
+      textEncoder.encode(plaintext),
+    ),
+  );
+  return `v1.${toBase64Url(iv)}.${toBase64Url(encrypted)}`;
+}
+
+/** 解密并校验 AES-256-GCM 载荷 */
+export async function decryptCookiePayload(
+  token: string,
+  secret: string,
+  purpose = "pending",
+): Promise<string | null> {
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "v1") return null;
+  const [, ivB64, cipherB64] = parts;
+  if (!ivB64 || !cipherB64 || !BASE64URL_RE.test(ivB64) || !BASE64URL_RE.test(cipherB64)) {
+    return null;
+  }
+
+  try {
+    const iv = fromBase64Url(ivB64);
+    if (iv.byteLength !== 12) return null;
+    const key = await deriveAesGcmKey(secret, purpose);
+    const decrypted = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv, additionalData: textEncoder.encode(purpose) },
+      key,
+      fromBase64Url(cipherB64),
+    );
+    return textDecoder.decode(new Uint8Array(decrypted));
+  } catch {
+    return null;
+  }
+}
+
+/** 序列化带 exp 的会话载荷 */
+export function serializeSessionCookiePayload(sessionId: string, expiresAtMs: number): string {
+  return JSON.stringify({ sid: sessionId, exp: expiresAtMs });
+}
+
+/** 解析带 exp 的会话载荷 */
+export function parseSessionCookiePayload(raw: string): { sid: string; exp: number } | null {
+  try {
+    const parsed = JSON.parse(raw) as { sid?: unknown; exp?: unknown };
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof parsed.sid === "string" &&
+      parsed.sid.length > 0 &&
+      typeof parsed.exp === "number" &&
+      Number.isFinite(parsed.exp)
+    ) {
+      return { sid: parsed.sid, exp: parsed.exp };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -133,6 +232,8 @@ export interface CookieOptions {
 }
 
 export function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
+  const sameSite = options.sameSite ?? "Lax";
+  const secure = Boolean(options.secure) || sameSite === "None";
   const parts = [`${name}=${encodeURIComponent(value)}`];
   parts.push(`Path=${options.path ?? "/"}`);
   if (options.maxAge !== undefined) {
@@ -141,14 +242,14 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
   if (options.httpOnly !== false) {
     parts.push("HttpOnly");
   }
-  if (options.secure) {
+  if (secure) {
     parts.push("Secure");
   }
-  parts.push(`SameSite=${options.sameSite ?? "Lax"}`);
+  parts.push(`SameSite=${sameSite}`);
   return parts.join("; ");
 }
 
-/** 编码 RFC 6749 §2.3.1 标准 URL 编码 Basic Auth 头 */
+/** 编码 RFC 6749 §2.3.1 Basic Auth 头 */
 export function encodeBasicAuthHeader(clientId: string, clientSecret: string): string {
   const raw = `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`;
   return `Basic ${toBase64(textEncoder.encode(raw))}`;
@@ -167,4 +268,178 @@ export function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<
       ...extraHeaders,
     },
   });
+}
+
+export interface SafeProxyTargetOptions {
+  /** 本地挂载前缀（如 `/api/auth`），匹配时自动剥离该前缀 */
+  prefix?: string;
+  /** 允许转发的相对路径前缀白名单（剥离 prefix 后匹配） */
+  allowedPathPrefixes?: readonly string[];
+}
+
+export interface ProxyRequestHeadersOptions {
+  /** 是否重写 Origin 头为指定目标源 */
+  rewriteOrigin?: string;
+  /** 由服务端无条件覆盖的额外请求头 */
+  extraHeaders?: Record<string, string>;
+}
+
+export interface RewriteSetCookieOptions {
+  /** 归一化后的 Cookie Path，默认 `/` */
+  cookiePath?: string;
+}
+
+const HOP_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "transfer-encoding",
+  "te",
+  "upgrade",
+  "proxy-authorization",
+  "proxy-connection",
+  "trailer",
+  "host",
+  "content-length",
+  "x-real-ip",
+  "cf-connecting-ip",
+  "true-client-ip",
+  "forwarded",
+]);
+
+const UNSAFE_PATH_RE = /\.\.|\\|%2e|%5c|%2f|%25|[\x00-\x1f\x7f]/iu;
+const CTRL_RE = /[\x00-\x1f\x7f]/u;
+
+function matchPathPrefix(path: string, prefixes: readonly string[]): boolean {
+  for (const raw of prefixes) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const prefix = clean.startsWith("/") ? clean : `/${clean}`;
+    if (prefix === "/") return true;
+    const noTrail = prefix.replace(/\/+$/u, "");
+    if (path === noTrail || path.startsWith(`${noTrail}/`)) return true;
+  }
+  return false;
+}
+
+/** 校验代理目标与路径，防穿越与跨池逃逸 */
+export function buildSafeProxyTarget(
+  targetBaseUrl: string,
+  forwardPath: string,
+  search = "",
+  options: SafeProxyTargetOptions = {},
+): URL {
+  let base: URL;
+  try {
+    base = new URL(targetBaseUrl.trim());
+  } catch {
+    throw new BandAuthServerError("invalid_proxy_target", "代理目标地址格式无效", 400);
+  }
+  if ((base.protocol !== "http:" && base.protocol !== "https:") || base.username || base.password) {
+    throw new BandAuthServerError("invalid_proxy_target", "代理目标地址无效", 400);
+  }
+  if (UNSAFE_PATH_RE.test(forwardPath) || CTRL_RE.test(search)) {
+    throw new BandAuthServerError("invalid_proxy_path", "代理路径含非法字符", 400);
+  }
+
+  const trimmedPrefix = options.prefix?.trim().replace(/^\/+|\/+$/gu, "");
+  const cleanPrefix = trimmedPrefix ? `/${trimmedPrefix}` : "";
+  let subPath = forwardPath || "/";
+  if (cleanPrefix) {
+    if (subPath !== cleanPrefix && !subPath.startsWith(`${cleanPrefix}/`)) {
+      throw new BandAuthServerError("invalid_proxy_path", "代理请求路径未匹配挂载前缀", 400);
+    }
+    subPath = subPath.slice(cleanPrefix.length) || "/";
+  }
+  if (/^\/{2,}/u.test(subPath) || UNSAFE_PATH_RE.test(subPath)) {
+    throw new BandAuthServerError("invalid_proxy_path", "代理子路径含非法穿越向量", 400);
+  }
+
+  const normSub = subPath.startsWith("/") ? subPath : `/${subPath}`;
+  if (options.allowedPathPrefixes?.length && !matchPathPrefix(normSub, options.allowedPathPrefixes)) {
+    throw new BandAuthServerError("proxy_path_not_allowed", "代理路径不在白名单内", 403);
+  }
+
+  const basePath = base.pathname.replace(/\/+$/u, "");
+  let resolved: URL;
+  try {
+    resolved = new URL(`${basePath}${normSub}${search}`, base.origin);
+  } catch {
+    throw new BandAuthServerError("invalid_proxy_path", "代理路径解析失败", 400);
+  }
+
+  if (
+    resolved.origin !== base.origin ||
+    (basePath && resolved.pathname !== basePath && !resolved.pathname.startsWith(`${basePath}/`))
+  ) {
+    throw new BandAuthServerError("invalid_proxy_path", "代理路径越界", 400);
+  }
+  return resolved;
+}
+
+/** 剥离 hop-by-hop 与伪造转发头，写入可信转发头 */
+export function buildProxyRequestHeaders(
+  reqHeaders: HeadersInit,
+  reqUrl: URL,
+  options: ProxyRequestHeadersOptions = {},
+): Headers {
+  const headers = new Headers(reqHeaders);
+  const conn = headers.get("connection");
+  if (conn) {
+    for (const token of conn.split(",")) {
+      const name = token.trim().toLowerCase();
+      if (name) headers.delete(name);
+    }
+  }
+  for (const name of [...headers.keys()]) {
+    const lower = name.toLowerCase();
+    if (HOP_HEADERS.has(lower) || lower.startsWith("x-forwarded-")) {
+      headers.delete(name);
+    }
+  }
+  headers.set("x-forwarded-host", reqUrl.host);
+  headers.set("x-forwarded-proto", reqUrl.protocol.replace(/:$/u, ""));
+  if (options.rewriteOrigin) headers.set("origin", options.rewriteOrigin);
+  if (options.extraHeaders) {
+    for (const [k, v] of Object.entries(options.extraHeaders)) headers.set(k, v);
+  }
+  return headers;
+}
+
+/** 归一化 Set-Cookie：剥离 Domain/Path 并按协议调整 Secure/SameSite */
+export function rewriteUpstreamSetCookie(
+  upstreamHeaders: Headers,
+  isHttps: boolean,
+  options: RewriteSetCookieOptions = {},
+): Headers {
+  const resHeaders = new Headers(upstreamHeaders);
+  const typed = upstreamHeaders as Headers & { getSetCookie?: () => string[] };
+  const setCookies =
+    typeof typed.getSetCookie === "function"
+      ? typed.getSetCookie()
+      : upstreamHeaders.get("set-cookie")
+        ? [upstreamHeaders.get("set-cookie")!]
+        : [];
+  if (setCookies.length === 0) return resHeaders;
+
+  const cookiePath = options.cookiePath?.trim() || "/";
+  resHeaders.delete("set-cookie");
+  for (const rawCookie of setCookies) {
+    const parts = rawCookie.split(";").map((p) => p.trim()).filter(Boolean);
+    if (parts.length === 0) continue;
+    const [nameValue, ...attrs] = parts;
+    const nextAttrs: string[] = [];
+    for (const attr of attrs) {
+      const lower = attr.toLowerCase();
+      if (lower.startsWith("domain=") || lower.startsWith("path=")) continue;
+      if (!isHttps && lower === "secure") continue;
+      if (!isHttps && lower === "samesite=none") {
+        nextAttrs.push("SameSite=Lax");
+        continue;
+      }
+      nextAttrs.push(attr);
+    }
+    nextAttrs.push(`Path=${cookiePath}`);
+    resHeaders.append("set-cookie", [nameValue, ...nextAttrs].join("; "));
+  }
+  return resHeaders;
 }

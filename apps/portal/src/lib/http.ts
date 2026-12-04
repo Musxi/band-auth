@@ -230,7 +230,7 @@ export function resolvePostLoginUrl(
   if (params.has("client_id") && params.has("response_type") && params.has("redirect_uri")) {
     return `${AUTH_BASE_URL}/oauth2/authorize${search}`;
   }
-  const returnTo = params.get("return_to");
+  const returnTo = params.get("return_to") ?? params.get("redirect");
   const trustedOrigins = [
     AUTH_BASE_URL,
     String(import.meta.env?.VITE_ADMIN_UI_ORIGIN ?? "").trim(),

@@ -10,6 +10,7 @@ import {
   resolveUiHostingMode,
 } from "@idp/contracts";
 import {
+  canonicalizeSecurityPathname,
   createAuth,
   evaluateEndpointGuard,
   isForbiddenClientManagementPath,
@@ -88,6 +89,32 @@ function withSecurityHeaders(
   return applyCorsHeaders(secured, corsOrigin);
 }
 
+function isPlatformGovernanceOrDocPath(pathname: string): boolean {
+  const canonical = canonicalizeSecurityPathname(pathname);
+  if (canonical === null) return true;
+  if (
+    canonical === "/admin" ||
+    canonical.startsWith("/admin/") ||
+    canonical === "/reference" ||
+    canonical === "/open-api" ||
+    canonical.startsWith("/open-api/") ||
+    canonical === "/platform"
+  ) {
+    return true;
+  }
+  if (!canonical.startsWith("/platform/")) {
+    return false;
+  }
+  return !(
+    canonical.startsWith("/platform/widgets/api/") ||
+    canonical.startsWith("/platform/account/") ||
+    canonical === "/platform/branding" ||
+    canonical === "/platform/login-methods" ||
+    canonical === "/platform/sso/discover" ||
+    canonical === "/platform/openapi/tenant.json"
+  );
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -118,12 +145,17 @@ export default {
     }
 
     const { poolContext, effectivePathname, allowedCorsOrigins } = resolved;
-    const isWidgetApiPath = effectivePathname.startsWith("/platform/widgets/api/");
+    const canonicalPathname = canonicalizeSecurityPathname(effectivePathname);
+    const isWidgetApiPath =
+      canonicalPathname !== null && canonicalPathname.startsWith("/platform/widgets/api/");
+    const corsExtraOrigins = isPlatformGovernanceOrDocPath(effectivePathname)
+      ? undefined
+      : allowedCorsOrigins;
     const corsOrigin = matchAllowedCorsOrigin(
       request,
       env,
       url.origin,
-      allowedCorsOrigins,
+      corsExtraOrigins,
       { poolOnly: isWidgetApiPath },
     );
 
@@ -132,7 +164,7 @@ export default {
         request,
         env,
         url.origin,
-        allowedCorsOrigins,
+        corsExtraOrigins,
         { poolOnly: isWidgetApiPath },
       );
       if (preflight) return withSecurityHeaders(preflight, false, null);
@@ -221,18 +253,25 @@ export default {
       : request;
 
     // 4. OpenAPI 文档与 Schema（管理员全量 /reference & /open-api/generate-schema；租户裁剪 /platform/openapi/tenant.json）
-    const auth = createAuth(env, { capabilities, poolContext, allowedCorsOrigins });
+    const auth = createAuth(env, {
+      capabilities,
+      poolContext,
+      allowedCorsOrigins: corsExtraOrigins,
+    });
     if (request.method === "GET" && effectivePathname === "/platform/openapi/tenant.json") {
-      const openApiAuth = capabilities.openAPI
-        ? auth
-        : createAuth(env, {
-            capabilities: { ...capabilities, openAPI: true },
-            poolContext,
-            allowedCorsOrigins,
-          });
+      if (!capabilities.openAPI || !capabilities.governance) {
+        return withSecurityHeaders(
+          Response.json(
+            { error: "not_found", errorDescription: "接口不存在" },
+            { status: 404 },
+          ),
+          false,
+          corsOrigin,
+        );
+      }
       const schemaUrl = new URL(url.toString());
       schemaUrl.pathname = `${resolved.strippedPrefix}/open-api/generate-schema`;
-      const schemaResp = await openApiAuth.handler(new Request(schemaUrl.toString(), { method: "GET" }));
+      const schemaResp = await auth.handler(new Request(schemaUrl.toString(), { method: "GET" }));
       if (schemaResp.status !== 200) {
         return withSecurityHeaders(schemaResp, false, corsOrigin);
       }

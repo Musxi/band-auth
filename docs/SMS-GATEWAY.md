@@ -59,8 +59,8 @@ export async function handleSmsWebhook(request: Request): Promise<Response> {
       return Response.json({ ok: true, mode: "test" });
     }
 
-    // 调用你的短信服务商 SDK 发送 sms.code 至 sms.phoneNumber
-    await sendViaUpstreamProvider(sms.phone, sms.code, sms.poolId);
+    // 调用你的短信服务商 SDK 发送 sms.code 至 sms.phoneNumber（兼容别名 sms.phone）
+    await sendViaUpstreamProvider(sms.phoneNumber, sms.code, sms.poolId);
     return Response.json({ ok: true, id: sms.id });
   } catch (err) {
     return Response.json(

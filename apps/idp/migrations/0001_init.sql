@@ -104,7 +104,7 @@ create table "cidSmsQuota" ("id" text not null primary key, "poolId" text, "phon
 
 create table "cidAccountClaim" ("id" text not null primary key, "userId" text not null references "user" ("id") on delete cascade, "poolId" text, "providerId" text not null, "email" text not null, "status" text not null, "expiresAt" date not null, "createdAt" date not null, "resolvedAt" date);
 
-create table "cidSsoTenantBinding" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "poolId" text, "providerId" text not null unique, "organizationId" text, "enabled" integer not null, "createdBy" text not null, "createdAt" date not null);
+create table "cidSsoTenantBinding" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "poolId" text, "providerId" text not null, "organizationId" text, "enabled" integer not null, "createdBy" text not null, "createdAt" date not null);
 
 create table "cidScimTenantToken" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "poolId" text, "connectionId" text not null, "tokenHash" text not null unique, "tokenPrefix" text not null, "scopesJson" text not null, "enabled" integer not null, "createdBy" text not null, "createdAt" date not null, "revokedAt" date);
 
@@ -368,6 +368,8 @@ create index "cidTenantWebhook_tenantId_idx" on "cidTenantWebhook" ("tenantId");
 
 create index "cidTenantWebhook_poolId_idx" on "cidTenantWebhook" ("poolId");
 
+create index "cidTenantWebhook_siteId_idx" on "cidTenantWebhook" ("siteId");
+
 create index "cidTenantWebhook_status_idx" on "cidTenantWebhook" ("status");
 
 create index "cidEventReceipt_outboxId_idx" on "cidEventReceipt" ("outboxId");
@@ -386,11 +388,15 @@ create index "cidEmailChangeRequest_poolId_idx" on "cidEmailChangeRequest" ("poo
 
 create index "cidSmsQuota_phoneHash_dayKey_idx" on "cidSmsQuota" ("phoneHash", "dayKey");
 
+create index "cidSmsQuota_poolId_phoneHash_dayKey_idx" on "cidSmsQuota" ("poolId", "phoneHash", "dayKey");
+
 create index "cidSmsQuota_poolId_idx" on "cidSmsQuota" ("poolId");
 
 create index "cidAccountClaim_userId_idx" on "cidAccountClaim" ("userId");
 
 create index "cidAccountClaim_poolId_idx" on "cidAccountClaim" ("poolId");
+
+create unique index "cidSsoTenantBinding_poolId_providerId_uidx" on "cidSsoTenantBinding" ("poolId", "providerId");
 
 create index "cidSsoTenantBinding_tenantId_idx" on "cidSsoTenantBinding" ("tenantId");
 

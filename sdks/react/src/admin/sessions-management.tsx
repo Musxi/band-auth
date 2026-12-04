@@ -18,6 +18,7 @@ import {
   AdminConfirmModal,
   AdminNoticeBanner,
   useAdminEnv,
+  useDebouncedValue,
   useStepUpRunner,
 } from "./admin-shared.js";
 import type { AdminComponentBaseProps, AdminSessionRecord } from "./admin-types.js";
@@ -43,13 +44,15 @@ export function SessionsManagement({
   initialSessions,
   ...baseProps
 }: SessionsManagementProps) {
-  const { adminClient, isConsole, locale, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { adminClient, isConsole, readOnly, locale, t, slot, formatErr } = useAdminEnv(baseProps);
   const { runWithStepUp, stepUpElement } = useStepUpRunner(locale);
 
   const [sessions, setSessions] = useState<AdminSessionRecord[]>(initialSessions ?? []);
   const [loading, setLoading] = useState(initialSessions === undefined && isConsole);
   const [query, setQuery] = useState("");
   const [userFilter, setUserFilter] = useState(userIdProp ?? "");
+  const debouncedQuery = useDebouncedValue(query, 250);
+  const debouncedUserFilter = useDebouncedValue(userFilter, 250);
   const [batchTarget, setBatchTarget] = useState(userIdProp ?? "");
   const [revokeTarget, setRevokeTarget] = useState<AdminSessionRecord | null>(null);
 
@@ -66,8 +69,8 @@ export function SessionsManagement({
     setError("");
     try {
       const res = await adminClient.listSessions({
-        ...(query.trim() ? { q: query.trim() } : {}),
-        ...(userFilter.trim() ? { userId: userFilter.trim() } : {}),
+        ...(debouncedQuery.trim() ? { q: debouncedQuery.trim() } : {}),
+        ...(debouncedUserFilter.trim() ? { userId: debouncedUserFilter.trim() } : {}),
         ...(poolId ? { poolId } : {}),
         ...(tenantId ? { tenantId } : {}),
       });
@@ -78,7 +81,7 @@ export function SessionsManagement({
     } finally {
       setLoading(false);
     }
-  }, [adminClient, baseProps.onError, formatErr, isConsole, poolId, query, tenantId, userFilter]);
+  }, [adminClient, baseProps.onError, debouncedQuery, debouncedUserFilter, formatErr, isConsole, poolId, tenantId]);
 
   useEffect(() => {
     if (initialSessions === undefined && isConsole && typeof window !== "undefined") {
@@ -149,18 +152,20 @@ export function SessionsManagement({
       <CardContent className={slot("content", "ba:space-y-4")}>
         <AdminNoticeBanner error={error} notice={notice} />
 
-        <form onSubmit={handleRevokeAllForUser} className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row">
-          <Input
-            value={batchTarget}
-            onChange={(e) => setBatchTarget(e.target.value)}
-            placeholder={t.sessions.targetSubOrUserId}
-            className="ba:flex-1"
-          />
-          <Button type="submit" size="sm" variant="outline" disabled={busy || !batchTarget.trim()}>
-            <LogOut className="ba:size-3.5" />
-            {t.sessions.revokeAllByUser}
-          </Button>
-        </form>
+        {!readOnly && (
+          <form onSubmit={handleRevokeAllForUser} className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row">
+            <Input
+              value={batchTarget}
+              onChange={(e) => setBatchTarget(e.target.value)}
+              placeholder={t.sessions.targetSubOrUserId}
+              className="ba:flex-1"
+            />
+            <Button type="submit" size="sm" variant="outline" disabled={busy || !batchTarget.trim()}>
+              <LogOut className="ba:size-3.5" />
+              {t.sessions.revokeAllByUser}
+            </Button>
+          </form>
+        )}
 
         {!isConsole ? (
           <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
@@ -209,16 +214,18 @@ export function SessionsManagement({
                         ]}
                       />
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || s.isCurrent}
-                      onClick={() => setRevokeTarget(s)}
-                    >
-                      <LogOut className="ba:size-3.5" />
-                      {t.sessions.revokeSession}
-                    </Button>
+                    {!readOnly && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy || s.isCurrent}
+                        onClick={() => setRevokeTarget(s)}
+                      >
+                        <LogOut className="ba:size-3.5" />
+                        {t.sessions.revokeSession}
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>

@@ -523,12 +523,20 @@ export function buildOutboundGovernanceOptions(
 ): GovernancePluginOptions {
   const outboundFetch = overrides?.fetchImpl ?? env.OUTBOUND_FETCH ?? env.OUTBOX_FETCH;
   const outboundDnsResolver = overrides?.dnsResolver ?? env.OUTBOUND_DNS_RESOLVER;
+  const parsedSmsLimit = Number(env.SMS_DAILY_LIMIT);
+  const parsedSmsCooldown = Number(env.SMS_COOLDOWN_SECONDS);
   return {
     ...(env.DB && typeof env.DB.prepare === "function" ? { db: env.DB } : {}),
     environment: env.ENVIRONMENT ?? "prod",
     appSecret: env.BETTER_AUTH_SECRET,
     pairwiseSecret: env.PAIRWISE_SECRET,
     twoFactorCrypto: buildTwoFactorCrypto(env.BETTER_AUTH_SECRET),
+    ...(Number.isFinite(parsedSmsLimit) && parsedSmsLimit > 0
+      ? { smsDailyLimit: Math.floor(parsedSmsLimit) }
+      : {}),
+    ...(Number.isFinite(parsedSmsCooldown) && parsedSmsCooldown > 0
+      ? { smsCooldownSeconds: Math.floor(parsedSmsCooldown) }
+      : {}),
     ...(outboundFetch ? { outboundFetch } : {}),
     ...(outboundDnsResolver ? { outboundDnsResolver } : {}),
   };
@@ -618,7 +626,10 @@ export async function dispatchPoolOrPlatformSmsCode(
         phoneNumber,
         code,
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && (err.name === "AppError" || err.name === "APIError")) {
+        throw err;
+      }
       gatewayOutcome = null;
     }
 

@@ -10,6 +10,7 @@ import type { BandAuthAdminClient } from "./widget-client.js";
 export function SiteClaimsDictionarySection({
   adminClient,
   isConsole,
+  readOnly = false,
   siteId,
   claimsDefs,
   t,
@@ -18,6 +19,7 @@ export function SiteClaimsDictionarySection({
 }: {
   adminClient: BandAuthAdminClient;
   isConsole: boolean;
+  readOnly?: boolean;
   siteId: string;
   claimsDefs: AdminClaimDefinition[];
   t: AdminLocalization;
@@ -58,42 +60,44 @@ export function SiteClaimsDictionarySection({
 
   return (
     <div className="ba:space-y-4">
-      <form onSubmit={handleSave} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-4">
-        <Input
-          value={claimName}
-          onChange={(e) => setClaimName(e.target.value)}
-          placeholder={t.roles.claimName}
-          required
-        />
-        <select
-          value={claimType}
-          onChange={(e) => setClaimType(e.target.value as AdminClaimValueType)}
-          className="ba:h-9 ba:rounded-md ba:border ba:border-input ba:bg-background ba:px-2 ba:text-xs"
-        >
-          <option value="string">string</option>
-          <option value="number">number</option>
-          <option value="boolean">boolean</option>
-          <option value="string[]">string[]</option>
-        </select>
-        <Input
-          type="number"
-          min={1}
-          max={1024}
-          value={claimMaxLen}
-          onChange={(e) => setClaimMaxLen(Number(e.target.value) || 256)}
-        />
-        <Button type="submit" size="sm" disabled={busy || !siteId.trim()}>
-          {t.roles.defineClaim}
-        </Button>
-        <label className="ba:col-span-full ba:flex ba:items-center ba:gap-2 ba:text-xs">
-          <input
-            type="checkbox"
-            checked={tenantWritable}
-            onChange={(e) => setTenantWritable(e.target.checked)}
+      {!readOnly && (
+        <form onSubmit={handleSave} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-4">
+          <Input
+            value={claimName}
+            onChange={(e) => setClaimName(e.target.value)}
+            placeholder={t.roles.claimName}
+            required
           />
-          <span>{t.roles.tenantWritable}</span>
-        </label>
-      </form>
+          <select
+            value={claimType}
+            onChange={(e) => setClaimType(e.target.value as AdminClaimValueType)}
+            className="ba:h-9 ba:rounded-md ba:border ba:border-input ba:bg-background ba:px-2 ba:text-xs"
+          >
+            <option value="string">string</option>
+            <option value="number">number</option>
+            <option value="boolean">boolean</option>
+            <option value="string[]">string[]</option>
+          </select>
+          <Input
+            type="number"
+            min={1}
+            max={1024}
+            value={claimMaxLen}
+            onChange={(e) => setClaimMaxLen(Number(e.target.value) || 256)}
+          />
+          <Button type="submit" size="sm" disabled={busy || !siteId.trim()}>
+            {t.roles.defineClaim}
+          </Button>
+          <label className="ba:col-span-full ba:flex ba:items-center ba:gap-2 ba:text-xs">
+            <input
+              type="checkbox"
+              checked={tenantWritable}
+              onChange={(e) => setTenantWritable(e.target.checked)}
+            />
+            <span>{t.roles.tenantWritable}</span>
+          </label>
+        </form>
+      )}
 
       {claimsDefs.length === 0 ? (
         <StatePanel mode="empty" title={t.roles.noClaims} />

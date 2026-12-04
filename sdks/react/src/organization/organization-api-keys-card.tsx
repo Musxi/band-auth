@@ -149,7 +149,8 @@ export function OrganizationApiKeysCard({
     try {
       await client.apiKey.update({
         keyId: item.id,
-        ...(configId ? { configId } : {}),
+        ...(targetOrgId ? { organizationId: targetOrgId } : {}),
+        ...((configId ?? item.configId) ? { configId: configId ?? item.configId } : {}),
         enabled: !item.enabled,
       });
       await loadData();
@@ -170,7 +171,10 @@ export function OrganizationApiKeysCard({
     try {
       await client.apiKey.delete({
         keyId: revokingKey.id,
-        ...(configId ? { configId } : {}),
+        ...(targetOrgId ? { organizationId: targetOrgId } : {}),
+        ...((configId ?? revokingKey.configId)
+          ? { configId: configId ?? revokingKey.configId }
+          : {}),
       });
       setRevokingKey(null);
       await loadData();

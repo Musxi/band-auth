@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from "react";
 import type { AuthSessionResult, LoginMethod } from "@band-auth/js";
-import { Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Input, Label } from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Input, Label } from "@idp/ui";
 import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
+import { navigateSafely, sanitizeNavigationUrl } from "../safe-url.js";
 import { alertErrorStyle, alertInfoStyle, cardStyle, inputStyle, primaryButtonStyle } from "../styles.js";
 import type { SignInProps } from "../types.js";
 import { AnonymousSignInButton } from "./anonymous-upgrade.js";
@@ -17,13 +18,15 @@ import { TurnstileSlot } from "./turnstile-slot.js";
 
 export type SignInTab = "email_password" | "username_password" | "email_otp" | "phone_otp" | "magic_link";
 
-const ALL_TABS: SignInTab[] = [
-  "email_password",
-  "username_password",
-  "email_otp",
-  "phone_otp",
-  "magic_link",
-];
+const ALL_TABS: SignInTab[] = ["email_password", "username_password", "email_otp", "phone_otp", "magic_link"];
+
+const TAB_LAST_LOGIN_ALIASES: Record<SignInTab, readonly string[]> = {
+  email_password: ["email", "email_password"],
+  username_password: ["username", "username_password"],
+  email_otp: ["email-otp", "email_otp"],
+  phone_otp: ["phone-number", "phone", "phone_otp"],
+  magic_link: ["magic-link", "magic_link"],
+};
 
 export interface SignInFormProps extends SignInProps {
   /** 指定初始主登录标签（如 magic_link / email_otp / phone_otp） */
@@ -55,7 +58,7 @@ export function SignInForm({
   className,
   classNames,
 }: SignInFormProps): JSX.Element {
-  const { client, loginMethods, refreshSession, localization, classNames: providerClassNames } =
+  const { client, loginMethods, lastLoginMethod, refreshSession, localization, classNames: providerClassNames } =
     useBandAuth();
   const branding = useBranding();
   const capabilities = useCapabilities();
@@ -133,7 +136,7 @@ export function SignInForm({
       return;
     }
     if (redirectUrl && typeof window !== "undefined") {
-      window.location.assign(redirectUrl);
+      navigateSafely(redirectUrl, undefined, { allowExternalHttp: true });
     }
   }
 
@@ -306,6 +309,13 @@ export function SignInForm({
     capabilities.anonymous ||
     capabilities.sso;
 
+  const safeForgotPasswordHref =
+    sanitizeNavigationUrl(forgotPasswordUrl, { allowedOrigins: [client.baseUrl] }) ??
+    (onForgotPasswordClick ? "#forgot-password" : undefined);
+  const safeSignUpHref =
+    sanitizeNavigationUrl(signUpUrl, { allowedOrigins: [client.baseUrl] }) ??
+    (onSignUpClick ? "#sign-up" : undefined);
+
   return (
     <Card data-idp-signin="" className={slot("card", className)} style={cardStyle}>
       <OneTap
@@ -339,6 +349,10 @@ export function SignInForm({
           >
             {visibleTabs.map((tab) => {
               const active = tab === activeTab;
+              const isLastUsed =
+                capabilities.lastLoginMethod &&
+                Boolean(lastLoginMethod) &&
+                TAB_LAST_LOGIN_ALIASES[tab].includes(lastLoginMethod!);
               return (
                 <button
                   key={tab}
@@ -354,6 +368,9 @@ export function SignInForm({
                   }}
                   className={slot("tab")}
                   style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.25rem",
                     padding: "0.375rem 0.625rem",
                     fontSize: "0.75rem",
                     borderRadius: "var(--idp-radius, 0.5rem)",
@@ -363,7 +380,12 @@ export function SignInForm({
                     cursor: "pointer",
                   }}
                 >
-                  {t.tabs[tab]}
+                  <span>{t.tabs[tab]}</span>
+                  {isLastUsed && (
+                    <Badge variant="secondary" className={slot("badge", "ba:text-[10px]")}>
+                      {t.lastUsedBadge}
+                    </Badge>
+                  )}
                 </button>
               );
             })}
@@ -426,9 +448,9 @@ export function SignInForm({
             <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span>{t.passwordLabel}</span>
-                {activeTab === "email_password" && (forgotPasswordUrl || onForgotPasswordClick) && (
+                {activeTab === "email_password" && safeForgotPasswordHref && (
                   <a
-                    href={forgotPasswordUrl || "#forgot-password"}
+                    href={safeForgotPasswordHref}
                     onClick={
                       onForgotPasswordClick
                         ? (e) => {
@@ -519,35 +541,15 @@ export function SignInForm({
               borderTop: "1px solid var(--idp-border, #e2e8f0)",
             }}
           >
-            <PasskeyButton
-              disabled={busy}
-              onSuccess={(res) => finalizeLogin(res)}
-              onError={handleFailure}
-              classNames={classNames}
-            />
-            <ProviderButtons
-              callbackURL={callbackURL}
-              disabled={busy}
-              onError={handleFailure}
-              classNames={classNames}
-            />
-            <AnonymousSignInButton
-              disabled={busy}
-              onSuccess={(res) => finalizeLogin(res)}
-              onError={handleFailure}
-              classNames={classNames}
-            />
-            <SsoDiscovery
-              defaultEmail={email}
-              callbackURL={callbackURL}
-              onError={handleFailure}
-              classNames={classNames}
-            />
+            <PasskeyButton disabled={busy} onSuccess={(res) => finalizeLogin(res)} onError={handleFailure} classNames={classNames} />
+            <ProviderButtons callbackURL={callbackURL} disabled={busy} onError={handleFailure} classNames={classNames} />
+            <AnonymousSignInButton disabled={busy} onSuccess={(res) => finalizeLogin(res)} onError={handleFailure} classNames={classNames} />
+            <SsoDiscovery defaultEmail={email} callbackURL={callbackURL} onError={handleFailure} classNames={classNames} />
           </div>
         )}
       </CardContent>
 
-      {(signUpUrl || onSignUpClick) && branding.signupEnabled && (
+      {safeSignUpHref && branding.signupEnabled && (
         <CardFooter
           className={slot("footer")}
           style={{
@@ -559,7 +561,7 @@ export function SignInForm({
         >
           {t.noAccount}{" "}
           <a
-            href={signUpUrl || "#sign-up"}
+            href={safeSignUpHref}
             onClick={
               onSignUpClick
                 ? (e) => {

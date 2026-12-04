@@ -34,7 +34,7 @@ corepack pnpm@10.15.0 test:idp
 |---|---|---|
 | Cloudflare Workers & D1 | `wrangler.deploy.jsonc` 由 `render-wrangler.mjs` 渲染；生产 Secrets 已注入，仓库零真实密钥/D1 ID | [DEPLOY-cloudflare.md](./DEPLOY-cloudflare.md) |
 | D1 数据库迁移 | 生产 D1 已执行全部基线与增量迁移（`apps/idp/migrations/*.sql`），且升级状态无待审批差异 | [UPGRADING.md](../UPGRADING.md) |
-| 平台主域安全基线 | `PLATFORM_POOL_ID` 注册默认关闭；`tenantSelfSignup` 默认关闭；管理员全部绑定 TOTP | [SECURITY-威胁模型-v1.md](./SECURITY-威胁模型-v1.md) |
+| 平台主域安全基线 | `PLATFORM_SIGNUP_ENABLED` 注册默认关闭（留空或 `false`）；`tenantSelfSignup` 默认关闭；管理员全部绑定 TOTP | [SECURITY-威胁模型-v1.md](./SECURITY-威胁模型-v1.md) |
 | 自定义域名 & SSL | 租户自定义域名 CNAME 与所有权 TXT 验证均为 `active` | [TENANT-INTEGRATION-GUIDE.md](./TENANT-INTEGRATION-GUIDE.md) |
 | 池能力与短信网关 | 开启 `phone_otp` 的用户池已通过短信网关连通性测试（`verified: true`） | [SMS-GATEWAY.md](./SMS-GATEWAY.md) |
 | Outbox / Webhook Cron | 定时任务已配置并正常消费事件队列与 Webhook 重试 | [WEBHOOKS.md](./WEBHOOKS.md) |

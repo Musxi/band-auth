@@ -45,12 +45,12 @@ export function ApiKeysManagement({
   initialKeys,
   ...baseProps
 }: ApiKeysManagementProps) {
-  const { client, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { client, isConsole, readOnly, t, slot, formatErr } = useAdminEnv(baseProps);
 
   const [scope, setScope] = useState<"personal" | "organization">(defaultScope);
   const [orgId, setOrgId] = useState(orgIdProp ?? "");
   const [keys, setKeys] = useState<ApiKeyRecord[]>(initialKeys ?? []);
-  const [loading, setLoading] = useState(initialKeys === undefined);
+  const [loading, setLoading] = useState(initialKeys === undefined && isConsole);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [keyName, setKeyName] = useState("");
@@ -67,6 +67,10 @@ export function ApiKeysManagement({
   }, [orgIdProp]);
 
   const loadKeys = useCallback(async () => {
+    if (!isConsole) {
+      setLoading(false);
+      return;
+    }
     if (scope === "organization" && !orgId.trim()) {
       setKeys([]);
       setLoading(false);
@@ -86,13 +90,13 @@ export function ApiKeysManagement({
     } finally {
       setLoading(false);
     }
-  }, [baseProps.onError, client, configId, formatErr, orgId, scope]);
+  }, [baseProps.onError, client, configId, formatErr, isConsole, orgId, scope]);
 
   useEffect(() => {
-    if (initialKeys === undefined && typeof window !== "undefined") {
+    if (initialKeys === undefined && isConsole && typeof window !== "undefined") {
       void loadKeys();
     }
-  }, [initialKeys, loadKeys]);
+  }, [initialKeys, isConsole, loadKeys]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -128,7 +132,8 @@ export function ApiKeysManagement({
     try {
       await client.apiKey.update({
         keyId: item.id,
-        ...(configId ? { configId } : {}),
+        ...(scope === "organization" && orgId.trim() ? { organizationId: orgId.trim() } : {}),
+        ...((configId ?? item.configId) ? { configId: configId ?? item.configId } : {}),
         enabled: !item.enabled,
       });
       await loadKeys();
@@ -146,7 +151,10 @@ export function ApiKeysManagement({
     try {
       await client.apiKey.delete({
         keyId: revokeTarget.id,
-        ...(configId ? { configId } : {}),
+        ...(scope === "organization" && orgId.trim() ? { organizationId: orgId.trim() } : {}),
+        ...((configId ?? revokeTarget.configId)
+          ? { configId: configId ?? revokeTarget.configId }
+          : {}),
       });
       setRevokeTarget(null);
       await loadKeys();
@@ -167,124 +175,136 @@ export function ApiKeysManagement({
           title={t.apiKeys.title}
           description={t.apiKeys.description}
           actions={
-            <div className="ba:flex ba:gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void loadKeys()}>
-                <RefreshCw className="ba:size-3.5" />
-                {t.common.refresh}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={scope === "organization" && !orgId.trim()}
-                onClick={() => setCreateOpen(true)}
-              >
-                <Plus className="ba:size-3.5" />
-                {t.apiKeys.createKey}
-              </Button>
-            </div>
+            isConsole ? (
+              <div className="ba:flex ba:gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => void loadKeys()}>
+                  <RefreshCw className="ba:size-3.5" />
+                  {t.common.refresh}
+                </Button>
+                {!readOnly && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={scope === "organization" && !orgId.trim()}
+                    onClick={() => setCreateOpen(true)}
+                  >
+                    <Plus className="ba:size-3.5" />
+                    {t.apiKeys.createKey}
+                  </Button>
+                )}
+              </div>
+            ) : undefined
           }
         />
       </CardHeader>
 
       <CardContent className={slot("content", "ba:space-y-4")}>
-        <div className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between">
-          <SegmentedTabs
-            value={scope}
-            onChange={setScope}
-            options={[
-              { value: "personal", label: t.apiKeys.personalScope },
-              { value: "organization", label: t.apiKeys.orgScope },
-            ]}
-          />
-          {scope === "organization" && (
-            <Input
-              value={orgId}
-              onChange={(e) => setOrgId(e.target.value)}
-              placeholder={t.roles.orgIdLabel}
-              className="ba:max-w-xs"
-            />
-          )}
-        </div>
-
-        <AdminNoticeBanner error={error} />
-
-        {createdSecret && (
-          <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:bg-muted/50 ba:p-3 ba:text-xs">
-            <div className="ba:font-medium">{t.apiKeys.createdBanner}</div>
-            <div className="ba:flex ba:items-center ba:gap-2">
-              <code className="ba:flex-1 ba:break-all ba:rounded ba:bg-background ba:px-2 ba:py-1 ba:font-mono">
-                {createdSecret}
-              </code>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={async () => {
-                  if (await copyTextSafely(createdSecret)) setCopied(true);
-                }}
-              >
-                {copied ? <Check className="ba:size-3.5" /> : <Copy className="ba:size-3.5" />}
-                {copied ? t.common.copied : t.common.copy}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {loading ? (
-          <StatePanel mode="loading" />
-        ) : keys.length === 0 ? (
-          <StatePanel mode="empty" title={t.apiKeys.noKeys} />
+        {!isConsole ? (
+          <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
         ) : (
-          <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
-            {keys.map((k) => (
-              <div
-                key={k.id}
-                className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
-              >
-                <div className="ba:space-y-1">
-                  <div className="ba:flex ba:items-center ba:gap-2">
-                    <KeyRound className="ba:size-3.5 ba:text-muted-foreground" />
-                    <span className="ba:text-sm ba:font-medium">{k.name || k.id}</span>
-                    <StatusText
-                      tone={k.enabled ? "nominal" : "neutral"}
-                      label={k.enabled ? t.apiKeys.enabled : t.apiKeys.disabled}
-                    />
-                    {k.start && <Badge variant="outline">{k.start}…</Badge>}
-                  </div>
-                  <MetadataRow
-                    items={[
-                      { label: "ID", value: k.id, mono: true },
-                      { label: "Requests", value: String(k.requestCount ?? 0), mono: true },
-                      ...(k.expiresAt
-                        ? [{ label: "Expires", value: formatIsoDateTime(k.expiresAt) }]
-                        : []),
-                    ]}
-                  />
-                </div>
-                <div className="ba:flex ba:gap-1.5">
+          <>
+            <div className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between">
+              <SegmentedTabs
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: "personal", label: t.apiKeys.personalScope },
+                  { value: "organization", label: t.apiKeys.orgScope },
+                ]}
+              />
+              {scope === "organization" && (
+                <Input
+                  value={orgId}
+                  onChange={(e) => setOrgId(e.target.value)}
+                  placeholder={t.roles.orgIdLabel}
+                  className="ba:max-w-xs"
+                />
+              )}
+            </div>
+
+            <AdminNoticeBanner error={error} />
+
+            {createdSecret && (
+              <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:bg-muted/50 ba:p-3 ba:text-xs">
+                <div className="ba:font-medium">{t.apiKeys.createdBanner}</div>
+                <div className="ba:flex ba:items-center ba:gap-2">
+                  <code className="ba:flex-1 ba:break-all ba:rounded ba:bg-background ba:px-2 ba:py-1 ba:font-mono">
+                    {createdSecret}
+                  </code>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={busy}
-                    onClick={() => void handleToggle(k)}
+                    onClick={async () => {
+                      if (await copyTextSafely(createdSecret)) setCopied(true);
+                    }}
                   >
-                    {t.apiKeys.toggle}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => setRevokeTarget(k)}
-                  >
-                    <Trash2 className="ba:size-3.5" />
-                    {t.apiKeys.revoke}
+                    {copied ? <Check className="ba:size-3.5" /> : <Copy className="ba:size-3.5" />}
+                    {copied ? t.common.copied : t.common.copy}
                   </Button>
                 </div>
               </div>
-            ))}
-          </div>
+            )}
+
+            {loading ? (
+              <StatePanel mode="loading" />
+            ) : keys.length === 0 ? (
+              <StatePanel mode="empty" title={t.apiKeys.noKeys} />
+            ) : (
+              <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
+                {keys.map((k) => (
+                  <div
+                    key={k.id}
+                    className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
+                  >
+                    <div className="ba:space-y-1">
+                      <div className="ba:flex ba:items-center ba:gap-2">
+                        <KeyRound className="ba:size-3.5 ba:text-muted-foreground" />
+                        <span className="ba:text-sm ba:font-medium">{k.name || k.id}</span>
+                        <StatusText
+                          tone={k.enabled ? "nominal" : "neutral"}
+                          label={k.enabled ? t.apiKeys.enabled : t.apiKeys.disabled}
+                        />
+                        {k.start && <Badge variant="outline">{k.start}…</Badge>}
+                      </div>
+                      <MetadataRow
+                        items={[
+                          { label: "ID", value: k.id, mono: true },
+                          { label: "Requests", value: String(k.requestCount ?? 0), mono: true },
+                          ...(k.expiresAt
+                            ? [{ label: "Expires", value: formatIsoDateTime(k.expiresAt) }]
+                            : []),
+                        ]}
+                      />
+                    </div>
+                    {!readOnly && (
+                      <div className="ba:flex ba:gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void handleToggle(k)}
+                        >
+                          {t.apiKeys.toggle}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => setRevokeTarget(k)}
+                        >
+                          <Trash2 className="ba:size-3.5" />
+                          {t.apiKeys.revoke}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </CardContent>
 

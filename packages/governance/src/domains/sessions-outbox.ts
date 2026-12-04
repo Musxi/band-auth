@@ -26,7 +26,7 @@ type PoolRow,
 
 export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions = {}) {
   return {
-    listSessions: createAuthEndpoint(
+    listPlatformSessions: createAuthEndpoint(
       "/platform/sessions",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {

@@ -48,6 +48,7 @@ export function InviteUserDialog({
     setBusy(true);
     setError("");
     try {
+      let ok = true;
       if (organizationId && isConsole) {
         await client.organization.inviteMember({
           email: email.trim(),
@@ -56,7 +57,7 @@ export function InviteUserDialog({
         });
       } else {
         const displayName = name.trim() || email.trim().split("@")[0] || "Invited User";
-        await runWithStepUp(async (totpCode) => {
+        ok = await runWithStepUp(async (totpCode) => {
           await adminClient.createUser({
             email: email.trim(),
             name: displayName,
@@ -68,6 +69,7 @@ export function InviteUserDialog({
           });
         }, t.users.inviteUser);
       }
+      if (!ok) return;
       setEmail("");
       setName("");
       onOpenChange(false);

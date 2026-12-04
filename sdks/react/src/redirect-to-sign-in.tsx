@@ -2,6 +2,7 @@
 
 import { useEffect, type JSX } from "react";
 import { useBandAuth, useBranding, useSession } from "./auth-context.js";
+import { navigateSafely } from "./safe-url.js";
 import type { RedirectToSignInProps } from "./types.js";
 
 /**
@@ -12,7 +13,7 @@ export function RedirectToSignIn({
   redirectTo,
   children = null,
 }: RedirectToSignInProps): JSX.Element {
-  const { navigate } = useBandAuth();
+  const { client, navigate } = useBandAuth();
   const { loaded, isAuthenticated } = useSession();
   const branding = useBranding();
 
@@ -21,13 +22,17 @@ export function RedirectToSignIn({
     const baseSignIn = signInUrl || branding.data?.customLoginUrl || "/login";
     const returnTarget = redirectTo || window.location.href;
     const sep = baseSignIn.includes("?") ? "&" : "?";
-    const targetUrl = `${baseSignIn}${sep}redirect=${encodeURIComponent(returnTarget)}`;
-    if (navigate) {
-      navigate(targetUrl);
-    } else {
-      window.location.assign(targetUrl);
-    }
-  }, [loaded, isAuthenticated, signInUrl, redirectTo, branding.data?.customLoginUrl, navigate]);
+    const targetUrl = `${baseSignIn}${sep}return_to=${encodeURIComponent(returnTarget)}`;
+    navigateSafely(targetUrl, navigate, { allowedOrigins: [client.baseUrl] });
+  }, [
+    loaded,
+    isAuthenticated,
+    signInUrl,
+    redirectTo,
+    branding.data?.customLoginUrl,
+    client.baseUrl,
+    navigate,
+  ]);
 
   return <>{children}</>;
 }

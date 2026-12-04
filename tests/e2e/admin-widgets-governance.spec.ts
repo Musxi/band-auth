@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 const IDP_URL = `http://localhost:${process.env.E2E_IDP_PORT || 8787}`;
 const RP_URL = `http://127.0.0.1:${process.env.E2E_RP_PORT || 8788}`;
 const SUPER_EMAIL = process.env.E2E_M6_SUPER_EMAIL || "m6-super@example.com";
+const WIDGET_SUPER_EMAIL = process.env.E2E_M6_WIDGET_SUPER_EMAIL || "m6-widget-super@example.com";
 const PASSWORD = process.env.E2E_USER_PASSWORD || "AdminPass#2026!";
 
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -138,13 +139,12 @@ test.describe.serial("M4-M6 控制台升级、池能力与短信网关面板、W
     await page.getByRole("button", { name: "保存池能力配置" }).click();
     await expect(page.getByText("确认保存用户池能力配置")).toBeVisible();
     const reasonInput = page.getByLabel(/操作原因/);
-    if (await reasonInput.isVisible()) {
-      await reasonInput.fill("M6 E2E 池能力保存验证");
-    }
+    await expect(reasonInput).toBeVisible();
+    await reasonInput.fill("M6 E2E 池能力保存验证");
     const totpInput = page.getByLabel(/TOTP 6 位验证码/);
-    if (adminSecret && (await totpInput.isVisible())) {
-      await totpInput.fill(computeTotp(adminSecret));
-    }
+    await expect(totpInput).toBeVisible();
+    expect(adminSecret).toBeTruthy();
+    await totpInput.fill(computeTotp(adminSecret));
     await page.getByRole("button", { name: "确认保存" }).click();
     await expect(page.getByText(/能力开关配置已生效/)).toBeVisible();
 
@@ -249,7 +249,8 @@ test.describe.serial("M4-M6 控制台升级、池能力与短信网关面板、W
   }) => {
     const errors = trackPageErrors(page);
     await page.setExtraHTTPHeaders({ "cf-connecting-ip": "198.51.100.172" });
-    const adminSecret06 = await signInAdminAndBind2fa(page, process.env.E2E_USER_EMAIL || "admin@example.com");
+    const adminSecret06 = await signInAdminAndBind2fa(page, WIDGET_SUPER_EMAIL);
+    expect(adminSecret06).toBeTruthy();
 
     // 1. 以管理员准备两个隔离租户（租户 A 允许 RP_URL CORS 与 widgets:issue + users:read，租户 B 用于跨池拦截验证）
     const stamp = Date.now().toString(36);
@@ -320,7 +321,7 @@ test.describe.serial("M4-M6 控制台升级、池能力与短信网关面板、W
             ...(totpCode ? { totpCode } : {}),
           }),
         });
-        if (!grantRes.ok && grantRes.status !== 409) {
+        if (!grantRes.ok) {
           throw new Error(`grant site_admin failed (${grantRes.status})`);
         }
         const subRes = await fetch(`/platform/sites/${a.site.id}/sub-resolve`, {
@@ -371,22 +372,83 @@ test.describe.serial("M4-M6 控制台升级、池能力与短信网关面板、W
     const token1 = await issueToken();
     const token2 = await issueToken();
 
-    // 2. 打开第三方业务宿主页面 /widget-host（加载真实编译后的 sdks/react/dist/styles.css）
+    // 2. 打开第三方业务宿主页面 /widget-host（加载真实编译后的 @band-auth/react/admin 与 styles.css）
     const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const hostPage = await hostCtx.newPage();
     const hostErrors = trackPageErrors(hostPage);
 
+    let firstExpiredIntercepted = false;
+    await hostPage.route(`${IDP_URL}/t/${slugA}/platform/widgets/api/users*`, async (route) => {
+      if (route.request().method() === "GET" && !firstExpiredIntercepted) {
+        firstExpiredIntercepted = true;
+        await route.fulfill({
+          status: 401,
+          headers: {
+            "content-type": "application/json",
+            "access-control-allow-origin": RP_URL,
+            "access-control-allow-credentials": "true",
+          },
+          body: JSON.stringify({
+            error: "widget_token_expired",
+            code: "widget_token_expired",
+            message: "Widget 访问令牌已过期，请续期",
+          }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
     try {
       await hostPage.goto(`${RP_URL}/widget-host`);
       await expect(hostPage.locator("#host-sentinel")).toBeVisible();
+      await hostPage.waitForFunction(
+        () => typeof (window as { mountBandAuthWidget?: unknown }).mountBandAuthWidget === "function",
+      );
 
-      // 2a. 断言 .band-auth 样式隔离：加载真实 styles.css 后宿主样式零污染
+      // 真实挂载 <BandAuthProvider transport={{ kind: "widget", baseUrl, getToken }}><UsersManagement /></BandAuthProvider>
+      await hostPage.evaluate(
+        ({ baseUrl, t1, t2 }) => {
+          const w = window as unknown as {
+            __widgetGetTokenCalls?: number;
+            mountBandAuthWidget: (
+              target: string,
+              opts: { baseUrl: string; getToken: () => Promise<string> },
+            ) => () => void;
+          };
+          w.__widgetGetTokenCalls = 0;
+          w.mountBandAuthWidget("#widget-mount", {
+            baseUrl,
+            getToken: async () => {
+              w.__widgetGetTokenCalls = (w.__widgetGetTokenCalls ?? 0) + 1;
+              return w.__widgetGetTokenCalls === 1 ? t1 : t2;
+            },
+          });
+        },
+        { baseUrl: `${IDP_URL}/t/${slugA}`, t1: token1, t2: token2 },
+      );
+
+      // 2a. 在真实 <UsersManagement /> DOM 中断言列表渲染、自动续期重试与「模拟登录」严禁渲染
+      const widgetRoot = hostPage.locator("[data-band-auth-users-management]");
+      await expect(widgetRoot).toBeVisible();
+      await expect(widgetRoot).toHaveAttribute("data-transport", "widget");
+      await expect(hostPage.getByText(`wgt-admin-${slugA}@example.com`)).toBeVisible();
+      await expect(hostPage.getByText("Widget 池管理员")).toBeVisible();
+      expect(firstExpiredIntercepted).toBe(true);
+      const tokenCalls = await hostPage.evaluate(
+        () => (window as { __widgetGetTokenCalls?: number }).__widgetGetTokenCalls ?? 0,
+      );
+      expect(tokenCalls).toBeGreaterThanOrEqual(2);
+      await expect(hostPage.locator("[data-admin-impersonate-btn]")).toHaveCount(0);
+      await expect(hostPage.locator("#widget-mount")).not.toContainText("模拟登录");
+      await expect(hostPage.locator("#widget-mount")).not.toContainText("受控冒充");
+
+      // 2b. 断言 .band-auth 样式隔离：真实渲染组件后宿主样式零污染
       const isolationMetrics = await hostPage.evaluate(async () => {
         const cssRes = await fetch("/widget-assets/styles.css");
         const cssText = await cssRes.text();
         const bodyStyle = getComputedStyle(document.body);
         const sentinelStyle = getComputedStyle(document.getElementById("host-sentinel")!);
-        const widgetRoot = document.getElementById("widget-mount")!;
         return {
           cssHasBandAuthScope: cssText.includes(".band-auth"),
           bodyColor: bodyStyle.color,
@@ -394,7 +456,6 @@ test.describe.serial("M4-M6 控制台升级、池能力与短信网关面板、W
           sentinelColor: sentinelStyle.color,
           sentinelPadding: sentinelStyle.padding,
           sentinelBorderColor: sentinelStyle.borderTopColor,
-          hasImpersonateButton: widgetRoot.textContent?.includes("模拟登录") || widgetRoot.textContent?.includes("受控冒充"),
         };
       });
 
@@ -404,23 +465,11 @@ test.describe.serial("M4-M6 控制台升级、池能力与短信网关面板、W
       expect(isolationMetrics.sentinelColor).toBe("rgb(16, 185, 129)");
       expect(isolationMetrics.sentinelPadding).toBe("13px");
       expect(isolationMetrics.sentinelBorderColor).toBe("rgb(59, 130, 246)");
-      expect(isolationMetrics.hasImpersonateButton).toBe(false);
 
-      // 2b. 浏览器真跨源 Widget API 调用：无效旧令牌 401 -> 续签 token2 重试 200 -> 缺 scope 写操作 403 -> 跨池 403 -> 冒充拦截
+      // 2c. 浏览器真跨源 Widget API 越权矩阵：缺 scope 写操作 403 -> 跨池 403 -> 冒充精确拒绝
       const matrix = await hostPage.evaluate(
-        async ({ idpUrl, sA, sB, validToken, renewedToken }) => {
-          const invalidToken = `${validToken.slice(0, -4)}AAAA`;
-
-          // 1) 损坏/失效令牌触发 401，模拟 getToken() 续签后使用 renewedToken 重试返回 200
-          const firstTry = await fetch(`${idpUrl}/t/${sA}/platform/widgets/api/users`, {
-            headers: { Authorization: `Bearer ${invalidToken}` },
-          });
-          const retryRes = await fetch(`${idpUrl}/t/${sA}/platform/widgets/api/users`, {
-            headers: { Authorization: `Bearer ${renewedToken}` },
-          });
-          const retryUsers = await retryRes.json().catch(() => ({}));
-
-          // 2) 缺 widgets:users:manage scope 执行 POST 创建用户 -> 403
+        async ({ idpUrl, sA, sB, renewedToken }) => {
+          // 1) 缺 widgets:users:manage scope 执行 POST 创建用户 -> 403
           const missingScopeRes = await fetch(`${idpUrl}/t/${sA}/platform/widgets/api/users`, {
             method: "POST",
             headers: {
@@ -430,39 +479,65 @@ test.describe.serial("M4-M6 控制台升级、池能力与短信网关面板、W
             body: JSON.stringify({ email: "no-scope@example.com", name: "Denied" }),
           });
 
-          // 3) 跨池越权：持池 A Widget Token 调池 B Widget API -> 401/403
+          // 2) 跨池越权：持池 A Widget Token 调池 B Widget API -> 精确 403 pool_mismatch
           const crossPoolRes = await fetch(`${idpUrl}/t/${sB}/platform/widgets/api/me`, {
             headers: { Authorization: `Bearer ${renewedToken}` },
           });
 
-          // 4) 持 Widget Token 尝试调 impersonate 端点 -> 严拒（401/403/404）
-          const impersonateRes = await fetch(`${idpUrl}/t/${sA}/admin/impersonate-user`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${renewedToken}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ userId: "any-user-id" }),
-          });
+          // 3) 持 Widget Token 跨源浏览器调 /admin/impersonate-user 与 /platform/admin/impersonate 均受 R1-14 平台 CORS 隔离阻断
+          let impersonateCorsBlocked = false;
+          try {
+            await fetch(`${idpUrl}/t/${sA}/admin/impersonate-user`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${renewedToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ userId: "any-user-id" }),
+            });
+          } catch {
+            impersonateCorsBlocked = true;
+          }
+          let platformCorsBlocked = false;
+          try {
+            await fetch(`${idpUrl}/t/${sA}/platform/admin/impersonate`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${renewedToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ targetUserId: "any-user-id", reason: "widget_forbidden" }),
+            });
+          } catch {
+            platformCorsBlocked = true;
+          }
 
           return {
-            firstTryStatus: firstTry.status,
-            retryStatus: retryRes.status,
-            retryHasUsers: Array.isArray(retryUsers?.users),
             missingScopeStatus: missingScopeRes.status,
             crossPoolStatus: crossPoolRes.status,
-            impersonateStatus: impersonateRes.status,
+            impersonateCorsBlocked,
+            platformCorsBlocked,
           };
         },
-        { idpUrl: IDP_URL, sA: slugA, sB: slugB, validToken: token1, renewedToken: token2 },
+        { idpUrl: IDP_URL, sA: slugA, sB: slugB, renewedToken: token2 },
       );
 
-      expect(matrix.firstTryStatus).toBe(401);
-      expect(matrix.retryStatus).toBe(200);
-      expect(matrix.retryHasUsers).toBe(true);
       expect(matrix.missingScopeStatus).toBe(403);
-      expect([401, 403]).toContain(matrix.crossPoolStatus);
-      expect([401, 403, 404]).toContain(matrix.impersonateStatus);
+      expect(matrix.crossPoolStatus).toBe(403);
+      expect(matrix.impersonateCorsBlocked).toBe(true);
+      expect(matrix.platformCorsBlocked).toBe(true);
+
+      // 直连服务端验证 /admin/impersonate-user -> 精确 403，/platform/admin/impersonate -> 精确 401
+      const impersonateDirectRes = await request.post(`${IDP_URL}/t/${slugA}/admin/impersonate-user`, {
+        headers: { Authorization: `Bearer ${token2}`, Origin: IDP_URL },
+        data: { userId: "any-user-id" },
+      });
+      expect(impersonateDirectRes.status()).toBe(403);
+      const platformImpersonateRes = await request.post(`${IDP_URL}/t/${slugA}/platform/admin/impersonate`, {
+        headers: { Authorization: `Bearer ${token2}`, Origin: IDP_URL },
+        data: { targetUserId: "any-user-id", reason: "widget_forbidden" },
+      });
+      expect(platformImpersonateRes.status()).toBe(401);
 
       expect(hostErrors).toEqual([]);
     } finally {

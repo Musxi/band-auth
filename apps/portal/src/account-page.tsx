@@ -39,7 +39,7 @@ export default function AccountPage() {
 
   return (
     <main className="min-h-screen bg-muted/30 px-4 py-6 sm:py-8">
-      <div className="mx-auto w-full max-w-4xl space-y-5">
+      <div className="mx-auto w-full max-w-4xl min-w-0 space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
             {branding.logoUrl ? (
@@ -61,7 +61,7 @@ export default function AccountPage() {
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => safeNavigate(homeUrl)}>
               返回首页
             </Button>

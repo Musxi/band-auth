@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useBandAuth } from "@band-auth/react";
 import type {
   BrandingResponseDto,
   TenantBrandingCopy,
@@ -205,25 +206,11 @@ const DEFAULT_CONTEXT = buildContextValue(false, null, false);
 const BrandingContext = createContext<BrandingContextValue>(DEFAULT_CONTEXT);
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
-  const [loaded, setLoaded] = useState(false);
-  const [data, setData] = useState<BrandingResponseDto | null>(null);
+  // 直接复用外层 BandAuthProvider 已拉取的 branding 状态，消除页面挂载重复 /branding 请求
+  const { branding, brandingLoaded } = useBandAuth();
+  const data = (branding as BrandingResponseDto | null) ?? null;
+  const loaded = brandingLoaded;
   const [isDark, setIsDark] = useState(() => resolveDarkActive("auto"));
-
-  useEffect(() => {
-    let active = true;
-    const params =
-      typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-    const clientId = params?.get("client_id")?.trim() || params?.get("clientId")?.trim() || null;
-
-    void fetchTenantBranding(clientId).then((res) => {
-      if (!active) return;
-      setData(res);
-      setLoaded(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     const cleanup = applyBrandingTheme(data);

@@ -5,6 +5,7 @@ import type { SessionPayload } from "@band-auth/js";
 import { Button } from "@idp/ui";
 import { useBandAuth, useSession } from "./auth-context.js";
 import { cn, resolveSlotClassName } from "./class-names.js";
+import { navigateSafely, sanitizeNavigationUrl } from "./safe-url.js";
 import { outlineButtonStyle } from "./styles.js";
 import type { AccountSwitcherProps } from "./types.js";
 
@@ -57,14 +58,17 @@ export function AccountSwitcher({
     }
   }
 
+  const safeAddAccountUrl = sanitizeNavigationUrl(addAccountUrl, {
+    allowedOrigins: [client.baseUrl],
+  });
+
   function handleAddAccount() {
     if (onAddAccount) {
       onAddAccount();
       return;
     }
-    if (addAccountUrl) {
-      if (navigate) navigate(addAccountUrl);
-      else if (typeof window !== "undefined") window.location.assign(addAccountUrl);
+    if (safeAddAccountUrl) {
+      navigateSafely(safeAddAccountUrl, navigate, { allowedOrigins: [client.baseUrl] });
     }
   }
 
@@ -101,7 +105,7 @@ export function AccountSwitcher({
           </button>
         );
       })}
-      {(onAddAccount || addAccountUrl) && (
+      {(onAddAccount || safeAddAccountUrl) && (
         <Button
           type="button"
           variant="outline"

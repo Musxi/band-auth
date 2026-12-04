@@ -153,11 +153,11 @@ export function TenantExtensionTabs({
       </TabsContent>
 
       <TabsContent value="org-workspace" className="mt-0">
-        <TenantOrgWorkspace tenant={tenant} sites={sites} />
+        <TenantOrgWorkspace tenant={tenant} sites={sites} readOnly={!canManageTenant} />
       </TabsContent>
 
       <TabsContent value="enterprise" className="mt-0">
-        <SsoScimPortal tenantId={tenant.id} />
+        <SsoScimPortal tenantId={tenant.id} readOnly={!canManageTenant} />
       </TabsContent>
 
       <TabsContent value="webhooks" className="mt-0 space-y-3">
@@ -184,6 +184,7 @@ export function TenantExtensionTabs({
         <WebhooksManagement
           tenantId={tenant.id}
           poolId={webhookPoolId || undefined}
+          readOnly={!canManageTenant}
         />
       </TabsContent>
     </Tabs>

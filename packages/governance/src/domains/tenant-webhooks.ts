@@ -101,6 +101,7 @@ export async function enqueueTenantWebhookEvents(
   params: {
     poolId?: string | null;
     tenantId?: string | null;
+    siteId?: string | null;
     eventType: string;
     clientId?: string | null;
     payload: Record<string, unknown>;
@@ -115,8 +116,24 @@ export async function enqueueTenantWebhookEvents(
     })
     .catch(() => []);
 
+  let resolvedSiteId = params.siteId?.trim() || null;
+  if (!resolvedSiteId && params.clientId?.trim() && hooks.some((h) => Boolean(h.siteId))) {
+    const siteRow = await adapter
+      .findOne<{ id: string }>({
+        model: "cidTenantSite",
+        where: [{ field: "clientId", value: params.clientId.trim() }],
+      })
+      .catch(() => null);
+    resolvedSiteId = siteRow?.id ?? null;
+  }
+
   const matched = hooks.filter((h) => {
     if (h.status !== "active") return false;
+    if (h.siteId) {
+      const matchesSite = Boolean(resolvedSiteId && h.siteId === resolvedSiteId);
+      const matchesClient = Boolean(params.clientId && h.siteId === params.clientId);
+      if (!matchesSite && !matchesClient) return false;
+    }
     const events = safeParseJsonArray(h.eventsJson);
     return events.includes("*") || events.includes(params.eventType);
   });
@@ -413,13 +430,19 @@ export function buildTenantWebhookEndpoints(options: GovernancePluginOptions = {
             targetType: "tenant_webhook",
             targetId: webhookId,
             tenantId: wh.tenantId,
+            requireStepUp: true,
+            totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
             checkRole: (a) => canAccessTenant(a, wh.tenantId, "manage"),
           });
 
           const nextUrl =
             body.url !== undefined ? validateOutboundEndpointUrl(body.url, options, "url") : wh.url;
+          const nextEvents =
+            body.events !== undefined
+              ? normalizeWebhookEvents(body.events)
+              : safeParseJsonArray(wh.eventsJson);
           const nextEventsJson =
-            body.events !== undefined ? JSON.stringify(normalizeWebhookEvents(body.events)) : wh.eventsJson;
+            body.events !== undefined ? JSON.stringify(nextEvents) : wh.eventsJson;
           const nextStatus =
             body.status === "disabled" || body.status === "active" ? body.status : wh.status;
           const now = new Date();
@@ -435,9 +458,11 @@ export function buildTenantWebhookEndpoints(options: GovernancePluginOptions = {
             action: "tenant.webhook.update",
             tenantId: wh.tenantId,
             poolId: wh.poolId,
+            siteId: wh.siteId ?? null,
             targetType: "tenant_webhook",
             targetId: webhookId,
             result: "success",
+            snapshot: { url: nextUrl, events: nextEvents, status: nextStatus },
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
 

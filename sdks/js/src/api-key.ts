@@ -49,6 +49,7 @@ export interface CreateApiKeyInput {
 export interface GetApiKeyInput {
   id: string;
   configId?: string;
+  organizationId?: string;
 }
 
 export interface ListApiKeysQuery {
@@ -70,6 +71,7 @@ export interface ListApiKeysResponse {
 export interface UpdateApiKeyInput {
   keyId: string;
   configId?: string;
+  organizationId?: string;
   name?: string;
   enabled?: boolean;
   remaining?: number;
@@ -84,6 +86,7 @@ export interface UpdateApiKeyInput {
 export interface DeleteApiKeyInput {
   keyId: string;
   configId?: string;
+  organizationId?: string;
 }
 
 export interface ApiKeyApi {
@@ -94,30 +97,45 @@ export interface ApiKeyApi {
   delete(input: string | DeleteApiKeyInput): Promise<{ success: boolean }>;
 }
 
+/** 依据显式 configId 或 organizationId 自动推导 Better Auth apiKey 双 config 标识。 */
+function resolveApiKeyConfigId(configId?: string, organizationId?: string): string | undefined {
+  const explicit = configId?.trim();
+  if (explicit) return explicit;
+  return organizationId?.trim() ? "organization" : undefined;
+}
+
 /** 创建 API Key 管理 API 集合。 */
 export function createApiKeyApi(transport: HttpTransport): ApiKeyApi {
   return {
     create(input) {
+      const resolvedConfigId = resolveApiKeyConfigId(input.configId, input.organizationId);
+      const body: CreateApiKeyInput = resolvedConfigId
+        ? { ...input, configId: resolvedConfigId }
+        : input;
       return transport.request<ApiKeyCreatedRecord>("POST", "/api-key/create", {
-        body: input,
+        body,
       });
     },
 
     get(input) {
       const params = typeof input === "string" ? { id: input } : input;
+      const resolvedConfigId = resolveApiKeyConfigId(params.configId, params.organizationId);
       return transport.request<ApiKeyRecord>("GET", "/api-key/get", {
         query: {
           id: params.id,
-          configId: params.configId,
+          configId: resolvedConfigId,
         },
       });
     },
 
     list(query) {
+      const resolvedConfigId = query
+        ? resolveApiKeyConfigId(query.configId, query.organizationId)
+        : undefined;
       return transport.request<ListApiKeysResponse>("GET", "/api-key/list", {
         query: query
           ? {
-              configId: query.configId,
+              configId: resolvedConfigId,
               organizationId: query.organizationId,
               limit: query.limit,
               offset: query.offset,
@@ -129,15 +147,19 @@ export function createApiKeyApi(transport: HttpTransport): ApiKeyApi {
     },
 
     update(input) {
+      const { organizationId, ...rest } = input;
+      const resolvedConfigId = resolveApiKeyConfigId(input.configId, organizationId);
       return transport.request<ApiKeyRecord>("POST", "/api-key/update", {
-        body: input,
+        body: resolvedConfigId ? { ...rest, configId: resolvedConfigId } : rest,
       });
     },
 
     delete(input) {
-      const body = typeof input === "string" ? { keyId: input } : input;
+      const raw = typeof input === "string" ? { keyId: input } : input;
+      const { organizationId, ...rest } = raw;
+      const resolvedConfigId = resolveApiKeyConfigId(raw.configId, organizationId);
       return transport.request<{ success: boolean }>("POST", "/api-key/delete", {
-        body,
+        body: resolvedConfigId ? { ...rest, configId: resolvedConfigId } : rest,
       });
     },
   };

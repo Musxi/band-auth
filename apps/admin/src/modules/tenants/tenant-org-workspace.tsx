@@ -13,6 +13,7 @@ import type { SiteItem, TenantListItem } from "@/lib/admin-auth";
 export interface TenantOrgWorkspaceProps {
   tenant: TenantListItem;
   sites: SiteItem[];
+  readOnly?: boolean;
 }
 
 const SELECT_CLS =
@@ -22,7 +23,7 @@ const SELECT_CLS =
  * 租户工作台组织协同与权限容器：
  * 统一复用 @band-auth/react/admin 的组织、团队、邀请、动态角色/Claim 字典与组织 API Keys 组件。
  */
-export function TenantOrgWorkspace({ tenant, sites }: TenantOrgWorkspaceProps) {
+export function TenantOrgWorkspace({ tenant, sites, readOnly = false }: TenantOrgWorkspaceProps) {
   const [selectedOrgId, setSelectedOrgId] = useState("");
   const [selectedSiteId, setSelectedSiteId] = useState(() => sites[0]?.id ?? "");
 
@@ -85,6 +86,7 @@ export function TenantOrgWorkspace({ tenant, sites }: TenantOrgWorkspaceProps) {
 
         <TabsContent value="orgs" className="mt-0">
           <OrganizationsManagement
+            readOnly={readOnly}
             onSelectOrganization={(org) => {
               setSelectedOrgId(org.id);
             }}
@@ -92,22 +94,23 @@ export function TenantOrgWorkspace({ tenant, sites }: TenantOrgWorkspaceProps) {
         </TabsContent>
 
         <TabsContent value="teams" className="mt-0">
-          <TeamsManagement organizationId={selectedOrgId || undefined} />
+          <TeamsManagement organizationId={selectedOrgId || undefined} readOnly={readOnly} />
         </TabsContent>
 
         <TabsContent value="invitations" className="mt-0">
-          <InvitationsManagement organizationId={selectedOrgId || undefined} />
+          <InvitationsManagement organizationId={selectedOrgId || undefined} readOnly={readOnly} />
         </TabsContent>
 
         <TabsContent value="roles" className="mt-0">
           <RolesPermissions
             organizationId={selectedOrgId || undefined}
             siteId={selectedSiteId || undefined}
+            readOnly={readOnly}
           />
         </TabsContent>
 
         <TabsContent value="api-keys" className="mt-0">
-          <ApiKeysManagement organizationId={selectedOrgId || undefined} />
+          <ApiKeysManagement organizationId={selectedOrgId || undefined} readOnly={readOnly} />
         </TabsContent>
       </Tabs>
     </div>

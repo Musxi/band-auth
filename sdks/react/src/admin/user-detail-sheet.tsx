@@ -59,7 +59,7 @@ export function UserDetailSheet({
   onChanged,
   ...baseProps
 }: UserDetailSheetProps) {
-  const { adminClient, isConsole, locale, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { adminClient, isConsole, readOnly, locale, t, slot, formatErr } = useAdminEnv(baseProps);
   const { runWithStepUp, stepUpElement } = useStepUpRunner(locale);
 
   const [tab, setTab] = useState<DetailTab>("profile");
@@ -76,8 +76,9 @@ export function UserDetailSheet({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // 严格门控：仅 console 传输层可渲染并触发模拟登录
-  const showImpersonate = isConsole && adminClient.canImpersonate && allowImpersonate !== false;
+  // 严格门控：仅 console 传输层且非只读视角可渲染并触发模拟登录
+  const showImpersonate =
+    !readOnly && isConsole && adminClient.canImpersonate && allowImpersonate !== false;
 
   useEffect(() => {
     if (!user) return;
@@ -98,7 +99,7 @@ export function UserDetailSheet({
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
-    if (!user || !isConsole || busy) return;
+    if (!user || !isConsole || readOnly || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -108,21 +109,19 @@ export function UserDetailSheet({
         ...(email.trim() ? { email: email.trim() } : {}),
         ...(role.trim() ? { role: role.trim() } : {}),
       };
+      let ok = true;
       if (onUpdateUser) {
         await onUpdateUser(user.id, payload);
       } else {
-        await adminClient.updateUser({
-          userId: user.id,
-          data: { name: payload.name, email: payload.email },
-        });
-        if (role.trim() && role.trim() !== (user.role ?? "user")) {
-          await runWithStepUp(
-            (totpCode) =>
-              adminClient.setUserRole({ userId: user.id, role: role.trim(), totpCode }).then(() => {}),
-            t.roles.assignPlatformRole,
-          );
-        }
+        ok = await runWithStepUp(async (totpCode) => {
+          await adminClient.updateUser({
+            userId: user.id,
+            data: payload,
+            ...(totpCode ? { totpCode } : {}),
+          });
+        }, t.users.editProfile);
       }
+      if (!ok) return;
       setNotice(t.users.userUpdated);
       await onChanged?.();
     } catch (err) {
@@ -135,8 +134,8 @@ export function UserDetailSheet({
 
   async function handleSetPassword(e: FormEvent) {
     e.preventDefault();
-    if (!user || !isConsole || busy) return;
-    if (newPassword.length < 8) {
+    if (!user || !isConsole || readOnly || busy) return;
+    if (newPassword.length < 12 || newPassword.length > 128) {
       setError(t.users.passwordHint);
       return;
     }
@@ -144,11 +143,19 @@ export function UserDetailSheet({
     setError("");
     setNotice("");
     try {
+      let ok = true;
       if (onSetPassword) {
         await onSetPassword(user.id, newPassword);
       } else {
-        await adminClient.setUserPassword({ userId: user.id, newPassword });
+        ok = await runWithStepUp(async (totpCode) => {
+          await adminClient.setUserPassword({
+            userId: user.id,
+            newPassword,
+            ...(totpCode ? { totpCode } : {}),
+          });
+        }, t.users.setPassword);
       }
+      if (!ok) return;
       setNewPassword("");
       setNotice(t.users.passwordUpdated);
     } catch (err) {
@@ -160,7 +167,7 @@ export function UserDetailSheet({
   }
 
   async function handleBanToggle() {
-    if (!user || busy) return;
+    if (!user || readOnly || busy) return;
     const reason = banReason.trim() || (user.banned ? "admin_unban" : "");
     if (!user.banned && !reason) {
       setError(t.common.reasonRequired);
@@ -175,17 +182,17 @@ export function UserDetailSheet({
         !user.banned && banDays.trim() && Number.isFinite(daysNum) && daysNum > 0
           ? Math.floor(daysNum * 86400)
           : undefined;
-      await runWithStepUp(async (totpCode) => {
+      const ok = await runWithStepUp(async (totpCode) => {
         if (user.banned) {
           await adminClient.unbanUser({ userIdOrSub: targetKey, reason, totpCode });
-          setNotice(t.users.userUnbanned);
         } else {
           await adminClient.banUser({ userIdOrSub: targetKey, reason, banExpiresIn, totpCode });
-          setNotice(t.users.userBanned);
         }
-        setBanReason("");
-        await onChanged?.();
       }, user.banned ? t.users.unbanUser : t.users.banUser);
+      if (!ok) return;
+      setNotice(user.banned ? t.users.userUnbanned : t.users.userBanned);
+      setBanReason("");
+      await onChanged?.();
     } catch (err) {
       setError(formatErr(err));
       baseProps.onError?.(err instanceof Error ? err : new Error(formatErr(err)));
@@ -195,20 +202,21 @@ export function UserDetailSheet({
   }
 
   async function handleRevokeSessions() {
-    if (!user || busy) return;
+    if (!user || readOnly || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await runWithStepUp(async (totpCode) => {
+      const ok = await runWithStepUp(async (totpCode) => {
         await adminClient.revokeUserSessions({
           userIdOrSub: targetKey,
           reason: "admin_detail_revoke_sessions",
           totpCode,
         });
-        setNotice(t.users.sessionsRevoked);
-        await onChanged?.();
       }, t.users.revokeSessions);
+      if (!ok) return;
+      setNotice(t.users.sessionsRevoked);
+      await onChanged?.();
     } catch (err) {
       setError(formatErr(err));
       baseProps.onError?.(err instanceof Error ? err : new Error(formatErr(err)));
@@ -218,7 +226,7 @@ export function UserDetailSheet({
   }
 
   async function handleImpersonate() {
-    if (!showImpersonate || !user || busy) return;
+    if (!showImpersonate || !user || readOnly || busy) return;
     const reason = impersonateReason.trim();
     if (reason.length < 2) {
       setError(t.common.reasonRequired);
@@ -228,16 +236,18 @@ export function UserDetailSheet({
     setError("");
     setNotice("");
     try {
-      await runWithStepUp(async (totpCode) => {
-        const res = await adminClient.impersonateUser({
+      let impRes: AdminImpersonationResult | null = null;
+      const ok = await runWithStepUp(async (totpCode) => {
+        impRes = await adminClient.impersonateUser({
           targetUserId: user.id,
           reason,
           totpCode,
         });
-        setNotice(t.users.impersonateStarted);
-        onOpenChange(false);
-        await onImpersonated?.(res);
       }, t.users.impersonate);
+      if (!ok || !impRes) return;
+      setNotice(t.users.impersonateStarted);
+      onOpenChange(false);
+      await onImpersonated?.(impRes);
     } catch (err) {
       setError(formatErr(err));
       baseProps.onError?.(err instanceof Error ? err : new Error(formatErr(err)));
@@ -247,20 +257,25 @@ export function UserDetailSheet({
   }
 
   async function handleDeleteUser() {
-    if (!user || !isConsole || busy) return;
+    if (!user || !isConsole || readOnly || busy) return;
     setBusy(true);
     setError("");
     try {
-      await runWithStepUp(async (totpCode) => {
+      const ok = await runWithStepUp(async (totpCode) => {
         if (onDeleteUser) {
           await onDeleteUser(user.id, totpCode);
         } else {
-          await adminClient.deleteUser({ userId: user.id });
+          await adminClient.deleteUser({
+            userId: user.id,
+            reason: "admin_detail_delete_user",
+            ...(totpCode ? { totpCode } : {}),
+          });
         }
-        setConfirmDeleteOpen(false);
-        onOpenChange(false);
-        await onChanged?.();
       }, t.users.deleteUser);
+      if (!ok) return;
+      setConfirmDeleteOpen(false);
+      onOpenChange(false);
+      await onChanged?.();
     } catch (err) {
       setError(formatErr(err));
       baseProps.onError?.(err instanceof Error ? err : new Error(formatErr(err)));
@@ -328,7 +343,7 @@ export function UserDetailSheet({
                 <Input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  disabled={!isConsole || busy}
+                  disabled={!isConsole || readOnly || busy}
                   className={slot("input")}
                 />
               </div>
@@ -338,7 +353,7 @@ export function UserDetailSheet({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  disabled={!isConsole || busy}
+                  disabled={!isConsole || readOnly || busy}
                   className={slot("input")}
                 />
               </div>
@@ -348,7 +363,7 @@ export function UserDetailSheet({
                   <select
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
-                    disabled={busy}
+                    disabled={readOnly || busy}
                     className="ba:h-9 ba:w-full ba:rounded-md ba:border ba:border-input ba:bg-background ba:px-3 ba:text-xs"
                   >
                     <option value="user">user</option>
@@ -358,7 +373,7 @@ export function UserDetailSheet({
                   </select>
                 </div>
               )}
-              {isConsole && (
+              {isConsole && !readOnly && (
                 <div className="ba:flex ba:justify-end">
                   <Button type="submit" size="sm" disabled={busy}>
                     {busy ? t.common.saving : t.common.save}
@@ -370,7 +385,7 @@ export function UserDetailSheet({
 
           {tab === "security" && (
             <div className="ba:space-y-4">
-              {isConsole && (
+              {isConsole && !readOnly && (
                 <form onSubmit={handleSetPassword} className="ba:space-y-2 ba:border-b ba:border-border ba:pb-3">
                   <Label className="ba:flex ba:items-center ba:gap-1.5">
                     <KeyRound className="ba:size-3.5" />
@@ -391,37 +406,39 @@ export function UserDetailSheet({
                 </form>
               )}
 
-              <div className="ba:space-y-2">
-                <Label>{user.banned ? t.users.unbanUser : t.users.banUser}</Label>
-                <Input
-                  value={banReason}
-                  onChange={(e) => setBanReason(e.target.value)}
-                  placeholder={t.users.banReason}
-                  disabled={busy}
-                />
-                {!user.banned && (
+              {!readOnly && (
+                <div className="ba:space-y-2">
+                  <Label>{user.banned ? t.users.unbanUser : t.users.banUser}</Label>
                   <Input
-                    type="number"
-                    min={1}
-                    value={banDays}
-                    onChange={(e) => setBanDays(e.target.value)}
-                    placeholder={t.users.banDurationDays}
+                    value={banReason}
+                    onChange={(e) => setBanReason(e.target.value)}
+                    placeholder={t.users.banReason}
                     disabled={busy}
                   />
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={user.banned ? "outline" : "destructive"}
-                  disabled={busy}
-                  onClick={() => void handleBanToggle()}
-                >
-                  {user.banned ? <Unlock className="ba:size-3.5" /> : <Ban className="ba:size-3.5" />}
-                  {user.banned ? t.users.unbanUser : t.users.banUser}
-                </Button>
-              </div>
+                  {!user.banned && (
+                    <Input
+                      type="number"
+                      min={1}
+                      value={banDays}
+                      onChange={(e) => setBanDays(e.target.value)}
+                      placeholder={t.users.banDurationDays}
+                      disabled={busy}
+                    />
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={user.banned ? "outline" : "destructive"}
+                    disabled={busy}
+                    onClick={() => void handleBanToggle()}
+                  >
+                    {user.banned ? <Unlock className="ba:size-3.5" /> : <Ban className="ba:size-3.5" />}
+                    {user.banned ? t.users.unbanUser : t.users.banUser}
+                  </Button>
+                </div>
+              )}
 
-              {isConsole && (
+              {isConsole && !readOnly && (
                 <div className="ba:border-t ba:border-border ba:pt-3">
                   <Button
                     type="button"
@@ -440,16 +457,18 @@ export function UserDetailSheet({
 
           {tab === "sessions" && (
             <div className="ba:space-y-4">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void handleRevokeSessions()}
-              >
-                <LogOut className="ba:size-3.5" />
-                {t.users.revokeSessions}
-              </Button>
+              {!readOnly && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void handleRevokeSessions()}
+                >
+                  <LogOut className="ba:size-3.5" />
+                  {t.users.revokeSessions}
+                </Button>
+              )}
 
               {showImpersonate && !user.banned && (
                 <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:bg-muted/40 ba:p-3">

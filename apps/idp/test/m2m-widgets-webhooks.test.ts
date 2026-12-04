@@ -398,11 +398,11 @@ describe("M2 M2M 机对机 API、Widget Token 安全矩阵与租户 Webhook 投�
     });
     expect(overScopeIssue.status).toBe(403);
 
-    // 2. 合法签发 15 分钟 Widget Token
+    // 2. 合法签发 15 分钟 Widget Token（单站 site_admin 仅允许签发非池级管理 Scope）
     const issueRes = await workerFetch(testEnv, `/t/${slugA}/platform/widgets/token`, {
       method: "POST",
       headers: { Authorization: basicA, "Content-Type": "application/json" },
-      body: JSON.stringify({ actorSub, scopes: ["widgets:users:read", "widgets:audit:read"] }),
+      body: JSON.stringify({ actorSub, scopes: ["widgets:users:read"] }),
     });
     expect(issueRes.status, `issue widget token failed: ${issueRes.status}`).toBe(200);
     const issued = (await issueRes.json()) as WidgetTokenResponseDto;

@@ -4,12 +4,91 @@
 import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(dirname(here));
 const sdkStylesPath = join(repoRoot, "sdks/react/dist/styles.css");
+let cachedWidgetBundleJs = null;
+
+async function resolveEsbuild() {
+  try {
+    const reactRequire = createRequire(join(repoRoot, "sdks/react/package.json"));
+    const viteRequire = createRequire(reactRequire.resolve("vite"));
+    return await import(viteRequire.resolve("esbuild"));
+  } catch {
+    const adminRequire = createRequire(join(repoRoot, "apps/admin/package.json"));
+    return await import(adminRequire.resolve("esbuild"));
+  }
+}
+
+async function getWidgetBundleJs() {
+  if (cachedWidgetBundleJs) return cachedWidgetBundleJs;
+  const reactEntry = join(repoRoot, "sdks/react/dist/index.js");
+  const adminEntry = join(repoRoot, "sdks/react/dist/admin/index.js");
+  if (!existsSync(reactEntry) || !existsSync(adminEntry)) {
+    throw new Error("@band-auth/react 编译产物缺失，请先执行构建后再启动 E2E");
+  }
+  const esbuild = await resolveEsbuild();
+  const result = await esbuild.build({
+    stdin: {
+      contents: `
+        import React from "react";
+        import { createRoot } from "react-dom/client";
+        import { BandAuthProvider } from "./dist/index.js";
+        import { UsersManagement } from "./dist/admin/index.js";
+
+        const mountedRoots = new WeakMap();
+
+        export function mountBandAuthWidget(target, options) {
+          const container = typeof target === "string" ? document.querySelector(target) : target;
+          if (!container) {
+            throw new Error("widget mount container not found");
+          }
+          const prev = mountedRoots.get(container);
+          if (prev) prev.unmount();
+          const root = createRoot(container);
+          mountedRoots.set(container, root);
+          root.render(
+            React.createElement(
+              BandAuthProvider,
+              {
+                transport: {
+                  kind: "widget",
+                  baseUrl: options.baseUrl,
+                  getToken: options.getToken,
+                },
+              },
+              React.createElement(UsersManagement, null),
+            ),
+          );
+          return () => {
+            root.unmount();
+            mountedRoots.delete(container);
+          };
+        }
+
+        if (typeof window !== "undefined") {
+          window.mountBandAuthWidget = mountBandAuthWidget;
+          window.dispatchEvent(new CustomEvent("band-widget-bundle-ready"));
+        }
+      `,
+      resolveDir: join(repoRoot, "sdks/react"),
+      loader: "js",
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    write: false,
+    define: {
+      "process.env.NODE_ENV": '"production"',
+    },
+  });
+  cachedWidgetBundleJs = Buffer.from(result.outputFiles[0].contents).toString("utf8");
+  return cachedWidgetBundleJs;
+}
 
 const PORT = Number(process.env.RP_PORT || 8788);
 const IDP_URL = (process.env.IDP_URL || "http://localhost:8787").replace(/\/$/, "");
@@ -189,11 +268,23 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // E2E 嵌入式 Widget 宿主样式隔离实测静态 CSS 与页面
+  // E2E 嵌入式 Widget 宿主样式隔离实测静态 CSS、真实 React Widget Bundle 与页面
   if (url.pathname === "/widget-assets/styles.css" && req.method === "GET") {
     const css = existsSync(sdkStylesPath) ? readFileSync(sdkStylesPath, "utf8") : "";
     res.writeHead(200, { "Content-Type": "text/css; charset=utf-8" });
     res.end(css);
+    return;
+  }
+
+  if (url.pathname === "/widget-host/widget-bundle.js" && req.method === "GET") {
+    try {
+      const bundleJs = await getWidgetBundleJs();
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
+      res.end(bundleJs);
+    } catch (err) {
+      res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+    }
     return;
   }
 
@@ -224,13 +315,8 @@ const server = createServer(async (req, res) => {
 <body>
   <h1 id="host-title">第三方业务宿主页面</h1>
   <div id="host-sentinel" class="host-sentinel">宿主样式哨兵（不应被 .band-auth 污染）</div>
-  <section id="widget-mount" class="band-auth ba:rounded-xl ba:border ba:p-4" data-band-auth-widget="true" data-transport="widget">
-    <h2 class="ba:text-base ba:font-semibold">嵌入式用户管理 Widget</h2>
-    <p id="widget-status" class="ba:text-sm">待挂载</p>
-    <div id="widget-actions" class="ba:flex ba:gap-2">
-      <button type="button" data-action="refresh">刷新用户</button>
-    </div>
-  </section>
+  <section id="widget-mount" data-band-auth-widget="true" data-transport="widget"></section>
+  <script type="module" src="/widget-host/widget-bundle.js"></script>
 </body>
 </html>`);
     return;

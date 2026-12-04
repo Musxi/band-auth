@@ -6,7 +6,7 @@
  * - 导出 sendPoolSmsViaGateway(options, { poolId, phoneNumber, code }) 供 @idp/auth phoneNumber 插件调用
  */
 import { createAuthEndpoint } from "@better-auth/core/api";
-import { AppError, type SmsGatewayConfigDto } from "@idp/contracts";
+import { AppError, PLATFORM_POOL_ID, type SmsGatewayConfigDto } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import { generateRandomId } from "../crypto.ts";
 import { hasVerifiedPoolSmsGatewayJson } from "../policy.ts";
@@ -91,6 +91,29 @@ export function hasVerifiedPoolSmsGateway(pool?: Pick<PoolRow, "smsGatewayJson">
   return hasVerifiedPoolSmsGatewayJson(pool?.smsGatewayJson);
 }
 
+/** 统一校验开启 phone_otp 前短信通道是否就绪（平台通道就绪或目标池自定义短信网关已测通） */
+export async function assertPhoneOtpChannelReady(
+  adapter: GenericAdapter,
+  options: GovernancePluginOptions,
+  poolOrPoolId?: Pick<PoolRow, "id" | "smsGatewayJson"> | string | null,
+  errorMessage = "平台短信通道与当前用户池自定义短信网关均未就绪，无法开启手机验证码登录（phone_otp）",
+): Promise<void> {
+  if (options.smsConfigured !== false) return;
+  let smsGatewayJson: string | null | undefined;
+  if (poolOrPoolId && typeof poolOrPoolId === "object") {
+    smsGatewayJson = poolOrPoolId.smsGatewayJson;
+  } else if (typeof poolOrPoolId === "string" && poolOrPoolId.trim() && poolOrPoolId !== PLATFORM_POOL_ID) {
+    const poolRow = await adapter.findOne<PoolRow>({
+      model: "cidUserPool",
+      where: [{ field: "id", value: poolOrPoolId.trim() }],
+    });
+    smsGatewayJson = poolRow?.smsGatewayJson;
+  }
+  if (!hasVerifiedPoolSmsGatewayJson(smsGatewayJson)) {
+    throw new AppError("invalid_request", errorMessage);
+  }
+}
+
 function maskPhoneForAudit(phone: string): string {
   const clean = phone.trim();
   if (clean.length <= 4) return "****";
@@ -157,6 +180,7 @@ export async function sendPoolSmsViaGateway(
 
   if (poolAdapter) {
     await checkAndConsumeSmsQuota(poolAdapter, {
+      poolId: params.poolId,
       phoneNumber: params.phoneNumber,
       secret: secretMaterial || "sms-quota-secret",
       cooldownSeconds: gateway.cooldownSeconds ?? options.smsCooldownSeconds,

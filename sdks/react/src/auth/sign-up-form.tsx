@@ -15,6 +15,7 @@ import {
 import { useBandAuth, useBranding } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
+import { sanitizeNavigationUrl } from "../safe-url.js";
 import {
   alertErrorStyle,
   alertInfoStyle,
@@ -69,6 +70,10 @@ export function SignUpForm({
     branding.data?.branding?.copy?.signUpSubtitle?.trim() ||
     formatMessage(t.subtitle, { brandName: branding.brandName });
 
+  const safeSignInHref =
+    sanitizeNavigationUrl(signInUrl, { allowedOrigins: [client.baseUrl] }) ??
+    (onSignInClick ? "#sign-in" : undefined);
+
   if (!isSignupOpen) {
     return (
       <Card data-idp-signup="" data-signup-enabled="false" className={slot("card", className)} style={cardStyle}>
@@ -80,10 +85,10 @@ export function SignUpForm({
             {t.disabledDescription}
           </CardDescription>
         </CardHeader>
-        {(signInUrl || onSignInClick) && (
+        {safeSignInHref && (
           <CardFooter className={slot("footer")} style={{ marginTop: "1rem" }}>
             <a
-              href={signInUrl || "#sign-in"}
+              href={safeSignInHref}
               onClick={
                 onSignInClick
                   ? (e) => {
@@ -295,7 +300,7 @@ export function SignUpForm({
         )}
       </CardContent>
 
-      {(signInUrl || onSignInClick) && (
+      {safeSignInHref && (
         <CardFooter
           className={slot("footer")}
           style={{
@@ -307,7 +312,7 @@ export function SignUpForm({
         >
           {t.hasAccount}{" "}
           <a
-            href={signInUrl || "#sign-in"}
+            href={safeSignInHref}
             onClick={
               onSignInClick
                 ? (e) => {

@@ -76,3 +76,74 @@ test("authProxy 剥离 prefix、透传 Cookie 与 Set-Cookie 且不跟随 3xx", 
   assert.equal(res.status, 200);
   assert.match(res.headers.get("set-cookie") ?? "", /ba_sid=xyz/);
 });
+
+test("R3-1 authProxy 阻断路径穿越/白名单外路径、剥离伪造转发头并归一化多条 Set-Cookie", async () => {
+  const proxy = authProxy({
+    targetBaseUrl: "https://auth.example.test/t/acme",
+    prefix: "/api/auth",
+    allowedPathPrefixes: ["/sign-in", "/session"],
+    rewriteOrigin: true,
+    extraHeaders: { "x-idp-client-id": "cid_enforced" },
+    fetch: async (_url, init) => {
+      const h = new Headers(init.headers);
+      assert.equal(h.get("x-forwarded-for"), null);
+      assert.equal(h.get("cf-connecting-ip"), null);
+      assert.equal(h.get("x-real-ip"), null);
+      assert.equal(h.get("forwarded"), null);
+      assert.equal(h.get("x-custom-hop"), null);
+      assert.equal(h.get("x-forwarded-host"), "app.local:3000");
+      assert.equal(h.get("x-forwarded-proto"), "http");
+      assert.equal(h.get("origin"), "https://auth.example.test");
+      assert.equal(h.get("x-idp-client-id"), "cid_enforced");
+
+      const resHeaders = new Headers({ "content-type": "application/json" });
+      resHeaders.append("set-cookie", "ba_sid=1; Domain=auth.example.test; Path=/t/acme; HttpOnly; Secure; SameSite=None");
+      resHeaders.append("set-cookie", "ba_hint=email; Domain=auth.example.test; Path=/t/acme; SameSite=Lax");
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: resHeaders });
+    },
+  });
+
+  // 1) 路径穿越向量全部返 400（含绕过 prefix 的逃逸）
+  for (const evilPath of [
+    "/api/auth/../other",
+    "/api/auth/%2e%2e/other",
+    "/api/auth/a%5cb",
+    "/api/auth/a%2fb",
+    "/api/auth//evil.com/path",
+    "/other-prefix/session",
+  ]) {
+    const badRes = await proxy(new Request(`http://app.local:3000${evilPath}`));
+    assert.equal(badRes.status, 400, `expected 400 for ${evilPath}`);
+  }
+
+  // 2) 不在 allowedPathPrefixes 白名单内返 403
+  const disallowedRes = await proxy(new Request("http://app.local:3000/api/auth/platform/users"));
+  assert.equal(disallowedRes.status, 403);
+
+  // 3) 伪造头剥离 + extraHeaders 强覆盖 + HTTP 下 Set-Cookie 降级与保留非 HttpOnly
+  const okRes = await proxy(
+    new Request("http://app.local:3000/api/auth/session", {
+      headers: {
+        origin: "http://app.local:3000",
+        connection: "x-custom-hop",
+        "x-custom-hop": "should-drop",
+        "x-forwarded-for": "1.2.3.4",
+        "x-forwarded-host": "evil.example",
+        "cf-connecting-ip": "9.9.9.9",
+        "x-real-ip": "8.8.8.8",
+        forwarded: "for=1.2.3.4",
+        "x-idp-client-id": "client_spoof",
+      },
+    }),
+  );
+  assert.equal(okRes.status, 200);
+  const cookies = okRes.headers.getSetCookie();
+  assert.equal(cookies.length, 2);
+  assert.doesNotMatch(cookies[0], /Domain=/i);
+  assert.doesNotMatch(cookies[0], /Path=\/t\/acme/i);
+  assert.match(cookies[0], /Path=\//);
+  assert.doesNotMatch(cookies[0], /\bSecure\b/i);
+  assert.match(cookies[0], /SameSite=Lax/);
+  assert.doesNotMatch(cookies[1], /\bHttpOnly\b/i);
+  assert.match(cookies[1], /Path=\//);
+});

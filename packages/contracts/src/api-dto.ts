@@ -125,6 +125,42 @@ export interface GovernancePolicyDraftDto {
   subScope?: SubScope | null;
 }
 
+/** R2-1 管理员更新用户资料 DTO（PATCH /platform/users/:userId） */
+export interface AdminUserUpdateInput {
+  name?: string;
+  email?: string;
+  role?: string;
+  emailVerified?: boolean;
+  reason?: string;
+  totpCode?: string;
+}
+
+/** R2-1 管理员重置用户密码 DTO（POST /platform/users/:userId/set-password） */
+export interface AdminUserSetPasswordInput {
+  password: string;
+  reason?: string;
+  totpCode?: string;
+}
+
+/** R2-1 管理员删除用户 DTO（DELETE /platform/users/:userId） */
+export interface AdminUserDeleteInput {
+  reason?: string;
+  totpCode?: string;
+}
+
+/** R2-1 管理员更新用户返回摘要 */
+export interface AdminUserSummaryDto {
+  id: string;
+  poolId: string | null;
+  name: string;
+  email: string;
+  role: string;
+  emailVerified: boolean;
+  banned: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export type {
   BrandingResponseDto,
   SiteUiConfigInfo,

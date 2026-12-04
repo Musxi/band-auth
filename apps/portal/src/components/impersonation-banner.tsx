@@ -83,11 +83,11 @@ export function ImpersonationBanner() {
       className="sticky top-0 z-50 w-full border-b border-destructive/40 bg-destructive px-4 py-2 text-destructive-foreground shadow-sm"
     >
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 font-medium">
+        <div className="flex min-w-0 max-w-full items-center gap-2 font-medium">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-          <span>
+          <span className="min-w-0 break-all">
             正在以管理员受控冒充身份访问（操作管理员 ID：
-            <code className="mx-1 rounded bg-black/20 px-1 py-0.5 font-mono">
+            <code className="mx-1 break-all rounded bg-black/20 px-1 py-0.5 font-mono">
               {info.impersonatedBy}
             </code>
             {info.userEmail ? `，当前视角用户：${info.userEmail}` : ""}），全部操作将记入审计日志。

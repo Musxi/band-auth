@@ -139,7 +139,7 @@ export function UsersModule({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 max-w-full space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">用户管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -166,8 +166,8 @@ export function UsersModule({
         </div>
       )}
 
-      <Tabs defaultValue="pool">
-        <TabsList>
+      <Tabs defaultValue="pool" className="min-w-0 max-w-full">
+        <TabsList className="flex h-auto w-full max-w-full flex-wrap justify-start gap-1">
           <TabsTrigger value="pool">全局与池用户管理</TabsTrigger>
           <TabsTrigger value="tenant-block">租户访问阻断</TabsTrigger>
           <TabsTrigger value="tombstones" onClick={() => void loadTombstones()}>
@@ -175,12 +175,12 @@ export function UsersModule({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="pool" className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3">
+        <TabsContent value="pool" className="mt-4 min-w-0 max-w-full space-y-3">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3">
             {tenants.length > 0 && (
               <select
                 aria-label="按租户筛选"
-                className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2.5 text-xs sm:w-auto sm:max-w-[260px]"
                 value={tenantFilter}
                 onChange={(e) => {
                   setTenantFilter(e.target.value);
@@ -197,7 +197,7 @@ export function UsersModule({
             )}
             <select
               aria-label="按用户池筛选"
-              className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2.5 text-xs sm:w-auto sm:max-w-[260px]"
               value={poolFilter}
               onChange={(e) => setPoolFilter(e.target.value)}
             >
@@ -214,6 +214,7 @@ export function UsersModule({
           <UsersManagement
             tenantId={tenantFilter || undefined}
             poolId={poolFilter || undefined}
+            readOnly={!canOperate}
             allowCreate={canOperate}
             allowInvite={canOperate}
             allowImpersonate={impersonationCapable && canOperate}

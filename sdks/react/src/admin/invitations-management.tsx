@@ -37,7 +37,7 @@ export function InvitationsManagement({
   initialInvitations,
   ...baseProps
 }: InvitationsManagementProps) {
-  const { client, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { client, isConsole, readOnly, t, slot, formatErr } = useAdminEnv(baseProps);
 
   const [orgId, setOrgId] = useState(orgIdProp ?? "");
   const [invitations, setInvitations] = useState<OrganizationInvitationRecord[]>(
@@ -61,7 +61,7 @@ export function InvitationsManagement({
   }, [orgIdProp]);
 
   const loadInvitations = useCallback(async () => {
-    if (!orgId.trim()) return;
+    if (!isConsole || !orgId.trim()) return;
     setLoading(true);
     setError("");
     try {
@@ -76,13 +76,13 @@ export function InvitationsManagement({
     } finally {
       setLoading(false);
     }
-  }, [client, formatErr, orgId]);
+  }, [client, formatErr, isConsole, orgId]);
 
   useEffect(() => {
-    if (initialInvitations === undefined && orgId.trim() && typeof window !== "undefined") {
+    if (initialInvitations === undefined && isConsole && orgId.trim() && typeof window !== "undefined") {
       void loadInvitations();
     }
-  }, [initialInvitations, loadInvitations, orgId]);
+  }, [initialInvitations, isConsole, loadInvitations, orgId]);
 
   const filtered = useMemo(
     () => invitations.filter((inv) => (statusFilter === "all" ? true : inv.status === statusFilter)),
@@ -162,100 +162,110 @@ export function InvitationsManagement({
           title={t.invitations.title}
           description={t.invitations.description}
           actions={
-            <div className="ba:flex ba:gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void loadInvitations()}>
-                <RefreshCw className="ba:size-3.5" />
-                {t.common.refresh}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!orgId.trim()}
-                onClick={() => setSendOpen(true)}
-              >
-                <MailPlus className="ba:size-3.5" />
-                {t.invitations.sendInvitation}
-              </Button>
-            </div>
+            isConsole ? (
+              <div className="ba:flex ba:gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => void loadInvitations()}>
+                  <RefreshCw className="ba:size-3.5" />
+                  {t.common.refresh}
+                </Button>
+                {!readOnly && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!orgId.trim()}
+                    onClick={() => setSendOpen(true)}
+                  >
+                    <MailPlus className="ba:size-3.5" />
+                    {t.invitations.sendInvitation}
+                  </Button>
+                )}
+              </div>
+            ) : undefined
           }
         />
       </CardHeader>
 
       <CardContent className={slot("content", "ba:space-y-4")}>
-        <div className="ba:space-y-1">
-          <Label>{t.roles.orgIdLabel}</Label>
-          <Input
-            value={orgId}
-            onChange={(e) => setOrgId(e.target.value)}
-            placeholder="org_..."
-            className={slot("input")}
-          />
-        </div>
-
-        <SegmentedTabs
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            { value: "all", label: t.common.all, count: invitations.length },
-            { value: "pending", label: t.invitations.pending },
-            { value: "accepted", label: t.invitations.accepted },
-            { value: "canceled", label: t.invitations.canceled },
-          ]}
-        />
-
-        <AdminNoticeBanner error={error} notice={notice} />
-
-        {loading ? (
-          <StatePanel mode="loading" />
-        ) : filtered.length === 0 ? (
-          <StatePanel mode="empty" title={t.invitations.noInvitations} />
+        {!isConsole ? (
+          <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
         ) : (
-          <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
-            {filtered.map((inv) => (
-              <div
-                key={inv.id}
-                className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
-              >
-                <div className="ba:space-y-1">
-                  <div className="ba:flex ba:items-center ba:gap-2">
-                    <span className="ba:text-sm ba:font-medium">{inv.email}</span>
-                    <Badge variant="outline">{inv.role}</Badge>
-                    <StatusText tone={toneFor(inv.status)} label={inv.status} />
+          <>
+            <div className="ba:space-y-1">
+              <Label>{t.roles.orgIdLabel}</Label>
+              <Input
+                value={orgId}
+                onChange={(e) => setOrgId(e.target.value)}
+                placeholder="org_..."
+                className={slot("input")}
+              />
+            </div>
+
+            <SegmentedTabs
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "all", label: t.common.all, count: invitations.length },
+                { value: "pending", label: t.invitations.pending },
+                { value: "accepted", label: t.invitations.accepted },
+                { value: "canceled", label: t.invitations.canceled },
+              ]}
+            />
+
+            <AdminNoticeBanner error={error} notice={notice} />
+
+            {loading ? (
+              <StatePanel mode="loading" />
+            ) : filtered.length === 0 ? (
+              <StatePanel mode="empty" title={t.invitations.noInvitations} />
+            ) : (
+              <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
+                {filtered.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
+                  >
+                    <div className="ba:space-y-1">
+                      <div className="ba:flex ba:items-center ba:gap-2">
+                        <span className="ba:text-sm ba:font-medium">{inv.email}</span>
+                        <Badge variant="outline">{inv.role}</Badge>
+                        <StatusText tone={toneFor(inv.status)} label={inv.status} />
+                      </div>
+                      <MetadataRow
+                        items={[
+                          { label: "ID", value: inv.id, mono: true },
+                          { label: t.common.createdAt, value: formatIsoDateTime(inv.createdAt) },
+                        ]}
+                      />
+                    </div>
+                    {!readOnly && inv.status === "pending" && (
+                      <div className="ba:flex ba:gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void handleResend(inv)}
+                        >
+                          <RotateCw className="ba:size-3.5" />
+                          {t.invitations.resend}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void handleCancel(inv.id)}
+                        >
+                          <XCircle className="ba:size-3.5" />
+                          {t.invitations.cancelInvitation}
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                  <MetadataRow
-                    items={[
-                      { label: "ID", value: inv.id, mono: true },
-                      { label: t.common.createdAt, value: formatIsoDateTime(inv.createdAt) },
-                    ]}
-                  />
-                </div>
-                {inv.status === "pending" && (
-                  <div className="ba:flex ba:gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void handleResend(inv)}
-                    >
-                      <RotateCw className="ba:size-3.5" />
-                      {t.invitations.resend}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void handleCancel(inv.id)}
-                    >
-                      <XCircle className="ba:size-3.5" />
-                      {t.invitations.cancelInvitation}
-                    </Button>
-                  </div>
-                )}
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </CardContent>
 

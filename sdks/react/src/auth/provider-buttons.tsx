@@ -5,6 +5,7 @@ import { Badge, Button } from "@idp/ui";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
+import { navigateSafely } from "../safe-url.js";
 import { outlineButtonStyle } from "../styles.js";
 
 export interface ProviderButtonsProps {
@@ -60,7 +61,9 @@ export function ProviderButtons({
         callbackURL: resolveDefaultCallbackUrl(callbackURL),
       });
       if (typeof window !== "undefined") {
-        window.location.assign(url);
+        if (!navigateSafely(url, undefined, { allowExternalHttp: true })) {
+          throw new Error("Blocked unsafe OAuth redirect URL");
+        }
       }
     } catch (err) {
       setBusyProvider(null);

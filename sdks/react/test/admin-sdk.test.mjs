@@ -29,7 +29,9 @@ const adminSdk = await import("../dist/admin/index.js");
 const {
   BandAuthError,
   BandAuthProvider,
+  RedirectToSignIn,
   createBandAuthClient,
+  sanitizeNavigationUrl,
 } = sdk;
 
 const {
@@ -53,6 +55,7 @@ const {
   escapeCsvCell,
   isStepUpRequiredError,
   mapAdminErrorMessage,
+  useStepUpRunner,
 } = adminSdk;
 
 const sampleUsers = [
@@ -351,4 +354,302 @@ test("console 模式与 widget 模式下 UI 组件 SSR 渲染及 impersonate 按
   assert.ok(widgetHtml.includes('data-transport="widget"'));
   assert.ok(!widgetHtml.includes("data-admin-impersonate-btn"), "widget 模式严禁渲染 impersonate 按钮");
   assert.ok(!widgetHtml.includes("模拟登录"), "widget 模式严禁出现模拟登录按钮文案");
+});
+
+test("CSV 公式注入拦截扩展覆盖 \\0 / \\v / \\uFEFF 控制字符与零宽前缀", () => {
+  assert.equal(escapeCsvCell("\0=1+1"), `"'\0=1+1"`);
+  assert.equal(escapeCsvCell("\v+cmd"), `"'\v+cmd"`);
+  assert.equal(escapeCsvCell("\uFEFF=SUM(A1)"), `"'\uFEFF=SUM(A1)"`);
+  assert.equal(escapeCsvCell("\u00a0@evil"), `"'\u00a0@evil"`);
+  assert.equal(escapeCsvCell("\0plain"), `"'\0plain"`);
+  assert.equal(escapeCsvCell("\vplain"), `"'\vplain"`);
+});
+
+test("sanitizeNavigationUrl 严格拦截 javascript: / data: / vbscript: / //evil.com / 控制字符混淆", () => {
+  assert.equal(typeof sanitizeNavigationUrl, "function");
+  for (const dangerous of [
+    "javascript:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    "java\tscript:alert(1)",
+    "javascript\n:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+    "//evil.com/phish",
+    "/\\evil.com",
+    "\\evil.com",
+    "https://evil.com/steal",
+  ]) {
+    assert.equal(sanitizeNavigationUrl(dangerous), null, `必须拦截危险 URL: ${dangerous}`);
+  }
+
+  assert.equal(sanitizeNavigationUrl("/login?return_to=%2Fdevice"), "/login?return_to=%2Fdevice");
+  assert.equal(sanitizeNavigationUrl("#security"), "#security");
+  assert.equal(
+    sanitizeNavigationUrl("https://auth.example.com/callback", { allowedOrigins: ["https://auth.example.com"] }),
+    "https://auth.example.com/callback",
+  );
+  assert.equal(
+    sanitizeNavigationUrl("https://partner.idp.test/sso", { allowExternalHttp: true }),
+    "https://partner.idp.test/sso",
+  );
+  assert.equal(
+    sanitizeNavigationUrl("//evil.com/sso", { allowExternalHttp: true }),
+    null,
+  );
+});
+
+test("useStepUpRunner 异步时序：直接成功返 true、step_up_required 挂起后重放成功返 true、取消返 false", async () => {
+  const internals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  assert.ok(internals, "需要 React 19 internals 以运行纯 Node Hook 时序测试");
+
+  const states = [];
+  let hookIdx = 0;
+  let latest;
+  const prevH = internals.H;
+
+  const rerender = () => {
+    hookIdx = 0;
+    internals.H = dispatcher;
+    try {
+      latest = useStepUpRunner("zh-CN");
+    } finally {
+      internals.H = prevH;
+    }
+    return latest;
+  };
+
+  const dispatcher = {
+    useState(init) {
+      const idx = hookIdx++;
+      if (!(idx in states)) {
+        states[idx] = typeof init === "function" ? init() : init;
+      }
+      const setState = (updater) => {
+        states[idx] = typeof updater === "function" ? updater(states[idx]) : updater;
+        rerender();
+      };
+      return [states[idx], setState];
+    },
+    useCallback(fn) {
+      return fn;
+    },
+  };
+
+  rerender();
+
+  // 1. 无需 Step-Up 的任务直接 resolve true
+  const directOk = await latest.runWithStepUp(async () => {});
+  assert.equal(directOk, true);
+  assert.equal(latest.stepUpElement.props.open, false);
+
+  // 2. 触发 step_up_required 时 Promise 保持 pending，直到提交正确 TOTP 重试成功
+  let settled2 = null;
+  const p2 = latest
+    .runWithStepUp(async (totpCode) => {
+      if (!totpCode) {
+        throw new BandAuthError({
+          status: 403,
+          code: "step_up_required",
+          error: "step_up_required",
+          message: "需要 TOTP",
+        });
+      }
+      if (totpCode !== "654321") {
+        throw new BandAuthError({
+          status: 403,
+          code: "invalid_totp",
+          error: "invalid_totp",
+          message: "验证码错误",
+        });
+      }
+    }, "删除用户")
+    .then((res) => {
+      settled2 = res;
+      return res;
+    });
+
+  await Promise.resolve();
+  assert.equal(settled2, null, "弹出 TOTP 窗口期间 Promise 必须保持 pending");
+  assert.equal(latest.stepUpElement.props.open, true);
+
+  // 提交错误验证码应保持弹窗打开并写入错误信息
+  await latest.stepUpElement.props.onSubmit("000000");
+  assert.equal(settled2, null);
+  assert.equal(latest.stepUpElement.props.open, true);
+  assert.ok(latest.stepUpElement.props.error);
+
+  // 提交正确验证码重试成功后 resolve true 且关闭弹窗
+  await latest.stepUpElement.props.onSubmit("654321");
+  assert.equal(await p2, true);
+  assert.equal(latest.stepUpElement.props.open, false);
+
+  // 3. 用户取消弹窗应 resolve false
+  const p3 = latest.runWithStepUp(async () => {
+    throw new BandAuthError({
+      status: 403,
+      code: "step_up_required",
+      error: "step_up_required",
+      message: "需要 TOTP",
+    });
+  }, "重置密码");
+
+  await Promise.resolve();
+  assert.equal(latest.stepUpElement.props.open, true);
+  latest.stepUpElement.props.onCancel();
+  assert.equal(await p3, false);
+  assert.equal(latest.stepUpElement.props.open, false);
+});
+
+test("widget 传输层降级提示、consoleOnly 方法隔离与新用户管理路径对齐", async () => {
+  const consoleCalls = [];
+  const consoleClient = createAdminClient({
+    transport: { kind: "console", baseUrl: "https://auth.example.com" },
+    fetch: async (url, init) => {
+      consoleCalls.push({
+        url: String(url),
+        method: init?.method,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await consoleClient.updateUser({
+    userId: "usr_9",
+    name: "Alice Renamed",
+    reason: "admin edit",
+    totpCode: "112233",
+  });
+  await consoleClient.setUserPassword({
+    userId: "usr_9",
+    password: "NewStrongPass#2026!",
+    reason: "reset",
+    totpCode: "112233",
+  });
+  await consoleClient.deleteUser({
+    userId: "usr_9",
+    reason: "offboard",
+    totpCode: "112233",
+  });
+
+  assert.equal(consoleCalls[0].method, "PATCH");
+  assert.ok(consoleCalls[0].url.endsWith("/platform/users/usr_9"));
+  assert.equal(consoleCalls[0].body.totpCode, "112233");
+  assert.equal(consoleCalls[1].method, "POST");
+  assert.ok(consoleCalls[1].url.endsWith("/platform/users/usr_9/set-password"));
+  assert.equal(consoleCalls[2].method, "DELETE");
+  assert.ok(consoleCalls[2].url.endsWith("/platform/users/usr_9"));
+  assert.equal(consoleCalls[2].body.reason, "offboard");
+
+  // widget 模式禁止调用 consoleOnly 方法且不发任何网络请求
+  let widgetNetworkHits = 0;
+  const widgetClient = createAdminClient({
+    transport: { kind: "widget", baseUrl: "https://auth.example.com/t/acme", getToken: async () => "wtok" },
+    fetch: async () => {
+      widgetNetworkHits += 1;
+      return new Response("{}", { status: 200 });
+    },
+  });
+
+  for (const call of [
+    () => widgetClient.updateUser({ userId: "usr_9", name: "x" }),
+    () => widgetClient.setUserPassword({ userId: "usr_9", password: "NewStrongPass#2026!" }),
+    () => widgetClient.deleteUser({ userId: "usr_9" }),
+    () => widgetClient.listSsoProviders(),
+    () => widgetClient.readSiteClaims("site_1"),
+    () => widgetClient.requestSsoDomainVerification("p_1"),
+  ]) {
+    await assert.rejects(call, (err) => err instanceof BandAuthError && err.status === 403 && err.code === "forbidden");
+  }
+  assert.equal(widgetNetworkHits, 0, "widget 模式调用 consoleOnly 方法不得发出任何网络请求");
+
+  // widget 模式组件 SSR 降级展示 consoleOnlyNotice 提示
+  const widgetTransport = {
+    kind: "widget",
+    baseUrl: "https://auth.example.com/t/acme",
+    getToken: async () => "wtok",
+  };
+  const widgetBandClient = createBandAuthClient({ transport: widgetTransport, fetch: noopFetch });
+  const degradedHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client: widgetBandClient,
+        transport: widgetTransport,
+        autoLoad: false,
+        initialSession: null,
+      },
+      React.createElement(RolesPermissions, { organizationId: "org_1", siteId: "site_1" }),
+      React.createElement(TeamsManagement, { organizationId: "org_1" }),
+      React.createElement(InvitationsManagement, { organizationId: "org_1" }),
+      React.createElement(ApiKeysManagement),
+      React.createElement(SsoScimPortal, { tenantId: "ten_1" }),
+      React.createElement(SessionsManagement),
+      React.createElement(WebhooksManagement, { tenantId: "ten_1" }),
+    ),
+  );
+  assert.ok(degradedHtml.includes("当前处于 Widget 受限传输模式"));
+});
+
+test("RedirectToSignIn 统一生成 return_to 参数并拦截不安全跳转协议", () => {
+  const internals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  const prevH = internals.H;
+  const prevWin = globalThis.window;
+  const navigated = [];
+
+  const client = createBandAuthClient({ baseUrl: "https://auth.example.com", fetch: noopFetch });
+  const contextVal = {
+    client,
+    transport: { kind: "session", baseUrl: "https://auth.example.com" },
+    baseUrl: "https://auth.example.com",
+    clientId: null,
+    locale: "zh-CN",
+    localization: {},
+    classNames: {},
+    session: null,
+    sessionLoaded: true,
+    user: null,
+    branding: { customLoginUrl: "/login" },
+    brandingLoaded: true,
+    loginMethods: null,
+    loginMethodsLoaded: true,
+    capabilities: {},
+    navigate: (url) => navigated.push(url),
+    refreshSession: async () => null,
+    refreshBranding: async () => null,
+    refreshLoginMethods: async () => null,
+    signOut: async () => {},
+  };
+
+  globalThis.window = {
+    location: { href: "https://portal.example.com/device?user_code=ABCD", origin: "https://portal.example.com" },
+  };
+  internals.H = {
+    useContext: () => contextVal,
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    useRef: (v) => ({ current: v }),
+    useEffect: (fn) => {
+      fn();
+    },
+  };
+
+  try {
+    RedirectToSignIn({ signInUrl: "/login" });
+    assert.equal(navigated.length, 1);
+    assert.equal(
+      navigated[0],
+      `/login?return_to=${encodeURIComponent("https://portal.example.com/device?user_code=ABCD")}`,
+    );
+
+    RedirectToSignIn({ signInUrl: "javascript:alert(1)" });
+    assert.equal(navigated.length, 1, "危险 signInUrl 不得触发导航");
+  } finally {
+    internals.H = prevH;
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+  }
 });

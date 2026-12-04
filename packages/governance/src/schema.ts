@@ -459,7 +459,7 @@ export const governanceSchema = {
       createdAt: { type: "date", required: true, defaultValue: now },
       updatedAt: { type: "date", required: true, defaultValue: now },
     },
-    indexes: [{ fields: ["tenantId"] }, { fields: ["poolId"] }, { fields: ["status"] }],
+    indexes: [{ fields: ["tenantId"] }, { fields: ["poolId"] }, { fields: ["siteId"] }, { fields: ["status"] }],
   },
   cidEventReceipt: {
     fields: {
@@ -534,7 +534,7 @@ export const governanceSchema = {
       lastSentAt: { type: "date", required: true, defaultValue: now },
       updatedAt: { type: "date", required: true, defaultValue: now },
     },
-    indexes: [{ fields: ["phoneHash", "dayKey"] }, { fields: ["poolId"] }],
+    indexes: [{ fields: ["phoneHash", "dayKey"] }, { fields: ["poolId", "phoneHash", "dayKey"] }, { fields: ["poolId"] }],
   },
   /** 跨 Provider 同邮箱防隐式合并认领记录表（P4 / TC-P4-04） */
   cidAccountClaim: {
@@ -563,13 +563,17 @@ export const governanceSchema = {
         references: { model: "cidTenant", field: "id" },
       },
       poolId: { type: "string", required: false },
-      providerId: { type: "string", required: true, unique: true },
+      providerId: { type: "string", required: true },
       organizationId: { type: "string", required: false },
       enabled: { type: "boolean", required: true, defaultValue: true },
       createdBy: { type: "string", required: true },
       createdAt: { type: "date", required: true, defaultValue: now },
     },
-    indexes: [{ fields: ["tenantId"] }, { fields: ["poolId"] }],
+    indexes: [
+      { fields: ["poolId", "providerId"] },
+      { fields: ["tenantId"] },
+      { fields: ["poolId"] },
+    ],
   },
   /** 企业 SCIM 2.0 租户级 Bearer 令牌与连接绑定表（P5 / TC-P5-06） */
   cidScimTenantToken: {

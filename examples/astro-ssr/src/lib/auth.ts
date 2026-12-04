@@ -1,4 +1,4 @@
-import type { BandAuthServerConfig } from "@band-auth/server";
+import { createBandAuthHandlers, type BandAuthServerConfig } from "@band-auth/server";
 
 function getEnv(name: string, fallback: string): string {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
@@ -16,3 +16,6 @@ export const bandAuthConfig: BandAuthServerConfig = {
   cookieSecret: getEnv("COOKIE_SECRET", "replace_with_32_char_hmac_secret_key"),
   basePath: "/api/auth",
 };
+
+/** 跨中间件与 API Route 共享的认证处理器单例，避免内存会话存储双份隔离 */
+export const bandAuth = createBandAuthHandlers(bandAuthConfig);

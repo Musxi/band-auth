@@ -15,7 +15,7 @@ export default function VerifyEmailPage() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const token = params.get("token")?.trim() ?? "";
   const urlError = params.get("error");
-  const verifiedFlag = params.get("verified") === "1";
+  const verifiedFlag = params.get("verified") === "1" && !urlError;
 
   const [resendEmail, setResendEmail] = useState(params.get("email")?.trim() ?? "");
   const [resending, setResending] = useState(false);

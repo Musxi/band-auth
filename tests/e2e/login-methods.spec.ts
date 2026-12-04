@@ -65,15 +65,16 @@ async function signInPageWithEmail(page: Page, email: string) {
   await page.goto(`${IDP_URL}/login`);
   await expect(page.getByLabel("邮箱")).toBeVisible();
   await page.getByLabel("邮箱").fill(email);
-  await page.getByLabel("密码", { exact: true }).fill(PASSWORD);
+  await page.locator('input[type="password"]').first().fill(PASSWORD);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await page.waitForURL((u) => u.pathname !== "/login");
 }
 
-test.use({
-  extraHTTPHeaders: {
-    "cf-connecting-ip": "198.51.100.44",
-  },
+test.beforeEach(async ({ context }) => {
+  await context.route(`${IDP_URL}/**`, async (route) => {
+    const headers = { ...route.request().headers(), "cf-connecting-ip": "198.51.100.44" };
+    await route.continue({ headers });
+  });
 });
 
 test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-01/02/09/11/13/14/15/19/20）", () => {
@@ -220,15 +221,49 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
 
     // 保持管理员 page 会话用于收尾恢复，另开独立终端用户上下文验证登录流
     const userContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await userContext.route(`${IDP_URL}/**`, async (route) => {
+      const headers = { ...route.request().headers(), "cf-connecting-ip": "198.51.100.45" };
+      await route.continue({ headers });
+    });
     const userPage = await userContext.newPage();
     const userErrors = trackPageErrors(userPage);
 
+    let restored = false;
+    const restorePolicies = async () => {
+      if (restored) return;
+      restored = true;
+      await page
+        .evaluate(
+          async ({ code }) => {
+            const sRes = await fetch("/platform/sites/site_e2e_ref_rp_001/policy", {
+              method: "PUT",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ loginMethods: null }),
+            });
+            const pRes = await fetch("/platform/policy", {
+              method: "PUT",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                loginMethods: ["email_password"],
+                reason: "P4 E2E 测试结束恢复默认策略",
+                totpCode: code,
+              }),
+            });
+            return { siteStatus: sRes.status, platformStatus: pRes.status };
+          },
+          { code: computeTotp(policyAdminTotpSecret) },
+        )
+        .catch(() => {});
+    };
+
     try {
-      // 2. TC-P4-19 & TC-P4-02: 访问 ?client_id=reference-rp 站点登录页 -> 只出现邮箱验证码和 Passkey，绝不出现未配置社交按钮或邮箱密码框
+      // 2. TC-P4-19 & TC-P4-02: 访问 ?client_id=reference-rp 站点登录页 -> 只出现邮箱验证码发送入口和 Passkey，绝不出现密码框或未配置社交按钮
       await userPage.goto(`${IDP_URL}/login?client_id=reference-rp`);
       await expect(userPage.getByRole("button", { name: /使用 Passkey 通行密钥登录/ })).toBeVisible();
-      await expect(userPage.getByText("邮箱验证码").first()).toBeVisible();
-      await expect(userPage.getByLabel("密码", { exact: true })).toHaveCount(0);
+      await expect(userPage.getByRole("button", { name: "发送验证码" })).toBeVisible();
+      await expect(userPage.locator('input[type="password"]')).toHaveCount(0);
       await expect(userPage.getByRole("button", { name: /GitHub/ })).toHaveCount(0);
       await expect(userPage.getByRole("button", { name: /Discord/ })).toHaveCount(0);
 
@@ -278,11 +313,11 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
       });
 
       await userPage.goto(`${IDP_URL}/account`);
-      await userPage.getByRole("button", { name: "密码与 2FA" }).click();
-      await expect(userPage.getByText("Passkey 通行密钥", { exact: true })).toBeVisible();
-      await userPage.getByLabel("Passkey 名称").fill("E2E 虚拟密钥");
+      await userPage.getByRole("button", { name: "安全设置" }).click();
+      await expect(userPage.getByText(/Passkey 通行密钥/)).toBeVisible();
+      await userPage.getByPlaceholder("设备名称（可选）").fill("E2E 虚拟密钥");
       await userPage.getByRole("button", { name: "添加 Passkey" }).click();
-      await expect(userPage.getByText("已成功添加 Passkey 通行密钥")).toBeVisible();
+      await expect(userPage.getByText("Passkey 注册成功")).toBeVisible();
       await expect(userPage.getByText("E2E 虚拟密钥")).toBeVisible();
 
       // 退出后切回通用 /login（无 client_id，走平台全开策略），确认 lastLoginMethod 徽标可见，并用 Passkey 登录
@@ -290,8 +325,8 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
         await fetch("/sign-out", { method: "POST", credentials: "include" });
       });
       await userPage.goto(`${IDP_URL}/login`);
-      await expect(userPage.getByTestId("last-login-method-badge")).toBeVisible();
-      await expect(userPage.getByRole("button", { name: /使用 微信扫码登录 登录/ })).toBeVisible();
+      await expect(userPage.getByText("上次使用").first()).toBeVisible();
+      await expect(userPage.getByRole("button", { name: /微信扫码登录/ })).toBeVisible();
       await expect(userPage.getByRole("button", { name: /GitHub/ })).toHaveCount(0);
 
       await userPage.getByRole("button", { name: /使用 Passkey 通行密钥登录/ }).click();
@@ -299,7 +334,7 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
 
       // TC-P4-15: 删除 Passkey 后确认仍存在邮箱密码账号（可正常登录恢复）
       await userPage.goto(`${IDP_URL}/account`);
-      await userPage.getByRole("button", { name: "密码与 2FA" }).click();
+      await userPage.getByRole("button", { name: "安全设置" }).click();
       await userPage.getByRole("button", { name: "删除" }).first().click();
       await expect(userPage.getByText(/已删除该 Passkey/)).toBeVisible();
 
@@ -310,7 +345,7 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
       await userPage.setViewportSize({ width: 375, height: 812 });
       await userPage.goto(`${IDP_URL}/login`);
       await assertNoHorizontalOverflow(userPage, "P4 登录页 375px 移动端");
-      await userPage.getByRole("button", { name: /使用 微信扫码登录 登录/ }).click();
+      await userPage.getByRole("button", { name: /微信扫码登录/ }).click();
       await userPage.waitForURL((u) => u.pathname === "/" || u.pathname === "/account");
       const wxSess = await userPage.evaluate(async () => {
         const r = await fetch("/get-session", { credentials: "include" });
@@ -320,9 +355,10 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
       expect(userErrors).toEqual([]);
     } finally {
       await userContext.close();
+      await restorePolicies();
     }
 
-    // 6. 直接使用已保留的管理员会话恢复平台和示范站点策略为默认值
+    // 6. 再次确认恢复结果（幂等）
     const restoreRes = await page.evaluate(
       async ({ code }) => {
         const sRes = await fetch("/platform/sites/site_e2e_ref_rp_001/policy", {

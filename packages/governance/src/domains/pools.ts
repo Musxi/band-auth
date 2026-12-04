@@ -9,7 +9,6 @@ import { AppError, normalizeSubScope, type LoginMethod, type SubScope } from "@i
 import { writeAuditLog } from "../audit.ts";
 import {
   assertValidLoginMethods,
-  hasVerifiedPoolSmsGatewayJson,
   isSubScope,
   normalizeLoginMethods,
   normalizePoolCapabilities,
@@ -25,6 +24,7 @@ import {
   type GovernancePluginOptions,
 } from "../security.ts";
 import { sanitizeBrandingPatch } from "./branding.ts";
+import { assertPhoneOtpChannelReady } from "./sms-gateway.ts";
 export { normalizeCorsOrigins, parseLoginUiMode } from "./site-ui-config.ts";
 import {
   errorResponse,
@@ -395,6 +395,9 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
             const platformPolicy = await loadPlatformPolicy(adapter);
             const parsed = normalizeLoginMethods(body.loginMethods);
             assertValidLoginMethods(parsed, platformPolicy.loginMethods);
+            if (parsed.includes("phone_otp")) {
+              await assertPhoneOtpChannelReady(adapter, options, null);
+            }
             loginMethods = parsed;
           }
 
@@ -549,15 +552,8 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
             const platformPolicy = await loadPlatformPolicy(adapter);
             const parsed = normalizeLoginMethods(body.loginMethods);
             assertValidLoginMethods(parsed, platformPolicy.loginMethods);
-            if (
-              parsed.includes("phone_otp") &&
-              options.smsConfigured === false &&
-              !hasVerifiedPoolSmsGatewayJson(pool.smsGatewayJson)
-            ) {
-              throw new AppError(
-                "invalid_request",
-                "平台短信通道与用户池自定义短信网关均未就绪，无法开启手机验证码登录（phone_otp）",
-              );
+            if (parsed.includes("phone_otp")) {
+              await assertPhoneOtpChannelReady(adapter, options, pool);
             }
             nextLoginMethodsJson = JSON.stringify(parsed);
           }
@@ -650,7 +646,11 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
             checkRole: (a) => canAccessTenant(a, pool.tenantId, "manage"),
           });
 
-          const rawCaps = body.capabilities !== undefined ? body.capabilities : body;
+          let rawCaps: unknown = body.capabilities;
+          if (rawCaps === undefined) {
+            const { totpCode: _t, reason: _r, ...rest } = body;
+            rawCaps = rest;
+          }
           const nextCaps =
             rawCaps === null ? null : normalizePoolCapabilities(rawCaps, options.capabilities);
           const nextJson = nextCaps ? JSON.stringify(nextCaps) : null;

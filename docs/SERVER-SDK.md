@@ -23,9 +23,9 @@
 
 自动暴露以下标准路径（可通过 `basePath` 修改前缀，默认 `/api/auth`）：
 
-- `GET /api/auth/start`：生成 PKCE S256、`state` 与 `nonce`（存入签名 HttpOnly 临时 Cookie），302 跳转 `<issuer>/oauth2/authorize`；
-- `GET /api/auth/callback`：校验 `state`、换票、验签 ID Token、写入 `sessionStore` 并签发加密签名 HttpOnly 会话 Cookie（`ba_session`）；
-- `GET /api/auth/logout`：删除本地 `sessionStore` 会话与 Cookie，302 跳转 `<issuer>/oauth2/end-session`；
+- `GET /api/auth/start`：生成 PKCE S256、`state` 与 `nonce`（加密封装存入 `HttpOnly` 临时 Cookie `ba_oidc_pending`），302 跳转 `<issuer>/oauth2/authorize`；
+- `GET /api/auth/callback`：校验 `state`、换票、验签 ID Token、写入 `sessionStore` 并签发含 `exp` 的签名 `HttpOnly` 会话 Cookie（`ba_session`）；
+- `POST /api/auth/logout`：删除本地 `sessionStore` 会话与 Cookie，302 跳转 `<issuer>/oauth2/end-session`。**默认仅允许 `POST` 并执行 `Sec-Fetch-Site` / `Origin` 同源校验防止登出 CSRF**（仅当显式配置 `allowGetLogout: true` 时兼容 `GET`），同时按 `allowedPostLogoutRedirectUris` 白名单与同源安全路径校验 `post_logout_redirect_uri`；
 - `POST /api/auth/backchannel`：接收并验签平台发送的 `logout_token` JWT，按 `jti` 幂等去重后**调用 `sessionStore.revokeBySid(sid)`（或 `revokeBySub(sub)`）精确吊销对应会话**，返回 `200` + `Cache-Control: no-store`；
 - `GET /api/auth/session`：读取当前会话状态及 ID Token Claims（支持传入 `validateSession` 钩子）。
 
@@ -38,8 +38,10 @@ const auth = createBandAuthHandlers({
   clientSecret: env.OIDC_CLIENT_SECRET,
   redirectUri: `${env.APP_ORIGIN}/api/auth/callback`,
   postLogoutRedirectUri: `${env.APP_ORIGIN}/`,
-  cookieSecret: env.COOKIE_SECRET, // 至少 16 位 HMAC 密钥
+  cookieSecret: env.COOKIE_SECRET, // 至少 32 位高熵密钥（用于 HMAC 签名与 AES-GCM 加密）
   sessionStore: d1SessionStore(env.DB),
+  // allowGetLogout: false, // 默认关闭 GET /logout 防 CSRF，推荐前端使用表单或 fetch POST
+  // allowedPostLogoutRedirectUris: [`${env.APP_ORIGIN}/goodbye`],
 });
 ```
 
@@ -91,7 +93,7 @@ await mgmt.banUser({ sub: users[0].sub, reason: "policy_violation" });
 
 - `mountHonoAuthRoutes(app, config, "/api/auth")`：挂载 5 路由；
 - `createHonoAuthMiddleware(config, "authSession")`：注入 `c.get("authSession")`；
-- `authProxy({ targetBaseUrl, prefix: "/api/auth" })`：跨根域同源反向代理，兼容标准 `Request` 与 Hono Context；
+- `authProxy({ targetBaseUrl, prefix: "/api/auth", allowedPathPrefixes, cookiePath, rewriteOrigin, extraHeaders })`：跨根域同源反向代理，兼容标准 `Request` 与 Hono Context；内置路径穿越阻断、`allowedPathPrefixes` 前缀白名单、伪造转发头剥离及上游 `Set-Cookie` 归一化（剥离 `Domain`、重写 `Path` 默认 `/`、非 HTTPS 降级 `SameSite=None` 为 `Lax`）；
 - 完整示例：[`examples/hono-worker/`](../examples/hono-worker/README.md) 与 [`examples/custom-headless-ui/`](../examples/custom-headless-ui/README.md)
 
 ### 3.3 Cloudflare Pages Functions（`@band-auth/pages`）
@@ -102,7 +104,7 @@ await mgmt.banUser({ sub: users[0].sub, reason: "policy_violation" });
 
 ### 3.4 Next.js App Router（`@band-auth/next`）
 
-- `src/middleware.ts`：`createNextMiddleware({ cookieSecret, protectedPaths: ["/dashboard"], loginPath: "/api/auth/start" })`
+- `src/middleware.ts`：`createNextMiddleware({ cookieSecret, protectedPaths: ["/dashboard"], loginPath: "/api/auth/start", verifySession })`（同时校验签名、`exp` 有效期，并支持通过 `verifySession(sessionId, req)` 联机核查会话未被吊销）
 - `src/app/api/auth/[...bandauth]/route.ts`：`export const { GET, POST } = createNextAuthRouteHandler(config)`
-- `src/app/api/proxy/[...path]/route.ts`：`export const { GET, POST, PUT, PATCH, DELETE } = createNextAuthProxy({ targetBaseUrl, prefix: "/api/proxy" })`
+- `src/app/api/proxy/[...path]/route.ts`：`export const { GET, POST, PUT, PATCH, DELETE } = createNextAuthProxy({ targetBaseUrl, prefix: "/api/proxy", allowedPathPrefixes, cookiePath, rewriteOrigin, extraHeaders })`（与 `authProxy` 共享路径安全校验、防伪造请求头剥离与 `Set-Cookie` 归一化）
 - 完整示例：[`examples/next-app/`](../examples/next-app/README.md)

@@ -3,11 +3,20 @@ import { test } from "node:test";
 
 import {
   BandAuthServerError,
+  buildProxyRequestHeaders,
+  buildSafeProxyTarget,
   createBandAuthHandlers,
   createManagementClient,
   d1SessionStore,
+  decryptCookiePayload,
+  encryptCookiePayload,
   issueWidgetToken,
   memorySessionStore,
+  parseCookies,
+  rewriteUpstreamSetCookie,
+  serializeCookie,
+  signCookiePayload,
+  verifyCookiePayload,
   verifySmsGatewayRequest,
   verifyWebhook,
 } from "../dist/index.js";
@@ -209,9 +218,17 @@ test("5 路由完整链路（start -> callback -> session -> backchannel 按 sid
   assert.equal(s2After.authenticated, true);
   assert.equal(s2After.session.sid, "sid-2");
 
-  // 4) logout 销毁 sid-2 并跳转 end-session
-  const logoutRes = await auth.handler(
+  // 4) logout 默认仅支持 POST + 同源，GET 返 405；POST 销毁 sid-2 并跳转 end-session
+  const getLogoutDenied = await auth.handler(
     new Request("https://app.example.test/api/auth/logout", { headers: { cookie: sessionCookie2 } }),
+  );
+  assert.equal(getLogoutDenied.status, 405);
+
+  const logoutRes = await auth.handler(
+    new Request("https://app.example.test/api/auth/logout", {
+      method: "POST",
+      headers: { cookie: sessionCookie2, origin: "https://app.example.test" },
+    }),
   );
   assert.equal(logoutRes.status, 302);
   const endSession = new URL(logoutRes.headers.get("location"));
@@ -261,8 +278,30 @@ test("d1SessionStore 正确执行 SQL 参数化读写、按 sid/sub 吊销与 jt
           if (sql.startsWith('DELETE FROM "auth_server_sessions" WHERE "sid"')) {
             let changes = 0;
             for (const [id, row] of rows) {
-              if (row.sid === args[0]) {
+              const sidMatches = row.sid === args[0];
+              const subMatches = args.length > 1 ? row.sub === args[1] : true;
+              if (sidMatches && subMatches) {
                 rows.delete(id);
+                changes += 1;
+              }
+            }
+            return { success: true, meta: { changes } };
+          }
+          if (sql.startsWith('DELETE FROM "auth_server_sessions" WHERE "expiresAt"')) {
+            let changes = 0;
+            for (const [id, row] of rows) {
+              if (Number(row.expiresAt) <= Number(args[0])) {
+                rows.delete(id);
+                changes += 1;
+              }
+            }
+            return { success: true, meta: { changes } };
+          }
+          if (sql.startsWith('DELETE FROM "auth_logout_jti" WHERE "expiresAt"')) {
+            let changes = 0;
+            for (const [jti, row] of jtis) {
+              if (Number(row.expiresAt) <= Number(args[0])) {
+                jtis.delete(jti);
                 changes += 1;
               }
             }
@@ -469,4 +508,342 @@ test("createManagementClient 与 issueWidgetToken 请求路径、Basic/Bearer �
   );
   assert.equal(widgetRes.token, "wt_jwt_1");
   assert.equal(widgetRes.expiresIn, 900);
+});
+
+test("R3-2/4/5/7：cookieSecret>=32、pending AES-GCM 加密与域分离、logout CSRF 与 redirect 白名单、basePath='/'、callback 清 pending", async () => {
+  assert.throws(
+    () =>
+      createBandAuthHandlers({
+        issuer: ISSUER,
+        clientId: CLIENT_ID,
+        clientSecret: CLIENT_SECRET,
+        redirectUri: REDIRECT_URI,
+        cookieSecret: "short-secret-under-32",
+      }),
+    (err) => err instanceof BandAuthServerError && err.code === "invalid_config",
+  );
+
+  // SameSite=None 强制 Secure
+  assert.match(serializeCookie("c", "v", { sameSite: "None", secure: false }), /; Secure;/);
+
+  // 用途域分离 + 非两段 / 非 Base64URL 拒签
+  const sessSig = await signCookiePayload("hello", COOKIE_SECRET, "session");
+  assert.equal(await verifyCookiePayload(sessSig, COOKIE_SECRET, "session"), "hello");
+  assert.equal(await verifyCookiePayload(sessSig, COOKIE_SECRET, "pending"), null);
+  assert.equal(await verifyCookiePayload("bad.part!invalid", COOKIE_SECRET, "session"), null);
+  assert.equal(await verifyCookiePayload("a.b.c", COOKIE_SECRET, "session"), null);
+
+  const encPending = await encryptCookiePayload('{"verifier":"secret-pkce"}', COOKIE_SECRET, "pending");
+  assert.ok(encPending.startsWith("v1."));
+  assert.equal(await decryptCookiePayload(encPending, COOKIE_SECRET, "session"), null);
+  assert.equal(await decryptCookiePayload(encPending, COOKIE_SECRET, "pending"), '{"verifier":"secret-pkce"}');
+
+  // basePath: "/" 5 路由正常命中 + start 密文不泄露 verifier/nonce + callback 失败清除 pending cookie
+  const rootAuth = createBandAuthHandlers({
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    redirectUri: "https://app.example.test/callback",
+    cookieSecret: COOKIE_SECRET,
+    basePath: "/",
+    jwks: { keys: [edPublicJwk] },
+    postLogoutRedirectUri: "https://app.example.test/",
+    allowedPostLogoutRedirectUris: ["https://portal.example.test/after-logout"],
+    fetch: async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }),
+  });
+
+  const rootSessRes = await rootAuth.handler(new Request("https://app.example.test/session"));
+  assert.equal(rootSessRes.status, 200);
+  assert.deepEqual(await rootSessRes.json(), { authenticated: false, session: null, user: null });
+
+  const startRes = await rootAuth.handler(new Request("https://app.example.test/start"));
+  assert.equal(startRes.status, 302);
+  const startAuthUrl = new URL(startRes.headers.get("location"));
+  const rawPendingCookie = parseCookies(extractCookiesFromResponse(startRes)).get("ba_oidc_pending");
+  assert.ok(rawPendingCookie && rawPendingCookie.startsWith("v1."));
+  assert.equal(rawPendingCookie.includes("nonce"), false);
+  assert.equal(rawPendingCookie.includes(startAuthUrl.searchParams.get("nonce")), false);
+
+  // callback 换票失败附带清除 pendingCookie (Max-Age=0)
+  const failCbRes = await rootAuth.handler(
+    new Request(`https://app.example.test/callback?code=bad&state=${startAuthUrl.searchParams.get("state")}`, {
+      headers: { cookie: extractCookiesFromResponse(startRes) },
+    }),
+  );
+  assert.equal(failCbRes.status, 400);
+  assert.match(failCbRes.headers.get("set-cookie") ?? "", /ba_oidc_pending=.*Max-Age=0/);
+
+  // logout CSRF：跨站 Sec-Fetch-Site / Origin 不匹配返 403
+  const crossSiteLogout = await rootAuth.handler(
+    new Request("https://app.example.test/logout", {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site", origin: "https://app.example.test" },
+    }),
+  );
+  assert.equal(crossSiteLogout.status, 403);
+
+  const badOriginLogout = await rootAuth.handler(
+    new Request("https://app.example.test/logout", {
+      method: "POST",
+      headers: { origin: "https://evil.example.test" },
+    }),
+  );
+  assert.equal(badOriginLogout.status, 403);
+
+  // logout post_logout_redirect_uri：外域/协议相对拒绝 400，相对路径与白名单放行 302
+  for (const evil of ["https://evil.example/phish", "//evil.example/phish"]) {
+    const evilRes = await rootAuth.handler(
+      new Request(`https://app.example.test/logout?post_logout_redirect_uri=${encodeURIComponent(evil)}`, {
+        method: "POST",
+        headers: { origin: "https://app.example.test" },
+      }),
+    );
+    assert.equal(evilRes.status, 400);
+  }
+
+  const relRes = await rootAuth.handler(
+    new Request("https://app.example.test/logout?post_logout_redirect_uri=%2Fbye", {
+      method: "POST",
+      headers: { origin: "https://app.example.test" },
+    }),
+  );
+  assert.equal(relRes.status, 302);
+  assert.equal(new URL(relRes.headers.get("location")).searchParams.get("post_logout_redirect_uri"), "https://app.example.test/bye");
+
+  const allowRes = await rootAuth.handler(
+    new Request(
+      `https://app.example.test/logout?post_logout_redirect_uri=${encodeURIComponent("https://portal.example.test/after-logout")}`,
+      { method: "POST", headers: { origin: "https://app.example.test" } },
+    ),
+  );
+  assert.equal(allowRes.status, 302);
+  assert.equal(
+    new URL(allowRes.headers.get("location")).searchParams.get("post_logout_redirect_uri"),
+    "https://portal.example.test/after-logout",
+  );
+});
+
+test("R3-5/7：backchannel 吊销异常不写 jti 可重试与 TTL 覆盖、verifyWebhook 先验签再判重、D1 损坏 JSON 自愈与 pruneExpired、management 禁 3xx", async () => {
+  // 1) backchannel revokeBySid 抛错时不写 jti，恢复后可重投成功，且 TTL >= (exp + 60) * 1000
+  const baseStore = memorySessionStore();
+  let failRevoke = true;
+  let capturedJtiExp = 0;
+  const flakyStore = {
+    ...baseStore,
+    async revokeBySid(sid, expectedSub) {
+      if (failRevoke) throw new Error("transient d1 error");
+      return baseStore.revokeBySid(sid, expectedSub);
+    },
+    async markJtiSeen(jti, expiresAtMs) {
+      capturedJtiExp = expiresAtMs;
+      return baseStore.markJtiSeen(jti, expiresAtMs);
+    },
+  };
+  await flakyStore.set({
+    id: "sess-a",
+    sub: "sub-a",
+    sid: "sid-shared",
+    claims: { sub: "sub-a" },
+    expiresAt: Date.now() + 60_000,
+    createdAt: Date.now(),
+  });
+  await flakyStore.set({
+    id: "sess-b",
+    sub: "sub-b",
+    sid: "sid-shared",
+    claims: { sub: "sub-b" },
+    expiresAt: Date.now() + 60_000,
+    createdAt: Date.now(),
+  });
+
+  const auth = createBandAuthHandlers({
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    redirectUri: REDIRECT_URI,
+    cookieSecret: COOKIE_SECRET,
+    sessionStore: flakyStore,
+    jwks: { keys: [edPublicJwk] },
+  });
+
+  const now = Math.floor(Date.now() / 1000);
+  const expSec = now + 90;
+  const logoutToken = await signJwt(
+    {
+      iss: ISSUER,
+      aud: CLIENT_ID,
+      sub: "sub-a",
+      sid: "sid-shared",
+      jti: "jti-retry-1",
+      iat: now,
+      exp: expSec,
+      events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+    },
+    { typ: "logout+jwt" },
+  );
+
+  const errRes = await auth.handler(
+    new Request("https://app.example.test/api/auth/backchannel", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ logout_token: logoutToken }).toString(),
+    }),
+  );
+  assert.equal(errRes.status, 500);
+  assert.equal(await flakyStore.isJtiSeen("jti-retry-1"), false);
+
+  failRevoke = false;
+  const okRes = await auth.handler(
+    new Request("https://app.example.test/api/auth/backchannel", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ logout_token: logoutToken }).toString(),
+    }),
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal((await okRes.json()).revoked, 1);
+  assert.equal(await flakyStore.get("sess-a"), null);
+  assert.equal((await flakyStore.get("sess-b"))?.sub, "sub-b", "expectedSub 应防止跨 sub 误吊销");
+  assert.ok(capturedJtiExp >= (expSec + 60) * 1000);
+
+  // 2) verifyWebhook：重复 id 但错误签名 -> 401（绝不调 isDuplicateId 漏 409 Oracle）
+  const whSecret = `whsec_${Buffer.from("0123456789abcdef0123456789abcdef").toString("base64")}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  let dupChecked = false;
+  await assert.rejects(
+    verifyWebhook(
+      {
+        "webhook-id": "msg_already_seen",
+        "webhook-timestamp": String(nowSec),
+        "webhook-signature": "v1,aW52YWxpZA==",
+      },
+      '{"event":"user.banned"}',
+      whSecret,
+      {
+        nowSec,
+        isDuplicateId: async () => {
+          dupChecked = true;
+          return true;
+        },
+      },
+    ),
+    (err) => err instanceof BandAuthServerError && err.status === 401 && err.code === "invalid_webhook_signature",
+  );
+  assert.equal(dupChecked, false);
+
+  // 3) d1SessionStore 损坏 claimsJson 自愈删行 + pruneExpired
+  const rows = new Map([
+    [
+      "corrupt-1",
+      {
+        id: "corrupt-1",
+        sub: "u1",
+        sid: "s1",
+        idToken: null,
+        claimsJson: "{not-json",
+        expiresAt: Date.now() + 60_000,
+        createdAt: Date.now(),
+      },
+    ],
+    [
+      "expired-1",
+      {
+        id: "expired-1",
+        sub: "u2",
+        sid: "s2",
+        idToken: null,
+        claimsJson: "{}",
+        expiresAt: Date.now() - 1000,
+        createdAt: Date.now() - 2000,
+      },
+    ],
+  ]);
+  const jtis = new Map([["expired-jti", { jti: "expired-jti", expiresAt: Date.now() - 1000 }]]);
+  const d1 = d1SessionStore({
+    prepare(sql) {
+      let args = [];
+      const stmt = {
+        bind(...values) {
+          args = values;
+          return stmt;
+        },
+        async first() {
+          if (sql.includes('FROM "auth_server_sessions"')) return rows.get(args[0]) ?? null;
+          return null;
+        },
+        async all() {
+          return { results: [] };
+        },
+        async run() {
+          if (sql.startsWith('DELETE FROM "auth_server_sessions" WHERE "id"')) {
+            return { success: true, meta: { changes: rows.delete(args[0]) ? 1 : 0 } };
+          }
+          if (sql.startsWith('DELETE FROM "auth_server_sessions" WHERE "expiresAt"')) {
+            let changes = 0;
+            for (const [id, row] of rows) {
+              if (row.expiresAt <= args[0]) {
+                rows.delete(id);
+                changes += 1;
+              }
+            }
+            return { success: true, meta: { changes } };
+          }
+          if (sql.startsWith('DELETE FROM "auth_logout_jti" WHERE "expiresAt"')) {
+            let changes = 0;
+            for (const [id, row] of jtis) {
+              if (row.expiresAt <= args[0]) {
+                jtis.delete(id);
+                changes += 1;
+              }
+            }
+            return { success: true, meta: { changes } };
+          }
+          return { success: true, meta: { changes: 0 } };
+        },
+      };
+      return stmt;
+    },
+  });
+  assert.equal(await d1.get("corrupt-1"), null);
+  assert.equal(rows.has("corrupt-1"), false, "损坏 JSON 行应自动删除自愈");
+  const pruned = await d1.pruneExpired();
+  assert.equal(pruned.sessions, 1);
+  assert.equal(pruned.jtis, 1);
+
+  // 4) management & widget token 3xx 禁用跟随 + metadata 透传
+  const redirectFetch = async (_u, init) => {
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status: 302, headers: { location: "https://evil.test/" } });
+  };
+  const mgmtRedirect = createManagementClient({
+    baseUrl: "https://auth.example.test",
+    clientId: "cid",
+    clientSecret: "sec",
+    fetch: redirectFetch,
+  });
+  await assert.rejects(() => mgmtRedirect.listUsers(), (err) => err instanceof BandAuthServerError);
+  await assert.rejects(
+    () =>
+      issueWidgetToken(
+        { baseUrl: "https://auth.example.test", clientId: "cid", clientSecret: "sec", fetch: redirectFetch },
+        { actorSub: "sub_1", scopes: ["widgets:users:read"] },
+      ),
+    (err) => err instanceof BandAuthServerError,
+  );
+  // 代理工具导出的路径越界与头清洗基础断言
+  assert.throws(
+    () => buildSafeProxyTarget("https://auth.example.test/t/acme", "/api/auth/%2e%2e/other", "", { prefix: "/api/auth" }),
+    (err) => err instanceof BandAuthServerError && err.status === 400,
+  );
+  const cleanedReqHeaders = buildProxyRequestHeaders(
+    { "x-forwarded-for": "1.2.3.4", "cf-connecting-ip": "9.9.9.9" },
+    new URL("https://app.example.test/api/auth/session"),
+  );
+  assert.equal(cleanedReqHeaders.get("x-forwarded-for"), null);
+  assert.equal(cleanedReqHeaders.get("cf-connecting-ip"), null);
+  const rewritten = rewriteUpstreamSetCookie(
+    new Headers([["set-cookie", "s=1; Domain=auth.example.test; Path=/t/acme; Secure; SameSite=None"]]),
+    false,
+  );
+  assert.match(rewritten.get("set-cookie") ?? "", /SameSite=Lax/);
 });

@@ -22,6 +22,7 @@ import {
 import { Building2, Check, LogIn, X } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
+import { navigateSafely } from "../safe-url.js";
 import { cardStyle } from "../styles.js";
 import {
   getOrgText,
@@ -102,10 +103,9 @@ export function AcceptInvitation({
 
   const navigateTo = useCallback(
     (url: string) => {
-      if (navigate) navigate(url);
-      else if (typeof window !== "undefined") window.location.assign(url);
+      navigateSafely(url, navigate, { allowedOrigins: [client.baseUrl] });
     },
-    [navigate],
+    [client.baseUrl, navigate],
   );
 
   const loadInvitation = useCallback(async () => {
@@ -151,7 +151,7 @@ export function AcceptInvitation({
       return;
     }
     const sep = signInUrl.includes("?") ? "&" : "?";
-    navigateTo(`${signInUrl}${sep}redirect=${encodeURIComponent(returnUrl)}`);
+    navigateTo(`${signInUrl}${sep}return_to=${encodeURIComponent(returnUrl)}`);
   }
 
   async function handleAccept() {

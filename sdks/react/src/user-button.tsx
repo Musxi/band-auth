@@ -4,6 +4,7 @@ import { useState, type JSX } from "react";
 import { AccountSwitcher } from "./account-switcher.js";
 import { useBandAuth, useBranding, useSession } from "./auth-context.js";
 import { resolveSlotClassName } from "./class-names.js";
+import { navigateSafely, sanitizeNavigationUrl } from "./safe-url.js";
 import type { UserButtonProps } from "./types.js";
 
 function getInitials(name?: string | null, email?: string | null): string {
@@ -26,7 +27,7 @@ export function UserButton({
   className,
   classNames,
 }: UserButtonProps): JSX.Element {
-  const { localization, navigate, classNames: providerClassNames } = useBandAuth();
+  const { client, localization, navigate, classNames: providerClassNames } = useBandAuth();
   const { isAuthenticated, user, signOut } = useSession();
   const branding = useBranding();
   const [open, setOpen] = useState(false);
@@ -34,15 +35,21 @@ export function UserButton({
   const t = localization.userButton;
 
   const resolvedAccountUrl = accountUrl ?? branding.data?.customAccountUrl ?? undefined;
+  const safeAccountUrl = sanitizeNavigationUrl(resolvedAccountUrl, {
+    allowedOrigins: [client.baseUrl],
+  });
+  const safeSignInUrl = sanitizeNavigationUrl(signInUrl, {
+    allowedOrigins: [client.baseUrl],
+  });
   const buttonSlotClass = resolveSlotClassName("button", className, providerClassNames, classNames);
 
   if (!isAuthenticated || !user) {
-    if (signInUrl) {
+    if (safeSignInUrl) {
       return (
         <a
           data-idp-user-button=""
           data-authenticated="false"
-          href={signInUrl}
+          href={safeSignInUrl}
           className={buttonSlotClass}
           style={{
             display: "inline-flex",
@@ -103,9 +110,8 @@ export function UserButton({
       onProfileClick();
       return;
     }
-    if (resolvedAccountUrl) {
-      if (navigate) navigate(resolvedAccountUrl);
-      else if (typeof window !== "undefined") window.location.assign(resolvedAccountUrl);
+    if (safeAccountUrl) {
+      navigateSafely(safeAccountUrl, navigate, { allowedOrigins: [client.baseUrl] });
     }
   }
 
@@ -201,13 +207,13 @@ export function UserButton({
               <AccountSwitcher
                 onAccountSwitch={() => setOpen(false)}
                 onAddAccount={onAddAccountClick}
-                addAccountUrl={signInUrl}
+                addAccountUrl={safeSignInUrl ?? undefined}
                 classNames={classNames}
               />
             </div>
           )}
 
-          {(onProfileClick || resolvedAccountUrl) && (
+          {(onProfileClick || safeAccountUrl) && (
             <button
               type="button"
               role="menuitem"

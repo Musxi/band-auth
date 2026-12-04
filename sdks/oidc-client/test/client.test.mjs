@@ -439,3 +439,84 @@ test("JwksCache 在冷却窗口外允许刷新一次，但在冷却窗口内阻�
   }
   assert.equal(floodCalls, 1);
 });
+
+test("verifyIdToken 与 verifyLogoutToken 对非法 Base64URL 签名抛 invalid_signature、非法 iss 抛 invalid_issuer，JwksCache 限制 maxKeys 与过期刷新", async () => {
+  const validToken = await signToken(idTokenPayload(), {
+    key: edKeyPair.privateKey,
+    kid: "ed-1",
+    alg: "EdDSA",
+  });
+  const [hdr, pay] = validToken.split(".");
+
+  // 1) 非法 Base64URL 签名必须抛出 invalid_signature
+  await assert.rejects(
+    verifyIdToken(`${hdr}.${pay}.not!valid*b64u`, {
+      issuer: ISSUER,
+      clientId: CLIENT_ID,
+      nonce: "n-1",
+      jwks: { keys: [edPublicJwk] },
+    }),
+    (err) => err instanceof OidcClientError && err.code === "invalid_signature",
+  );
+
+  // 2) 非法 iss（非 https 或不匹配）精确抛出 invalid_issuer
+  for (const badIss of ["http://auth.example.test", "https://evil.example.test", 12345]) {
+    const badIssIdToken = await signToken(idTokenPayload({ iss: badIss }), {
+      key: edKeyPair.privateKey,
+      kid: "ed-1",
+      alg: "EdDSA",
+    });
+    await assert.rejects(
+      verifyIdToken(badIssIdToken, {
+        issuer: ISSUER,
+        clientId: CLIENT_ID,
+        nonce: "n-1",
+        jwks: { keys: [edPublicJwk] },
+      }),
+      (err) => err instanceof OidcClientError && err.code === "invalid_issuer",
+    );
+
+    const badIssLogout = await signToken(
+      {
+        iss: badIss,
+        aud: CLIENT_ID,
+        sub: "pairwise-sub-1",
+        sid: "s-1",
+        jti: "jti-bad-iss",
+        iat: now(),
+        exp: now() + 90,
+        events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+      },
+      { header: { typ: "logout+jwt" }, key: edKeyPair.privateKey, kid: "ed-1", alg: "EdDSA" },
+    );
+    await assert.rejects(
+      verifyLogoutToken(badIssLogout, {
+        issuer: ISSUER,
+        clientId: CLIENT_ID,
+        jwks: { keys: [edPublicJwk] },
+      }),
+      (err) => err instanceof OidcClientError && err.code === "invalid_issuer",
+    );
+  }
+
+  // 3) JwksCache 缓存过期后不额外重复请求，且 keys Map 受 maxKeys 限制
+  let expiredCalls = 0;
+  const cache = new JwksCache({
+    ttlMs: 1,
+    refreshCooldownMs: 0,
+    maxKeys: 1,
+    fetchImpl: async () => {
+      expiredCalls += 1;
+      return new Response(JSON.stringify({ keys: [edPublicJwk, publicJwk] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  await cache.findKey(ISSUER, "ed-1", "EdDSA");
+  await new Promise((r) => setTimeout(r, 10));
+  await cache.findKey(ISSUER, "k1", "RS256");
+  assert.equal(expiredCalls, 2);
+  assert.equal(cache.keys.size, 1);
+  assert.equal(cache.keys.has(`${ISSUER}#k1#RS256`), true);
+});

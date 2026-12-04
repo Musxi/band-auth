@@ -2,16 +2,20 @@ import { createAuthEndpoint } from "@better-auth/core/api";
 import { AppError, normalizeSubScope, type LoginMethod, type SilentSso, type SubScope } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import { generateHighEntropySecret, generateRandomId, sha256Base64Url } from "../crypto.ts";
-import { assertValidLoginMethods, isSilentSso, isSubScope, normalizeLoginMethods, resolveEffectivePolicy, validateOptionalHttpsUrl, validateRedirectUris } from "../policy.ts";
+import {
+  assertValidLoginMethods, isSilentSso, isSubScope, normalizeLoginMethods,
+  parseLoginMethodsJson, resolveEffectivePolicy, validateOptionalHttpsUrl, validateRedirectUris,
+} from "../policy.ts";
 import { canAccessSite, canAccessTenant, getClientIp, safeParseJsonArray, toIsoString, type GovernancePluginOptions } from "../security.ts";
 import { assertSitePoolReassignable, resolvePoolForNewSite } from "./pools.ts";
-import { normalizeM2mScopes, validateAndNormalizeSiteUiConfig } from "./site-ui-config.ts";
+import { hasStringSetChanged, normalizeM2mScopes, validateAndNormalizeSiteUiConfig } from "./site-ui-config.ts";
+import { assertPhoneOtpChannelReady } from "./sms-gateway.ts";
 import { assertValidAuthDomainForSite } from "./tenant-domains.ts";
 import {
   errorResponse, formatSiteSummary, getAdapter, getRequestHeaders, guardWriteRequest,
   jsonResponse, loadPlatformPolicy, loadSiteBundle, mapSitePolicyRow, mapTenantPolicyRow,
   readJsonBody, readParam, readQueryParam, requireSessionAndActor, resolveTargetPoolAdapter,
-  syncLoginMethodTable, type OAuthClientRow, type SitePolicyRow, type SiteRow, type TenantPolicyRow, type TenantRow,
+  syncLoginMethodTable, type OAuthClientRow, type PoolRow, type SitePolicyRow, type SiteRow, type TenantPolicyRow, type TenantRow,
 } from "./shared.ts";
 
 export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
@@ -31,7 +35,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const filterTenantId = readQueryParam(ctx, "tenantId")?.trim() || null;
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
 
-          const [tenants, sites, tenantPolicies, sitePolicies, platformPolicy] =
+          const [tenants, sites, pools, tenantPolicies, sitePolicies, platformPolicy] =
             await Promise.all([
               adapter.findMany<TenantRow>({ model: "cidTenant", limit: 500 }),
               adapter.findMany<SiteRow>({
@@ -40,6 +44,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
                 limit: 500,
                 sortBy: { field: "createdAt", direction: "desc" },
               }),
+              adapter.findMany<PoolRow>({ model: "cidUserPool", limit: 500 }),
               adapter.findMany<TenantPolicyRow>({ model: "cidTenantPolicy", limit: 500 }),
               adapter.findMany<SitePolicyRow>({ model: "cidSitePolicy", limit: 500 }),
               loadPlatformPolicy(adapter),
@@ -57,6 +62,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const clients = clientBatches.flat();
 
           const tenantMap = new Map(tenants.map((t) => [t.id, t]));
+          const poolMap = new Map(pools.map((p) => [p.id, p]));
           const clientMap = new Map(clients.map((c) => [c.clientId, c]));
           const tPolicyMap = new Map(tenantPolicies.map((p) => [p.tenantId, p]));
           const sPolicyMap = new Map(sitePolicies.map((p) => [p.siteId, p]));
@@ -64,28 +70,15 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const results = [];
           for (const site of sites) {
             if (site.deletedAt) continue;
-            if (
-              !canAccessSite(
-                actor,
-                { tenantId: site.tenantId, siteId: site.id, clientId: site.clientId },
-                "read",
-              )
-            ) {
-              continue;
-            }
+            if (!canAccessSite(actor, { tenantId: site.tenantId, siteId: site.id, clientId: site.clientId }, "read")) continue;
             const tenant = tenantMap.get(site.tenantId);
             if (!tenant) continue;
-            if (
-              q &&
-              !site.displayName.toLowerCase().includes(q) &&
-              !site.clientId.toLowerCase().includes(q) &&
-              !tenant.name.toLowerCase().includes(q)
-            ) {
-              continue;
-            }
+            if (q && !site.displayName.toLowerCase().includes(q) && !site.clientId.toLowerCase().includes(q) && !tenant.name.toLowerCase().includes(q)) continue;
+            const poolRow = site.poolId ? poolMap.get(site.poolId) : undefined;
             const eff = resolveEffectivePolicy({
               platform: platformPolicy,
               tenant: mapTenantPolicyRow(tPolicyMap.get(site.tenantId) ?? null),
+              pool: poolRow ? { loginMethods: parseLoginMethodsJson(poolRow.loginMethodsJson) } : null,
               site: mapSitePolicyRow(sPolicyMap.get(site.id) ?? null),
             });
             results.push(formatSiteSummary(site, tenant, clientMap.get(site.clientId) ?? null, eff));
@@ -207,6 +200,10 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             siteSubScope = normalizeSubScope(body.subScope);
           }
 
+          if (siteLoginMethods?.includes("phone_otp") && body.newPool) {
+            await assertPhoneOtpChannelReady(adapter, options, null);
+          }
+
           const targetPool = await resolvePoolForNewSite(adapter, {
             tenantId,
             poolId: body.poolId,
@@ -216,6 +213,9 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
                 ? tenantPolicyRow.subScope
                 : undefined) ?? platformPolicy.subScope,
           });
+          if (siteLoginMethods?.includes("phone_otp")) {
+            await assertPhoneOtpChannelReady(adapter, options, targetPool);
+          }
           const { loginUiMode, customLoginUrl, customAccountUrl, allowedCorsOrigins } =
             validateAndNormalizeSiteUiConfig({
               loginUiMode: body.loginUiMode,
@@ -378,6 +378,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const effectivePolicy = resolveEffectivePolicy({
             platform: platformPolicy,
             tenant: mapTenantPolicyRow(tenantPolicyRow),
+            pool: { loginMethods: parseLoginMethodsJson(targetPool.loginMethodsJson) },
             site: {
               loginMethods: siteLoginMethods ?? undefined,
               requireRealEmail,
@@ -519,6 +520,13 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const requestedPoolId =
             typeof body.poolId === "string" && body.poolId.trim() ? body.poolId.trim() : null;
           const isPoolChange = Boolean(requestedPoolId && requestedPoolId !== bundle.site.poolId);
+          const isM2mChange = hasStringSetChanged(body.m2mScopes, safeParseJsonArray(bundle.site.m2mScopesJson));
+          const isCorsChange = hasStringSetChanged(
+            body.allowedCorsOrigins,
+            safeParseJsonArray(bundle.site.allowedCorsOriginsJson),
+            true,
+          );
+          const isHighRiskChange = isLifecycleChange || isPoolChange || isM2mChange || isCorsChange;
 
           const { actor } = await guardWriteRequest({
             ctx,
@@ -528,23 +536,16 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             targetId: bundle.site.id,
             tenantId: bundle.site.tenantId,
             siteId: bundle.site.id,
-            requireStepUp: isLifecycleChange || isSensitiveSubStrategyChange || isPoolChange,
+            requireStepUp: isHighRiskChange || isSensitiveSubStrategyChange,
             totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
             checkRole: (a) => {
               if (isSensitiveSubStrategyChange) return a.platformRole === "super_admin";
-              if (isLifecycleChange || isPoolChange) {
-                return (
-                  a.platformRole === "super_admin" ||
-                  canAccessTenant(a, bundle.site.tenantId, "manage")
-                );
+              if (isHighRiskChange) {
+                return a.platformRole === "super_admin" || canAccessTenant(a, bundle.site.tenantId, "manage");
               }
               return canAccessSite(
                 a,
-                {
-                  tenantId: bundle.site.tenantId,
-                  siteId: bundle.site.id,
-                  clientId: bundle.site.clientId,
-                },
+                { tenantId: bundle.site.tenantId, siteId: bundle.site.id, clientId: bundle.site.clientId },
                 "write",
               );
             },
@@ -668,6 +669,10 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             allowHttpLocalhost,
           });
 
+          const nextM2mScopes =
+            body.m2mScopes !== undefined
+              ? normalizeM2mScopes(body.m2mScopes)
+              : safeParseJsonArray(bundle.site.m2mScopesJson);
           const now = new Date();
           await adapter.update({
             model: "cidTenantSite",
@@ -687,10 +692,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               customAccountUrl: nextCustomAccountUrl,
               allowedCorsOriginsJson:
                 nextAllowedCorsOrigins.length > 0 ? JSON.stringify(nextAllowedCorsOrigins) : null,
-              m2mScopesJson:
-                body.m2mScopes !== undefined
-                  ? JSON.stringify(normalizeM2mScopes(body.m2mScopes))
-                  : (bundle.site.m2mScopesJson ?? null),
+              m2mScopesJson: body.m2mScopes !== undefined ? JSON.stringify(nextM2mScopes) : (bundle.site.m2mScopesJson ?? null),
               verified: nextVerified,
               requireRealEmail: nextRequireRealEmail,
               allowedEmailDomainsJson:
@@ -767,6 +769,8 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               redirectUris: nextRedirectsResult.uris,
               verified: nextVerified,
               contactEmail: nextContactEmail,
+              m2mScopes: nextM2mScopes,
+              allowedCorsOrigins: nextAllowedCorsOrigins,
             },
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });

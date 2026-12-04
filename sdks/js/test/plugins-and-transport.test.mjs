@@ -210,9 +210,6 @@ test("Account 补全接口（改邮箱、授权站点、注销冷静期、多会
         },
       };
     }
-    if (pathname === "/last-login-method") {
-      return { body: { lastLoginMethod: "passkey" } };
-    }
     return { body: { ok: true, status: "pending", revoked: true, changed: true, merged: true } };
   });
 
@@ -236,8 +233,27 @@ test("Account 补全接口（改邮箱、授权站点、注销冷静期、多会
   await client.revokeDeviceSession("st_1");
   await client.signInAnonymous();
 
-  const lastMethod = await client.getLastLoginMethod();
-  assert.equal(lastMethod, "passkey");
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    cookie:
+      "__Secure-band.last_used_login_method=passkey; __Secure-acme_auth.last_used_login_method=email_otp; foo=bar",
+  };
+  try {
+    const lastMethod = await client.getLastLoginMethod();
+    assert.equal(lastMethod, "passkey");
+    const customPrefixClient = createBandAuthClient({
+      baseUrl: "https://auth.example.test",
+      cookiePrefix: "acme_auth",
+      fetch: fetchImpl,
+    });
+    assert.equal(await customPrefixClient.getLastLoginMethod(), "email_otp");
+  } finally {
+    if (prevDoc === undefined) {
+      delete globalThis.document;
+    } else {
+      globalThis.document = prevDoc;
+    }
+  }
 
   const records = new Map(calls.map((c) => [`${c.method} ${new URL(c.url).pathname}`, c]));
   assert.deepEqual(records.get("POST /platform/account/email/request-change").body, {
@@ -261,7 +277,7 @@ test("Account 补全接口（改邮箱、授权站点、注销冷静期、多会
   assert.deepEqual(records.get("POST /multi-session/set-active").body, { sessionToken: "st_1" });
   assert.deepEqual(records.get("POST /multi-session/revoke").body, { sessionToken: "st_1" });
   assert.ok(records.has("POST /sign-in/anonymous"));
-  assert.ok(records.has("GET /last-login-method"));
+  assert.equal(records.has("GET /last-login-method"), false);
 });
 
 test("Organization 模块（组织、成员、邀请、Teams 与 Dynamic Roles）全量覆盖", async () => {
@@ -407,8 +423,10 @@ test("API Key、Device Authorization、SSO 与 Phone/OneTap 接口全量覆盖",
 
   const byKey = new Map(calls.map((c) => [`${c.method} ${new URL(c.url).pathname}`, c]));
   assert.equal(byKey.get("POST /api-key/create").body.organizationId, "org_1");
+  assert.equal(byKey.get("POST /api-key/create").body.configId, "organization");
   assert.equal(new URL(byKey.get("GET /api-key/get").url).searchParams.get("id"), "ak_1");
   assert.equal(new URL(byKey.get("GET /api-key/list").url).searchParams.get("organizationId"), "org_1");
+  assert.equal(new URL(byKey.get("GET /api-key/list").url).searchParams.get("configId"), "organization");
   assert.deepEqual(byKey.get("POST /api-key/update").body, { keyId: "ak_1", enabled: false });
   assert.deepEqual(byKey.get("POST /api-key/delete").body, { keyId: "ak_1" });
 

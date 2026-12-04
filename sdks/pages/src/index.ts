@@ -4,6 +4,7 @@
  */
 
 import {
+  JwksCache,
   createBandAuthHandlers,
   d1SessionStore,
   type BandAuthHandlers,
@@ -11,6 +12,9 @@ import {
   type D1DatabaseLike,
   type ServerSessionRecord,
 } from "@band-auth/server";
+
+// 在模块顶层复用共享 JWKS 缓存，保持 30s 防放大冷却窗口在 Cloudflare Isolate 内生效
+const sharedJwks = new JwksCache();
 
 export interface PagesEnvLike {
   DB?: D1DatabaseLike;
@@ -48,6 +52,7 @@ function buildHandlersForEnv<TEnv extends PagesEnvLike>(
     cfg.sessionStore ?? (db ? d1SessionStore(db, tableName) : undefined);
 
   const auth = createBandAuthHandlers({
+    jwks: sharedJwks,
     ...cfg,
     ...(sessionStore ? { sessionStore } : {}),
   });

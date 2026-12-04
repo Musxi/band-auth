@@ -71,6 +71,10 @@ export function buildEndSessionUrl(
 
 export function discover(config: OidcClientConfig): Promise<Record<string, unknown>>;
 
+/**
+ * 用授权码换票。
+ * 注意：`claims` 仅为 `id_token` Payload 的未验签解码结果，使用前必须调用 `verifyIdToken()` 验证签名与声明。
+ */
 export function exchangeCode(
   config: OidcClientConfig,
   options: { code: string; codeVerifier: string },
@@ -80,6 +84,7 @@ export function exchangeCode(
   tokenType: string;
   expiresIn?: number;
   scope?: string;
+  /** 未验签解码的 ID Token 载荷（使用前务必调用 verifyIdToken 完成验签与防重放校验） */
   claims: IdTokenClaims;
 }>;
 
@@ -87,6 +92,7 @@ export class JwksCache {
   constructor(options?: {
     ttlMs?: number;
     refreshCooldownMs?: number;
+    maxKeys?: number;
     fetchImpl?: typeof fetch;
   });
   get(issuer: string, options?: { force?: boolean }): Promise<{ keys: JsonWebKey[] }>;

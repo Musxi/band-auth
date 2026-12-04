@@ -3,7 +3,7 @@
 // 2. 应用 apps/idp/migrations/0001_init.sql 到本地隔离 D1
 // 3. 写入种子管理员用户（真 scrypt 密码哈希）与 Reference RP OAuth Client（SHA-256 base64url secret hash）
 // 4. 启动真实 wrangler dev (workerd + D1 + Static Assets) 与 Reference RP HTTP 服务
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -58,6 +58,8 @@ const P3_BAN_TARGET_ID = "e2e_p3_ban_target_001";
 const P3_BAN_TARGET_EMAIL = process.env.E2E_P3_BAN_TARGET_EMAIL || "target-p3@example.com";
 const M6_SUPER_ID = "e2e_m6_super_001";
 const M6_SUPER_EMAIL = process.env.E2E_M6_SUPER_EMAIL || "m6-super@example.com";
+const M6_WIDGET_SUPER_ID = "e2e_m6_widget_super_001";
+const M6_WIDGET_SUPER_EMAIL = process.env.E2E_M6_WIDGET_SUPER_EMAIL || "m6-widget-super@example.com";
 const M6_PORTAL_SUPER_ID = "e2e_m6_portal_super_001";
 const M6_PORTAL_SUPER_EMAIL = process.env.E2E_M6_PORTAL_SUPER_EMAIL || "m6-portal-super@example.com";
 const M6_OWNER_ID = "e2e_m6_owner_001";
@@ -78,12 +80,27 @@ if (!existsSync(join(assetsDir, "index.html")) || !existsSync(join(assetsDir, "a
 
 const workDir = await mkdtemp(join(tmpdir(), "idp-e2e-"));
 const persistDir = join(workDir, "state");
+const wranglerMigrateConfigPath = join(workDir, "wrangler.migrate.jsonc");
 const wranglerConfigPath = join(workDir, "wrangler.e2e.jsonc");
 
-const wranglerConfig = {
+const d1Config = [
+  {
+    binding: "DB",
+    database_name: "idp-e2e",
+    database_id: "00000000-0000-0000-0000-000000000000",
+    migrations_dir: migrationsDir,
+  },
+];
+
+const wranglerMigrateConfig = {
   name: "idp-e2e",
-  main: mainEntry,
   compatibility_date: "2025-11-18",
+  d1_databases: d1Config,
+};
+
+const wranglerConfig = {
+  ...wranglerMigrateConfig,
+  main: mainEntry,
   compatibility_flags: ["nodejs_compat"],
   assets: {
     directory: assetsDir,
@@ -99,14 +116,6 @@ const wranglerConfig = {
       "!/forgot-password",
     ],
   },
-  d1_databases: [
-    {
-      binding: "DB",
-      database_name: "idp-e2e",
-      database_id: "00000000-0000-0000-0000-000000000000",
-      migrations_dir: migrationsDir,
-    },
-  ],
   vars: {
     ENVIRONMENT: "dev",
     BETTER_AUTH_URL: IDP_URL,
@@ -148,41 +157,23 @@ const wranglerConfig = {
   },
 };
 
+await writeFile(wranglerMigrateConfigPath, JSON.stringify(wranglerMigrateConfig, null, 2), "utf8");
 await writeFile(wranglerConfigPath, JSON.stringify(wranglerConfig, null, 2), "utf8");
 
 const wranglerBin = join(repoRoot, "apps/idp/node_modules/.bin/wrangler");
+const cleanChildEnv = { ...process.env };
+for (const key of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]) {
+  delete cleanChildEnv[key];
+}
 const wranglerEnv = {
-  ...process.env,
+  ...cleanChildEnv,
   CI: "1",
   WRANGLER_SEND_METRICS: "false",
   XDG_CONFIG_HOME: workDir,
 };
 
-// 1. 应用 D1 迁移
-const migrateRes = spawnSync(
-  wranglerBin,
-  [
-    "d1",
-    "migrations",
-    "apply",
-    "idp-e2e",
-    "--local",
-    "--persist-to",
-    persistDir,
-    "-c",
-    wranglerConfigPath,
-  ],
-  { cwd: repoRoot, env: wranglerEnv, encoding: "utf8" },
-);
-if (migrateRes.status !== 0) {
-  console.error(migrateRes.stdout);
-  console.error(migrateRes.stderr);
-  await rm(workDir, { recursive: true, force: true });
-  process.exit(1);
-}
-
-// 2. 定位本地 D1 sqlite 文件并写入种子账号 + Reference RP Client
 function findSqliteFile(dir) {
+  if (!existsSync(dir)) return null;
   const entries = readdirSync(dir, { withFileTypes: true });
   for (const e of entries) {
     const full = join(dir, e.name);
@@ -196,6 +187,85 @@ function findSqliteFile(dir) {
   return null;
 }
 
+// 1. 应用 D1 迁移（Wrangler 4.x 在 Node 24 下执行完迁移后句柄偶发滞留不退出，检测到迁移成功落盘后主动收口）
+async function applyLocalD1Migrations() {
+  await new Promise((resolve, reject) => {
+    const proc = spawn(
+      wranglerBin,
+      [
+        "d1",
+        "migrations",
+        "apply",
+        "idp-e2e",
+        "--local",
+        "--persist-to",
+        persistDir,
+        "-c",
+        wranglerMigrateConfigPath,
+      ],
+      { cwd: repoRoot, env: wranglerEnv, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    let closeTimer = null;
+
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (closeTimer) clearTimeout(closeTimer);
+      clearTimeout(hardTimer);
+      if (err) reject(err);
+      else resolve();
+    };
+
+    const hardTimer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      finish(new Error(`wrangler d1 migrations apply 超时:\n${stdout}\n${stderr}`));
+    }, 30_000);
+
+    const scheduleEarlyExit = () => {
+      if (closeTimer || settled) return;
+      if (!stdout.includes("✅") && !stdout.includes("No migrations to apply")) return;
+      closeTimer = setTimeout(() => {
+        if (!settled && findSqliteFile(persistDir)) {
+          proc.kill("SIGTERM");
+          setTimeout(() => {
+            if (!proc.killed) proc.kill("SIGKILL");
+          }, 300).unref();
+          finish();
+        }
+      }, 400);
+    };
+
+    proc.stdout.on("data", (chunk) => {
+      stdout += chunk.toString("utf8");
+      scheduleEarlyExit();
+    });
+    proc.stderr.on("data", (chunk) => {
+      stderr += chunk.toString("utf8");
+    });
+    proc.on("error", (err) => finish(err));
+    proc.on("exit", (code) => {
+      if (settled) return;
+      if (code === 0) {
+        finish();
+      } else {
+        finish(new Error(`wrangler d1 migrations apply 失败 (exit=${code}):\n${stdout}\n${stderr}`));
+      }
+    });
+  });
+}
+
+try {
+  await applyLocalD1Migrations();
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  await rm(workDir, { recursive: true, force: true });
+  process.exit(1);
+}
+
+// 2. 定位本地 D1 sqlite 文件并写入种子账号 + Reference RP Client
 const sqlitePath = findSqliteFile(persistDir);
 if (!sqlitePath) {
   console.error("[e2e-harness] 未找到本地 D1 sqlite 文件");
@@ -231,6 +301,7 @@ const seedUsers = [
   { id: P3_USER_ID, name: "Alice P3 用户", email: P3_USER_EMAIL, role: "user" },
   { id: P3_BAN_TARGET_ID, name: "待治理用户 Target", email: P3_BAN_TARGET_EMAIL, role: "user" },
   { id: M6_SUPER_ID, name: "M6 全栈验收超管", email: M6_SUPER_EMAIL, role: "super_admin" },
+  { id: M6_WIDGET_SUPER_ID, name: "M6 Widget 独立超管", email: M6_WIDGET_SUPER_EMAIL, role: "super_admin" },
   { id: M6_PORTAL_SUPER_ID, name: "M6 门户验收超管", email: M6_PORTAL_SUPER_EMAIL, role: "super_admin" },
   { id: M6_OWNER_ID, name: "M6 组织负责人", email: M6_OWNER_EMAIL, role: "user" },
   { id: M6_MEMBER_ID, name: "M6 组织受邀成员", email: M6_MEMBER_EMAIL, role: "user" },
@@ -316,13 +387,13 @@ db.prepare(
      "id", "tenantId", "poolId", "clientId", "displayName", "status", "subStrategy",
      "allowlistedRedirectHosts", "domain", "allowedCorsOriginsJson", "m2mScopesJson",
      "verified", "requireRealEmail", "introspectionMode", "createdAt", "updatedAt"
-   ) VALUES (?, ?, ?, ?, '参考 RP（协议验收站点）', 'active', 'pairwise', ?, '127.0.0.1:8788', ?, ?, 1, 0, 'off', ?, ?)`,
+   ) VALUES (?, ?, 'platform', ?, '参考 RP（协议验收站点）', 'active', 'pairwise', ?, ?, ?, ?, 1, 0, 'off', ?, ?)`,
 ).run(
   demoSiteId,
   demoTenantId,
-  demoPoolId,
   RP_CLIENT_ID,
   JSON.stringify([`127.0.0.1:${RP_PORT}`]),
+  `127.0.0.1:${RP_PORT}`,
   JSON.stringify([RP_URL]),
   JSON.stringify([
     "users:read",
@@ -426,7 +497,7 @@ const idpProc = spawn(
 const rpProc = spawn(process.execPath, [join(here, "reference-rp.mjs")], {
   cwd: repoRoot,
   env: {
-    ...process.env,
+    ...cleanChildEnv,
     IDP_URL,
     RP_PORT: String(RP_PORT),
     RP_ORIGIN: RP_URL,
@@ -436,6 +507,8 @@ const rpProc = spawn(process.execPath, [join(here, "reference-rp.mjs")], {
   stdio: ["ignore", "pipe", "pipe"],
 });
 
+idpProc.stdout.resume();
+rpProc.stdout.resume();
 idpProc.stderr.on("data", (d) => process.stderr.write(`[idp] ${d}`));
 rpProc.stderr.on("data", (d) => process.stderr.write(`[rp] ${d}`));
 

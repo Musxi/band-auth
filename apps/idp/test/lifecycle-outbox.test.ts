@@ -628,7 +628,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: mergeToken, confirmMerge: false }),
+        body: JSON.stringify({ token: mergeToken }),
       },
       user.jar,
     );
@@ -692,14 +692,14 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     sink.clear();
 
-    // TC-P3-10: 申请冷静期并撤销
+    // TC-P3-10: 申请冷静期并撤销（含密码二次验证）
     const delReq = await workerFetch(
       env,
       "/platform/account/deletion/request",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: "不再需要账号" }),
+        body: JSON.stringify({ reason: "不再需要账号", password: victim.password }),
       },
       victim.jar,
     );
@@ -719,7 +719,11 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     const delReq2 = await workerFetch(
       env,
       "/platform/account/deletion/request",
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "确认注销" }) },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "确认注销", password: victim.password }),
+      },
       victim.jar,
     );
     expect(delReq2.status).toBe(200);

@@ -20,6 +20,7 @@ import {
   AdminNoticeBanner,
   AdminPaginationBar,
   useAdminEnv,
+  useDebouncedValue,
   useStepUpRunner,
 } from "./admin-shared.js";
 import type {
@@ -64,12 +65,13 @@ export function UsersManagement({
   onStopImpersonating,
   ...baseProps
 }: UsersManagementProps) {
-  const { adminClient, isConsole, locale, t, slot, formatErr } = useAdminEnv(baseProps);
+  const { adminClient, isConsole, readOnly, locale, t, slot, formatErr } = useAdminEnv(baseProps);
   const { runWithStepUp, stepUpElement } = useStepUpRunner(locale);
 
   const [users, setUsers] = useState<AdminUserRecord[]>(initialUsers ?? []);
   const [loading, setLoading] = useState(initialUsers === undefined);
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, 250);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "banned" | "deleting">("all");
   const [page, setPage] = useState(1);
 
@@ -82,19 +84,28 @@ export function UsersManagement({
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const canShowImpersonate = isConsole && adminClient.canImpersonate && allowImpersonate !== false;
+  const canShowImpersonate =
+    !readOnly && isConsole && adminClient.canImpersonate && allowImpersonate !== false;
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       const res = await adminClient.listUsers({
-        ...(query.trim() ? { q: query.trim() } : {}),
+        ...(debouncedQuery.trim() ? { q: debouncedQuery.trim() } : {}),
         ...(isConsole && statusFilter !== "all" ? { status: statusFilter } : {}),
         ...(isConsole && poolId ? { poolId } : {}),
         ...(isConsole && tenantId ? { tenantId } : {}),
       });
-      setUsers(res.users ?? []);
+      const nextUsers = res.users ?? [];
+      setUsers(nextUsers);
+      // 变更用户资料、角色或状态后同步刷新当前已选中的用户详情对象
+      setSelectedUser((prev) => {
+        if (!prev) return null;
+        return (
+          nextUsers.find((u) => u.id === prev.id || (prev.sub && u.sub === prev.sub)) ?? prev
+        );
+      });
       setPage(1);
     } catch (err) {
       const msg = formatErr(err);
@@ -103,7 +114,7 @@ export function UsersManagement({
     } finally {
       setLoading(false);
     }
-  }, [adminClient, baseProps.onError, formatErr, isConsole, poolId, query, statusFilter, tenantId]);
+  }, [adminClient, baseProps.onError, debouncedQuery, formatErr, isConsole, poolId, statusFilter, tenantId]);
 
   useEffect(() => {
     if (initialUsers === undefined && typeof window !== "undefined") {
@@ -230,13 +241,13 @@ export function UsersManagement({
                 <RefreshCw className="ba:size-3.5" />
                 {t.common.refresh}
               </Button>
-              {allowInvite && (
+              {!readOnly && allowInvite && (
                 <Button type="button" variant="outline" size="sm" onClick={() => setInviteOpen(true)}>
                   <UserPlus className="ba:size-3.5" />
                   {t.users.inviteUser}
                 </Button>
               )}
-              {allowCreate && (
+              {!readOnly && allowCreate && (
                 <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus className="ba:size-3.5" />
                   {t.users.createUser}
@@ -355,26 +366,30 @@ export function UsersManagement({
                     >
                       {t.users.details}
                     </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isBusy}
-                      onClick={() => void handleQuickBanToggle(u)}
-                    >
-                      {u.banned ? <Unlock className="ba:size-3.5" /> : <Ban className="ba:size-3.5" />}
-                      {u.banned ? t.users.unbanUser : t.users.banUser}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isBusy}
-                      onClick={() => void handleQuickRevoke(u)}
-                    >
-                      <LogOut className="ba:size-3.5" />
-                      {t.users.revokeSessions}
-                    </Button>
+                    {!readOnly && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleQuickBanToggle(u)}
+                        >
+                          {u.banned ? <Unlock className="ba:size-3.5" /> : <Ban className="ba:size-3.5" />}
+                          {u.banned ? t.users.unbanUser : t.users.banUser}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleQuickRevoke(u)}
+                        >
+                          <LogOut className="ba:size-3.5" />
+                          {t.users.revokeSessions}
+                        </Button>
+                      </>
+                    )}
                     {canShowImpersonate && !u.banned && (
                       <Button
                         type="button"

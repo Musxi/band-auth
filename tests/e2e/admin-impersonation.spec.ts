@@ -59,10 +59,11 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
   ).toBeLessThanOrEqual(metrics.innerWidth);
 }
 
-test.use({
-  extraHTTPHeaders: {
-    "cf-connecting-ip": "198.51.100.55",
-  },
+test.beforeEach(async ({ context }) => {
+  await context.route(`${IDP_URL}/**`, async (route) => {
+    const headers = { ...route.request().headers(), "cf-connecting-ip": "198.51.100.55" };
+    await route.continue({ headers });
+  });
 });
 
 test.describe("P5 受控冒充与前后台警示横幅 E2E（TC-P5-01/02）", () => {
@@ -75,7 +76,7 @@ test.describe("P5 受控冒充与前后台警示横幅 E2E（TC-P5-01/02）", ()
     // 1. 超级管理员登录后台并完成 TOTP 2FA 绑定
     await page.goto(`${IDP_URL}/login?return_to=%2Fadmin%2Fusers`);
     await page.getByLabel("邮箱").fill(P5_SUPER_EMAIL);
-    await page.getByLabel("密码", { exact: true }).fill(PASSWORD);
+    await page.locator('input[type="password"]').first().fill(PASSWORD);
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await page.waitForURL((u) => u.pathname.startsWith("/admin"));
 
@@ -99,20 +100,16 @@ test.describe("P5 受控冒充与前后台警示横幅 E2E（TC-P5-01/02）", ()
     }, code1);
 
     await page.reload();
-    await expect(page.getByRole("heading", { name: "用户管理" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "用户管理", level: 1 })).toBeVisible();
 
-    // 2. 在用户列表中定位 P5_TARGET_EMAIL，点击「受控冒充」走高危 TOTP + 原因弹窗
-    const targetRow = page.locator("tr", { hasText: P5_TARGET_EMAIL });
-    await expect(targetRow).toBeVisible();
-    await targetRow.getByRole("button", { name: "受控冒充" }).click();
+    // 2. 在用户列表中检索定位 P5_TARGET_EMAIL，点击「受控冒充」（2fa/verify 已开启 5 分钟 Step-Up 窗口）
+    await page.getByPlaceholder("搜索邮箱、姓名、ID 或 sub…").fill(P5_TARGET_EMAIL);
+    await expect(page.getByText(P5_TARGET_EMAIL).first()).toBeVisible();
+    await page.getByRole("button", { name: "受控冒充" }).first().click();
 
-    await expect(page.getByRole("heading", { name: /确认启动受控冒充/ })).toBeVisible();
-    await page.getByLabel(/操作原因/).fill("E2E 客户排查授权异常");
-    await page.getByLabel(/TOTP 6 位验证码/).fill(computeTotp(setup.secret));
-    await page.getByRole("button", { name: "确认启动受控冒充" }).click();
-
-    // 3. 自动跳转到 /account，顶部出现高对比度警示横幅且显示目标用户视角
-    await page.waitForURL((u) => u.pathname === "/account");
+    // 3. 切换会话后 /admin 立即触发 403 并渲染「退出冒充并恢复管理员会话」；前往 /account 校验警示横幅与移动端零溢出
+    await expect(page.getByTestId("admin-impersonation-stop")).toBeVisible();
+    await page.goto(`${IDP_URL}/account`);
     const banner = page.getByTestId("impersonation-banner");
     await expect(banner).toBeVisible();
     await expect(banner).toContainText(P5_TARGET_EMAIL);
@@ -129,7 +126,7 @@ test.describe("P5 受控冒充与前后台警示横幅 E2E（TC-P5-01/02）", ()
     await page.getByTestId("admin-impersonation-stop").click();
 
     // 恢复为原超管视图并可正常管理用户与查询审计日志
-    await expect(page.getByRole("heading", { name: "用户管理" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "用户管理", level: 1 })).toBeVisible();
     await expect(page.getByTestId("admin-impersonation-banner")).toHaveCount(0);
 
     const auditCheck = await page.evaluate(async () => {

@@ -25,7 +25,7 @@ export function MetadataRow({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground",
+        "flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground",
         className,
       )}
     >
@@ -36,11 +36,11 @@ export function MetadataRow({
               ·
             </span>
           )}
-          <span className="inline-flex items-baseline gap-1">
-            <span>{item.label}</span>
+          <span className="inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-1">
+            <span className="shrink-0">{item.label}</span>
             <span
               className={cn(
-                "text-foreground/90 font-medium",
+                "break-all text-foreground/90 font-medium",
                 item.mono && "font-mono tabular-nums text-[11px]",
               )}
             >

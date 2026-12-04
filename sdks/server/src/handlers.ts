@@ -1,7 +1,4 @@
-/**
- * @band-auth/server — Web 标准 OIDC 5 路由处理器与统一路由分发器。
- * 基于 @band-auth/oidc-client，支持 start / callback / logout / backchannel / session。
- */
+/** @band-auth/server — Web 标准 OIDC 5 路由认证处理器 */
 
 import {
   JwksCache,
@@ -16,10 +13,15 @@ import {
 } from "@band-auth/oidc-client";
 import {
   BandAuthServerError,
+  assertCookieSecret,
   constantTimeEqual,
+  decryptCookiePayload,
+  encryptCookiePayload,
   jsonResponse,
   parseCookies,
+  parseSessionCookiePayload,
   serializeCookie,
+  serializeSessionCookiePayload,
   signCookiePayload,
   verifyCookiePayload,
 } from "./crypto.js";
@@ -34,7 +36,7 @@ export interface BandAuthServerConfig {
   clientId: string;
   clientSecret: string;
   redirectUri: string;
-  /** Cookie HMAC 签名密钥（至少 16 字符） */
+  /** Cookie HMAC 签名与加密主密钥（至少 32 字符） */
   cookieSecret: string;
   scope?: string;
   sessionStore?: ServerSessionStore;
@@ -49,6 +51,10 @@ export interface BandAuthServerConfig {
   cookieSecure?: boolean;
   sameSite?: "Lax" | "Strict" | "None";
   postLogoutRedirectUri?: string;
+  /** 允许的登出回跳绝对地址白名单 */
+  allowedPostLogoutRedirectUris?: readonly string[];
+  /** 是否兼容允许 `GET /logout`（默认 `false`，仅允许 `POST /logout` 防 CSRF） */
+  allowGetLogout?: boolean;
   defaultReturnTo?: string;
   /** 可选自定义会话校验钩子（用于同步校验远端 sid 是否已吊销） */
   validateSession?: (session: ServerSessionRecord, req: Request) => Promise<boolean>;
@@ -93,7 +99,13 @@ function sanitizeReturnTo(raw: string | null, fallback: string): string {
     return fallback;
   }
   if (/[\x00-\x1f\x7f]/.test(trimmed)) return fallback;
-  return trimmed;
+  try {
+    const parsed = new URL(trimmed, "https://app.invalid");
+    if (parsed.origin !== "https://app.invalid") return fallback;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
+  }
 }
 
 function redirectResponse(location: string, cookies: string[] = []): Response {
@@ -109,11 +121,13 @@ function redirectResponse(location: string, cookies: string[] = []): Response {
 
 function normalizePathPrefix(raw?: string): string {
   const trimmed = (raw ?? "/api/auth").trim().replace(/\/+$/u, "");
+  if (!trimmed) return "";
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
-/** 创建基于 Web 标准 Request / Response 的 5 路由认证处理器集合。 */
+/** 创建 OIDC 5 路由认证处理器 */
 export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHandlers {
+  assertCookieSecret(config.cookieSecret);
   const store = config.sessionStore ?? memorySessionStore();
   const jwks = config.jwks ?? new JwksCache({ fetchImpl: config.fetch });
   const sessionCookieName = config.cookieName ?? "ba_session";
@@ -142,22 +156,31 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     }
   };
 
+  const cookieOpts = (req: Request, maxAge: number) => ({
+    maxAge,
+    httpOnly: true,
+    secure: isSecureCookie(req),
+    sameSite,
+  });
+
   const readSessionRecord = async (req: Request): Promise<ServerSessionRecord | null> => {
     const cookies = parseCookies(req.headers.get("cookie"));
     const signed = cookies.get(sessionCookieName);
     if (!signed) return null;
-    const sessionId = await verifyCookiePayload(signed, config.cookieSecret);
-    if (!sessionId) return null;
-    const record = await store.get(sessionId);
+    const verified = await verifyCookiePayload(signed, config.cookieSecret, "session");
+    if (!verified) return null;
+    const parsed = parseSessionCookiePayload(verified);
+    if (!parsed || parsed.exp <= Date.now()) return null;
+    const record = await store.get(parsed.sid);
     if (!record) return null;
     if (record.expiresAt <= Date.now()) {
-      await store.delete(sessionId);
+      await store.delete(parsed.sid);
       return null;
     }
     if (config.validateSession) {
       const ok = await config.validateSession(record, req).catch(() => false);
       if (!ok) {
-        await store.delete(sessionId);
+        await store.delete(parsed.sid);
         return null;
       }
     }
@@ -181,13 +204,16 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
       returnTo,
       exp: Date.now() + PENDING_TTL_SEC * 1000,
     };
-    const signedPending = await signCookiePayload(JSON.stringify(pending), config.cookieSecret);
-    const pendingCookie = serializeCookie(pendingCookieName, signedPending, {
-      maxAge: PENDING_TTL_SEC,
-      httpOnly: true,
-      secure: isSecureCookie(req),
-      sameSite,
-    });
+    const encryptedPending = await encryptCookiePayload(
+      JSON.stringify(pending),
+      config.cookieSecret,
+      "pending",
+    );
+    const pendingCookie = serializeCookie(
+      pendingCookieName,
+      encryptedPending,
+      cookieOpts(req, PENDING_TTL_SEC),
+    );
 
     const authUrl = buildAuthorizationUrl(oidcConfig, {
       state,
@@ -202,12 +228,7 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
 
   const callback = async (req: Request): Promise<Response> => {
     const reqUrl = new URL(req.url);
-    const clearPendingCookie = serializeCookie(pendingCookieName, "", {
-      maxAge: 0,
-      httpOnly: true,
-      secure: isSecureCookie(req),
-      sameSite,
-    });
+    const clearPendingCookie = serializeCookie(pendingCookieName, "", cookieOpts(req, 0));
 
     const oauthError = reqUrl.searchParams.get("error");
     if (oauthError) {
@@ -230,9 +251,9 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     }
 
     const cookies = parseCookies(req.headers.get("cookie"));
-    const signedPending = cookies.get(pendingCookieName);
-    const rawPending = signedPending
-      ? await verifyCookiePayload(signedPending, config.cookieSecret)
+    const encryptedPending = cookies.get(pendingCookieName);
+    const rawPending = encryptedPending
+      ? await decryptCookiePayload(encryptedPending, config.cookieSecret, "pending")
       : null;
 
     let pending: PendingAuthPayload | null = null;
@@ -254,17 +275,29 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
       });
     }
 
-    const tokens = await exchangeCode(oidcConfig, {
-      code,
-      codeVerifier: pending.verifier,
-    });
-
-    const claims = await verifyIdToken(tokens.idToken, {
-      issuer: config.issuer,
-      clientId: config.clientId,
-      nonce: pending.nonce,
-      jwks,
-    });
+    let tokens;
+    let claims;
+    try {
+      tokens = await exchangeCode(oidcConfig, {
+        code,
+        codeVerifier: pending.verifier,
+      });
+      claims = await verifyIdToken(tokens.idToken, {
+        issuer: config.issuer,
+        clientId: config.clientId,
+        nonce: pending.nonce,
+        jwks,
+      });
+    } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err && typeof err.code === "string"
+          ? err.code
+          : "callback_failed";
+      const message = err instanceof Error ? err.message : "OIDC 回调换票或验签失败";
+      return jsonResponse({ error: code, message }, 400, {
+        "set-cookie": clearPendingCookie,
+      });
+    }
 
     const now = Date.now();
     const sessionId = randomToken(32);
@@ -279,13 +312,16 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     };
     await store.set(record);
 
-    const signedSession = await signCookiePayload(sessionId, config.cookieSecret);
-    const sessionCookie = serializeCookie(sessionCookieName, signedSession, {
-      maxAge: sessionTtlSec,
-      httpOnly: true,
-      secure: isSecureCookie(req),
-      sameSite,
-    });
+    const signedSession = await signCookiePayload(
+      serializeSessionCookiePayload(sessionId, record.expiresAt),
+      config.cookieSecret,
+      "session",
+    );
+    const sessionCookie = serializeCookie(
+      sessionCookieName,
+      signedSession,
+      cookieOpts(req, sessionTtlSec),
+    );
 
     return redirectResponse(sanitizeReturnTo(pending.returnTo, defaultReturnTo), [
       clearPendingCookie,
@@ -294,21 +330,48 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
   };
 
   const logout = async (req: Request): Promise<Response> => {
+    const method = req.method.toUpperCase();
+    if (method !== "POST" && !(config.allowGetLogout && method === "GET")) {
+      return jsonResponse({ error: "method_not_allowed", message: "登出接口仅支持 POST 请求" }, 405);
+    }
+
     const reqUrl = new URL(req.url);
+    const secFetchSite = req.headers.get("sec-fetch-site")?.trim().toLowerCase();
+    if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+      return jsonResponse({ error: "csrf_forbidden", message: "拒绝跨站登出请求" }, 403);
+    }
+    const originHeader = req.headers.get("origin")?.trim();
+    if (originHeader && originHeader !== reqUrl.origin) {
+      return jsonResponse({ error: "csrf_forbidden", message: "登出请求 Origin 不匹配" }, 403);
+    }
+
+    const rawRedirect = reqUrl.searchParams.get("post_logout_redirect_uri");
+    let postLogoutRedirectUri = config.postLogoutRedirectUri;
+    if (rawRedirect) {
+      const trimmedRedirect = rawRedirect.trim();
+      const safeRel = sanitizeReturnTo(trimmedRedirect, "");
+      if (safeRel) {
+        postLogoutRedirectUri = `${reqUrl.origin}${safeRel}`;
+      } else if (
+        (config.postLogoutRedirectUri && trimmedRedirect === config.postLogoutRedirectUri) ||
+        config.allowedPostLogoutRedirectUris?.includes(trimmedRedirect)
+      ) {
+        postLogoutRedirectUri = trimmedRedirect;
+      } else {
+        return jsonResponse(
+          { error: "invalid_redirect_uri", message: "非法的 post_logout_redirect_uri" },
+          400,
+        );
+      }
+    }
+
     const existing = await readSessionRecord(req);
     if (existing) {
       await store.delete(existing.id);
     }
 
-    const clearSessionCookie = serializeCookie(sessionCookieName, "", {
-      maxAge: 0,
-      httpOnly: true,
-      secure: isSecureCookie(req),
-      sameSite,
-    });
+    const clearSessionCookie = serializeCookie(sessionCookieName, "", cookieOpts(req, 0));
 
-    const postLogoutRedirectUri =
-      reqUrl.searchParams.get("post_logout_redirect_uri") ?? config.postLogoutRedirectUri;
     const endSessionUrl = buildEndSessionUrl(oidcConfig, {
       ...(existing?.idToken ? { idTokenHint: existing.idToken } : {}),
       ...(postLogoutRedirectUri ? { postLogoutRedirectUri } : {}),
@@ -355,15 +418,23 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     if (store.isJtiSeen && (await store.isJtiSeen(claims.jti))) {
       return jsonResponse({ ok: true, idempotent: true, revoked: 0 }, 200);
     }
-    if (store.markJtiSeen) {
-      await store.markJtiSeen(claims.jti, Math.max(Date.now() + 60_000, claims.exp * 1000));
+
+    let revoked = 0;
+    try {
+      revoked = claims.sid
+        ? await store.revokeBySid(claims.sid, claims.sub)
+        : claims.sub
+          ? await store.revokeBySub(claims.sub)
+          : 0;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "会话吊销失败";
+      return jsonResponse({ error: "session_revoke_failed", message: msg }, 500);
     }
 
-    const revoked = claims.sid
-      ? await store.revokeBySid(claims.sid)
-      : claims.sub
-        ? await store.revokeBySub(claims.sub)
-        : 0;
+    if (store.markJtiSeen) {
+      const jtiExpiresAtMs = Math.max(Date.now() + 120_000, (claims.exp + 60) * 1000);
+      await store.markJtiSeen(claims.jti, jtiExpiresAtMs);
+    }
 
     return jsonResponse({ ok: true, revoked }, 200);
   };
@@ -395,9 +466,13 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
   const handler = async (req: Request): Promise<Response> => {
     try {
       const pathname = new URL(req.url).pathname.replace(/\/+$/u, "") || "/";
-      const subPath = pathname.startsWith(basePath)
-        ? pathname.slice(basePath.length) || "/"
-        : pathname;
+      const subPath = !basePath
+        ? pathname
+        : pathname === basePath
+          ? "/"
+          : pathname.startsWith(`${basePath}/`)
+            ? pathname.slice(basePath.length)
+            : pathname;
 
       if (subPath === "/start" || subPath === "/login") return await start(req);
       if (subPath === "/callback") return await callback(req);

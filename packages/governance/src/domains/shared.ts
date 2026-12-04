@@ -20,6 +20,7 @@ ALL_LOGIN_METHODS,
 DEFAULT_PLATFORM_POLICY,
 isSilentSso,
 isSubScope,
+parseLoginMethodsJson,
 resolveEffectivePolicy,
 } from "../policy.ts";
 import {
@@ -433,6 +434,7 @@ export async function loadSiteBundle(
 
   const mappedTenant = mapTenantPolicyRow(tenantPolicyRow);
   const mappedSite = mapSitePolicyRow(sitePolicyRow);
+  const poolLoginMethods = parseLoginMethodsJson(pool?.loginMethodsJson);
   const tenantSubScope =
     pool && !Boolean(pool.isDefault) && isSubScope(pool.subScope)
       ? normalizeSubScope(pool.subScope)
@@ -448,6 +450,7 @@ export async function loadSiteBundle(
             ...(tenantSubScope ? { subScope: tenantSubScope } : {}),
           }
         : null,
+    pool: poolLoginMethods ? { loginMethods: poolLoginMethods } : null,
     site: mappedSite,
   });
 

@@ -1,6 +1,7 @@
 // SDK 打包契约与 gzip 产物体积门禁：
-// 1. 校验全部 8 个 @band-auth/* 包的 type="module"、sideEffects、exports 映射与对应产物/声明文件存在性；
-// 2. 使用 zlib.gzipSync(..., { level: 9 }) 按字节数 (KB = 1024) 强制校验 gzip 体积上限。
+// 1. 校验全部 8 个 @band-auth/* 包的 type="module"、sideEffects、exports 映射、files 声明及对应产物/声明/SQL/README 文件存在性；
+// 2. 扫描全部 sdks/*/dist/**（.js 与 .d.ts）严禁残留内部工作区引用 (@idp/)；
+// 3. 使用 zlib.gzipSync(..., { level: 9 }) 按字节数 (KB = 1024) 强制校验 gzip 体积上限。
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +49,20 @@ function collectJsFiles(dirPath) {
     if (entry.isDirectory()) {
       results.push(...collectJsFiles(full));
     } else if (entry.name.endsWith(".js")) {
+      results.push(full);
+    }
+  }
+  return results.sort();
+}
+
+function collectDistArtifacts(dirPath) {
+  if (!existsSync(dirPath)) return [];
+  const results = [];
+  for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+    const full = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectDistArtifacts(full));
+    } else if (entry.name.endsWith(".js") || entry.name.endsWith(".d.ts")) {
       results.push(full);
     }
   }
@@ -136,6 +151,44 @@ for (const dir of SDK_DIRS) {
         ? `缺失产物（请先运行 pnpm build）: ${missing.join(", ")}`
         : "all present",
   );
+
+  // 校验 pkg.files 声明的目录/README/SQL 资源存在性
+  const filesEntries = Array.isArray(pkg.files) ? pkg.files : [];
+  const missingFilesEntries = filesEntries.filter((entry) => !existsSync(resolve(pkgRoot, entry)));
+  if (dir === "server" && !existsSync(join(pkgRoot, "sql/session-store.sql"))) {
+    missingFilesEntries.push("sql/session-store.sql");
+  }
+  record(
+    filesEntries.length > 0 && missingFilesEntries.length === 0,
+    `${pkgName} files 清单资源存在性 (${filesEntries.length} 项)`,
+    filesEntries.length === 0
+      ? "files 列表为空"
+      : missingFilesEntries.length
+        ? `缺失资源: ${missingFilesEntries.join(", ")}`
+        : "all present",
+  );
+
+  // 校验构建产物 dist/** (.js / .d.ts) 严禁残留 @idp/* 内部引用
+  if (dir !== "oidc-client") {
+    const artifacts = collectDistArtifacts(join(pkgRoot, "dist"));
+    const leakedRefs = [];
+    const IDP_LEAK_RE = /from\s+["']@idp\/|import\s*\(\s*["']@idp\//;
+    for (const artifactPath of artifacts) {
+      const text = readFileSync(artifactPath, "utf8");
+      if (IDP_LEAK_RE.test(text)) {
+        leakedRefs.push(relative(repoRoot, artifactPath));
+      }
+    }
+    record(
+      artifacts.length > 0 && leakedRefs.length === 0,
+      `${pkgName} dist 产物纯洁度（零 @idp/ 残留）`,
+      artifacts.length === 0
+        ? "未找到 dist 产物（请先运行 pnpm build）"
+        : leakedRefs.length
+          ? `残留内部引用: ${leakedRefs.join(", ")}`
+          : `clean (${artifacts.length} files)`,
+    );
+  }
 }
 
 // 2. Gzip (level=9) 产物体积预算强校验（1 KB = 1024 B）
@@ -143,6 +196,11 @@ const reactChunksDir = join(repoRoot, "sdks/react/dist/chunks");
 const reactChunks = collectJsFiles(reactChunksDir);
 
 const BUDGETS = [
+  {
+    label: "@band-auth/oidc-client (src/index.js)",
+    files: () => [join(repoRoot, "sdks/oidc-client/src/index.js")],
+    maxKb: 10,
+  },
   {
     label: "@band-auth/js (dist/*.js)",
     files: () => collectJsFiles(join(repoRoot, "sdks/js/dist")),

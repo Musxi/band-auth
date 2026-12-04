@@ -1,7 +1,4 @@
-/**
- * @band-auth/server — 服务端会话存储（Memory & Cloudflare D1）。
- * 支持按 `sessionId` 读写删除，以及 Back-Channel Logout 所需的 `revokeBySid` / `revokeBySub` 与 `jti` 去重。
- */
+/** @band-auth/server — 内存与 D1 会话存储 */
 
 import type { IdTokenClaims } from "@band-auth/oidc-client";
 
@@ -21,10 +18,11 @@ export interface ServerSessionStore {
   get(sessionId: string): Promise<ServerSessionRecord | null>;
   set(session: ServerSessionRecord): Promise<void>;
   delete(sessionId: string): Promise<void>;
-  revokeBySid(sid: string): Promise<number>;
+  revokeBySid(sid: string, expectedSub?: string): Promise<number>;
   revokeBySub(sub: string): Promise<number>;
   isJtiSeen?(jti: string): Promise<boolean>;
   markJtiSeen?(jti: string, expiresAtMs: number): Promise<void>;
+  pruneExpired?(nowMs?: number): Promise<{ sessions: number; jtis: number }>;
 }
 
 export interface D1PreparedStatementLike {
@@ -52,19 +50,27 @@ function assertSafeIdentifier(name: string): string {
   return name;
 }
 
-/** 创建进程内内存会话存储（适用于单实例测试与本地开发）。 */
+/** 内存会话存储 */
 export function memorySessionStore(): ServerSessionStore {
   const sessions = new Map<string, ServerSessionRecord>();
   const seenJtis = new Map<string, number>();
 
-  const sweepExpired = () => {
-    const now = Date.now();
+  const sweepExpired = (now = Date.now()): { sessions: number; jtis: number } => {
+    let deletedSessions = 0;
+    let deletedJtis = 0;
     for (const [id, item] of sessions) {
-      if (item.expiresAt <= now) sessions.delete(id);
+      if (item.expiresAt <= now) {
+        sessions.delete(id);
+        deletedSessions += 1;
+      }
     }
     for (const [jti, exp] of seenJtis) {
-      if (exp <= now) seenJtis.delete(jti);
+      if (exp <= now) {
+        seenJtis.delete(jti);
+        deletedJtis += 1;
+      }
     }
+    return { sessions: deletedSessions, jtis: deletedJtis };
   };
 
   return {
@@ -87,10 +93,10 @@ export function memorySessionStore(): ServerSessionStore {
       sessions.delete(sessionId);
     },
 
-    async revokeBySid(sid) {
+    async revokeBySid(sid, expectedSub) {
       let count = 0;
       for (const [id, item] of sessions) {
-        if (item.sid === sid) {
+        if (item.sid === sid && (expectedSub === undefined || item.sub === expectedSub)) {
           sessions.delete(id);
           count += 1;
         }
@@ -123,10 +129,14 @@ export function memorySessionStore(): ServerSessionStore {
       sweepExpired();
       seenJtis.set(jti, expiresAtMs);
     },
+
+    async pruneExpired(nowMs = Date.now()) {
+      return sweepExpired(nowMs);
+    },
   };
 }
 
-/** 创建 Cloudflare D1 会话存储（支持按 sid 精确吊销与 jti 防重放）。 */
+/** Cloudflare D1 会话存储 */
 export function d1SessionStore(
   db: D1DatabaseLike,
   tableNameOrOptions: string | D1SessionStoreOptions = {},
@@ -157,12 +167,20 @@ export function d1SessionStore(
         await db.prepare(`DELETE FROM "${table}" WHERE "id" = ?`).bind(sessionId).run();
         return null;
       }
+      let claims: IdTokenClaims;
+      try {
+        claims = JSON.parse(row.claimsJson) as IdTokenClaims;
+      } catch {
+        // 损坏的 JSON 记录自动清理，避免永久卡死会话读取
+        await db.prepare(`DELETE FROM "${table}" WHERE "id" = ?`).bind(sessionId).run();
+        return null;
+      }
       return {
         id: row.id,
         sub: row.sub,
         sid: row.sid,
         ...(row.idToken ? { idToken: row.idToken } : {}),
-        claims: JSON.parse(row.claimsJson) as IdTokenClaims,
+        claims,
         expiresAt: Number(row.expiresAt),
         createdAt: Number(row.createdAt),
       };
@@ -196,8 +214,14 @@ export function d1SessionStore(
       await db.prepare(`DELETE FROM "${table}" WHERE "id" = ?`).bind(sessionId).run();
     },
 
-    async revokeBySid(sid) {
-      const res = await db.prepare(`DELETE FROM "${table}" WHERE "sid" = ?`).bind(sid).run();
+    async revokeBySid(sid, expectedSub) {
+      const res =
+        expectedSub !== undefined
+          ? await db
+              .prepare(`DELETE FROM "${table}" WHERE "sid" = ? AND "sub" = ?`)
+              .bind(sid, expectedSub)
+              .run()
+          : await db.prepare(`DELETE FROM "${table}" WHERE "sid" = ?`).bind(sid).run();
       return Number(res.meta?.changes ?? 0);
     },
 
@@ -227,6 +251,21 @@ export function d1SessionStore(
         )
         .bind(jti, expiresAtMs)
         .run();
+    },
+
+    async pruneExpired(nowMs = Date.now()) {
+      const sessRes = await db
+        .prepare(`DELETE FROM "${table}" WHERE "expiresAt" <= ?`)
+        .bind(nowMs)
+        .run();
+      const jtiRes = await db
+        .prepare(`DELETE FROM "${jtiTable}" WHERE "expiresAt" <= ?`)
+        .bind(nowMs)
+        .run();
+      return {
+        sessions: Number(sessRes.meta?.changes ?? 0),
+        jtis: Number(jtiRes.meta?.changes ?? 0),
+      };
     },
   };
 }

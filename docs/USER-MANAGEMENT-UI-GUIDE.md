@@ -114,9 +114,9 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
 
 ---
 
-## 6. RFC 8628 设备码授权组件（`<DeviceApprovalView />`）
+## 6. RFC 8628 设备码授权组件（`<DeviceApproval />`）
 
-当用户池开启 `deviceAuthorization` 能力时，CLI 或智能电视等无浏览器设备发起设备码授权后，用户访问门户 `/device`（或宿主站内嵌路由）可渲染 `<DeviceApprovalView />`：
+当用户池开启 `deviceAuthorization` 能力时，CLI 或智能电视等无浏览器设备发起设备码授权后，用户访问门户 `/device`（或宿主站内嵌路由）可渲染 `<DeviceApproval />`：
 
 1. 自动读取或手工输入 `user_code`；
 2. 展示当前即将授予的客户端名称与权限范围（`scope`）；

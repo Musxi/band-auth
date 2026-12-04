@@ -14,7 +14,7 @@ import type { BandAuthClient, BandAuthClientOptions } from "./types.js";
 export function createBandAuthClient(options: BandAuthClientOptions): BandAuthClient {
   const transport = createHttpTransport(options);
   const experience = createExperienceApi(transport, options.credentialsContainer);
-  const account = createAccountApi(transport, options.credentialsContainer);
+  const account = createAccountApi(transport, options.credentialsContainer, options.cookiePrefix);
   const organization = createOrganizationApi(transport);
   const apiKey = createApiKeyApi(transport);
   const device = createDeviceApi(transport);
@@ -24,6 +24,7 @@ export function createBandAuthClient(options: BandAuthClientOptions): BandAuthCl
     kind: transport.kind,
     baseUrl: transport.baseUrl,
     clientId: transport.clientId,
+    request: transport.request.bind(transport),
     ...experience,
     ...account,
     organization,
@@ -106,6 +107,7 @@ export {
   type DeviceApi,
   type DeviceCodeInput,
   type DeviceCodeResponse,
+  type DeviceInfoResponse,
   type DevicePollTokenInput,
 } from "./device.js";
 export {

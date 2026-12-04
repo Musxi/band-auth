@@ -390,6 +390,7 @@ export interface PublicLoginMethodsResponse {
   siteName: string | null;
   appName: string;
   effectiveMethods: LoginMethod[];
+  capabilities: Record<string, boolean>;
   anonymousEnabled: boolean;
   oneTapEnabled: boolean;
   lastLoginMethodEnabled: boolean;
@@ -527,68 +528,39 @@ export function assertPreviewRequestedBy(ticket: PreviewTicket, actorSub: string
 
 export {
   assertResolvedPublicHost,
+  createCloudflareDohResolver,
   isLocalhostHostname,
   isPrivateOrReservedHost,
   isSafePublicUrl,
   sanitizeReturnTo,
   type DnsResolver,
 } from "./url-guard.ts";
-
 export {
-  DEFAULT_UI_ROUTES,
-  isPublicSuffixDomain,
-  isTrustedSameSiteSubdomain,
-  normalizeTrustedOrigin,
-  normalizeUiRoutePath,
-  resolveAdminTargetUrl,
-  resolveClientUiRoutes,
-  resolveCrossSubDomainCookieDomain,
-  resolvePortalOriginInput,
-  resolvePortalTargetUrl,
-  resolveTrustedOriginsList,
-  resolveUiHostingMode,
-  resolveUiRoutes,
-  sanitizePostLoginReturnTarget,
-  type DeploymentEnvLike,
-  type UiHostingMode,
-  type UiRouteMap,
+  POOL_TOGGLEABLE_CAPABILITIES,
+  POOL_TOGGLEABLE_CAPABILITY_SET,
+  type PoolToggleableCapability,
+} from "./pool-capabilities.ts";
+export {
+  DEFAULT_UI_ROUTES, isPublicSuffixDomain, isTrustedSameSiteSubdomain, normalizeTrustedOrigin,
+  normalizeUiRoutePath, resolveAdminTargetUrl, resolveClientUiRoutes, resolveCrossSubDomainCookieDomain,
+  resolvePortalOriginInput, resolvePortalTargetUrl, resolveTrustedOriginsList, resolveUiHostingMode,
+  resolveUiRoutes, sanitizePostLoginReturnTarget,
+  type DeploymentEnvLike, type UiHostingMode, type UiRouteMap,
 } from "./deployment.ts";
-
 export { escapeHtml, resolveViteAppName } from "./vite-html.ts";
-
 export type {
-  AccountSecurityOverviewDto,
-  AdminActorMeDto,
-  CursorPageMetaDto,
-  GovernancePolicyDraftDto,
-  PublicLoginPolicyDto,
-  PublicSocialProviderDto,
-  SessionUserSummaryDto,
+  AccountSecurityOverviewDto, AdminActorMeDto, AdminUserDeleteInput, AdminUserSetPasswordInput,
+  AdminUserSummaryDto, AdminUserUpdateInput, CursorPageMetaDto, GovernancePolicyDraftDto,
+  PublicLoginPolicyDto, PublicSocialProviderDto, SessionUserSummaryDto,
 } from "./api-dto.ts";
-
 export {
-  M2M_SCOPES,
-  WIDGET_SCOPES,
-  type M2mScope,
-  type SmsGatewayConfigDto,
-  type SsoDiscoveryResultDto,
-  type TenantWebhookDeliveryDto,
-  type TenantWebhookDto,
-  type WidgetScope,
-  type WidgetTokenResponseDto,
+  M2M_SCOPES, WIDGET_SCOPES,
+  type M2mScope, type SmsGatewayConfigDto, type SsoDiscoveryResultDto,
+  type TenantWebhookDeliveryDto, type TenantWebhookDto, type WidgetScope, type WidgetTokenResponseDto,
 } from "./m2m-and-widgets.ts";
-
 export type {
-  BrandingResponseDto,
-  SiteUiConfigInfo,
-  TenantBrandingConfig,
-  TenantBrandingCopy,
-  TenantBrandingDarkMode,
-  TenantBrandingLegalLinks,
-  TenantBrandingPatch,
-  TenantDomainDto,
-  TenantDomainKind,
-  TenantDomainStatus,
-  TenantDomainVerificationRecord,
+  BrandingResponseDto, SiteUiConfigInfo, TenantBrandingConfig, TenantBrandingCopy,
+  TenantBrandingDarkMode, TenantBrandingLegalLinks, TenantBrandingPatch, TenantDomainDto,
+  TenantDomainKind, TenantDomainStatus, TenantDomainVerificationRecord,
 } from "./branding.ts";
 

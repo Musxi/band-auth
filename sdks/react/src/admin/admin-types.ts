@@ -182,6 +182,8 @@ export interface AdminImpersonationResult {
 export interface AdminComponentBaseProps {
   /** 可选外部传输配置（支持 console / widget，省略时继承 BandAuthProvider） */
   transport?: BandAuthTransport;
+  /** 只读视角（例如 Auditor 审计员模式，隐藏所有写操作按钮与表单） */
+  readOnly?: boolean;
   /** 可选自定义容器类名 */
   className?: string;
   /** 可选插槽类名覆写 */

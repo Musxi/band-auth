@@ -57,18 +57,30 @@ export type AccountApi = Pick<
   | "verifyAccountTwoFactor"
 >;
 
-function extractLastLoginMethodCookie(): string | null {
+function extractLastLoginMethodCookie(cookiePrefix?: string): string | null {
   if (typeof document === "undefined" || typeof document.cookie !== "string") {
     return null;
   }
+  const normalizedPrefix = cookiePrefix?.trim().replace(/\.+$/, "");
+  const suffix = ".last_used_login_method";
   const cookies = document.cookie.split(";");
   for (const item of cookies) {
     const idx = item.indexOf("=");
     if (idx === -1) continue;
     const key = item.slice(0, idx).trim();
-    if (key === "better-auth.last_used_login_method") {
+    const matched = normalizedPrefix
+      ? key === `${normalizedPrefix}${suffix}` ||
+        key === `__Secure-${normalizedPrefix}${suffix}` ||
+        key === `__Host-${normalizedPrefix}${suffix}`
+      : key === "last_used_login_method" || key.endsWith(suffix);
+    if (matched) {
       const value = item.slice(idx + 1).trim();
-      return value ? decodeURIComponent(value) : null;
+      if (!value) return null;
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
     }
   }
   return null;
@@ -77,6 +89,7 @@ function extractLastLoginMethodCookie(): string | null {
 export function createAccountApi(
   transport: HttpTransport,
   credentialsContainer?: PasskeyCredentialsAdapter,
+  cookiePrefix?: string,
 ): AccountApi {
   const getAccountProfile = () =>
     transport.request<AccountProfileResponse>("GET", "/platform/account/profile");
@@ -146,12 +159,13 @@ export function createAccountApi(
     },
 
     confirmEmailMerge(input: ConfirmEmailMergeInput) {
+      const trimmedToken = (input.token ?? "").trim();
       return transport.request<{ merged: boolean; email: string }>(
         "POST",
         "/platform/account/email/confirm-merge",
         {
           body: {
-            token: input.token.trim(),
+            ...(trimmedToken ? { token: trimmedToken } : {}),
             confirmMerge: input.confirmMerge,
           },
         },
@@ -268,18 +282,8 @@ export function createAccountApi(
     },
 
     async getLastLoginMethod() {
-      const res = await transport.request<
-        string | { lastLoginMethod?: string | null; method?: string | null } | null
-      >("GET", "/last-login-method", {
-        allowNotFoundAsNull: true,
-        allowUnauthorizedAsNull: true,
-      });
-      if (typeof res === "string") return res || null;
-      if (res && typeof res === "object") {
-        const value = res.lastLoginMethod ?? res.method ?? null;
-        if (typeof value === "string" && value.trim()) return value.trim();
-      }
-      return extractLastLoginMethodCookie();
+      // 仅从浏览器 Cookie 读取上次登录方式，避免每次挂载向服务端发送无效的 GET /last-login-method
+      return extractLastLoginMethodCookie(cookiePrefix);
     },
 
     linkSocial(input: SocialSignInInput) {

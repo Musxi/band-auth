@@ -40,6 +40,7 @@ export function BandAuthProvider({
   transport,
   baseUrl,
   clientId,
+  cookiePrefix,
   appearance,
   locale = "zh-CN",
   localization: localizationOverrides,
@@ -59,6 +60,7 @@ export function BandAuthProvider({
       return createBandAuthClient({
         transport,
         ...(resolvedClientId ? { clientId: resolvedClientId } : {}),
+        ...(cookiePrefix ? { cookiePrefix } : {}),
       });
     }
     if (!baseUrl) {
@@ -67,8 +69,9 @@ export function BandAuthProvider({
     return createBandAuthClient({
       baseUrl,
       ...(clientId ? { clientId } : {}),
+      ...(cookiePrefix ? { cookiePrefix } : {}),
     });
-  }, [externalClient, transport, baseUrl, clientId]);
+  }, [externalClient, transport, baseUrl, clientId, cookiePrefix]);
 
   const effectiveClientId =
     clientId ??
@@ -95,18 +98,29 @@ export function BandAuthProvider({
   const [lastLoginMethod, setLastLoginMethod] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
+  const syncLastLoginMethod = useCallback(async () => {
+    if (!loginMethods?.lastLoginMethodEnabled || typeof document === "undefined") return;
+    try {
+      const method = await client.getLastLoginMethod();
+      setLastLoginMethod(method ?? null);
+    } catch {
+      // ignore
+    }
+  }, [client, loginMethods?.lastLoginMethodEnabled]);
+
   const refreshSession = useCallback(async () => {
     try {
       const next = await client.getSession();
       setSession(next);
       setSessionLoaded(true);
+      void syncLastLoginMethod();
       return next;
     } catch (err) {
       setSessionLoaded(true);
       setError(err instanceof Error ? err : new Error(String(err)));
       return null;
     }
-  }, [client]);
+  }, [client, syncLastLoginMethod]);
 
   const refreshBranding = useCallback(async () => {
     try {
@@ -138,7 +152,8 @@ export function BandAuthProvider({
     await client.signOut();
     setSession(null);
     setSessionLoaded(true);
-  }, [client]);
+    void syncLastLoginMethod();
+  }, [client, syncLastLoginMethod]);
 
   useEffect(() => {
     if (!autoLoad) return;
@@ -206,7 +221,7 @@ export function BandAuthProvider({
     void client
       .getLastLoginMethod()
       .then((method) => {
-        if (active && method) setLastLoginMethod(method);
+        if (active) setLastLoginMethod(method ?? null);
       })
       .catch(() => {});
     return () => {
@@ -219,21 +234,7 @@ export function BandAuthProvider({
     [branding, appearance],
   );
 
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const root = document.documentElement;
-    const prev = new Map<string, string>();
-    for (const [key, val] of Object.entries(cssVariables)) {
-      prev.set(key, root.style.getPropertyValue(key));
-      root.style.setProperty(key, val);
-    }
-    return () => {
-      for (const [key, oldVal] of prev.entries()) {
-        if (oldVal) root.style.setProperty(key, oldVal);
-        else root.style.removeProperty(key);
-      }
-    };
-  }, [cssVariables]);
+  // 主题 CSS 变量全部挂载在 .band-auth 容器（见下方 style={cssVariables}），避免污染宿主 :root 与暗色模式
 
   const value = useMemo<BandAuthContextValue>(
     () => ({
@@ -375,7 +376,19 @@ export function useCapabilities(): UseCapabilitiesResult {
         })
       | null;
     const effectiveMethods: readonly LoginMethod[] = lm?.effectiveMethods ?? [];
-    const ssoDomains = lm?.ssoDomains ?? [];
+    const ssoDomains: SsoDomainInfo[] = (lm?.ssoDomains ?? []).map((item) => {
+      const normalizedDomains = Array.isArray(item.domains)
+        ? item.domains
+        : item.domain
+          ? [item.domain]
+          : [];
+      const fallbackDomain = item.domain ?? normalizedDomains[0];
+      return {
+        ...item,
+        domains: normalizedDomains,
+        ...(fallbackDomain ? { domain: fallbackDomain } : {}),
+      };
+    });
     const caps = lm?.capabilities;
     const ov = ctx.capabilitiesOverride;
 

@@ -221,12 +221,14 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
 
   // ---------- 平台治理、M2M、Widget、OpenAPI 与扩展端点（P2+ / M2） ----------
   { methods: ["GET"], pattern: "/platform/branding", capability: "governance" },
-  { methods: ["GET"], pattern: "/platform/openapi/tenant.json", capability: "governance" },
+  { methods: ["GET"], pattern: "/platform/openapi/tenant.json", capability: "openAPI" },
   { methods: ["POST"], pattern: "/platform/sso/discover", capability: "governance" },
   { methods: ["POST"], pattern: "/platform/widgets/token", capability: "governance" },
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/widgets\/api\/.+$/, capability: "governance" },
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/m2m\/.+$/, capability: "governance" },
   { methods: ["GET", "POST"], pattern: "/platform/users", capability: "governance" },
+  { methods: ["PATCH", "DELETE"], pattern: /^\/platform\/users\/[^/]+$/, capability: "governance" },
+  { methods: ["POST"], pattern: /^\/platform\/users\/[^/]+\/set-password$/, capability: "governance" },
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/tenants\/[^/]+(?:\/.+)?$/, capability: "governance" },
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/pools\/[^/]+\/sms-gateway(?:\/.+)?$/, capability: "governance" },
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/pools\/[^/]+\/webhooks(?:\/.+)?$/, capability: "governance" },

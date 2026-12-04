@@ -6,6 +6,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@idp/ui
 import { useBandAuth } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
+import { navigateSafely } from "../safe-url.js";
 import { alertErrorStyle, alertInfoStyle, cardStyle, outlineButtonStyle } from "../styles.js";
 
 export interface ConnectedAccountsCardProps {
@@ -68,7 +69,9 @@ export function ConnectedAccountsCard({
       const callbackURL = typeof window !== "undefined" ? window.location.href : "/";
       const res = await client.linkSocial({ provider: providerId, callbackURL });
       if (res.url && typeof window !== "undefined") {
-        window.location.assign(res.url);
+        if (!navigateSafely(res.url, undefined, { allowExternalHttp: true })) {
+          throw new Error("Blocked unsafe social link URL");
+        }
         return;
       }
       await onUpdate?.();

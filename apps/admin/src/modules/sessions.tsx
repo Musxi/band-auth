@@ -300,7 +300,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
         </TabsContent>
 
         <TabsContent value="sessions" className="mt-4">
-          <SessionsManagement />
+          <SessionsManagement readOnly={!canOperate} />
         </TabsContent>
       </Tabs>
     </div>

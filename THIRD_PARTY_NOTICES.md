@@ -10,11 +10,11 @@
 - **许可证**：MIT License
 - **实际参考与移植基线 Commit**：`1690f0d666b3702eaa180d63c0e937096e8d6b9a`
 - **已完成移植组件与文件清单（`sdks/react/src/**`）**：
-  - **入口与基础守卫**：`account-switcher.tsx`、`redirect-to-sign-in.tsx`、`signed-in.tsx`、`signed-out.tsx`、`user-button.tsx`
+  - **入口与基础守卫**：`account-switcher.tsx`、`redirect-to-sign-in.tsx`、`safe-url.ts`、`signed-in.tsx`、`signed-out.tsx`、`user-button.tsx`
   - **C 端认证视图（`auth/`）**：`anonymous-upgrade.tsx`、`auth-view.tsx`、`one-tap.tsx`、`passkey-button.tsx`、`password-recovery-views.tsx`、`provider-buttons.tsx`、`sign-in-form.tsx`、`sign-up-form.tsx`、`turnstile-slot.tsx`
   - **个人账户中心（`account/`）**：`account-view.tsx`、`api-keys-card.tsx`、`avatar-card.tsx`、`backup-codes-dialog.tsx`、`connected-accounts-card.tsx`、`delete-account-card.tsx`、`email-card.tsx`、`passkeys-card.tsx`、`password-card.tsx`、`phone-card.tsx`、`profile-card.tsx`、`sessions-card.tsx`、`two-factor-card.tsx`
   - **多租户组织与设备码授权（`organization/` & `device/`）**：`accept-invitation.tsx`、`create-organization-dialog.tsx`、`invitations-card.tsx`、`leave-organization-dialog.tsx`、`members-card.tsx`、`org-shared.ts`、`organization-api-keys-card.tsx`、`organization-settings-card.tsx`、`organization-switcher.tsx`、`organization-view.tsx`、`roles-card.tsx`、`teams-card.tsx`、`device/device-approval.tsx`
-  - **M4 新增 B 端管理与嵌入微件套件（`admin/`）**：`admin-console.tsx`、`admin-i18n.ts`、`admin-i18n-zh.ts`、`admin-shared.tsx`、`admin-types.ts`、`api-keys-management.tsx`、`audit-log-viewer.tsx`、`create-user-dialog.tsx`、`invitations-management.tsx`、`invite-user-dialog.tsx`、`organizations-management.tsx`、`roles-permissions.tsx`、`scim-connections-section.tsx`、`sessions-management.tsx`、`site-claims-section.tsx`、`sso-scim-portal.tsx`、`teams-management.tsx`、`user-detail-sheet.tsx`、`users-management.tsx`、`webhooks-management.tsx`、`widget-client.ts`
+  - **M4 新增 B 端管理与嵌入微件套件（`admin/`）**：`admin-console.tsx`、`admin-errors.ts`、`admin-i18n.ts`、`admin-i18n-zh.ts`、`admin-shared.tsx`、`admin-types.ts`、`api-keys-management.tsx`、`audit-log-viewer.tsx`、`create-user-dialog.tsx`、`invitations-management.tsx`、`invite-user-dialog.tsx`、`organizations-management.tsx`、`roles-permissions.tsx`、`scim-connections-section.tsx`、`sessions-management.tsx`、`site-claims-section.tsx`、`sso-scim-portal.tsx`、`teams-management.tsx`、`user-detail-sheet.tsx`、`users-management.tsx`、`webhooks-management.tsx`、`widget-client.ts`
 - **源码标注约定**：`sdks/**` 中全部基于该项目移植或改编的源码文件，均已在文件头部保留 `Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md` 标注，并由 `scripts/check-architecture.mjs` 自动化门禁持续校验。
 
 ```text

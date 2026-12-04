@@ -420,7 +420,7 @@ export function buildAuthOptions(
   plugins.push(
     ...buildEnterprisePreGovernancePlugins(env, capabilities, config, {
       mailer,
-      inviteBaseUrl: `${effectiveUi}${routes.login}`,
+      inviteBaseUrl: `${effectiveUi}/accept-invitation`,
     }),
   );
 

@@ -17,11 +17,12 @@ import {
 } from "@idp/ui";
 import { Eye, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
 import { formatMessage } from "../i18n.js";
-import { AdminNoticeBanner, useAdminEnv } from "./admin-shared.js";
+import { AdminNoticeBanner, useAdminEnv, useDebouncedValue } from "./admin-shared.js";
 import type { AdminAuditLogRecord, AdminComponentBaseProps } from "./admin-types.js";
 import type { BandAuthAdminClient } from "./widget-client.js";
 
-const FORMULA_INJECTION_RE = /^[ \t\r\n]*[=+\-@]|^[\t\r\n]/;
+const FORMULA_INJECTION_RE =
+  /^[\u0000-\u0020\u007f\u00a0\ufeff]*[=+\-@\t\r\n]|^[\u0000-\u001f\u007f\ufeff]/;
 
 /**
  * CSV 单元格安全转义：
@@ -130,6 +131,9 @@ export function AuditLogViewer({
   const [result, setResult] = useState("");
   const [action, setAction] = useState("");
   const [actorId, setActorId] = useState("");
+  const debouncedQ = useDebouncedValue(q, 300);
+  const debouncedAction = useDebouncedValue(action, 300);
+  const debouncedActorId = useDebouncedValue(actorId, 300);
 
   const [selected, setSelected] = useState<AdminAuditLogRecord | null>(null);
   const [loading, setLoading] = useState(initialLogs === undefined);
@@ -143,13 +147,16 @@ export function AuditLogViewer({
       setLoading(true);
       setError("");
       try {
+        const trimmedQ = debouncedQ.trim();
+        const trimmedActor = debouncedActorId.trim();
+        const effectiveQ = trimmedQ || trimmedActor;
         const res = await adminClient.listAuditLogs({
           cursor,
           limit,
-          ...(q.trim() ? { q: q.trim() } : {}),
+          ...(effectiveQ ? { q: effectiveQ } : {}),
           ...(result ? { result } : {}),
-          ...(action.trim() ? { action: action.trim() } : {}),
-          ...(actorId.trim() ? { actorId: actorId.trim() } : {}),
+          ...(debouncedAction.trim() ? { action: debouncedAction.trim() } : {}),
+          ...(trimmedActor ? { actorId: trimmedActor } : {}),
           ...(tenantId ? { tenantId } : {}),
           ...(siteId ? { siteId } : {}),
         });
@@ -163,7 +170,18 @@ export function AuditLogViewer({
         setLoading(false);
       }
     },
-    [action, actorId, adminClient, baseProps.onError, formatErr, limit, q, result, siteId, tenantId],
+    [
+      adminClient,
+      baseProps.onError,
+      debouncedAction,
+      debouncedActorId,
+      debouncedQ,
+      formatErr,
+      limit,
+      result,
+      siteId,
+      tenantId,
+    ],
   );
 
   useEffect(() => {
@@ -285,11 +303,11 @@ export function AuditLogViewer({
             {items.map((item) => (
               <div
                 key={item.id}
-                className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
+                className="ba:flex ba:min-w-0 ba:max-w-full ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
               >
-                <div className="ba:space-y-1">
+                <div className="ba:min-w-0 ba:max-w-full ba:space-y-1">
                   <div className="ba:flex ba:flex-wrap ba:items-center ba:gap-2">
-                    <span className="ba:font-mono ba:text-xs ba:font-semibold">{item.action}</span>
+                    <span className="ba:break-all ba:font-mono ba:text-xs ba:font-semibold">{item.action}</span>
                     <StatusText
                       tone={
                         item.result === "success"
@@ -303,6 +321,7 @@ export function AuditLogViewer({
                     <Badge variant="outline">{item.targetType}</Badge>
                   </div>
                   <MetadataRow
+                    className="ba:min-w-0 ba:max-w-full [&>span]:ba:min-w-0 [&>span]:ba:max-w-full [&>span]:ba:flex-wrap [&_span]:ba:break-all"
                     items={[
                       ...(item.actorId ? [{ label: "Actor", value: item.actorId, mono: true }] : []),
                       ...(item.targetId ? [{ label: "Target", value: item.targetId, mono: true }] : []),

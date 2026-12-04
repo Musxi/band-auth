@@ -8,7 +8,7 @@ import type { DeviceApi } from "./device.js";
 import type { OrganizationApi } from "./organization.js";
 import type { SendPhoneOtpInput, VerifyPhoneOtpInput } from "./phone.js";
 import type { SsoApi } from "./sso.js";
-import type { BandAuthTransport } from "./transport.js";
+import type { BandAuthTransport, HttpRequestOptions } from "./transport.js";
 
 export type LoginMethod =
   | "email_password"
@@ -111,6 +111,16 @@ export interface PublicLoginMethodsResponse {
     enabled: boolean;
     siteKey: string | null;
   };
+  /** 对齐后端返回结构的扩展字段（可选） */
+  capabilities?: Record<string, boolean>;
+  ssoDomains?: Array<{
+    providerId: string;
+    domains?: string[];
+    domain?: string;
+    displayName?: string | null;
+  }>;
+  turnstileSiteKey?: string | null;
+  oneTapClientId?: string | null;
   ui?: {
     mode: LoginUiMode;
     customLoginUrl: string | null;
@@ -251,6 +261,8 @@ export interface PasskeyCredentialsAdapter {
 export interface BandAuthClientCommonOptions {
   /** 可选默认 OAuth client_id */
   clientId?: string;
+  /** 可选自定义 Better Auth Cookie 前缀（用于解析 last_used_login_method 等前端可读 Cookie） */
+  cookiePrefix?: string;
   /** 自定义 fetch 实现（默认使用全局 fetch） */
   fetch?: typeof fetch;
   /** 附加到所有请求的默认请求头 */
@@ -372,7 +384,7 @@ export interface ConfirmEmailChangeInput {
 }
 
 export interface ConfirmEmailMergeInput {
-  token: string;
+  token?: string;
   confirmMerge: boolean;
 }
 
@@ -408,6 +420,8 @@ export interface IdpClient {
   readonly kind: BandAuthTransport["kind"];
   readonly baseUrl: string;
   readonly clientId?: string;
+  /** 统一 HTTP 传输请求入口（保留 401 自动续期与自定义请求头） */
+  request<T>(method: string, path: string, options?: HttpRequestOptions): Promise<T>;
 
   // Experience API
   getBranding(clientId?: string): Promise<BrandingResponse>;

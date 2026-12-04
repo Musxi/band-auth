@@ -50,11 +50,20 @@ export default function CustomLoginPage() {
     });
   }, [client]);
 
+  function isSafeHttpUrl(raw: string): boolean {
+    try {
+      const parsed = new URL(raw, window.location.origin);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+
   async function finishLoginAndContinueOAuth() {
     if (oauthQuery) {
       const next = await client.continueOAuthAuthorization(oauthQuery);
       const targetUrl = next.url ?? next.uri;
-      if (targetUrl) {
+      if (targetUrl && isSafeHttpUrl(targetUrl)) {
         window.location.assign(targetUrl);
         return;
       }
@@ -143,7 +152,6 @@ export default function CustomLoginPage() {
             id="login-password"
             type="password"
             required
-            minLength={12}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />

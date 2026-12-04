@@ -25,7 +25,10 @@ export default function DevicePage() {
       <DeviceApproval
         signInUrl={loginUrl}
         redirectTo={homeUrl}
-        onSignInClick={(returnUrl) => safeNavigate(returnUrl)}
+        onSignInClick={(returnUrl) => {
+          const sep = loginUrl.includes("?") ? "&" : "?";
+          safeNavigate(`${loginUrl}${sep}return_to=${encodeURIComponent(returnUrl)}`);
+        }}
         onReturnClick={() => safeNavigate(homeUrl)}
       />
     </AuthShell>

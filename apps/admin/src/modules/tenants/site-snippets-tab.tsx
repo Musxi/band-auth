@@ -99,7 +99,8 @@ export async function handleCallback(code: string, expectedNonce: string, verifi
       react: {
         title: "档位 ②：@band-auth/react 组件嵌入",
         desc: "在业务站点内嵌开箱即用的 <SignIn />、<UserButton /> 与 <UserProfile />，自动应用三层白标主题。",
-        code: `import { IdpAuthProvider, SignIn, UserButton, UserProfile, useSession } from "@band-auth/react";
+        code: `import { BandAuthProvider, SignIn, UserButton, UserProfile, useSession } from "@band-auth/react";
+import "@band-auth/react/styles.css";
 
 function AuthArea() {
   const { isAuthenticated, user } = useSession();
@@ -126,32 +127,32 @@ function AuthArea() {
 
 export function App() {
   return (
-    <IdpAuthProvider baseUrl="${issuer}" clientId="${site.clientId}">
+    <BandAuthProvider baseUrl="${issuer}" clientId="${site.clientId}">
       <AuthArea />
-    </IdpAuthProvider>
+    </BandAuthProvider>
   );
 }`,
       },
       headless: {
         title: "档位 ③：@band-auth/js 自建 UI + Hono 同域反代",
         desc: "完全自控 DOM 与交互，登录后通过 continueOAuthAuthorization 续接 OIDC 授权码回调；跨根域建议配合 /api/auth/* 反代。",
-        code: `import { createIdpClient } from "@band-auth/js";
+        code: `import { createBandAuthClient } from "@band-auth/js";
 
 // 1. 浏览器侧自建表单（直连认证域或同域反代 /api/auth）
-const idp = createIdpClient({
+const bandAuth = createBandAuthClient({
   baseUrl: "${issuer}",
   clientId: "${site.clientId}",
 });
 
 export async function loginAndContinue(email: string, password: string) {
-  const res = await idp.signInWithEmail({ email, password });
+  const res = await bandAuth.signInWithEmail({ email, password });
   if (res.twoFactorRedirect) {
-    // TODO: 展示 TOTP 输入框并调用 idp.verifyTotp({ code })
+    // TODO: 展示 TOTP 输入框并调用 bandAuth.verifyTotp({ code })
     return;
   }
   const oauthQuery = new URLSearchParams(window.location.search).get("oauth_query");
   if (oauthQuery) {
-    const next = await idp.continueOAuthAuthorization(oauthQuery);
+    const next = await bandAuth.continueOAuthAuthorization(oauthQuery);
     if (next.url) window.location.assign(next.url);
   }
 }

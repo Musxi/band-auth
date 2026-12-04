@@ -39,7 +39,9 @@ export type IdpAppearance = BandAuthAppearance;
 
 export interface SsoDomainInfo {
   providerId: string;
-  domain: string;
+  domains?: string[];
+  /** 兼容单域名字段（后端对齐后返回 domains?: string[]） */
+  domain?: string;
   displayName?: string | null;
 }
 
@@ -81,6 +83,8 @@ export interface BandAuthProviderProps {
   /** 若未传 client 与 transport，可通过 baseUrl 与可选 clientId 自动创建客户端 */
   baseUrl?: string;
   clientId?: string;
+  /** 可选自定义 Better Auth Cookie 前缀（用于读取 last_used_login_method 等前端 Cookie） */
+  cookiePrefix?: string;
   /** 外观与主题 CSS 变量配置 */
   appearance?: BandAuthAppearance;
   /** 界面语言（默认 "zh-CN"） */

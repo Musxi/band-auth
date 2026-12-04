@@ -421,7 +421,7 @@ export async function deliverSingleOutboxEvent(
     const delivery = await deliverBackchannelLogout(targetUri, signedLogoutToken, {
       fetchImpl: opts.fetchImpl ?? env.OUTBOX_FETCH,
       timeoutMs: opts.timeoutMs,
-      dnsResolver: opts.dnsResolver,
+      dnsResolver: opts.dnsResolver ?? env.OUTBOUND_DNS_RESOLVER,
       allowDevLocalhost: opts.allowDevLocalhost ?? (env.ENVIRONMENT === "dev"),
     });
 

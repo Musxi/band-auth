@@ -27,7 +27,8 @@ export default function AcceptInvitationPage() {
         signInUrl={loginUrl}
         redirectTo={organizationUrl}
         onSignInClick={(returnUrl) => {
-          safeNavigate(returnUrl);
+          const sep = loginUrl.includes("?") ? "&" : "?";
+          safeNavigate(`${loginUrl}${sep}return_to=${encodeURIComponent(returnUrl)}`);
         }}
         onAccepted={() => {
           safeNavigate(organizationUrl);

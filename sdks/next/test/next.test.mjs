@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createBandAuthHandlers, signCookiePayload } from "@band-auth/server";
+import {
+  createBandAuthHandlers,
+  serializeSessionCookiePayload,
+  signCookiePayload,
+} from "@band-auth/server";
 import {
   createNextAuthProxy,
   createNextAuthRouteHandler,
@@ -37,8 +41,12 @@ test("createNextMiddleware 保护指定路径、验签通过放行、未登录�
   );
   assert.equal(forgedRes.status, 302);
 
-  // 4) 合法签名 Cookie -> 放行
-  const validCookie = await signCookiePayload("sess_123", SECRET);
+  // 4) 合法未过期 Session Cookie -> 放行；已过期或用途域错误 -> 302
+  const validCookie = await signCookiePayload(
+    serializeSessionCookiePayload("sess_123", Date.now() + 60_000),
+    SECRET,
+    "session",
+  );
   const okRes = await middleware(
     new Request("https://next.example.test/dashboard", {
       headers: { cookie: `ba_session=${encodeURIComponent(validCookie)}` },
@@ -46,6 +54,53 @@ test("createNextMiddleware 保护指定路径、验签通过放行、未登录�
   );
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get("x-middleware-next"), "1");
+
+  const expiredCookie = await signCookiePayload(
+    serializeSessionCookiePayload("sess_exp", Date.now() - 5_000),
+    SECRET,
+    "session",
+  );
+  const expRes = await middleware(
+    new Request("https://next.example.test/dashboard", {
+      headers: { cookie: `ba_session=${encodeURIComponent(expiredCookie)}` },
+    }),
+  );
+  assert.equal(expRes.status, 302);
+
+  const wrongPurposeCookie = await signCookiePayload(
+    serializeSessionCookiePayload("sess_123", Date.now() + 60_000),
+    SECRET,
+    "pending",
+  );
+  const wrongPurposeRes = await middleware(
+    new Request("https://next.example.test/dashboard", {
+      headers: { cookie: `ba_session=${encodeURIComponent(wrongPurposeCookie)}` },
+    }),
+  );
+  assert.equal(wrongPurposeRes.status, 302);
+
+  // 5) verifySession 在线吊销回调拦截
+  const checkedSids = [];
+  const verifiedMw = createNextMiddleware({
+    cookieSecret: SECRET,
+    protectedPaths: ["/dashboard"],
+    verifySession: async (sid) => {
+      checkedSids.push(sid);
+      return sid !== "sess_revoked";
+    },
+  });
+  const revokedCookie = await signCookiePayload(
+    serializeSessionCookiePayload("sess_revoked", Date.now() + 60_000),
+    SECRET,
+    "session",
+  );
+  const revokedRes = await verifiedMw(
+    new Request("https://next.example.test/dashboard", {
+      headers: { cookie: `ba_session=${encodeURIComponent(revokedCookie)}` },
+    }),
+  );
+  assert.equal(revokedRes.status, 302);
+  assert.deepEqual(checkedSids, ["sess_revoked"]);
 });
 
 test("createNextAuthRouteHandler 与 createNextAuthProxy 正常工作", async () => {
@@ -82,4 +137,40 @@ test("createNextAuthRouteHandler 与 createNextAuthProxy 正常工作", async ()
   );
   assert.equal(capturedUrl, "https://auth.example.test/t/acme/sign-in/email");
   assert.equal(proxyRes.status, 200);
+});
+
+test("R3-1 createNextAuthProxy 拦截穿越向量/白名单外路径、清洗头并重写 HTTP Set-Cookie", async () => {
+  const proxy = createNextAuthProxy({
+    targetBaseUrl: "https://auth.example.test/t/acme",
+    prefix: "/api/auth",
+    allowedPathPrefixes: ["/sign-in", "/session"],
+    cookiePath: "/app",
+    fetch: async (_url, init) => {
+      const h = new Headers(init.headers);
+      assert.equal(h.get("x-forwarded-for"), null);
+      assert.equal(h.get("cf-connecting-ip"), null);
+      const resHeaders = new Headers({ "content-type": "application/json" });
+      resHeaders.append("set-cookie", "ba_s=1; Domain=auth.example.test; Path=/t/acme; HttpOnly; Secure; SameSite=None");
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: resHeaders });
+    },
+  });
+
+  for (const bad of ["/api/auth/../x", "/api/auth/%2e%2e/x", "/api/auth/a%5cb", "/api/auth//evil"]) {
+    const r = await proxy.GET(new Request(`http://localhost:3000${bad}`));
+    assert.equal(r.status, 400);
+  }
+  const forbidden = await proxy.GET(new Request("http://localhost:3000/api/auth/admin/users"));
+  assert.equal(forbidden.status, 403);
+
+  const ok = await proxy.GET(
+    new Request("http://localhost:3000/api/auth/session", {
+      headers: { "x-forwarded-for": "5.5.5.5", "cf-connecting-ip": "6.6.6.6" },
+    }),
+  );
+  assert.equal(ok.status, 200);
+  const sc = ok.headers.getSetCookie()[0] ?? "";
+  assert.doesNotMatch(sc, /Domain=/i);
+  assert.doesNotMatch(sc, /\bSecure\b/i);
+  assert.match(sc, /SameSite=Lax/);
+  assert.match(sc, /Path=\/app/);
 });

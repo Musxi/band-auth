@@ -54,7 +54,7 @@ export function AuthView({
         allowSignup={allowSignup}
         callbackURL={callbackURL}
         signInUrl={signInUrl}
-        onSignInClick={() => switchView("sign-in")}
+        onSignInClick={signInUrl ? undefined : () => switchView("sign-in")}
         onSuccess={onSuccess}
         onError={onError}
         className={className}
@@ -121,9 +121,9 @@ export function AuthView({
       oauthQuery={oauthQuery}
       callbackURL={callbackURL}
       forgotPasswordUrl={forgotPasswordUrl}
-      onForgotPasswordClick={() => switchView("forgot-password")}
+      onForgotPasswordClick={forgotPasswordUrl ? undefined : () => switchView("forgot-password")}
       signUpUrl={signUpUrl}
-      onSignUpClick={() => switchView("sign-up")}
+      onSignUpClick={signUpUrl ? undefined : () => switchView("sign-up")}
       onSuccess={onSuccess}
       onError={onError}
       className={className}

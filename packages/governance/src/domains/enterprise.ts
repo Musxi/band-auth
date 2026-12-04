@@ -418,6 +418,8 @@ export function buildEnterpriseEndpoints(options: GovernancePluginOptions) {
 
           const body = await readJsonBody(ctx);
           const providerId = typeof body.providerId === "string" ? body.providerId.trim() : "";
+          const requestedPoolId =
+            typeof body.poolId === "string" && body.poolId.trim() ? body.poolId.trim() : null;
           const organizationId =
             typeof body.organizationId === "string" && body.organizationId.trim()
               ? body.organizationId.trim()
@@ -428,14 +430,19 @@ export function buildEnterpriseEndpoints(options: GovernancePluginOptions) {
             throw new AppError("invalid_request", "缺少 providerId");
           }
 
-          const existing = await adapter.findOne<{
+          const bindings = await adapter.findMany<{
             id: string;
             tenantId: string;
+            poolId?: string | null;
             providerId: string;
           }>({
             model: "cidSsoTenantBinding",
             where: [{ field: "providerId", value: providerId }],
+            limit: 50,
           });
+          const existing = bindings.find((b) =>
+            requestedPoolId ? b.poolId === requestedPoolId : !b.poolId,
+          );
 
           if (existing && existing.tenantId !== tenantId) {
             throw new AppError(
@@ -457,6 +464,7 @@ export function buildEnterpriseEndpoints(options: GovernancePluginOptions) {
               model: "cidSsoTenantBinding",
               data: {
                 tenantId,
+                ...(requestedPoolId ? { poolId: requestedPoolId } : {}),
                 providerId,
                 organizationId,
                 enabled,

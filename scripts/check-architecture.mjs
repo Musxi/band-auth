@@ -1,14 +1,14 @@
 // 架构、命名规范与开源中性化门禁：
-// 1. 前后端零越界依赖：apps/portal、apps/admin、packages/ui、packages/contracts 严禁依赖或导入服务端包。
-// 2. 唯一 URL/SSRF 守卫源：严禁在 packages/contracts/src/url-guard.ts 外重复实现 IPv4/IPv6 解析。
-// 3. 禁止阶段编号命名文件（如 p1-*.ts ~ p6-*.ts）残留于生产源码与测试目录。
-// 4. 前端与共享组件库文件名统一 kebab-case，且共享组件库导出不带冗余 Ui* 前缀。
-// 5. 开源去品牌硬编码：放行对外 SDK 前缀 @band-auth/*，严禁内部代号 @zeph/、zeph-auth、aistudio、band_auth_、BandAuth-PasswordChecker 与私人域名。
-// 6. 单文件行数上限：UI 文件 <= 600 行，后端领域文件 <= 800 行。
+// 1. 前后端零越界依赖：apps/portal、apps/admin、packages/ui、packages/contracts 与全部 sdks/* 严禁依赖或导入服务端包（非 @band-auth/react 的 SDK 亦严禁导入 @idp/*）。
+// 2. 唯一 URL/SSRF 守卫源：严禁在 packages/contracts/src/url-guard.ts 外重复实现 IPv4/IPv6 解析（覆盖 packages/apps/lib/sdks）。
+// 3. 禁止阶段编号命名文件（如 p1-*.ts ~ p6-*.ts）残留于生产源码、SDK 与测试目录。
+// 4. 前端、共享组件库与 SDK 源码文件名统一 kebab-case，且共享组件库导出不带冗余 Ui* 前缀。
+// 5. 开源去品牌硬编码：放行对外 SDK 前缀 @band-auth/*，严禁内部代号 @zeph/、zeph-auth、aistudio、band_auth_、BandAuth-PasswordChecker 与私人域名（覆盖 packages/apps/sdks/docs/README.md/examples/tests）。
+// 6. 单文件行数上限：UI 与 SDK 源码文件 <= 600 行，后端领域文件 <= 800 行。
 // 7. 内部文档隔离：.gitignore 必须忽略 docs/internal/ 且 docs/internal/ 不得被 Git 跟踪。
 // 8. 模型隔离覆盖率：packages/auth/src/pool-scope.ts 的 MODEL_SCOPE 必须全量覆盖基线迁移表清单。
 // 9. 依赖方向铁律：packages/* 平台后端核心与共享契约严禁反向依赖或导入 @band-auth/*。
-// 10. 第三方开源移植合规：根目录存在 THIRD_PARTY_NOTICES.md（MIT），且 sdks/** 移植文件需含来源仓库与 MIT 注释。
+// 10. 第三方开源移植合规：根目录存在 THIRD_PARTY_NOTICES.md（MIT），且清单一一双向对齐 sdks/** 实际带 Ported from better-auth-ui 来源注释的源码文件。
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -46,25 +46,41 @@ const FORBIDDEN_BACKEND_PACKAGES = [
   "@better-auth/",
 ];
 
+const SDK_PACKAGES = [
+  "sdks/oidc-client",
+  "sdks/js",
+  "sdks/react",
+  "sdks/server",
+  "sdks/astro",
+  "sdks/hono",
+  "sdks/pages",
+  "sdks/next",
+];
+
 const FRONTEND_PACKAGES = [
   "apps/portal",
   "apps/admin",
   "packages/ui",
   "packages/contracts",
+  ...SDK_PACKAGES,
 ];
 
-// ---------- 1. 前后端零越界依赖（拆仓就绪红线） ----------
+// ---------- 1. 前后端零越界依赖（拆仓与 SDK 独立发布红线） ----------
 const pkgViolations = [];
 const importViolations = [];
 const IMPORT_SPECIFIER_RE = /(?:import|export)\s+(?:type\s+)?[\s\S]*?\sfrom\s+["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)/g;
 
 for (const pkgDir of FRONTEND_PACKAGES) {
+  const isNonReactSdk = pkgDir.startsWith("sdks/") && pkgDir !== "sdks/react";
   const pkgJsonPath = join(repoRoot, pkgDir, "package.json");
   if (existsSync(pkgJsonPath)) {
     const pkgJson = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
     for (const sec of ["dependencies", "devDependencies", "peerDependencies"]) {
       for (const dep of Object.keys(pkgJson[sec] ?? {})) {
-        if (FORBIDDEN_BACKEND_PACKAGES.some((bad) => dep === bad || dep.startsWith(bad))) {
+        if (
+          FORBIDDEN_BACKEND_PACKAGES.some((bad) => dep === bad || dep.startsWith(bad)) ||
+          (isNonReactSdk && dep.startsWith("@idp/"))
+        ) {
           pkgViolations.push(`${pkgDir}/package.json:${sec}.${dep}`);
         }
       }
@@ -76,7 +92,10 @@ for (const pkgDir of FRONTEND_PACKAGES) {
     const content = readFileSync(file, "utf8");
     for (const match of content.matchAll(IMPORT_SPECIFIER_RE)) {
       const spec = match[1] || match[2] || "";
-      if (FORBIDDEN_BACKEND_PACKAGES.some((bad) => spec === bad || spec.startsWith(bad))) {
+      if (
+        FORBIDDEN_BACKEND_PACKAGES.some((bad) => spec === bad || spec.startsWith(bad)) ||
+        (isNonReactSdk && spec.startsWith("@idp/"))
+      ) {
         importViolations.push(`${relative(repoRoot, file)} -> ${spec}`);
       }
     }
@@ -84,19 +103,19 @@ for (const pkgDir of FRONTEND_PACKAGES) {
 }
 
 ok(
-  "交互层与共享契约 package.json 零后端依赖",
+  "交互层、共享契约与 SDK package.json 零后端依赖",
   pkgViolations.length === 0,
   pkgViolations.length ? pkgViolations.join(", ") : "clean",
 );
 ok(
-  "交互层与共享契约源码零后端 import",
+  "交互层、共享契约与 SDK 源码零后端 import",
   importViolations.length === 0,
   importViolations.length ? importViolations.join(", ") : "clean",
 );
 
 // ---------- 2. 唯一 URL/IPv6 守卫源 ----------
 const urlGuardDuplicates = [];
-for (const dir of ["packages", "apps", "lib"]) {
+for (const dir of ["packages", "apps", "lib", "sdks"]) {
   const files = walkFiles(join(repoRoot, dir), (_, name) => /\.(ts|tsx|mjs|js)$/.test(name));
   for (const file of files) {
     const rel = relative(repoRoot, file);
@@ -113,7 +132,7 @@ ok(
   urlGuardDuplicates.length ? urlGuardDuplicates.join(", ") : "single source of truth",
 );
 
-// ---------- 3. 禁止阶段编号命名文件（生产源码与测试套件） ----------
+// ---------- 3. 禁止阶段编号命名文件（生产源码、SDK 与测试套件） ----------
 const milestoneFiles = [];
 for (const dir of [
   "packages/auth/src",
@@ -122,21 +141,27 @@ for (const dir of [
   "apps/idp/test",
   "tests/e2e",
   "tests/regression",
+  ...SDK_PACKAGES.flatMap((sdk) => [`${sdk}/src`, `${sdk}/test`]),
 ]) {
   const files = walkFiles(join(repoRoot, dir), (_, name) => /^p\d+[-_].*\.(ts|tsx|js|mjs)$/i.test(name));
   for (const file of files) milestoneFiles.push(relative(repoRoot, file));
 }
 ok(
-  "源码与测试目录无阶段编号命名文件（p1-* ~ p6-*）",
+  "源码、SDK 与测试目录无阶段编号命名文件（p1-* ~ p6-*）",
   milestoneFiles.length === 0,
   milestoneFiles.length ? milestoneFiles.join(", ") : "clean",
 );
 
-// ---------- 4. 前端文件名 kebab-case 与无前缀共享组件导出 ----------
-const KEBAB_FILE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.d)?\.(?:ts|tsx)$/;
+// ---------- 4. 前端与 SDK 文件名 kebab-case 与无前缀共享组件导出 ----------
+const KEBAB_FILE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.d)?\.(?:ts|tsx|js|mjs)$/;
 const nonKebabUiFiles = [];
-for (const dir of ["apps/portal/src", "apps/admin/src", "packages/ui/src"]) {
-  const files = walkFiles(join(repoRoot, dir), (_, name) => /\.(ts|tsx)$/.test(name));
+for (const dir of [
+  "apps/portal/src",
+  "apps/admin/src",
+  "packages/ui/src",
+  ...SDK_PACKAGES.map((sdk) => `${sdk}/src`),
+]) {
+  const files = walkFiles(join(repoRoot, dir), (_, name) => /\.(ts|tsx|js|mjs)$/.test(name));
   for (const file of files) {
     const base = file.split("/").pop() ?? "";
     if (!KEBAB_FILE_RE.test(base)) {
@@ -145,7 +170,7 @@ for (const dir of ["apps/portal/src", "apps/admin/src", "packages/ui/src"]) {
   }
 }
 ok(
-  "前端与共享 UI 源码文件名全量符合 kebab-case",
+  "前端、共享 UI 与 SDK 源码文件名全量符合 kebab-case",
   nonKebabUiFiles.length === 0,
   nonKebabUiFiles.length ? nonKebabUiFiles.join(", ") : "clean",
 );
@@ -156,29 +181,44 @@ ok(
   !/\bUi[A-Z]\w*/.test(uiEntrySource),
 );
 
-// ---------- 5. 开源代码与 SDK 内部代号/私人域名拦截与外部沙箱元数据校验 ----------
+// ---------- 5. 开源代码、文档、示例与测试内部代号/私人域名拦截与外部沙箱元数据校验 ----------
 // 正式放行对外 SDK 包名与导入前缀 @band-auth/* 及全大写公开常量（如 BAND_AUTH_LOCALIZATIONS），继续严禁小写内部前缀 band_auth_ 与内部代号
 const BRAND_COUPLED_ID_RE =
   /BandAuth-PasswordChecker|@zeph\/|zeph-auth|aistudio|biquan\.li|biquanli\.com|niux\.com|tlpu\.tl\.edu\.kg|feed\.api\.band/i;
 const BRAND_COUPLED_LOWER_RE = /band_auth_/;
+const BRAND_SCAN_EXT_RE = /\.(ts|tsx|js|mjs|json|jsonc|md|yaml|yml|html|css|sql|toml)$/;
+const BRAND_SCAN_ALLOWLIST = new Set(["scripts/check-architecture.mjs"]);
 const brandViolations = [];
-for (const dir of ["packages", "apps", "sdks"]) {
-  const files = walkFiles(
-    join(repoRoot, dir),
-    (full, name) =>
-      !full.includes("/test/") &&
-      !full.includes("/migrations/") &&
-      /\.(ts|tsx|js|mjs|json)$/.test(name),
+
+function isBrandScanExcluded(rel) {
+  return (
+    BRAND_SCAN_ALLOWLIST.has(rel) ||
+    rel.startsWith("docs/internal/") ||
+    rel === "docs/internal" ||
+    rel.includes("/migrations/") ||
+    rel.includes("/test/")
   );
-  for (const file of files) {
-    const text = readFileSync(file, "utf8");
-    if (BRAND_COUPLED_ID_RE.test(text) || BRAND_COUPLED_LOWER_RE.test(text)) {
-      brandViolations.push(relative(repoRoot, file));
-    }
+}
+
+const brandScanTargets = [
+  ...["packages", "apps", "sdks", "docs", "examples", "tests"].flatMap((dir) =>
+    walkFiles(join(repoRoot, dir), (full, name) => {
+      const rel = relative(repoRoot, full);
+      return !isBrandScanExcluded(rel) && BRAND_SCAN_EXT_RE.test(name);
+    }),
+  ),
+  ...(existsSync(join(repoRoot, "README.md")) ? [join(repoRoot, "README.md")] : []),
+];
+
+for (const file of brandScanTargets) {
+  const rel = relative(repoRoot, file);
+  const text = readFileSync(file, "utf8");
+  if (BRAND_COUPLED_ID_RE.test(text) || BRAND_COUPLED_LOWER_RE.test(text)) {
+    brandViolations.push(rel);
   }
 }
 ok(
-  "生产源码与客户端 SDK 无项目私有前缀或外部预览工具硬编码",
+  "源码、SDK、文档、示例与测试无项目私有前缀或私人域名硬编码",
   brandViolations.length === 0,
   brandViolations.length ? brandViolations.join(", ") : "brand-neutral",
 );
@@ -197,8 +237,13 @@ const UI_LINE_LIMIT = 600;
 const BACKEND_LINE_LIMIT = 800;
 
 const uiOversized = [];
-for (const dir of ["apps/portal/src", "apps/admin/src", "packages/ui/src"]) {
-  const files = walkFiles(join(repoRoot, dir), (_, name) => /\.(ts|tsx)$/.test(name));
+for (const dir of [
+  "apps/portal/src",
+  "apps/admin/src",
+  "packages/ui/src",
+  ...SDK_PACKAGES.map((sdk) => `${sdk}/src`),
+]) {
+  const files = walkFiles(join(repoRoot, dir), (_, name) => /\.(ts|tsx|js|mjs)$/.test(name));
   for (const file of files) {
     const lines = readFileSync(file, "utf8").split("\n").length;
     if (lines > UI_LINE_LIMIT) {
@@ -207,7 +252,7 @@ for (const dir of ["apps/portal/src", "apps/admin/src", "packages/ui/src"]) {
   }
 }
 ok(
-  `前端单文件行数 <= ${UI_LINE_LIMIT}`,
+  `前端与 SDK 单文件行数 <= ${UI_LINE_LIMIT}`,
   uiOversized.length === 0,
   uiOversized.length ? uiOversized.join(", ") : "all within limit",
 );
@@ -355,34 +400,71 @@ ok(
   reverseDepViolations.length ? reverseDepViolations.join(", ") : "clean",
 );
 
-// ---------- 10. 第三方开源移植合规门禁 ----------
+// ---------- 10. 第三方开源移植合规门禁（双向对齐 THIRD_PARTY_NOTICES.md 与源码头注释） ----------
 const noticesPath = join(repoRoot, "THIRD_PARTY_NOTICES.md");
 const noticesExists = existsSync(noticesPath);
 const noticesText = noticesExists ? readFileSync(noticesPath, "utf8") : "";
 const noticesValid = noticesExists && /\bMIT\b/.test(noticesText) && /better-auth-ui/i.test(noticesText);
 
+function parsePortedManifestFromNotices(markdown) {
+  const manifest = new Set();
+  const sectionMatch = /##\s*1\.\s*better-auth-ui([\s\S]*?)(?:\n---\n|\n##\s*2\.)/.exec(markdown);
+  if (!sectionMatch) return manifest;
+  for (const line of sectionMatch[1].split(/\r?\n/)) {
+    if (!/^\s*-\s+\*\*/.test(line) || /源码标注约定/.test(line)) continue;
+    const colonIdx = line.indexOf("：");
+    const labelPart = colonIdx >= 0 ? line.slice(0, colonIdx) : line;
+    const itemsPart = colonIdx >= 0 ? line.slice(colonIdx + 1) : "";
+    const dirHints = [...labelPart.matchAll(/`([a-z0-9-]+\/)`/g)].map((m) => m[1]);
+    const defaultPrefix = dirHints.length >= 1 ? dirHints[0] : "";
+    for (const m of itemsPart.matchAll(/`([^`]+\.(?:ts|tsx|js|mjs))`/g)) {
+      const entry = m[1];
+      const relFromReactSrc = entry.includes("/") ? entry : `${defaultPrefix}${entry}`;
+      manifest.add(`sdks/react/src/${relFromReactSrc}`);
+    }
+  }
+  return manifest;
+}
+
+const listedPortedFiles = parsePortedManifestFromNotices(noticesText);
+const actualPortedFiles = new Set();
 const portedComplianceViolations = [];
 const sdkSrcFiles = walkFiles(join(repoRoot, "sdks"), (_, name) => /\.(ts|tsx|js|mjs)$/.test(name));
 for (const file of sdkSrcFiles) {
+  const rel = relative(repoRoot, file);
   const content = readFileSync(file, "utf8");
   if (/Ported from better-auth-ui/i.test(content)) {
+    actualPortedFiles.add(rel);
     const hasRepo = /(?:daveycodez|daveyplate)\/better-auth-ui|https:\/\/github\.com\/(?:daveycodez|daveyplate)\/better-auth-ui/i.test(content);
     const hasLicense = /\bMIT\b/i.test(content);
     if (!hasRepo || !hasLicense) {
-      portedComplianceViolations.push(relative(repoRoot, file));
+      portedComplianceViolations.push(rel);
     }
   }
 }
+const missingInNotices = [...actualPortedFiles].filter((f) => !listedPortedFiles.has(f)).sort();
+const missingInSource = [...listedPortedFiles]
+  .filter((f) => !actualPortedFiles.has(f))
+  .sort();
+const bidirectionalAligned =
+  listedPortedFiles.size > 0 &&
+  missingInNotices.length === 0 &&
+  missingInSource.length === 0;
+
 ok(
-  "第三方开源移植合规门禁（THIRD_PARTY_NOTICES.md 与 MIT 来源注释）",
-  noticesValid && portedComplianceViolations.length === 0,
+  "第三方开源移植合规门禁（THIRD_PARTY_NOTICES.md 与 MIT 来源注释双向对齐）",
+  noticesValid && portedComplianceViolations.length === 0 && bidirectionalAligned,
   !noticesExists
     ? "缺少根目录 THIRD_PARTY_NOTICES.md"
     : !noticesValid
       ? "THIRD_PARTY_NOTICES.md 缺少 MIT 或 better-auth-ui 声明"
       : portedComplianceViolations.length
         ? `移植文件缺少仓库或 MIT 注释: ${portedComplianceViolations.join(", ")}`
-        : "notices & headers compliant",
+        : missingInNotices.length
+          ? `源码已标注移植但未列入 THIRD_PARTY_NOTICES.md: ${missingInNotices.join(", ")}`
+          : missingInSource.length
+            ? `THIRD_PARTY_NOTICES.md 清单文件缺失或未标注来源注释: ${missingInSource.join(", ")}`
+            : `notices & headers bidirectional aligned (${actualPortedFiles.size} files)`,
 );
 
 if (failures.length) {

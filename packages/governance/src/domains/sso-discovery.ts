@@ -5,7 +5,8 @@
  */
 import { createAuthEndpoint } from "@better-auth/core/api";
 import { AppError, PLATFORM_POOL_ID, type SsoDiscoveryResultDto } from "@idp/contracts";
-import { sha256Base64Url } from "../crypto.ts";
+import { generateRandomId, sha256Base64Url } from "../crypto.ts";
+import { resolveEffectivePoolCapabilities } from "../policy.ts";
 import {
   getClientIp,
   type GenericAdapter,
@@ -19,6 +20,7 @@ import {
   jsonResponse,
   readJsonBody,
   resolveTargetPoolAdapter,
+  type PoolRow,
   type SiteRow,
 } from "./shared.ts";
 
@@ -39,20 +41,79 @@ interface SsoProviderRow {
 
 const DISCOVER_WINDOW_MS = 60_000;
 const DISCOVER_MAX_PER_MIN = 30;
-const discoverRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function checkDiscoverRateLimit(key: string): void {
+async function checkDiscoverRateLimit(
+  adapter: GenericAdapter,
+  options: GovernancePluginOptions,
+  poolId: string,
+  digestKey: string,
+): Promise<void> {
+  const scopedKey = `${poolId}:${digestKey}`;
   const now = Date.now();
-  const bucket = discoverRateBuckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    if (discoverRateBuckets.size > 1000) discoverRateBuckets.clear();
-    discoverRateBuckets.set(key, { count: 1, resetAt: now + DISCOVER_WINDOW_MS });
+  const rateAdapter = resolveTargetPoolAdapter(options, adapter, poolId);
+  const existing = await rateAdapter
+    .findOne<{ id: string; key: string; count: number; lastRequest: number }>({
+      model: "rateLimit",
+      where: [{ field: "key", value: scopedKey }],
+    })
+    .catch(() => null);
+
+  if (!existing || now - Number(existing.lastRequest) >= DISCOVER_WINDOW_MS) {
+    if (existing) {
+      await rateAdapter
+        .update({
+          model: "rateLimit",
+          where: [{ field: "id", value: existing.id }],
+          update: { count: 1, lastRequest: now },
+        })
+        .catch(() => {});
+    } else {
+      await rateAdapter
+        .create({
+          model: "rateLimit",
+          data: {
+            id: generateRandomId("rl", 12),
+            key: scopedKey,
+            count: 1,
+            lastRequest: now,
+          },
+        })
+        .catch(() => {});
+    }
     return;
   }
-  if (bucket.count >= DISCOVER_MAX_PER_MIN) {
+
+  if (Number(existing.count) >= DISCOVER_MAX_PER_MIN) {
     throw new AppError("rate_limited", "探测请求过于频繁，请稍后再试");
   }
-  bucket.count += 1;
+
+  await rateAdapter
+    .update({
+      model: "rateLimit",
+      where: [{ field: "id", value: existing.id }],
+      update: { count: Number(existing.count) + 1 },
+    })
+    .catch(() => {});
+}
+
+async function isPoolSsoEnabled(
+  adapter: GenericAdapter,
+  options: GovernancePluginOptions,
+  poolId: string,
+): Promise<boolean> {
+  const poolRow =
+    poolId !== PLATFORM_POOL_ID
+      ? await adapter.findOne<PoolRow>({
+          model: "cidUserPool",
+          where: [{ field: "id", value: poolId }],
+        })
+      : null;
+  const effectiveCaps = resolveEffectivePoolCapabilities({
+    platformCapabilities: options.capabilities,
+    contextCapabilities: options.poolContext?.capabilities,
+    poolCapabilitiesJson: poolRow?.capabilitiesJson,
+  });
+  return effectiveCaps.sso !== false;
 }
 
 function parseDomainsList(raw?: string | null): string[] {
@@ -72,6 +133,9 @@ export async function listPoolSsoDomains(
 ): Promise<Array<{ providerId: string; displayName?: string; domains?: string[] }>> {
   if (!tenantId || tenantId === "platform") return [];
   const effectivePoolId = poolId || PLATFORM_POOL_ID;
+  if (!(await isPoolSsoEnabled(adapter, options, effectivePoolId))) {
+    return [];
+  }
 
   const [bindings, providers] = await Promise.all([
     adapter.findMany<SsoBindingRow>({
@@ -121,14 +185,11 @@ export function buildSsoDiscoveryEndpoints(options: GovernancePluginOptions = {}
           const rateKey = await sha256Base64Url(
             `${getAppSecret(ctx, options)}:sso-discover:${poolId}:${ip}`,
           );
-          checkDiscoverRateLimit(rateKey);
+          await checkDiscoverRateLimit(adapter, options, poolId, rateKey);
 
           const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
           const atIdx = rawEmail.lastIndexOf("@");
           const emailDomain = atIdx > 0 ? rawEmail.slice(atIdx + 1) : "";
-          if (!emailDomain || !emailDomain.includes(".")) {
-            return jsonResponse({ matched: false } satisfies SsoDiscoveryResultDto);
-          }
 
           let targetTenantId =
             poolContext && poolContext.tenantId !== "platform" ? poolContext.tenantId : null;
@@ -145,13 +206,18 @@ export function buildSsoDiscoveryEndpoints(options: GovernancePluginOptions = {}
             }
             const sitePoolId = site.poolId || PLATFORM_POOL_ID;
             if (poolContext && (poolContext.mode !== "platform" || Boolean(site.poolId)) && sitePoolId !== poolContext.poolId) {
-              throw new AppError("pool_mismatch", "应用不属于当前用户池，禁止探测 SSO");
+              // R1-12：跨池 clientId 静默返回 matched: false，不暴露 Oracle 枚举信息
+              return jsonResponse({ matched: false } satisfies SsoDiscoveryResultDto);
             }
             targetTenantId = site.tenantId;
             targetPoolId = sitePoolId;
           }
 
-          if (!targetTenantId) {
+          if (!(await isPoolSsoEnabled(adapter, options, targetPoolId))) {
+            throw new AppError("capability_disabled", "当前用户池未启用企业 SSO 能力");
+          }
+
+          if (!emailDomain || !emailDomain.includes(".") || !targetTenantId) {
             return jsonResponse({ matched: false } satisfies SsoDiscoveryResultDto);
           }
 

@@ -17,9 +17,11 @@ import {
   generateRandomId,
   isSyntheticEmailAddress,
   resolveSectorIdentifier,
+  toBase64,
   verifyStoredClientSecretValue,
 } from "../crypto.ts";
 import {
+  enqueueUserSecurityEvents,
   getTombstoneSecret,
   isIdentifierTombstoned,
   revokeUserAccessTokens,
@@ -29,12 +31,14 @@ import { resolveEffectivePoolCapabilities } from "../policy.ts";
 import {
   getClientIp,
   parseBasicCredentials,
+  resolveActorAccess,
   safeParseJsonArray,
   safeParseJsonObject,
   toIsoString,
   type GenericAdapter,
   type GovernancePluginOptions,
 } from "../security.ts";
+import { enqueueTenantWebhookEvents } from "./tenant-webhooks.ts";
 import {
   EMAIL_FORMAT_RE,
   getAdapter,
@@ -80,6 +84,11 @@ export interface PoolUserRecord {
 }
 
 const M2M_SCOPE_SET = new Set<string>(M2M_SCOPES);
+const BASE_ORG_ROLES = new Set(["owner", "admin", "member"]);
+const ORG_ROLE_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,48}$/i;
+const SUB_SCAN_BATCH_SIZE = 200;
+const SUB_SCAN_MAX_BUDGET = 5000;
+const textEncoder = new TextEncoder();
 
 function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -128,7 +137,7 @@ export async function deriveSubjectForAuthContext(
   return derivePairwiseSub(userId, sector, getPairwiseSecret(options));
 }
 
-/** 从当前用户池反向匹配目标 sub 对应的内部用户（恒定遍历防时序泄露，兼容 base64url 与标准 base64） */
+/** 从当前用户池反向匹配目标 sub 对应的内部用户（支持 global 直查与 pairwise 预导入密钥游标分批扫描） */
 export async function resolvePoolUserBySub(
   auth: M2mAuthorizedContext,
   options: GovernancePluginOptions,
@@ -136,23 +145,83 @@ export async function resolvePoolUserBySub(
 ): Promise<PoolUserRecord> {
   const candidates = buildSubCandidates(targetSub);
   if (candidates.length === 0) throw new AppError("invalid_request", "缺少目标用户 sub");
-  const users = await auth.poolAdapter.findMany<PoolUserRecord>({
-    model: "user",
-    limit: 500,
-  });
-  let matched: PoolUserRecord | null = null;
-  for (const user of users) {
-    const derived = await deriveSubjectForAuthContext(auth, options, user.id);
+
+  if (auth.site.subStrategy === "global") {
     for (const candidate of candidates) {
-      if (constantTimeEqual(derived, candidate)) {
-        matched = user;
-      }
+      const direct = await auth.poolAdapter.findOne<PoolUserRecord>({
+        model: "user",
+        where: [{ field: "id", value: candidate }],
+      });
+      if (direct) return direct;
     }
-  }
-  if (!matched) {
     throw new AppError("not_found", "当前用户池下未找到对应 sub 的用户");
   }
-  return matched;
+
+  const redirectUris = safeParseJsonArray(auth.client.redirectUris);
+  const firstUri = redirectUris[0] ?? `https://${auth.site.domain || "app.invalid"}/callback`;
+  const sector = resolveSectorIdentifier({
+    tenantSlug: auth.tenant.slug,
+    poolSlug: auth.poolSlug,
+    redirectUri: firstUri,
+    subScope: auth.subScope,
+  });
+  const pairwiseKey = await crypto.subtle.importKey(
+    "raw",
+    textEncoder.encode(getPairwiseSecret(options)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+
+  let scanned = 0;
+  let offset = 0;
+  let lastId = "";
+  let matched: PoolUserRecord | null = null;
+  const useSqlCursor = Boolean(options.db && !options.getPoolAdapter);
+
+  while (scanned < SUB_SCAN_MAX_BUDGET) {
+    const batchSize = Math.min(SUB_SCAN_BATCH_SIZE, SUB_SCAN_MAX_BUDGET - scanned);
+    let batch: PoolUserRecord[];
+    if (useSqlCursor && options.db) {
+      const sql = lastId
+        ? `SELECT "id", "email", "name", "role", "emailVerified", "banned", "banReason", "createdAt" FROM "user" WHERE "poolId" = ? AND "id" > ? ORDER BY "id" ASC LIMIT ?`
+        : `SELECT "id", "email", "name", "role", "emailVerified", "banned", "banReason", "createdAt" FROM "user" WHERE "poolId" = ? ORDER BY "id" ASC LIMIT ?`;
+      const stmt = options.db.prepare(sql);
+      const res = lastId
+        ? await stmt.bind(auth.poolId, lastId, batchSize).all<PoolUserRecord>()
+        : await stmt.bind(auth.poolId, batchSize).all<PoolUserRecord>();
+      batch = res.results ?? [];
+    } else {
+      batch = await auth.poolAdapter.findMany<PoolUserRecord>({
+        model: "user",
+        limit: batchSize,
+        offset,
+        sortBy: { field: "id", direction: "asc" },
+      });
+    }
+
+    if (batch.length === 0) break;
+    for (const user of batch) {
+      const sig = await crypto.subtle.sign(
+        "HMAC",
+        pairwiseKey,
+        textEncoder.encode(`${sector}.${user.id}`),
+      );
+      const derived = toBase64(new Uint8Array(sig));
+      for (const candidate of candidates) {
+        if (constantTimeEqual(derived, candidate)) {
+          matched = user;
+        }
+      }
+    }
+    if (matched) return matched;
+    scanned += batch.length;
+    offset += batch.length;
+    lastId = batch[batch.length - 1]!.id;
+    if (batch.length < batchSize) break;
+  }
+
+  throw new AppError("not_found", "当前用户池下未找到对应 sub 的用户");
 }
 
 /** 校验 Basic Auth、站点池隔离与 M2M scope 授权 */
@@ -314,9 +383,28 @@ export async function createPoolUserAccount(params: {
   if (!EMAIL_FORMAT_RE.test(email)) {
     throw new AppError("invalid_request", "邮箱格式不合法");
   }
+  if (isSyntheticEmailAddress(email)) {
+    throw new AppError("reserved_email_domain", "不允许使用平台保留合成邮箱域");
+  }
   const name = params.name.trim();
   if (name.length < 1 || name.length > 80) {
     throw new AppError("invalid_request", "用户名称长度需在 1~80 个字符之间");
+  }
+
+  let passwordHash: string | null = null;
+  if (params.password !== undefined && params.password !== null && params.password !== "") {
+    if (
+      typeof params.password !== "string" ||
+      params.password.length < 12 ||
+      params.password.length > 128
+    ) {
+      throw new AppError("invalid_request", "初始或临时密码长度需为 12–128 个字符");
+    }
+    const ctxHash = params.ctx?.context?.password?.hash as ((p: string) => Promise<string>) | undefined;
+    if (typeof ctxHash !== "function") {
+      throw new AppError("internal_error", "密码哈希引擎不可用");
+    }
+    passwordHash = await ctxHash(params.password);
   }
 
   const tombstoneSecret = getTombstoneSecret(
@@ -358,28 +446,30 @@ export async function createPoolUserAccount(params: {
     },
   });
 
-  if (params.password && params.password.length > 0) {
-    if (params.password.length < 8) {
-      throw new AppError("invalid_request", "初始或临时密码长度不能少于 8 位");
+  if (passwordHash) {
+    try {
+      await params.poolAdapter.create({
+        model: "account",
+        data: {
+          id: generateRandomId("acc", 14),
+          poolId: params.poolId,
+          accountId: createdUser.id,
+          providerId: "credential",
+          userId: createdUser.id,
+          password: passwordHash,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    } catch (err) {
+      await params.poolAdapter
+        .delete({
+          model: "user",
+          where: [{ field: "id", value: createdUser.id }],
+        })
+        .catch(() => {});
+      throw err;
     }
-    const ctxHash = params.ctx?.context?.password?.hash as ((p: string) => Promise<string>) | undefined;
-    if (typeof ctxHash !== "function") {
-      throw new AppError("internal_error", "密码哈希引擎不可用");
-    }
-    const passwordHash = await ctxHash(params.password);
-    await params.poolAdapter.create({
-      model: "account",
-      data: {
-        id: generateRandomId("acc", 14),
-        poolId: params.poolId,
-        accountId: createdUser.id,
-        providerId: "credential",
-        userId: createdUser.id,
-        password: passwordHash,
-        createdAt: now,
-        updatedAt: now,
-      },
-    });
   }
 
   return { user: createdUser, created: true };
@@ -393,17 +483,48 @@ export async function m2mSetUserBan(
   reason: string,
 ) {
   const user = await resolvePoolUserBySub(auth, options, sub);
+  const targetAccess = await resolveActorAccess(auth.adapter, {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role ?? null,
+  });
+  if (
+    targetAccess.isPlatformAdmin ||
+    targetAccess.tenantGrants.some((g) => g.tenantId === auth.tenantId && g.role === "tenant_admin")
+  ) {
+    throw new AppError("forbidden", "安全红线：禁止通过 M2M 或 Widget 封禁/解封平台管理员或目标租户管理员");
+  }
   await auth.poolAdapter.update({
     model: "user",
     where: [{ field: "id", value: user.id }],
     update: { banned, banReason: banned ? reason : null, updatedAt: new Date() },
   });
   let revokedSessions = 0;
+  let outboxEventsEnqueued = 0;
   if (banned) {
     revokedSessions = await revokeUserSessionsInD1(auth.poolAdapter, user.id);
     await revokeUserAccessTokens(auth.poolAdapter, user.id);
+    const outboxIds = await enqueueUserSecurityEvents(auth.adapter, {
+      userId: user.id,
+      eventType: "account_banned",
+      pairwiseSecret: getPairwiseSecret(options),
+      poolId: auth.poolId,
+      poolContext: options.poolContext,
+      getPoolAdapter: options.getPoolAdapter,
+      reason,
+    });
+    outboxEventsEnqueued = outboxIds.length;
+    await enqueueTenantWebhookEvents(auth.adapter, {
+      poolId: auth.poolId,
+      tenantId: auth.tenantId,
+      siteId: auth.site.id,
+      clientId: auth.site.clientId,
+      eventType: "user.banned",
+      payload: { sub, reason },
+    }).catch(() => {});
   }
-  return { sub, banned, revokedSessions };
+  return { sub, banned, revokedSessions, outboxEventsEnqueued };
 }
 
 export async function m2mRevokeUserSessions(
@@ -539,6 +660,28 @@ export async function m2mManageOrganizations(
   if (!organizationId || !sub) {
     throw new AppError("invalid_request", "必须提供 organizationId 与 sub");
   }
+  if (!ORG_ROLE_NAME_RE.test(role)) {
+    throw new AppError("invalid_request", "组织角色名称格式非法");
+  }
+  const org = await auth.poolAdapter.findOne<{ id: string }>({
+    model: "organization",
+    where: [{ field: "id", value: organizationId }],
+  });
+  if (!org) {
+    throw new AppError("not_found", "当前用户池下未找到目标组织");
+  }
+  if (!BASE_ORG_ROLES.has(role)) {
+    const customRole = await auth.poolAdapter.findOne<{ id: string }>({
+      model: "organizationRole",
+      where: [
+        { field: "organizationId", value: organizationId },
+        { field: "role", value: role },
+      ],
+    });
+    if (!customRole) {
+      throw new AppError("invalid_request", `当前组织不存在角色 "${role}"`);
+    }
+  }
   const user = await resolvePoolUserBySub(auth, options, sub);
   const existingMember = await auth.poolAdapter.findOne<{ id: string }>({
     model: "member",
@@ -593,7 +736,7 @@ export async function m2mListAuditLogs(
     limit: 500,
     sortBy: { field: "createdAt", direction: "desc" },
   });
-  const scoped = rows.filter((r) => !r.poolId || r.poolId === auth.poolId).slice(0, limit);
+  const scoped = rows.filter((r) => r.poolId === auth.poolId).slice(0, limit);
   return {
     items: scoped.map((r) => ({
       id: r.id,

@@ -5,6 +5,7 @@ import { Building2 } from "lucide-react";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
+import { navigateSafely } from "../safe-url.js";
 import { alertErrorStyle, alertInfoStyle, inputStyle, outlineButtonStyle } from "../styles.js";
 
 export interface SsoDiscoveryProps {
@@ -65,7 +66,9 @@ export function SsoDiscovery({
         ...(callbackURL ? { callbackURL } : {}),
       });
       if (signInRes.url && typeof window !== "undefined") {
-        window.location.assign(signInRes.url);
+        if (!navigateSafely(signInRes.url, undefined, { allowExternalHttp: true })) {
+          throw new Error("Blocked unsafe SSO redirect URL");
+        }
         return;
       }
       setBusy(false);

@@ -2,7 +2,7 @@
 
 import { useState, type JSX } from "react";
 import type { AuthSessionResult } from "@band-auth/js";
-import { Button } from "@idp/ui";
+import { Badge, Button } from "@idp/ui";
 import { KeyRound } from "lucide-react";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
@@ -26,11 +26,12 @@ export function PasskeyButton({
   className,
   classNames,
 }: PasskeyButtonProps): JSX.Element | null {
-  const { client, localization, classNames: providerClassNames } = useBandAuth();
+  const { client, lastLoginMethod, localization, classNames: providerClassNames } = useBandAuth();
   const capabilities = useCapabilities();
   const [busy, setBusy] = useState(false);
 
   if (!capabilities.passkey) return null;
+  const isLastUsed = capabilities.lastLoginMethod && lastLoginMethod === "passkey";
 
   async function handleClick() {
     if (busy || disabled) return;
@@ -61,6 +62,14 @@ export function PasskeyButton({
     >
       <KeyRound className="ba:size-4" aria-hidden="true" />
       <span>{busy ? localization.signIn.sending : localization.signIn.passkeyButton}</span>
+      {isLastUsed && (
+        <Badge
+          variant="secondary"
+          className={resolveSlotClassName("badge", "ba:ml-1 ba:text-[10px]", providerClassNames, classNames)}
+        >
+          {localization.signIn.lastUsedBadge}
+        </Badge>
+      )}
     </Button>
   );
 }

@@ -1,7 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { buildEndpointUrl, parseBandAuthError } from "@band-auth/js";
+import { createHttpTransport } from "@band-auth/js";
 import {
   Badge,
   Button,
@@ -19,6 +19,7 @@ import {
 import { CheckCircle2, Laptop, LogIn, ShieldCheck, XCircle } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
+import { navigateSafely } from "../safe-url.js";
 import { cardStyle } from "../styles.js";
 
 export interface DeviceApprovalProps {
@@ -128,10 +129,9 @@ export function DeviceApproval({
 
   const navigateTo = useCallback(
     (url: string) => {
-      if (navigate) navigate(url);
-      else if (typeof window !== "undefined") window.location.assign(url);
+      navigateSafely(url, navigate, { allowedOrigins: [client.baseUrl] });
     },
-    [navigate],
+    [client.baseUrl, navigate],
   );
 
   const redirectToSignIn = useCallback(
@@ -142,7 +142,7 @@ export function DeviceApproval({
         return;
       }
       const sep = signInUrl.includes("?") ? "&" : "?";
-      navigateTo(`${signInUrl}${sep}redirect=${encodeURIComponent(returnUrl)}`);
+      navigateTo(`${signInUrl}${sep}return_to=${encodeURIComponent(returnUrl)}`);
     },
     [buildReturnUrl, navigateTo, onSignInClick, signInUrl],
   );
@@ -163,22 +163,20 @@ export function DeviceApproval({
       setErrorText("");
       setBusyAction("verify");
       try {
-        const url = buildEndpointUrl(client.baseUrl, "/device", { user_code: normalized });
-        const headers: Record<string, string> = { Accept: "application/json" };
-        if (transport?.kind === "widget") {
-          const token = (await transport.getToken())?.trim();
-          if (token) headers.Authorization = `Bearer ${token}`;
-        }
-
-        const response = await fetch(url, {
-          method: "GET",
-          headers,
-          ...(transport?.kind === "widget" ? {} : { credentials: "include" as RequestCredentials }),
-        });
-
-        const parsed = (await response.json().catch(() => null)) as ClaimedDeviceInfo | null;
-        if (!response.ok) {
-          throw parseBandAuthError(response.status, parsed);
+        let parsed: ClaimedDeviceInfo | null = null;
+        if (typeof client.device?.getInfo === "function") {
+          parsed = await client.device.getInfo(normalized);
+        } else if (typeof (client as { request?: unknown }).request === "function") {
+          parsed = await client.request<ClaimedDeviceInfo>("GET", "/device", {
+            query: { user_code: normalized },
+          });
+        } else {
+          const http = createHttpTransport({
+            transport: transport ?? { kind: "session", baseUrl: client.baseUrl },
+          });
+          parsed = await http.request<ClaimedDeviceInfo>("GET", "/device", {
+            query: { user_code: normalized },
+          });
         }
 
         setClaimedInfo(parsed);
@@ -199,7 +197,7 @@ export function DeviceApproval({
         setBusyAction(null);
       }
     },
-    [client.baseUrl, isAuthenticated, isEn, onError, redirectToSignIn, sessionLoaded, transport],
+    [client, isAuthenticated, isEn, onError, redirectToSignIn, sessionLoaded, transport],
   );
 
   useEffect(() => {

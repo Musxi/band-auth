@@ -314,7 +314,7 @@ ok(
     "organization(",
     "sso()",
     "scim(",
-    "apiKey()",
+    "apiKey(",
     "deviceAuthorization(",
     "bearer()",
     "openAPI()",
@@ -352,6 +352,7 @@ ok(
 const ci = await read(".github/workflows/ci.yml");
 for (const step of [
   "pnpm build",
+  "check-sdk.mjs",
   "assemble-assets.mjs",
   "check-idp-bundle.mjs",
   "check-migration.mjs",
@@ -360,6 +361,7 @@ for (const step of [
   "check-architecture.mjs",
   "export-frontend-workspace.mjs --dry-run",
   "node --test tests/regression/*.test.mjs",
+  "test:sdk",
   "smoke.mjs",
 ]) {
   ok(`CI 含 ${step}`, ci.includes(step));

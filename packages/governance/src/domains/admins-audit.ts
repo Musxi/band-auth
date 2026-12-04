@@ -464,6 +464,7 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
           const tenantFilter = readQueryParam(ctx, "tenantId")?.trim() || null;
           const poolFilter = readQueryParam(ctx, "poolId")?.trim() || null;
           const siteFilter = readQueryParam(ctx, "siteId")?.trim() || null;
+          const actorIdFilter = readQueryParam(ctx, "actorId")?.trim() || null;
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
 
           const allowedTenantIds = [
@@ -586,6 +587,10 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               whereClauses.push(`"siteId" = ?`);
               bindings.push(siteFilter);
             }
+            if (actorIdFilter) {
+              whereClauses.push(`"actorId" = ?`);
+              bindings.push(actorIdFilter);
+            }
             if (q) {
               const likePattern = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
               whereClauses.push(
@@ -641,6 +646,7 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               if (effectiveTenantFilter && row.tenantId !== effectiveTenantFilter) return false;
               if (effectivePoolFilter && row.poolId !== effectivePoolFilter) return false;
               if (siteFilter && row.siteId !== siteFilter) return false;
+              if (actorIdFilter && row.actorId !== actorIdFilter) return false;
               if (q) {
                 const hay = [
                   row.action,

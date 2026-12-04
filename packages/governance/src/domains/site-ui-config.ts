@@ -25,6 +25,25 @@ export function normalizeM2mScopes(raw: unknown): M2mScope[] {
   return [...scopes];
 }
 
+/** 比较请求传入的字符串集合（如 m2mScopes / allowedCorsOrigins）是否与现有持久化配置发生实质变更 */
+export function hasStringSetChanged(
+  rawInput: unknown,
+  currentValues: readonly string[],
+  filterEmpty = false,
+): boolean {
+  if (rawInput === undefined) return false;
+  let next: string[];
+  if (rawInput === null) {
+    next = [];
+  } else if (Array.isArray(rawInput)) {
+    const mapped = rawInput.map((item) => (typeof item === "string" ? item.trim() : String(item)));
+    next = [...new Set(filterEmpty ? mapped.filter(Boolean) : mapped)];
+  } else {
+    return true;
+  }
+  return next.length !== currentValues.length || !next.every((v) => currentValues.includes(v));
+}
+
 export interface ValidatedSiteUiConfig {
   loginUiMode: LoginUiMode;
   customLoginUrl: string | null;

@@ -11,7 +11,7 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 | 档位 | 模式标识 | 形态与工具 | 适用场景 | 核心权衡 |
 |---|---|---|---|---|
 | **档位 ①：托管页 + OIDC** | `hosted`（默认） | 平台白标门户 + `@band-auth/oidc-client` | 绝大多数网站、需要开箱即用全部登录方式（含 2FA/Passkey/社交/微信） | 零 UI 开发成本；需 302 跳转至认证域名（`auth.example.com` 或 `/t/{tenant}/`） |
-| **档位 ②：组件嵌入** | `embedded` | `@band-auth/react`（`<BandAuthProvider>`、`<AuthView />`、`<AccountView />`、`<OrganizationView />`、`<DeviceApprovalView />`）及 `@band-auth/react/admin` | React / Vite / Next.js 应用希望在自有页面直接渲染登录、账户中心、组织或 B 端管理微件 | 保留自有页面壳与路由；需与认证入口同根域（或反向代理）并配置 `allowedCorsOrigins` |
+| **档位 ②：组件嵌入** | `embedded` | `@band-auth/react`（`<BandAuthProvider>`、`<AuthView />`、`<AccountView />`、`<OrganizationView />`、`<DeviceApproval />`）及 `@band-auth/react/admin` | React / Vite / Next.js 应用希望在自有页面直接渲染登录、账户中心、组织或 B 端管理微件 | 保留自有页面壳与路由；需与认证入口同根域（或反向代理）并配置 `allowedCorsOrigins` |
 | **档位 ③：完全自建 Headless UI** | `custom` | `@band-auth/js`（`createIdpClient`）或直调 Experience/Account HTTP API | 对视觉规范、交互动效或已有设计系统有极致定制要求的产品 | 完全掌控 DOM 与交互；必须严格对接错误码、2FA Challenge、Turnstile 与 OIDC `oauth_query` 闭环 |
 
 > 注意：无论采用哪种界面档位，**核心协议与服务端安全边界不变**——应用仍应为 OIDC Confidential Client（授权码 + PKCE S256），平台依然强制校验用户池隔离（`poolId === poolContext.poolId`）。

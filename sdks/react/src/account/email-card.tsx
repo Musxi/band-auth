@@ -1,6 +1,6 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
-import { useState, type FormEvent, type JSX } from "react";
+import { useEffect, useState, type FormEvent, type JSX } from "react";
 import type { AccountProfileResponse } from "@band-auth/js";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui";
 import { useBandAuth, useSession } from "../auth-context.js";
@@ -32,9 +32,11 @@ export function EmailCard({
   className,
   classNames,
 }: EmailCardProps): JSX.Element {
-  const { client, refreshSession, localization, classNames: providerClassNames } = useBandAuth();
+  const { client, locale, refreshSession, localization, classNames: providerClassNames } =
+    useBandAuth();
   const { user } = useSession();
   const t = localization.account;
+  const isEn = locale === "en-US";
 
   const [newEmail, setNewEmail] = useState("");
   const [token, setToken] = useState("");
@@ -44,6 +46,10 @@ export function EmailCard({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  useEffect(() => {
+    setRequiresMerge(Boolean(profile?.pendingEmailChange?.requiresMergeConfirmation));
+  }, [profile?.pendingEmailChange?.requiresMergeConfirmation]);
+
   const slot = (nameKey: Parameters<typeof resolveSlotClassName>[0], base?: string) =>
     resolveSlotClassName(nameKey, base, providerClassNames, classNames);
 
@@ -51,6 +57,17 @@ export function EmailCard({
   const emailVerified = profile?.user?.emailVerified ?? Boolean(user?.emailVerified);
   const isSynthetic = Boolean(profile?.user?.isSyntheticEmail);
   const pendingChange = profile?.pendingEmailChange;
+
+  function isEmailConflictError(err: unknown): boolean {
+    if (!err || typeof err !== "object") return false;
+    const record = err as { status?: number; code?: string; error?: string };
+    return (
+      record.code === "email_conflict_requires_confirmation" ||
+      record.error === "email_conflict_requires_confirmation" ||
+      (record.status === 409 &&
+        (record.code?.includes("conflict") || record.error?.includes("conflict") || false))
+    );
+  }
 
   async function handleRequestChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,7 +81,20 @@ export function EmailCard({
       await onUpdate?.();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || localization.common.unknownError });
+      if (isEmailConflictError(err)) {
+        setRequiresMerge(true);
+        setStatus({
+          type: "error",
+          text:
+            errObj.message ||
+            (isEn
+              ? "Target email belongs to another account. Enter the confirmation token sent to that email below to merge or cancel."
+              : "目标邮箱已被其他账号使用。请查收发送至目标邮箱的确认令牌，并在下方输入后确认合并或取消。"),
+        });
+        await onUpdate?.();
+      } else {
+        setStatus({ type: "error", text: errObj.message || localization.common.unknownError });
+      }
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -83,11 +113,11 @@ export function EmailCard({
       setRequiresMerge(false);
       await Promise.all([refreshSession(), onUpdate?.()]);
     } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === "email_conflict_requires_confirmation") {
-        setRequiresMerge(true);
-      }
       const errObj = err instanceof Error ? err : new Error(String(err));
+      if (isEmailConflictError(err)) {
+        setRequiresMerge(true);
+        await onUpdate?.();
+      }
       setStatus({ type: "error", text: errObj.message || localization.common.unknownError });
       onError?.(errObj);
     } finally {
@@ -96,18 +126,44 @@ export function EmailCard({
   }
 
   async function handleMerge(confirmMerge: boolean) {
-    if (busy || !token.trim()) return;
+    if (busy) return;
+    const trimmedToken = token.trim();
+    if (confirmMerge && !trimmedToken) {
+      setStatus({
+        type: "error",
+        text: isEn
+          ? "Please enter the merge confirmation token from the target email in the token field above before confirming."
+          : "请先从目标邮箱收到的确认邮件中复制合并令牌，填入上方「确认令牌」输入框后再点击确认合并。",
+      });
+      return;
+    }
     setBusy(true);
     setStatus(null);
     try {
-      const res = await client.confirmEmailMerge({ token: token.trim(), confirmMerge });
-      setStatus({ type: "success", text: res.email });
+      const res = await client.confirmEmailMerge({
+        ...(trimmedToken ? { token: trimmedToken } : {}),
+        confirmMerge,
+      });
+      setStatus({
+        type: "success",
+        text: confirmMerge
+          ? res.email || t.confirmMergeButton
+          : isEn
+            ? "Pending email merge cancelled."
+            : "已取消待合并的邮箱变更请求。",
+      });
       setRequiresMerge(false);
       setToken("");
       await Promise.all([refreshSession(), onUpdate?.()]);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || localization.common.unknownError });
+      const fallbackMissingToken =
+        !trimmedToken && !confirmMerge
+          ? isEn
+            ? "Enter the confirmation token from your email to cancel this merge request, or wait for it to expire."
+            : "当前页面缺少合并令牌（刷新后需重新输入）：请填入邮件中的确认令牌后再取消合并，或等待请求自动过期。"
+          : errObj.message || localization.common.unknownError;
+      setStatus({ type: "error", text: fallbackMissingToken });
       onError?.(errObj);
     } finally {
       setBusy(false);

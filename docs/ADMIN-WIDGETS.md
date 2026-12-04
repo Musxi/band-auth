@@ -55,7 +55,7 @@ export async function handleIssueWidgetToken(adminSub: string) {
 | Scope | 映射到管理操作 |
 |---|---|
 | `widgets:users:read` | 查看用户列表、详情、活跃会话、组织成员 |
-| `widgets:users:manage` | 创建/编辑/封禁/解封/删除用户、重设密码、强制踢下线 |
+| `widgets:users:manage` | 创建、封禁、解封用户与强制踢下线（注：修改用户资料、重设密码、删除用户为平台控制台专属操作，统一走 `/platform/users/*`，Widget 模式不开放） |
 | `widgets:claims:write` | 定义与读写站点级用户扩展 Claims |
 | `widgets:orgs:manage` | 管理用户池下的组织、团队、邀请与动态角色权限 |
 | `widgets:sso:manage` | 查看与配置企业 SAML/OIDC SSO 及 SCIM 连接 |
@@ -116,7 +116,7 @@ export function EmbeddedAdminPanel() {
 - `<UsersManagement />` + `<UserDetailSheet />` + `<CreateUserDialog />` + `<InviteUserDialog />`
 - `<OrganizationsManagement />` + `<TeamsManagement />` + `<InvitationsManagement />` + `<RolesPermissions />`
 - `<ApiKeysManagement />`
-- `<SsoScimPortal />`
+- `<SsoScimPortal />`（含 OIDC/SAML 提供商与 SCIM 连接管理；SSO 域名验证本期暂不开放）
 - `<SessionsManagement />`
 - `<AuditLogViewer />`（支持游标分页与 CSV / JSON 脱敏导出）
 - `<WebhooksManagement />`

@@ -1,34 +1,20 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
-import {
-AppError,
-type TombstoneIdentifierType
-} from "@idp/contracts";
+import { AppError, type TombstoneIdentifierType } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
+import { computeTombstoneHmac, isSyntheticEmailAddress } from "../crypto.ts";
 import {
-computeTombstoneHmac,isSyntheticEmailAddress
-} from "../crypto.ts";
-import {
-enqueueUserSecurityEvents,
-getTombstoneSecret,revokeUserAccessTokens,
-revokeUserSessionsInD1
+  enqueueUserSecurityEvents, getTombstoneSecret, revokeUserAccessTokens, revokeUserSessionsInD1,
 } from "../lifecycle.ts";
 import {
-canAccessTenant,
-getClientIp,resolveActorAccess,
-resolveAuthenticatedSession,
-toEpochMs,
-toIsoString,type GovernancePluginOptions
+  canAccessTenant, getClientIp, resolveActorAccess, resolveAuthenticatedSession,
+  toEpochMs, toIsoString, type GovernancePluginOptions,
 } from "../security.ts";
 import {
-errorResponse,
-getAdapter,
-getAppSecret,getPairwiseSecret,getRequestHeaders,jsonResponse,readJsonBody,
-readParam,
-readQueryParam,
-requireAdminWrite,
-resolveTargetPoolAdapter,
-type PoolRow,
+  errorResponse, getAdapter, getAppSecret, getPairwiseSecret, getRequestHeaders, jsonResponse,
+  readJsonBody, readParam, readQueryParam, requireAdminWrite, resolveTargetPoolAdapter, type PoolRow,
 } from "./shared.ts";
+
+const MAX_BAN_EXPIRES_SECONDS = 10 * 365 * 24 * 3600;
 
 export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = {}) {
   return {
@@ -299,6 +285,19 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           }
 
           const now = new Date();
+          let banExpires: Date | null = null;
+          if (body.banExpiresIn !== undefined && body.banExpiresIn !== null) {
+            if (
+              typeof body.banExpiresIn !== "number" ||
+              !Number.isFinite(body.banExpiresIn) ||
+              body.banExpiresIn <= 0 ||
+              body.banExpiresIn > MAX_BAN_EXPIRES_SECONDS
+            ) {
+              throw new AppError("invalid_request", "banExpiresIn 必须为 1 秒至 10 年之间的正数");
+            }
+            banExpires = new Date(now.getTime() + Math.floor(body.banExpiresIn) * 1000);
+          }
+
           const poolAdapter = resolveTargetPoolAdapter(options, adapter, targetUser.poolId);
           const crossPoolNoFactory = Boolean(
             !options.getPoolAdapter &&
@@ -309,14 +308,16 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           );
           if (crossPoolNoFactory && options.db) {
             await options.db
-              .prepare(`UPDATE "user" SET "banned" = 1, "banReason" = ?, "updatedAt" = ? WHERE "id" = ?`)
-              .bind(reason, now.toISOString(), userId)
+              .prepare(
+                `UPDATE "user" SET "banned" = 1, "banReason" = ?, "banExpires" = ?, "updatedAt" = ? WHERE "id" = ?`,
+              )
+              .bind(reason, banExpires ? banExpires.toISOString() : null, now.toISOString(), userId)
               .run?.();
           } else {
             await poolAdapter.update({
               model: "user",
               where: [{ field: "id", value: userId }],
-              update: { banned: true, banReason: reason, updatedAt: now },
+              update: { banned: true, banReason: reason, banExpires, updatedAt: now },
             });
           }
 
@@ -357,6 +358,7 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
             snapshot: {
               revokedSessions,
               outboxEventsEnqueued: outboxIds.length,
+              banExpires: banExpires ? banExpires.toISOString() : null,
             },
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
@@ -365,6 +367,7 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
             banned: true,
             userId,
             reason,
+            banExpires: banExpires ? banExpires.toISOString() : null,
             revokedSessions,
             outboxEventsEnqueued: outboxIds.length,
           });

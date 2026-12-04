@@ -3,6 +3,7 @@
  */
 import {
   AppError,
+  POOL_TOGGLEABLE_CAPABILITY_SET,
   isLocalhostHostname,
   isPrivateOrReservedHost,
   type EffectiveSitePolicy,
@@ -80,7 +81,7 @@ export function hasVerifiedPoolSmsGatewayJson(raw?: string | null): boolean {
   }
 }
 
-/** 校验用户池能力开关覆盖，严禁开启平台总开关已禁用的能力 */
+/** 校验用户池能力开关覆盖，严禁配置白名单外键或开启平台总开关未启用的能力 */
 export function normalizePoolCapabilities(
   raw: unknown,
   platformCaps?: Record<string, boolean>,
@@ -90,10 +91,13 @@ export function normalizePoolCapabilities(
   }
   const normalized: Record<string, boolean> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!POOL_TOGGLEABLE_CAPABILITY_SET.has(k)) {
+      throw new AppError("invalid_request", `能力开关 "${k}" 不允许在用户池级配置`);
+    }
     if (typeof v !== "boolean") {
       throw new AppError("invalid_request", `能力开关 "${k}" 必须为布尔值`);
     }
-    if (v === true && platformCaps && platformCaps[k] === false) {
+    if (v === true && platformCaps && platformCaps[k] !== true) {
       throw new AppError("capability_disabled", `平台未启用能力 "${k}"，用户池不得越权开启`);
     }
     normalized[k] = v;
@@ -101,24 +105,32 @@ export function normalizePoolCapabilities(
   return normalized;
 }
 
-/** 合并「平台能力上限 ∧ 用户池裁剪覆盖」后的有效能力开关 */
+/** 合并「平台能力上限 ∧ 用户池裁剪覆盖」后的有效能力开关（fail-closed） */
 export function resolveEffectivePoolCapabilities(params: {
   platformCapabilities?: Record<string, boolean>;
   contextCapabilities?: Record<string, boolean>;
   poolCapabilitiesJson?: string | null;
 }): Record<string, boolean> {
-  const effective: Record<string, boolean> = {
-    ...(params.platformCapabilities ?? {}),
-    ...(params.contextCapabilities ?? {}),
-  };
+  const effective: Record<string, boolean> = {};
+  const baseKeys = new Set([
+    ...Object.keys(params.platformCapabilities ?? {}),
+    ...Object.keys(params.contextCapabilities ?? {}),
+  ]);
+  for (const k of baseKeys) {
+    effective[k] =
+      Boolean(params.platformCapabilities?.[k]) &&
+      Boolean(params.contextCapabilities?.[k] ?? true);
+  }
   if (params.poolCapabilitiesJson?.trim()) {
     try {
       const parsed = JSON.parse(params.poolCapabilitiesJson) as Record<string, unknown>;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         for (const [k, v] of Object.entries(parsed)) {
-          if (typeof v === "boolean") {
-            effective[k] = effective[k] === false ? false : v;
-          }
+          if (!POOL_TOGGLEABLE_CAPABILITY_SET.has(k) || typeof v !== "boolean") continue;
+          effective[k] =
+            Boolean(params.platformCapabilities?.[k]) &&
+            Boolean(params.contextCapabilities?.[k] ?? true) &&
+            v;
         }
       }
     } catch {
@@ -126,6 +138,18 @@ export function resolveEffectivePoolCapabilities(params: {
     }
   }
   return effective;
+}
+
+export function parseLoginMethodsJson(raw?: string | null): LoginMethod[] | undefined {
+  if (!raw?.trim()) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    const methods = parsed.filter((m): m is LoginMethod => isLoginMethod(m));
+    return methods.length > 0 ? methods : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function normalizeLoginMethods(input: unknown): LoginMethod[] {
@@ -166,32 +190,38 @@ export function assertValidLoginMethods(
 }
 
 /**
- * 三层策略合并（平台 → 租户 → 站点，FR-C13）：
- * - 站点非空字段覆盖租户；
- * - 租户非空字段覆盖平台；
- * - 登录方式始终受平台允许列表交集约束（即使平台后续关闭某方式，生效结果也自动收紧）。
+ * 四层策略合并（平台 → 租户 → 用户池 → 站点，FR-C13 / R1-4）：
+ * - 登录方式按 platform ∩ tenant ∩ pool ∩ site 逐层取交集收紧，绝不放宽；
+ * - 其余字段按站点 > 租户 > 平台优先级覆盖继承。
  */
 export function resolveEffectivePolicy(params: {
   platform: PlatformPolicy;
   tenant?: Partial<Omit<TenantPolicy, "tenantId">> | null;
+  pool?: { loginMethods?: readonly LoginMethod[] | null; subScope?: SubScope | null } | null;
   site?: Partial<Omit<SitePolicy, "siteId">> | null;
 }): EffectiveSitePolicy {
-  const { platform, tenant, site } = params;
-  const platformAllowedSet = new Set(platform.loginMethods);
+  const { platform, tenant, pool, site } = params;
 
   let loginMethodsSource: PolicySource = "platform";
-  let rawMethods: readonly LoginMethod[] = platform.loginMethods;
-  if (site?.loginMethods && site.loginMethods.length > 0) {
-    rawMethods = site.loginMethods;
-    loginMethodsSource = "site";
-  } else if (tenant?.loginMethods && tenant.loginMethods.length > 0) {
-    rawMethods = tenant.loginMethods;
-    loginMethodsSource = "tenant";
-  }
-  // 平台级总开关作为绝对上限
-  const filteredMethods = rawMethods.filter((m) => platformAllowedSet.has(m));
-  const loginMethods =
-    filteredMethods.length > 0 ? filteredMethods : [...platform.loginMethods];
+  let loginMethods: LoginMethod[] = [...platform.loginMethods];
+  let allowedSet = new Set<LoginMethod>(loginMethods);
+
+  const tightenLoginMethods = (
+    layerMethods: readonly LoginMethod[] | null | undefined,
+    source?: PolicySource,
+  ) => {
+    if (!layerMethods || layerMethods.length === 0) return;
+    const intersected = layerMethods.filter((m) => allowedSet.has(m));
+    if (intersected.length > 0) {
+      loginMethods = intersected;
+      allowedSet = new Set(intersected);
+      if (source) loginMethodsSource = source;
+    }
+  };
+
+  tightenLoginMethods(tenant?.loginMethods, "tenant");
+  tightenLoginMethods(pool?.loginMethods);
+  tightenLoginMethods(site?.loginMethods, "site");
 
   let requireRealEmail = platform.requireRealEmail;
   let requireRealEmailSource: PolicySource = "platform";

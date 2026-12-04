@@ -43,7 +43,7 @@ export function RolesPermissions({
   defaultTab = "matrix",
   ...baseProps
 }: RolesPermissionsProps) {
-  const { client, adminClient, isConsole, isWidget, locale, t, slot, formatErr } =
+  const { client, adminClient, isConsole, isWidget, readOnly, locale, t, slot, formatErr } =
     useAdminEnv(baseProps);
   const { runWithStepUp, stepUpElement } = useStepUpRunner(locale);
 
@@ -82,7 +82,7 @@ export function RolesPermissions({
   }, [siteIdProp]);
 
   const loadRoles = useCallback(async () => {
-    if (!orgId.trim()) return;
+    if (!isConsole || !orgId.trim()) return;
     setLoading(true);
     setError("");
     try {
@@ -97,7 +97,7 @@ export function RolesPermissions({
     } finally {
       setLoading(false);
     }
-  }, [client, formatErr, orgId]);
+  }, [client, formatErr, isConsole, orgId]);
 
   const loadClaimsDefs = useCallback(async () => {
     if (!isConsole || !siteId.trim()) return;
@@ -115,7 +115,7 @@ export function RolesPermissions({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (tab === "matrix" && orgId.trim()) void loadRoles();
+    if (tab === "matrix" && isConsole && orgId.trim()) void loadRoles();
     if (tab === "claims" && isConsole && siteId.trim()) void loadClaimsDefs();
   }, [isConsole, loadClaimsDefs, loadRoles, orgId, siteId, tab]);
 
@@ -309,76 +309,85 @@ export function RolesPermissions({
         <AdminNoticeBanner error={error} notice={notice} />
 
         {tab === "matrix" && (
-          <div className="ba:space-y-3">
-            <div className="ba:flex ba:items-center ba:justify-between">
-              <Button type="button" size="sm" variant="outline" onClick={() => void loadRoles()}>
-                {t.common.refresh}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!orgId.trim()}
-                onClick={() => {
-                  setEditingRole(null);
-                  setRoleName("");
-                  setPermMap({});
-                  setRoleDialogOpen(true);
-                }}
-              >
-                <Plus className="ba:size-3.5" />
-                {t.roles.createRole}
-              </Button>
-            </div>
-            {loading ? (
-              <StatePanel mode="loading" />
-            ) : roles.length === 0 ? (
-              <StatePanel mode="empty" title={t.roles.noRoles} />
-            ) : (
-              <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
-                {roles.map((r) => (
-                  <div key={r.id} className="ba:flex ba:items-center ba:justify-between ba:gap-3 ba:p-3">
-                    <div className="ba:space-y-1">
-                      <div className="ba:flex ba:items-center ba:gap-2 ba:text-sm ba:font-medium">
-                        <Shield className="ba:size-3.5 ba:text-muted-foreground" />
-                        <span>{r.role}</span>
-                      </div>
-                      <div className="ba:flex ba:flex-wrap ba:gap-1">
-                        {Object.entries(r.permission ?? {}).map(([res, acts]) => (
-                          <Badge key={res} variant="outline">
-                            {res}: {acts.join(",")}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="ba:flex ba:gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setEditingRole(r);
-                          setRoleName(r.role);
-                          setPermMap({ ...(r.permission ?? {}) });
-                          setRoleDialogOpen(true);
-                        }}
-                      >
-                        <Pencil className="ba:size-3.5" />
-                      </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => void handleDeleteRole(r.id)}>
-                        <Trash2 className="ba:size-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+          !isConsole ? (
+            <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
+          ) : (
+            <div className="ba:space-y-3">
+              <div className="ba:flex ba:items-center ba:justify-between">
+                <Button type="button" size="sm" variant="outline" onClick={() => void loadRoles()}>
+                  {t.common.refresh}
+                </Button>
+                {!readOnly && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!orgId.trim()}
+                    onClick={() => {
+                      setEditingRole(null);
+                      setRoleName("");
+                      setPermMap({});
+                      setRoleDialogOpen(true);
+                    }}
+                  >
+                    <Plus className="ba:size-3.5" />
+                    {t.roles.createRole}
+                  </Button>
+                )}
               </div>
-            )}
-          </div>
+              {loading ? (
+                <StatePanel mode="loading" />
+              ) : roles.length === 0 ? (
+                <StatePanel mode="empty" title={t.roles.noRoles} />
+              ) : (
+                <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
+                  {roles.map((r) => (
+                    <div key={r.id} className="ba:flex ba:items-center ba:justify-between ba:gap-3 ba:p-3">
+                      <div className="ba:space-y-1">
+                        <div className="ba:flex ba:items-center ba:gap-2 ba:text-sm ba:font-medium">
+                          <Shield className="ba:size-3.5 ba:text-muted-foreground" />
+                          <span>{r.role}</span>
+                        </div>
+                        <div className="ba:flex ba:flex-wrap ba:gap-1">
+                          {Object.entries(r.permission ?? {}).map(([res, acts]) => (
+                            <Badge key={res} variant="outline">
+                              {res}: {acts.join(",")}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                      {!readOnly && (
+                        <div className="ba:flex ba:gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingRole(r);
+                              setRoleName(r.role);
+                              setPermMap({ ...(r.permission ?? {}) });
+                              setRoleDialogOpen(true);
+                            }}
+                          >
+                            <Pencil className="ba:size-3.5" />
+                          </Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => void handleDeleteRole(r.id)}>
+                            <Trash2 className="ba:size-3.5" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
         )}
 
         {tab === "claims" && (
           <SiteClaimsDictionarySection
             adminClient={adminClient}
             isConsole={isConsole}
+            readOnly={readOnly}
             siteId={siteId}
             claimsDefs={claimsDefs}
             t={t}
@@ -392,18 +401,20 @@ export function RolesPermissions({
 
         {tab === "assign" && (
           <div className="ba:space-y-4">
-            <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3">
-              <Label>{t.roles.assignOrgRole}</Label>
-              <form onSubmit={handleAssignOrgRole} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-3">
-                <Input value={targetSub} onChange={(e) => setTargetSub(e.target.value)} placeholder={t.roles.targetSub} required />
-                <Input value={assignRole} onChange={(e) => setAssignRole(e.target.value)} placeholder="member / admin / custom" required />
-                <Button type="submit" size="sm" disabled={busy || !orgId.trim()}>
-                  {t.roles.assignOrgRole}
-                </Button>
-              </form>
-            </div>
+            {!readOnly && (
+              <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3">
+                <Label>{t.roles.assignOrgRole}</Label>
+                <form onSubmit={handleAssignOrgRole} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-3">
+                  <Input value={targetSub} onChange={(e) => setTargetSub(e.target.value)} placeholder={t.roles.targetSub} required />
+                  <Input value={assignRole} onChange={(e) => setAssignRole(e.target.value)} placeholder="member / admin / custom" required />
+                  <Button type="submit" size="sm" disabled={busy || !orgId.trim()}>
+                    {t.roles.assignOrgRole}
+                  </Button>
+                </form>
+              </div>
+            )}
 
-            {isConsole && (
+            {isConsole && !readOnly && (
               <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3">
                 <Label>{t.roles.assignPlatformRole}</Label>
                 <form onSubmit={handleAssignPlatformRole} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-3">
@@ -430,14 +441,19 @@ export function RolesPermissions({
                   </Button>
                 )}
               </div>
-              <form onSubmit={handleWriteSubClaim} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-4">
-                <Input value={targetSub} onChange={(e) => setTargetSub(e.target.value)} placeholder={t.roles.targetSub} required />
-                <Input value={writeClaimName} onChange={(e) => setWriteClaimName(e.target.value)} placeholder={t.roles.claimName} required />
-                <Input value={writeClaimValue} onChange={(e) => setWriteClaimValue(e.target.value)} placeholder='值（如 "vip" 或 ["a"]）' required />
-                <Button type="submit" size="sm" disabled={busy}>
-                  {t.roles.writeClaim}
-                </Button>
-              </form>
+              {!readOnly && (
+                <form onSubmit={handleWriteSubClaim} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-4">
+                  <Input value={targetSub} onChange={(e) => setTargetSub(e.target.value)} placeholder={t.roles.targetSub} required />
+                  <Input value={writeClaimName} onChange={(e) => setWriteClaimName(e.target.value)} placeholder={t.roles.claimName} required />
+                  <Input value={writeClaimValue} onChange={(e) => setWriteClaimValue(e.target.value)} placeholder='值（如 "vip" 或 ["a"]）' required />
+                  <Button type="submit" size="sm" disabled={busy}>
+                    {t.roles.writeClaim}
+                  </Button>
+                </form>
+              )}
+              {readOnly && isConsole && (
+                <Input value={targetSub} onChange={(e) => setTargetSub(e.target.value)} placeholder={t.roles.targetSub} />
+              )}
               {Object.keys(subClaims).length > 0 && (
                 <pre className="ba:overflow-x-auto ba:rounded ba:bg-muted ba:p-2 ba:text-[11px]">
                   {JSON.stringify(subClaims, null, 2)}

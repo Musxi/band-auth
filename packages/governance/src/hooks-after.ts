@@ -5,9 +5,14 @@ import type { BetterAuthPlugin } from "@better-auth/core";
 import { createAuthMiddleware } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
 import { writeAuditLog } from "./audit.ts";
-import { isSyntheticEmailAddress } from "./crypto.ts";
+import {
+  derivePairwiseSub,
+  isSyntheticEmailAddress,
+  resolveSectorIdentifier,
+} from "./crypto.ts";
 import {
   activatePendingMemberships,
+  computeSubjectForClient,
   enqueueUserSecurityEvents,
   revokeUserAccessTokens,
   revokeUserSessionsInD1,
@@ -21,6 +26,31 @@ import {
 import { getPairwiseSecret } from "./domains/shared.ts";
 import { enqueueTenantWebhookEvents } from "./domains/tenant-webhooks.ts";
 import { resolveSiteForRequest, upsertActiveSiteGrant } from "./hook-helpers.ts";
+
+async function resolveWebhookSubject(
+  adapter: GenericAdapter,
+  options: GovernancePluginOptions,
+  userId: string,
+  site: { clientId: string } | null,
+): Promise<string> {
+  const secret = getPairwiseSecret(options);
+  if (site) {
+    return computeSubjectForClient(adapter, {
+      userId,
+      clientId: site.clientId,
+      pairwiseSecret: secret,
+      poolContext: options.poolContext,
+      getPoolAdapter: options.getPoolAdapter,
+    });
+  }
+  const sector = resolveSectorIdentifier({
+    tenantSlug: options.poolContext?.tenantSlug,
+    poolSlug: options.poolContext?.poolSlug,
+    redirectUri: options.poolContext?.baseURL || options.baseUrl || "https://localhost/callback",
+    subScope: "pool",
+  });
+  return derivePairwiseSub(userId, sector, secret);
+}
 
 export function buildGovernanceAfterHooks(
   options: GovernancePluginOptions,
@@ -154,12 +184,28 @@ export function buildGovernanceAfterHooks(
               ipAddress: getClientIp(ctx.headers ?? ctx.request?.headers),
             }).catch(() => {});
 
-            await enqueueTenantWebhookEvents(adapter, {
-              poolId: options.poolContext?.poolId ?? null,
-              tenantId: options.poolContext?.tenantId ?? null,
-              eventType: "user.password_changed",
-              payload: { userId: authCtx.user.id },
-            }).catch(() => {});
+            const site = await resolveSiteForRequest(
+              adapter,
+              ctx.request,
+              (ctx.body as Record<string, unknown> | undefined) ?? null,
+              options,
+            ).catch(() => null);
+            const webhookSub = await resolveWebhookSubject(
+              adapter,
+              options,
+              authCtx.user.id,
+              site,
+            ).catch(() => null);
+            if (webhookSub) {
+              await enqueueTenantWebhookEvents(adapter, {
+                poolId: options.poolContext?.poolId ?? null,
+                tenantId: options.poolContext?.tenantId ?? null,
+                siteId: site?.id ?? null,
+                clientId: site?.clientId ?? null,
+                eventType: "user.password_changed",
+                payload: { sub: webhookSub },
+              }).catch(() => {});
+            }
           }),
         },
 
@@ -241,16 +287,32 @@ export function buildGovernanceAfterHooks(
                 : undefined;
             if (!userObj?.id) return;
             const adapter = ctx.context.adapter as unknown as GenericAdapter;
-            await enqueueTenantWebhookEvents(adapter, {
-              poolId: options.poolContext?.poolId ?? null,
-              tenantId: options.poolContext?.tenantId ?? null,
-              eventType: "user.created",
-              payload: {
-                userId: userObj.id,
-                email: isSyntheticEmailAddress(userObj.email) ? null : (userObj.email ?? null),
-                name: userObj.name ?? null,
-              },
-            }).catch(() => {});
+            const site = await resolveSiteForRequest(
+              adapter,
+              ctx.request,
+              (ctx.body as Record<string, unknown> | undefined) ?? null,
+              options,
+            ).catch(() => null);
+            const webhookSub = await resolveWebhookSubject(
+              adapter,
+              options,
+              userObj.id,
+              site,
+            ).catch(() => null);
+            if (webhookSub) {
+              await enqueueTenantWebhookEvents(adapter, {
+                poolId: options.poolContext?.poolId ?? null,
+                tenantId: options.poolContext?.tenantId ?? null,
+                siteId: site?.id ?? null,
+                clientId: site?.clientId ?? null,
+                eventType: "user.created",
+                payload: {
+                  sub: webhookSub,
+                  email: isSyntheticEmailAddress(userObj.email) ? null : (userObj.email ?? null),
+                  name: userObj.name ?? null,
+                },
+              }).catch(() => {});
+            }
           }),
         },
   ];

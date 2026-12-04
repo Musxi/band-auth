@@ -65,7 +65,7 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 async function signIn(page: Page, email: string) {
   await expect(page.getByRole("heading", { name: "登录 Band Auth" })).toBeVisible();
   await page.getByLabel("邮箱").fill(email);
-  await page.getByLabel("密码", { exact: true }).fill(PASSWORD);
+  await page.locator('input[type="password"]').first().fill(PASSWORD);
   await page.getByRole("button", { name: "登录" }).click();
 }
 
@@ -155,7 +155,7 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await expect(page.getByText("预演票据核验通过，配置一致可投产")).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/p2-wizard-step6-verified.png` });
 
-    await page.getByRole("button", { name: "完成并返回站点列表" }).click();
+    await page.getByRole("button", { name: "完成并关闭" }).click();
 
     // 6. TC-P2-25: 租户 -> 站点两级详情与三层策略继承标注保存生效（刷新持久）
     await expect(page.getByText("星辰学习门户").first()).toBeVisible();
@@ -209,8 +209,8 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
 
     await signIn(page, P2_SUPER_EMAIL);
     await expect(page.getByText("双因素身份验证（2FA）")).toBeVisible();
-    await page.getByLabel("6 位 TOTP 验证码").fill(computeTotp(boundTotpSecret));
-    await page.getByRole("button", { name: "验证并继续登录" }).click();
+    await page.getByLabel("6 位动态验证码").fill(computeTotp(boundTotpSecret));
+    await page.getByRole("button", { name: "验证并继续" }).click();
     await page.waitForURL((url) => url.pathname === "/admin/audit");
     await expect(page.getByRole("heading", { name: "审计日志", exact: true })).toBeVisible();
 
@@ -266,9 +266,13 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
 
   test("TC-P2-tenant-admin: tenant_admin 独立角色视角（仅见本租户三模块、隐藏新建租户/平台策略、允许管理本租户策略与 6 步接入向导）", async ({
     page,
+    context,
   }) => {
     const errors = trackPageErrors(page);
-    await page.setExtraHTTPHeaders({ "cf-connecting-ip": "198.51.100.118" });
+    await context.route(`${IDP_URL}/**`, async (route) => {
+      const headers = { ...route.request().headers(), "cf-connecting-ip": "198.51.100.118" };
+      await route.continue({ headers });
+    });
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.goto(`${IDP_URL}/admin/`);
@@ -337,13 +341,15 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await expect(page.getByText("当前角色为只读或非 Super Admin")).toBeVisible();
     await expect(page.getByRole("button", { name: "保存平台基线策略" })).toHaveCount(0);
 
-    // 5. 切到审计日志：查看真实审计记录并打开脱敏快照抽屉
+    // 5. 切到审计日志：查看真实审计记录并打开脱敏快照弹窗（AuditLogViewer）
     await desktopNav.getByRole("button", { name: "审计日志" }).click();
     await expect(page.getByText("site.create").first()).toBeVisible();
-    await page.getByText("site.create").first().click();
-    await expect(page.getByText("审计详情")).toBeVisible();
-    await expect(page.getByText("脱敏目标快照")).toBeVisible();
-    await page.getByRole("button", { name: "关闭" }).last().click();
+    await page.getByRole("button", { name: "查看快照" }).first().click();
+    const auditDialog = page.getByRole("dialog");
+    await expect(auditDialog).toBeVisible();
+    await expect(auditDialog.locator("pre")).toContainText("action");
+    await auditDialog.getByRole("button", { name: "关闭弹窗" }).click();
+    await expect(auditDialog).toHaveCount(0);
 
     // 6. 移动端 375x812 视口检查零横向溢出并截屏
     await page.setViewportSize({ width: 375, height: 812 });

@@ -36,11 +36,18 @@ function toBase64Url(bytes) {
 }
 
 function fromBase64Url(value) {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(padded.padEnd(padded.length + ((4 - (padded.length % 4)) % 4), "="));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/u.test(value)) {
+    throw new OidcClientError("invalid_signature", "Base64URL 编码格式无效");
+  }
+  try {
+    const padded = value.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(padded.padEnd(padded.length + ((4 - (padded.length % 4)) % 4), "="));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch {
+    throw new OidcClientError("invalid_signature", "Base64URL 解码失败");
+  }
 }
 
 function decodeJsonSegment(segment, label) {
@@ -170,6 +177,7 @@ export async function discover(config) {
 
 /**
  * 用授权码换票。返回 { accessToken, idToken, tokenType, expiresIn, claims }。
+ * 注意：返回的 claims 仅做 Base64URL 解码尚未验签，业务使用前必须调用 verifyIdToken()。
  * 平台不签发 refresh_token，因此这里不会返回 refreshToken。
  */
 export async function exchangeCode(config, options = {}) {
@@ -291,6 +299,8 @@ async function importVerifyKey(jwk, expectedAlg) {
   throw new OidcClientError("unsupported_alg", `仅支持 EdDSA/RS256/ES256，收到 ${expectedAlg}`);
 }
 
+const MAX_CACHED_KEYS = 64;
+
 /**
  * 按 issuer 缓存 JWKS，kid 未命中时在冷却窗口外强制刷新一次（应对密钥轮换，同时防御随机 kid 放大攻击）。
  */
@@ -298,10 +308,12 @@ export class JwksCache {
   constructor({
     ttlMs = 300_000,
     refreshCooldownMs = DEFAULT_JWKS_REFRESH_COOLDOWN_MS,
+    maxKeys = MAX_CACHED_KEYS,
     fetchImpl,
   } = {}) {
     this.ttlMs = ttlMs;
     this.refreshCooldownMs = refreshCooldownMs;
+    this.maxKeys = maxKeys;
     this.fetchImpl = fetchImpl || globalThis.fetch;
     this.entries = new Map();
     this.keys = new Map();
@@ -330,23 +342,41 @@ export class JwksCache {
     const jwks = await response.json();
     const fetchedAt = Date.now();
     this.entries.set(issuer, { jwks, fetchedAt, expiresAt: fetchedAt + this.ttlMs });
+    // 刷新 JWKS 时清理该 issuer 对应的旧公钥缓存，防止滞留失效密钥
+    const keyPrefix = `${issuer}#`;
+    for (const k of this.keys.keys()) {
+      if (k.startsWith(keyPrefix)) this.keys.delete(k);
+    }
     return jwks;
   }
 
   async findKey(issuer, kid, expectedAlg) {
     const pick = (jwks) =>
       jwks.keys?.find((key) => key.kid === kid && (key.use === undefined || key.use === "sig"));
-    const hadFreshCache = Boolean(this.entries.get(issuer));
+    const now = Date.now();
+    const cachedEntry = this.entries.get(issuer);
+    const hadFreshCache = Boolean(cachedEntry && cachedEntry.expiresAt > now);
     let jwk = pick(await this.get(issuer));
     if (!jwk && hadFreshCache) {
       jwk = pick(await this.get(issuer, { force: true }));
     }
     if (!jwk) throw new OidcClientError("unknown_kid", `JWKS 中找不到 kid=${kid}`);
     const cacheKey = `${issuer}#${kid}#${expectedAlg}`;
-    if (!this.keys.has(cacheKey)) {
-      this.keys.set(cacheKey, await importVerifyKey(jwk, expectedAlg));
+    const cachedKey = this.keys.get(cacheKey);
+    if (cachedKey && cachedKey.expiresAt > now) {
+      return cachedKey.key;
     }
-    return this.keys.get(cacheKey);
+    const imported = await importVerifyKey(jwk, expectedAlg);
+    // 清理过期与超容条目，防止 keys Map 无限增长
+    for (const [k, v] of this.keys) {
+      if (v.expiresAt <= now) this.keys.delete(k);
+    }
+    if (this.keys.size >= this.maxKeys) {
+      const oldest = this.keys.keys().next().value;
+      if (oldest !== undefined) this.keys.delete(oldest);
+    }
+    this.keys.set(cacheKey, { key: imported, expiresAt: now + this.ttlMs });
+    return imported;
   }
 }
 
@@ -411,7 +441,11 @@ export async function verifyIdToken(token, options = {}) {
   if (!options.clientId) throw new OidcClientError("invalid_config", "缺少 clientId");
   const { payload } = await verifySignature(token, issuer, options.jwks);
 
-  if (normalizeIssuer(payload.iss) !== issuer) {
+  if (
+    typeof payload.iss !== "string" ||
+    !/^https:\/\//u.test(payload.iss) ||
+    normalizeIssuer(payload.iss) !== issuer
+  ) {
     throw new OidcClientError("invalid_issuer", "ID Token 的 iss 与配置不一致");
   }
   if (!audienceMatches(payload.aud, options.clientId)) {
@@ -454,7 +488,11 @@ export async function verifyLogoutToken(token, options = {}) {
   }
   const { payload } = await verifySignature(token, issuer, options.jwks);
 
-  if (normalizeIssuer(payload.iss) !== issuer) {
+  if (
+    typeof payload.iss !== "string" ||
+    !/^https:\/\//u.test(payload.iss) ||
+    normalizeIssuer(payload.iss) !== issuer
+  ) {
     throw new OidcClientError("invalid_issuer", "logout_token 的 iss 不匹配");
   }
   if (!audienceMatches(payload.aud, options.clientId)) {

@@ -19,6 +19,7 @@ const SCIM_SCOPES = [
 export function ScimConnectionsSection({
   adminClient,
   isConsole,
+  readOnly = false,
   tenantId,
   scimConns,
   t,
@@ -27,6 +28,7 @@ export function ScimConnectionsSection({
 }: {
   adminClient: BandAuthAdminClient;
   isConsole: boolean;
+  readOnly?: boolean;
   tenantId: string;
   scimConns: AdminScimConnectionRecord[];
   t: AdminLocalization;
@@ -80,29 +82,31 @@ export function ScimConnectionsSection({
 
   return (
     <div className="ba:space-y-4">
-      <form onSubmit={handleCreateScim} className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3">
-        <div className="ba:flex ba:gap-2">
-          <Input value={scimConnId} onChange={(e) => setScimConnId(e.target.value)} placeholder={t.sso.scimConnId} />
-          <Button type="submit" size="sm" disabled={busy || !tenantId.trim()}>
-            <KeyRound className="ba:size-3.5" />
-            {t.sso.createScim}
-          </Button>
-        </div>
-        <div className="ba:flex ba:flex-wrap ba:gap-3 ba:text-xs">
-          {SCIM_SCOPES.map((sc) => (
-            <label key={sc} className="ba:flex ba:items-center ba:gap-1">
-              <input
-                type="checkbox"
-                checked={scimScopes.includes(sc)}
-                onChange={() =>
-                  setScimScopes((prev) => (prev.includes(sc) ? prev.filter((x) => x !== sc) : [...prev, sc]))
-                }
-              />
-              <span className="ba:font-mono">{sc}</span>
-            </label>
-          ))}
-        </div>
-      </form>
+      {!readOnly && (
+        <form onSubmit={handleCreateScim} className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3">
+          <div className="ba:flex ba:gap-2">
+            <Input value={scimConnId} onChange={(e) => setScimConnId(e.target.value)} placeholder={t.sso.scimConnId} />
+            <Button type="submit" size="sm" disabled={busy || !tenantId.trim()}>
+              <KeyRound className="ba:size-3.5" />
+              {t.sso.createScim}
+            </Button>
+          </div>
+          <div className="ba:flex ba:flex-wrap ba:gap-3 ba:text-xs">
+            {SCIM_SCOPES.map((sc) => (
+              <label key={sc} className="ba:flex ba:items-center ba:gap-1">
+                <input
+                  type="checkbox"
+                  checked={scimScopes.includes(sc)}
+                  onChange={() =>
+                    setScimScopes((prev) => (prev.includes(sc) ? prev.filter((x) => x !== sc) : [...prev, sc]))
+                  }
+                />
+                <span className="ba:font-mono">{sc}</span>
+              </label>
+            ))}
+          </div>
+        </form>
+      )}
 
       {issuedBearer && (
         <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:bg-muted/50 ba:p-3 ba:text-xs">
@@ -143,7 +147,7 @@ export function ScimConnectionsSection({
                 </div>
                 <div className="ba:text-muted-foreground">{c.scopes.join(", ")}</div>
               </div>
-              {c.enabled && !c.revokedAt && (
+              {!readOnly && c.enabled && !c.revokedAt && (
                 <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleRevokeScim(c.connectionId)}>
                   {t.sso.revokeScim}
                 </Button>
