@@ -11,7 +11,10 @@ import {
 import { isSyntheticEmailAddress } from "./crypto.ts";
 import type { GenericAdapter, GovernancePluginOptions } from "./security.ts";
 
-export const M2M_BASIC_PATHS_RE = /^\/platform\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
+export const M2M_BASIC_PATHS_RE =
+  /^\/platform\/(?:sites\/[^/]+\/(?:claims|blind-match)|m2m\/.+|widgets\/token)\/?$/;
+export const WIDGET_BEARER_PATH_RE = /^\/platform\/widgets\/api\/.+$/;
+export const PUBLIC_SSO_DISCOVER_PATH_RE = /^\/platform\/sso\/discover\/?$/;
 export const UPGRADE_OIDC_SYNC_PATH_RE = /^\/platform\/upgrades\/[^/]+\/sync\/?$/;
 
 export interface ResolvedSiteInfo {

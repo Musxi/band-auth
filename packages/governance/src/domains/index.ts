@@ -10,6 +10,7 @@ import { buildAdminAuthEndpoints } from "./admin-auth.ts";
 import { buildAdminsAndAuditEndpoints } from "./admins-audit.ts";
 import { buildBrandingEndpoints } from "./branding.ts";
 import { buildEnterpriseEndpoints } from "./enterprise.ts";
+import { buildM2mEndpoints } from "./m2m.ts";
 import { buildPolicyEndpoints } from "./policies.ts";
 import { buildPlatformSettingsEndpoints } from "./platform-settings.ts";
 import { buildPoolEndpoints } from "./pools.ts";
@@ -18,11 +19,16 @@ import { buildSiteClaimsEndpoints } from "./site-claims.ts";
 import { buildSiteDirectoryEndpoints } from "./site-directory.ts";
 import { buildSiteSecretsAndPreviewEndpoints } from "./site-secrets-preview.ts";
 import { buildSiteEndpoints } from "./sites.ts";
+import { buildSmsGatewayEndpoints } from "./sms-gateway.ts";
+import { buildSsoDiscoveryEndpoints } from "./sso-discovery.ts";
 import { buildTenantDomainEndpoints } from "./tenant-domains.ts";
+import { buildTenantWebhookEndpoints } from "./tenant-webhooks.ts";
 import { buildTenantEndpoints } from "./tenants.ts";
 import { buildUpgradeLifecycleEndpoints } from "./upgrades-lifecycle.ts";
 import { buildUpgradeTriggerEndpoints } from "./upgrades-trigger.ts";
+import { buildUserCreateEndpoint } from "./users-create.ts";
 import { buildUserGovernanceEndpoints } from "./users.ts";
+import { buildWidgetEndpoints } from "./widgets.ts";
 
 export function buildAllGovernanceEndpoints(options: GovernancePluginOptions = {}) {
   return {
@@ -31,16 +37,22 @@ export function buildAllGovernanceEndpoints(options: GovernancePluginOptions = {
     ...buildPolicyEndpoints(options),
     ...buildTenantEndpoints(options),
     ...buildTenantDomainEndpoints(options),
+    ...buildTenantWebhookEndpoints(options),
     ...buildBrandingEndpoints(options),
     ...buildPoolEndpoints(options),
+    ...buildSmsGatewayEndpoints(options),
+    ...buildSsoDiscoveryEndpoints(options),
     ...buildSiteEndpoints(options),
     ...buildSiteSecretsAndPreviewEndpoints(options),
     ...buildSiteDirectoryEndpoints(options),
     ...buildSiteClaimsEndpoints(options),
+    ...buildM2mEndpoints(options),
+    ...buildWidgetEndpoints(options),
     ...buildAdminsAndAuditEndpoints(options),
     ...buildAccountProfileEndpoints(options),
     ...buildAccountEmailEndpoints(options),
     ...buildAccountSecurityEndpoints(options),
+    ...buildUserCreateEndpoint(options),
     ...buildUserGovernanceEndpoints(options),
     ...buildSessionAndOutboxEndpoints(options),
     ...buildEnterpriseEndpoints(options),

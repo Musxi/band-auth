@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist*/
+dist-sdk/
 .assets/
 .wrangler/
 wrangler.deploy.jsonc

@@ -1,15 +1,26 @@
 import type { ReactNode } from "react";
 import type {
   AuthSessionResult,
+  BandAuthClient,
+  BandAuthTransport,
   BrandingResponse,
   IdpClient,
+  LoginMethod,
   PublicLoginMethodsResponse,
   SessionPayload,
   SessionRecord,
   SessionUser,
-} from "@idp/js";
+} from "@band-auth/js";
+import type { BandAuthClassNames } from "./class-names.js";
+import type {
+  BandAuthLocale,
+  BandAuthLocalization,
+  BandAuthLocalizationOverrides,
+} from "./i18n.js";
 
-export interface IdpAppearance {
+export type { BandAuthTransport };
+
+export interface BandAuthAppearance {
   variables?: {
     primaryColor?: string;
     primaryForeground?: string;
@@ -23,15 +34,65 @@ export interface IdpAppearance {
   className?: string;
 }
 
-export interface IdpAuthProviderProps {
+/** `BandAuthAppearance` 的向后兼容别名 */
+export type IdpAppearance = BandAuthAppearance;
+
+export interface SsoDomainInfo {
+  providerId: string;
+  domain: string;
+  displayName?: string | null;
+}
+
+export interface BandAuthCapabilities {
+  emailPassword: boolean;
+  username: boolean;
+  phoneNumber: boolean;
+  emailOtp: boolean;
+  magicLink: boolean;
+  passkey: boolean;
+  wechatQr: boolean;
+  socialProviders: boolean;
+  anonymous: boolean;
+  oneTap: boolean;
+  oneTapClientId: string | null;
+  lastLoginMethod: boolean;
+  captcha: boolean;
+  turnstileSiteKey: string | null;
+  sso: boolean;
+  ssoDomains: SsoDomainInfo[];
+  organization: boolean;
+  apiKey: boolean;
+  deviceAuthorization: boolean;
+  twoFactor: boolean;
+  signupEnabled: boolean;
+}
+
+export interface UseCapabilitiesResult extends BandAuthCapabilities {
+  loaded: boolean;
+  effectiveMethods: readonly LoginMethod[];
+}
+
+export interface BandAuthProviderProps {
   children: ReactNode;
-  /** 外部注入的 @idp/js 客户端实例 */
-  client?: IdpClient;
-  /** 若未传 client，可通过 baseUrl 与可选 clientId 自动创建客户端 */
+  /** 外部注入的 @band-auth/js 客户端实例 */
+  client?: BandAuthClient | IdpClient;
+  /** 显式传输模式配置（session / console / widget） */
+  transport?: BandAuthTransport;
+  /** 若未传 client 与 transport，可通过 baseUrl 与可选 clientId 自动创建客户端 */
   baseUrl?: string;
   clientId?: string;
   /** 外观与主题 CSS 变量配置 */
-  appearance?: IdpAppearance;
+  appearance?: BandAuthAppearance;
+  /** 界面语言（默认 "zh-CN"） */
+  locale?: BandAuthLocale;
+  /** 局部文案覆盖（支持深层部分字段覆盖） */
+  localization?: BandAuthLocalizationOverrides;
+  /** 全局组件样式插槽覆写 */
+  classNames?: BandAuthClassNames;
+  /** 覆写池级能力开关（默认由 loginMethods 与 branding 自动推导） */
+  capabilities?: Partial<BandAuthCapabilities>;
+  /** 客户端路由导航回调（用于 SPA 无刷新跳转） */
+  navigate?: (url: string) => void;
   /** SSR 或预取场景下可传入初始数据，避免首屏闪烁 */
   initialSession?: SessionPayload | null;
   initialBranding?: BrandingResponse | null;
@@ -40,9 +101,13 @@ export interface IdpAuthProviderProps {
   autoLoad?: boolean;
 }
 
-export interface IdpAuthContextValue {
-  client: IdpClient;
+/** `BandAuthProviderProps` 的向后兼容别名 */
+export type IdpAuthProviderProps = BandAuthProviderProps;
+
+export interface BandAuthContextValue {
+  client: BandAuthClient;
   clientId?: string;
+  transport?: BandAuthTransport;
   session: SessionPayload | null;
   user: SessionUser | null;
   sessionLoaded: boolean;
@@ -50,13 +115,22 @@ export interface IdpAuthContextValue {
   brandingLoaded: boolean;
   loginMethods: PublicLoginMethodsResponse | null;
   loginMethodsLoaded: boolean;
-  appearance?: IdpAppearance;
+  capabilitiesOverride?: Partial<BandAuthCapabilities>;
+  lastLoginMethod: string | null;
+  appearance?: BandAuthAppearance;
+  locale: BandAuthLocale;
+  localization: BandAuthLocalization;
+  classNames?: BandAuthClassNames;
+  navigate?: (url: string) => void;
   error: Error | null;
   refreshSession: () => Promise<SessionPayload | null>;
   refreshBranding: () => Promise<BrandingResponse | null>;
   refreshLoginMethods: () => Promise<PublicLoginMethodsResponse | null>;
   signOut: () => Promise<void>;
 }
+
+/** `BandAuthContextValue` 的向后兼容别名 */
+export type IdpAuthContextValue = BandAuthContextValue;
 
 export interface UseSessionResult {
   loaded: boolean;
@@ -99,6 +173,7 @@ export interface SignInProps {
   signUpUrl?: string;
   onSignUpClick?: () => void;
   className?: string;
+  classNames?: BandAuthClassNames;
 }
 
 export interface SignUpSuccessPayload {
@@ -115,6 +190,79 @@ export interface SignUpProps {
   signInUrl?: string;
   onSignInClick?: () => void;
   className?: string;
+  classNames?: BandAuthClassNames;
+}
+
+export type AuthViewName =
+  | "sign-in"
+  | "sign-up"
+  | "forgot-password"
+  | "reset-password"
+  | "magic-link"
+  | "email-otp"
+  | "phone"
+  | "two-factor"
+  | "recover"
+  | "callback";
+
+export interface AuthViewProps {
+  /** 当前认证视图（非受控初始视图或受控视图） */
+  view?: AuthViewName;
+  defaultView?: AuthViewName;
+  onViewChange?: (nextView: AuthViewName) => void;
+  /** 重置密码或邮箱验证回调 token */
+  token?: string;
+  oauthQuery?: string;
+  callbackURL?: string;
+  redirectTo?: string;
+  signInUrl?: string;
+  signUpUrl?: string;
+  forgotPasswordUrl?: string;
+  allowSignup?: boolean;
+  onSuccess?: (payload: SignInSuccessPayload | SignUpSuccessPayload | { verified?: boolean }) => void | Promise<void>;
+  onError?: (error: Error) => void;
+  className?: string;
+  classNames?: BandAuthClassNames;
+}
+
+export type AccountViewTab = "profile" | "security" | "sessions" | "api-keys" | "danger";
+
+export interface AccountViewProps {
+  /** 默认或受控选中的导航标签 */
+  view?: AccountViewTab;
+  defaultView?: AccountViewTab;
+  onViewChange?: (next: AccountViewTab) => void;
+  /** 覆盖跳转升级匿名账号的登录/注册地址 */
+  upgradeUrl?: string;
+  onUpgradeClick?: () => void;
+  onUpdate?: () => void | Promise<void>;
+  onError?: (error: Error) => void;
+  className?: string;
+  classNames?: BandAuthClassNames;
+}
+
+export interface AccountSwitcherProps {
+  onAccountSwitch?: (session: SessionPayload) => void | Promise<void>;
+  onAddAccount?: () => void;
+  addAccountUrl?: string;
+  className?: string;
+  classNames?: BandAuthClassNames;
+}
+
+export interface SignedInProps {
+  children: ReactNode;
+  fallback?: ReactNode;
+}
+
+export interface SignedOutProps {
+  children: ReactNode;
+  fallback?: ReactNode;
+}
+
+export interface RedirectToSignInProps {
+  signInUrl?: string;
+  redirectTo?: string;
+  children?: ReactNode;
 }
 
 export interface UserButtonProps {
@@ -128,8 +276,13 @@ export interface UserButtonProps {
   onSignInClick?: () => void;
   /** 未登录时登录链接 */
   signInUrl?: string;
+  /** 点击添加/登录其他账号回调 */
+  onAddAccountClick?: () => void;
+  /** 是否在下拉菜单内展示 multiSession 多账号切换（默认 true） */
+  enableAccountSwitcher?: boolean;
   showEmail?: boolean;
   className?: string;
+  classNames?: BandAuthClassNames;
 }
 
 export interface UserProfileProps {
@@ -137,4 +290,5 @@ export interface UserProfileProps {
   onUpdate?: () => void | Promise<void>;
   onError?: (error: Error) => void;
   className?: string;
+  classNames?: BandAuthClassNames;
 }

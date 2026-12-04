@@ -131,6 +131,12 @@ export function buildGovernanceBridgePlugin(params: {
     configuredSocialProviders: configuredIds,
     wechatConfigured,
     turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || null,
+    oneTapClientId:
+      env.OAUTH_GOOGLE_CLIENT_ID?.trim() || env.GOOGLE_CLIENT_ID?.trim() || null,
+    ...((env.OUTBOUND_FETCH ?? env.OUTBOX_FETCH)
+      ? { outboundFetch: env.OUTBOUND_FETCH ?? env.OUTBOX_FETCH }
+      : {}),
+    ...(env.OUTBOUND_DNS_RESOLVER ? { outboundDnsResolver: env.OUTBOUND_DNS_RESOLVER } : {}),
     ...(env.ENVIRONMENT === "dev" && env.HIBP_API_URL?.trim()
       ? { hibpApiUrl: env.HIBP_API_URL.trim() }
       : {}),

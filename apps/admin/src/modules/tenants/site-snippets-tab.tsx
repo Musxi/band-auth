@@ -56,7 +56,7 @@ export function SiteSnippetsTab({
   const snippets: Record<SnippetKind, { title: string; desc: string; code: string }> = useMemo(
     () => ({
       hosted: {
-        title: "档位 ①：托管登录页 + @idp/oidc-client",
+        title: "档位 ①：托管登录页 + @band-auth/oidc-client",
         desc: "零 UI 维护成本，服务端 4 个标准路由即可完成 PKCE + ID Token 验签与 Back-Channel Logout。",
         code: `import {
   JwksCache,
@@ -65,7 +65,7 @@ export function SiteSnippetsTab({
   exchangeCode,
   randomToken,
   verifyIdToken,
-} from "@idp/oidc-client";
+} from "@band-auth/oidc-client";
 
 const oidcConfig = {
   issuer: "${issuer}",
@@ -97,9 +97,9 @@ export async function handleCallback(code: string, expectedNonce: string, verifi
 }`,
       },
       react: {
-        title: "档位 ②：@idp/react 组件嵌入",
+        title: "档位 ②：@band-auth/react 组件嵌入",
         desc: "在业务站点内嵌开箱即用的 <SignIn />、<UserButton /> 与 <UserProfile />，自动应用三层白标主题。",
-        code: `import { IdpAuthProvider, SignIn, UserButton, UserProfile, useSession } from "@idp/react";
+        code: `import { IdpAuthProvider, SignIn, UserButton, UserProfile, useSession } from "@band-auth/react";
 
 function AuthArea() {
   const { isAuthenticated, user } = useSession();
@@ -133,9 +133,9 @@ export function App() {
 }`,
       },
       headless: {
-        title: "档位 ③：@idp/js 自建 UI + Hono 同域反代",
+        title: "档位 ③：@band-auth/js 自建 UI + Hono 同域反代",
         desc: "完全自控 DOM 与交互，登录后通过 continueOAuthAuthorization 续接 OIDC 授权码回调；跨根域建议配合 /api/auth/* 反代。",
-        code: `import { createIdpClient } from "@idp/js";
+        code: `import { createIdpClient } from "@band-auth/js";
 
 // 1. 浏览器侧自建表单（直连认证域或同域反代 /api/auth）
 const idp = createIdpClient({
@@ -186,8 +186,8 @@ export async function loginAndContinue(email: string, password: string) {
           {(
             [
               ["hosted", "托管 OIDC"],
-              ["react", "@idp/react"],
-              ["headless", "@idp/js 自建"],
+              ["react", "@band-auth/react"],
+              ["headless", "@band-auth/js 自建"],
             ] as const
           ).map(([key, label]) => (
             <Button

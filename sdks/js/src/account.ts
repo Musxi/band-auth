@@ -1,14 +1,20 @@
-import type { HttpTransport } from "./http.js";
 import { performPasskeyRegistration } from "./passkey.js";
+import type { HttpTransport } from "./transport.js";
 import type {
+  AccountAuthorizedSite,
   AccountProfileResponse,
+  AuthSessionResult,
   ChangePasswordInput,
+  ConfirmEmailChangeInput,
+  ConfirmEmailMergeInput,
   DisableTwoFactorInput,
   EnableTwoFactorInput,
   GenerateBackupCodesInput,
   IdpClient,
   PasskeyCredentialsAdapter,
   RegisterPasskeyInput,
+  RequestAccountDeletionInput,
+  RequestEmailChangeInput,
   SessionPayload,
   SessionRecord,
   SocialSignInInput,
@@ -24,9 +30,21 @@ export type AccountApi = Pick<
   | "getAccountProfile"
   | "updateProfile"
   | "changePassword"
+  | "requestEmailChange"
+  | "confirmEmailChange"
+  | "confirmEmailMerge"
+  | "listAuthorizedSites"
+  | "revokeAuthorizedSite"
+  | "requestAccountDeletion"
+  | "cancelAccountDeletion"
   | "listSessions"
   | "revokeSession"
   | "revokeOtherSessions"
+  | "listDeviceSessions"
+  | "setActiveSession"
+  | "revokeDeviceSession"
+  | "signInAnonymous"
+  | "getLastLoginMethod"
   | "linkSocial"
   | "unlinkAccount"
   | "listPasskeys"
@@ -39,10 +57,30 @@ export type AccountApi = Pick<
   | "verifyAccountTwoFactor"
 >;
 
+function extractLastLoginMethodCookie(): string | null {
+  if (typeof document === "undefined" || typeof document.cookie !== "string") {
+    return null;
+  }
+  const cookies = document.cookie.split(";");
+  for (const item of cookies) {
+    const idx = item.indexOf("=");
+    if (idx === -1) continue;
+    const key = item.slice(0, idx).trim();
+    if (key === "better-auth.last_used_login_method") {
+      const value = item.slice(idx + 1).trim();
+      return value ? decodeURIComponent(value) : null;
+    }
+  }
+  return null;
+}
+
 export function createAccountApi(
   transport: HttpTransport,
   credentialsContainer?: PasskeyCredentialsAdapter,
 ): AccountApi {
+  const getAccountProfile = () =>
+    transport.request<AccountProfileResponse>("GET", "/platform/account/profile");
+
   return {
     async getSession() {
       const payload = await transport.request<SessionPayload | null>("GET", "/get-session", {
@@ -58,9 +96,7 @@ export function createAccountApi(
       });
     },
 
-    getAccountProfile() {
-      return transport.request<AccountProfileResponse>("GET", "/platform/account/profile");
-    },
+    getAccountProfile,
 
     updateProfile(input: UpdateProfileInput) {
       return transport.request<{ updated: boolean; user: { id: string; name: string } }>(
@@ -86,6 +122,81 @@ export function createAccountApi(
             : {}),
         },
       });
+    },
+
+    requestEmailChange(input: RequestEmailChangeInput) {
+      return transport.request<{ status: string; requestId: string; expiresAt: string }>(
+        "POST",
+        "/platform/account/email/request-change",
+        {
+          body: { newEmail: input.newEmail.trim() },
+        },
+      );
+    },
+
+    confirmEmailChange(input: ConfirmEmailChangeInput | string) {
+      const token = typeof input === "string" ? input : input.token;
+      return transport.request<{ changed: boolean; email: string; emailVerified?: boolean }>(
+        "POST",
+        "/platform/account/email/confirm-change",
+        {
+          body: { token: token.trim() },
+        },
+      );
+    },
+
+    confirmEmailMerge(input: ConfirmEmailMergeInput) {
+      return transport.request<{ merged: boolean; email: string }>(
+        "POST",
+        "/platform/account/email/confirm-merge",
+        {
+          body: {
+            token: input.token.trim(),
+            confirmMerge: input.confirmMerge,
+          },
+        },
+      );
+    },
+
+    async listAuthorizedSites(): Promise<AccountAuthorizedSite[]> {
+      const profile = await getAccountProfile();
+      return Array.isArray(profile?.authorizedSites) ? profile.authorizedSites : [];
+    },
+
+    revokeAuthorizedSite(siteId: string | { siteId: string }) {
+      const id = typeof siteId === "string" ? siteId : siteId.siteId;
+      return transport.request<{
+        revoked: boolean;
+        siteId?: string;
+        clientId?: string;
+        outboxEventsEnqueued?: number;
+      }>("POST", `/platform/account/grants/${encodeURIComponent(id)}/revoke`, {
+        body: {},
+      });
+    },
+
+    requestAccountDeletion(input: RequestAccountDeletionInput = {}) {
+      return transport.request<{
+        status: string;
+        requestId?: string;
+        requestedAt?: string;
+        scheduledDeleteAt: string;
+        coolingOffDays?: number;
+      }>("POST", "/platform/account/deletion/request", {
+        body: {
+          ...(input.reason !== undefined ? { reason: input.reason } : {}),
+          ...(input.password !== undefined ? { password: input.password } : {}),
+          ...(input.totpCode !== undefined ? { totpCode: input.totpCode.trim() } : {}),
+        },
+      });
+    },
+
+    cancelAccountDeletion() {
+      return transport.request<{ status: string; cancelledAt: string }>(
+        "POST",
+        "/platform/account/deletion/cancel",
+        { body: {} },
+      );
     },
 
     async listSessions() {
@@ -124,6 +235,51 @@ export function createAccountApi(
       return transport.request<{ status?: boolean }>("POST", "/revoke-other-sessions", {
         body: {},
       });
+    },
+
+    async listDeviceSessions() {
+      const res = await transport.request<SessionPayload[] | { sessions?: SessionPayload[] }>(
+        "GET",
+        "/multi-session/list-device-sessions",
+      );
+      if (Array.isArray(res)) return res;
+      if (res && Array.isArray(res.sessions)) return res.sessions;
+      return [];
+    },
+
+    setActiveSession(sessionToken: string | { sessionToken: string }) {
+      const token = typeof sessionToken === "string" ? sessionToken : sessionToken.sessionToken;
+      return transport.request<SessionPayload>("POST", "/multi-session/set-active", {
+        body: { sessionToken: token },
+      });
+    },
+
+    revokeDeviceSession(sessionToken: string | { sessionToken: string }) {
+      const token = typeof sessionToken === "string" ? sessionToken : sessionToken.sessionToken;
+      return transport.request<{ status?: boolean }>("POST", "/multi-session/revoke", {
+        body: { sessionToken: token },
+      });
+    },
+
+    signInAnonymous() {
+      return transport.request<AuthSessionResult>("POST", "/sign-in/anonymous", {
+        body: {},
+      });
+    },
+
+    async getLastLoginMethod() {
+      const res = await transport.request<
+        string | { lastLoginMethod?: string | null; method?: string | null } | null
+      >("GET", "/last-login-method", {
+        allowNotFoundAsNull: true,
+        allowUnauthorizedAsNull: true,
+      });
+      if (typeof res === "string") return res || null;
+      if (res && typeof res === "object") {
+        const value = res.lastLoginMethod ?? res.method ?? null;
+        if (typeof value === "string" && value.trim()) return value.trim();
+      }
+      return extractLastLoginMethodCookie();
     },
 
     linkSocial(input: SocialSignInInput) {

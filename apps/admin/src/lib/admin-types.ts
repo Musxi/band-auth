@@ -3,9 +3,11 @@ import type {
   EventReceiptItem,
   JwksKeySummary,
   LoginUiMode,
+  M2mScope,
   OverviewMetrics,
   PolicySource,
   SilentSso,
+  SmsGatewayConfigDto,
   SubScope,
   TenantBrandingConfig,
   TenantBrandingPatch,
@@ -14,19 +16,26 @@ import type {
   TenantDomainStatus,
   TenantDomainVerificationRecord,
   TenantRole,
+  TenantWebhookDeliveryDto,
+  TenantWebhookDto,
   TombstoneRecord,
 } from "@idp/contracts";
 
 export type {
   BrandingResponseDto,
   LoginUiMode,
+  M2mScope,
   PolicySource,
+  SilentSso,
+  SmsGatewayConfigDto,
   SubScope,
   TenantBrandingConfig,
   TenantBrandingPatch,
   TenantDomainKind,
   TenantDomainStatus,
   TenantDomainVerificationRecord,
+  TenantWebhookDeliveryDto,
+  TenantWebhookDto,
 };
 
 export interface AdminUser {
@@ -223,6 +232,7 @@ export interface SiteItem {
   customLoginUrl?: string | null;
   customAccountUrl?: string | null;
   allowedCorsOrigins?: string[];
+  m2mScopes?: M2mScope[];
   verified: boolean;
   requireRealEmail: boolean;
   allowedEmailDomains: string[];
@@ -497,6 +507,8 @@ export interface UserPoolItem {
   subScope: "pool" | "app";
   loginMethods: string[] | null;
   branding: TenantBrandingPatch | null;
+  capabilities?: Record<string, boolean> | null;
+  hasSmsGateway?: boolean;
   siteCount?: number;
   domainCount?: number;
   createdAt: string;

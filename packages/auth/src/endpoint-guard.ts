@@ -138,7 +138,7 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["POST"], pattern: "/admin/impersonate-user", capability: "adminImpersonation" },
   { methods: ["POST"], pattern: "/admin/stop-impersonating", capability: "adminImpersonation" },
 
-  // ---------- P5：Organization（业务组织，与平台 cidTenant 隔离） ----------
+  // ---------- P5：Organization（业务组织、团队与动态权限，与平台 cidTenant 隔离） ----------
   { methods: ["POST"], pattern: "/organization/create", capability: "organization" },
   { methods: ["POST"], pattern: "/organization/update", capability: "organization" },
   { methods: ["POST"], pattern: "/organization/delete", capability: "organization" },
@@ -161,6 +161,20 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["GET"], pattern: "/organization/list-members", capability: "organization" },
   { methods: ["GET"], pattern: "/organization/get-active-member-role", capability: "organization" },
   { methods: ["POST"], pattern: "/organization/has-permission", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/create-team", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/remove-team", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/update-team", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/set-active-team", capability: "organization" },
+  { methods: ["GET"], pattern: "/organization/list-teams", capability: "organization" },
+  { methods: ["GET"], pattern: "/organization/list-user-teams", capability: "organization" },
+  { methods: ["GET"], pattern: "/organization/list-team-members", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/add-team-member", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/remove-team-member", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/create-role", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/delete-role", capability: "organization" },
+  { methods: ["POST"], pattern: "/organization/update-role", capability: "organization" },
+  { methods: ["GET"], pattern: "/organization/list-roles", capability: "organization" },
+  { methods: ["GET"], pattern: "/organization/get-role", capability: "organization" },
 
   // ---------- P5：企业级 SSO（OIDC / SAML 2.0）与 SCIM 2.0 ----------
   { methods: ["GET"], pattern: "/sso/saml2/sp/metadata", capability: "sso" },
@@ -205,8 +219,18 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["GET"], pattern: "/electron/init-oauth-proxy", capability: "electron" },
   { methods: ["POST"], pattern: "/electron/transfer-user", capability: "electron" },
 
-  // ---------- 平台治理端点（P2+） ----------
+  // ---------- 平台治理、M2M、Widget、OpenAPI 与扩展端点（P2+ / M2） ----------
   { methods: ["GET"], pattern: "/platform/branding", capability: "governance" },
+  { methods: ["GET"], pattern: "/platform/openapi/tenant.json", capability: "governance" },
+  { methods: ["POST"], pattern: "/platform/sso/discover", capability: "governance" },
+  { methods: ["POST"], pattern: "/platform/widgets/token", capability: "governance" },
+  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/widgets\/api\/.+$/, capability: "governance" },
+  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/m2m\/.+$/, capability: "governance" },
+  { methods: ["GET", "POST"], pattern: "/platform/users", capability: "governance" },
+  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/tenants\/[^/]+(?:\/.+)?$/, capability: "governance" },
+  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/pools\/[^/]+\/sms-gateway(?:\/.+)?$/, capability: "governance" },
+  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/pools\/[^/]+\/webhooks(?:\/.+)?$/, capability: "governance" },
+  { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/webhooks\/[^/]+(?:\/.+)?$/, capability: "governance" },
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/.+$/, capability: "governance" },
 ] as const;
 

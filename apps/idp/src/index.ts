@@ -14,10 +14,12 @@ import {
   evaluateEndpointGuard,
   isForbiddenClientManagementPath,
   resolveCapabilities,
+  resolveEffectiveCapabilities,
   runScheduledMaintenance,
   type AuthEnv,
 } from "@idp/auth";
 import { applyCorsHeaders, handleCorsPreflight, matchAllowedCorsOrigin } from "./cors.ts";
+import { filterTenantOpenApiDocument } from "./openapi-tenant.ts";
 import { resolvePoolRoute } from "./tenant-resolver.ts";
 import { handleUiHostingRequest, isAdminPath } from "./ui-hosting.ts";
 
@@ -116,10 +118,23 @@ export default {
     }
 
     const { poolContext, effectivePathname, allowedCorsOrigins } = resolved;
-    const corsOrigin = matchAllowedCorsOrigin(request, env, url.origin, allowedCorsOrigins);
+    const isWidgetApiPath = effectivePathname.startsWith("/platform/widgets/api/");
+    const corsOrigin = matchAllowedCorsOrigin(
+      request,
+      env,
+      url.origin,
+      allowedCorsOrigins,
+      { poolOnly: isWidgetApiPath },
+    );
 
     if (request.method === "OPTIONS") {
-      const preflight = handleCorsPreflight(request, env, url.origin, allowedCorsOrigins);
+      const preflight = handleCorsPreflight(
+        request,
+        env,
+        url.origin,
+        allowedCorsOrigins,
+        { poolOnly: isWidgetApiPath },
+      );
       if (preflight) return withSecurityHeaders(preflight, false, null);
     }
 
@@ -163,9 +178,13 @@ export default {
     const guardPathname = isBrandingAlias ? "/platform/branding" : effectivePathname;
 
     const rawCapabilities = resolveCapabilities(env);
+    const effectivePoolCapabilities = resolveEffectiveCapabilities(
+      rawCapabilities,
+      poolContext.capabilities,
+    );
     const capabilities = poolContext.passkeyEnabled
-      ? rawCapabilities
-      : { ...rawCapabilities, passkey: false };
+      ? effectivePoolCapabilities
+      : { ...effectivePoolCapabilities, passkey: false };
     const guard = evaluateEndpointGuard(request.method, guardPathname, capabilities);
     if (!guard.allowed) {
       const description =
@@ -201,8 +220,45 @@ export default {
         })()
       : request;
 
-    // 4. OpenAPI 文档与 Schema 严格限平台入口管理员访问，且过滤内部 /platform/* 与 /admin/* 治理路由
+    // 4. OpenAPI 文档与 Schema（管理员全量 /reference & /open-api/generate-schema；租户裁剪 /platform/openapi/tenant.json）
     const auth = createAuth(env, { capabilities, poolContext, allowedCorsOrigins });
+    if (request.method === "GET" && effectivePathname === "/platform/openapi/tenant.json") {
+      const openApiAuth = capabilities.openAPI
+        ? auth
+        : createAuth(env, {
+            capabilities: { ...capabilities, openAPI: true },
+            poolContext,
+            allowedCorsOrigins,
+          });
+      const schemaUrl = new URL(url.toString());
+      schemaUrl.pathname = `${resolved.strippedPrefix}/open-api/generate-schema`;
+      const schemaResp = await openApiAuth.handler(new Request(schemaUrl.toString(), { method: "GET" }));
+      if (schemaResp.status !== 200) {
+        return withSecurityHeaders(schemaResp, false, corsOrigin);
+      }
+      try {
+        const rawDoc = (await schemaResp.json()) as Record<string, unknown>;
+        const tenantDoc = filterTenantOpenApiDocument(rawDoc, capabilities, poolContext);
+        return withSecurityHeaders(
+          Response.json(tenantDoc, {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+          }),
+          false,
+          corsOrigin,
+        );
+      } catch {
+        return withSecurityHeaders(
+          Response.json(
+            { error: "internal_error", errorDescription: "生成租户 OpenAPI 文档失败" },
+            { status: 500 },
+          ),
+          false,
+          corsOrigin,
+        );
+      }
+    }
+
     if (effectivePathname === "/reference" || effectivePathname === "/open-api/generate-schema") {
       if (poolContext.mode !== "platform") {
         return withSecurityHeaders(

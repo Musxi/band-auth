@@ -1,0 +1,13 @@
+{
+  "name": "example-astro-ssr",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@band-auth/astro": "file:../../sdks/astro",
+    "@band-auth/server": "file:../../sdks/server"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

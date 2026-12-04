@@ -1,4 +1,4 @@
-# 示例 ①：托管登录页 + 标准 OIDC 接入（`@idp/oidc-client`）
+# 示例 ①：托管登录页 + 标准 OIDC 接入（`@band-auth/oidc-client`）
 
 本示例演示 **档位 ①（Hosted UI）** 接入模式：
 

@@ -4,8 +4,26 @@
  * - customLoginUrl / customAccountUrl 安全校验（prod 强制 HTTPS、禁内网 IP 与保留域名）；
  * - allowedCorsOrigins 严格 Origin 白名单清洗（禁止通配符 * 与私网/HTTP）。
  */
-import { AppError, type LoginUiMode, type SiteUiConfigInfo } from "@idp/contracts";
+import { AppError, M2M_SCOPES, type LoginUiMode, type M2mScope, type SiteUiConfigInfo } from "@idp/contracts";
 import { validateOptionalHttpsUrl } from "../policy.ts";
+
+const M2M_SCOPE_SET = new Set<string>(M2M_SCOPES);
+
+/** 校验并规范化站点允许的 M2M 授权作用域 */
+export function normalizeM2mScopes(raw: unknown): M2mScope[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new AppError("invalid_request", "m2mScopes 必须为字符串数组");
+  }
+  const scopes = new Set<M2mScope>();
+  for (const item of raw) {
+    if (typeof item !== "string" || !M2M_SCOPE_SET.has(item.trim())) {
+      throw new AppError("invalid_request", `不支持的 M2M scope: ${String(item)}`);
+    }
+    scopes.add(item.trim() as M2mScope);
+  }
+  return [...scopes];
+}
 
 export interface ValidatedSiteUiConfig {
   loginUiMode: LoginUiMode;

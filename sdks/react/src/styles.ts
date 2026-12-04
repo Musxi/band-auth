@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
-import type { BrandingResponse } from "@idp/js";
-import type { IdpAppearance } from "./types.js";
+import type { BrandingResponse } from "@band-auth/js";
+import type { BandAuthAppearance } from "./types.js";
 
 const SAFE_COLOR_RE =
   /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*[0-9.%\s,/]+\)|hsla?\(\s*[0-9.a-zA-Z%\s,/]+\)|oklch\(\s*[0-9.%\s,/]+\))$/;
@@ -27,7 +27,7 @@ function sanitizeRadius(value?: string | null): string | null {
  */
 export function resolveThemeCssVariables(
   branding?: BrandingResponse | null,
-  appearance?: IdpAppearance,
+  appearance?: BandAuthAppearance,
 ): Record<string, string> {
   const vars = appearance?.variables;
   const primary =

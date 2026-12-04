@@ -34,6 +34,8 @@ function buildUiPagePathSet(env: UiHostingEnv): Set<string> {
     routes.selectAccount,
     routes.forgotPassword,
     routes.resetPassword,
+    "/organization",
+    "/accept-invitation",
   ]);
 }
 
@@ -42,6 +44,11 @@ function isUiPageRequest(request: Request, url: URL, env: UiHostingEnv): boolean
   const routes = resolveUiRoutes(env);
   if (buildUiPagePathSet(env).has(url.pathname)) return true;
   if (url.pathname === routes.verifyEmail && !url.searchParams.has("token")) return true;
+  if (url.pathname === "/device") {
+    // 浏览器访问页面时返回门户 HTML；SDK / 集成测试携带 user_code 且非 HTML 请求时透传 Better Auth
+    const accept = request.headers.get("accept") ?? "";
+    return (!url.searchParams.has("user_code") || /\btext\/html\b/i.test(accept)) && !/\bapplication\/json\b/i.test(accept);
+  }
   return false;
 }
 

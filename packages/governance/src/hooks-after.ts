@@ -19,6 +19,7 @@ import {
   type GovernancePluginOptions,
 } from "./security.ts";
 import { getPairwiseSecret } from "./domains/shared.ts";
+import { enqueueTenantWebhookEvents } from "./domains/tenant-webhooks.ts";
 import { resolveSiteForRequest, upsertActiveSiteGrant } from "./hook-helpers.ts";
 
 export function buildGovernanceAfterHooks(
@@ -152,6 +153,13 @@ export function buildGovernanceAfterHooks(
               },
               ipAddress: getClientIp(ctx.headers ?? ctx.request?.headers),
             }).catch(() => {});
+
+            await enqueueTenantWebhookEvents(adapter, {
+              poolId: options.poolContext?.poolId ?? null,
+              tenantId: options.poolContext?.tenantId ?? null,
+              eventType: "user.password_changed",
+              payload: { userId: authCtx.user.id },
+            }).catch(() => {});
           }),
         },
 
@@ -217,6 +225,32 @@ export function buildGovernanceAfterHooks(
                 ipAddress: getClientIp(headers),
               }).catch(() => {});
             }
+          }),
+        },
+
+        // 7. 用户注册完成后写入租户 Webhook 订阅事件（user.created）
+        {
+          matcher: (ctx) => Boolean(ctx.path && ctx.path.startsWith("/sign-up/")),
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            if (!returned || returned instanceof APIError) return;
+            if (returned instanceof Response && returned.status >= 400) return;
+            const userObj =
+              returned && !(returned instanceof Response) && typeof returned === "object" && "user" in returned
+                ? (returned as { user?: { id?: string; email?: string; name?: string } }).user
+                : undefined;
+            if (!userObj?.id) return;
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            await enqueueTenantWebhookEvents(adapter, {
+              poolId: options.poolContext?.poolId ?? null,
+              tenantId: options.poolContext?.tenantId ?? null,
+              eventType: "user.created",
+              payload: {
+                userId: userObj.id,
+                email: isSyntheticEmailAddress(userObj.email) ? null : (userObj.email ?? null),
+                name: userObj.name ?? null,
+              },
+            }).catch(() => {});
           }),
         },
   ];

@@ -8,6 +8,7 @@
 import {
   AppError,
   isTrustedSameSiteSubdomain,
+  type DnsResolver,
   type PlatformRole,
   type PoolContext,
   type TenantRole,
@@ -113,6 +114,12 @@ export interface GovernancePluginOptions {
   wechatConfigured?: boolean;
   /** P4: Turnstile Site Key（公开渲染登录页用；不包含 Secret） */
   turnstileSiteKey?: string | null;
+  /** M2: Google One Tap Client ID（公开渲染登录页用） */
+  oneTapClientId?: string | null;
+  /** M2: 出站 Webhook / 短信网关可注入 fetch（测试 Mock 用） */
+  outboundFetch?: typeof fetch;
+  /** M2: 可选 DNS 解析器注入（出站 SSRF 防护与测试 Mock 用） */
+  outboundDnsResolver?: DnsResolver;
   /** P4: 短信单日同手机号最大发送次数（默认 5） */
   smsDailyLimit?: number;
   /** P4: 短信重发冷却秒数（默认 60） */

@@ -76,6 +76,8 @@ export const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   sms_cooldown: 429,
   sms_daily_limit: 429,
   rate_limited: 429,
+  widget_token_expired: 401,
+  capability_disabled: 403,
   cf_saas_not_configured: 503,
   internal_error: 500,
 };
@@ -223,6 +225,8 @@ export interface PoolRow {
   subScope: string;
   loginMethodsJson?: string | null;
   brandingJson?: string | null;
+  capabilitiesJson?: string | null;
+  smsGatewayJson?: string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
 }
@@ -244,6 +248,7 @@ export interface SiteRow {
   customLoginUrl?: string | null;
   customAccountUrl?: string | null;
   allowedCorsOriginsJson?: string | null;
+  m2mScopesJson?: string | null;
   verified?: boolean | number | null;
   requireRealEmail?: boolean | number | null;
   allowedEmailDomainsJson?: string | null;
@@ -486,6 +491,7 @@ export function formatSiteSummary(
     customLoginUrl: site.customLoginUrl ?? null,
     customAccountUrl: site.customAccountUrl ?? null,
     allowedCorsOrigins: safeParseJsonArray(site.allowedCorsOriginsJson),
+    m2mScopes: safeParseJsonArray(site.m2mScopesJson),
     verified: Boolean(site.verified),
     requireRealEmail: Boolean(site.requireRealEmail),
     allowedEmailDomains: safeParseJsonArray(site.allowedEmailDomainsJson),

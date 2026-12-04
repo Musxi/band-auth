@@ -12,10 +12,12 @@ import {
   resolveUiRoutes,
   sanitizeOptionalAppName,
   type DeploymentEnvLike,
+  type DnsResolver,
   type PoolContext,
   type UiHostingMode,
   type UiRouteMap,
 } from "@idp/contracts";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import {
   createFailClosedMailer,
   createResendMailer,
@@ -24,7 +26,12 @@ import {
   withMailAudit,
   type Mailer,
 } from "@idp/mailer";
-import { sanitizeAuditSnapshot } from "@idp/governance";
+import {
+  deliverTenantWebhookEvent,
+  sanitizeAuditSnapshot,
+  sendPoolSmsViaGateway,
+  type GovernancePluginOptions,
+} from "@idp/governance";
 import type { CapabilitiesEnv, PlatformCapabilities } from "./capabilities.ts";
 
 export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
@@ -78,6 +85,10 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   MAILER?: Mailer;
   /** 测试可注入的 Outbox 出站 fetch 实现 */
   OUTBOX_FETCH?: typeof fetch;
+  /** 可选通用出站 fetch 覆盖（Webhook / 短信网关测试注入） */
+  OUTBOUND_FETCH?: typeof fetch;
+  /** 可选出站 DNS 解析器（SSRF 防护与测试注入） */
+  OUTBOUND_DNS_RESOLVER?: DnsResolver;
   /** 测试可注入的 SMS 发送器 */
   SMS_SENDER?: (msg: { phoneNumber: string; code: string }) => Promise<void>;
   /** dev/容器测试用 SMS Mock HTTP 地址 */
@@ -85,6 +96,8 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   /** 9 大社交登录凭据 */
   OAUTH_GOOGLE_CLIENT_ID?: string;
   OAUTH_GOOGLE_CLIENT_SECRET?: string;
+  /** Google One Tap Client ID 兼容别名 */
+  GOOGLE_CLIENT_ID?: string;
   OAUTH_GITHUB_CLIENT_ID?: string;
   OAUTH_GITHUB_CLIENT_SECRET?: string;
   OAUTH_MICROSOFT_CLIENT_ID?: string;
@@ -442,4 +455,194 @@ export async function dispatchSmsCode(
     return;
   }
   throw new AppError("internal_error", "短信发送通道未配置，已拒绝发送验证码");
+}
+
+function maskPhoneForSmsAudit(phone: string): string {
+  const clean = phone.trim();
+  if (clean.length <= 4) return "****";
+  return `${clean.slice(0, 3)}****${clean.slice(-2)}`;
+}
+
+async function recordPoolSmsAudit(
+  db: D1Database | undefined,
+  params: {
+    poolContext: PoolContext;
+    phoneNumber: string;
+    result: "success" | "error";
+    reason?: string | null;
+    messageId?: string;
+  },
+): Promise<void> {
+  if (!db || typeof db.prepare !== "function") return;
+  try {
+    const id = `aud_sms_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const snapshotJson = await sanitizeAuditSnapshot({
+      phoneMasked: maskPhoneForSmsAudit(params.phoneNumber),
+      ...(params.messageId ? { messageId: params.messageId } : {}),
+    });
+    const tenantId =
+      params.poolContext.tenantId && params.poolContext.tenantId !== "platform"
+        ? params.poolContext.tenantId
+        : null;
+    await db
+      .prepare(
+        `INSERT INTO "cidAuditLog" ("id", "actorId", "actorRole", "action", "tenantId", "siteId", "targetType", "targetId", "result", "reason", "targetSnapshotJson", "ipHash", "createdAt")
+         VALUES (?, 'system:sms-gateway', 'system', 'pool.sms_gateway.send', ?, NULL, 'sms_gateway', ?, ?, ?, ?, NULL, ?)`,
+      )
+      .bind(
+        id,
+        tenantId,
+        params.poolContext.poolId,
+        params.result,
+        params.reason ?? null,
+        snapshotJson,
+        new Date().toISOString(),
+      )
+      .run();
+  } catch {
+    // 审计失败不阻断正常路径或覆盖原始网关异常
+  }
+}
+
+/**
+ * 构造基于 BETTER_AUTH_SECRET 的对称加解密器（供 twoFactor、SMS 网关与 Webhook 密钥解密共用）。
+ */
+export function buildTwoFactorCrypto(secret: string) {
+  return {
+    encrypt: (data: string) => symmetricEncrypt({ key: secret, data }),
+    decrypt: (data: string) => symmetricDecrypt({ key: secret, data }),
+  };
+}
+
+/**
+ * 构造供 @idp/governance 出站投递（短信网关 / 租户 Webhook）使用的选项对象。
+ */
+export function buildOutboundGovernanceOptions(
+  env: AuthEnv,
+  overrides?: { fetchImpl?: typeof fetch; dnsResolver?: DnsResolver },
+): GovernancePluginOptions {
+  const outboundFetch = overrides?.fetchImpl ?? env.OUTBOUND_FETCH ?? env.OUTBOX_FETCH;
+  const outboundDnsResolver = overrides?.dnsResolver ?? env.OUTBOUND_DNS_RESOLVER;
+  return {
+    ...(env.DB && typeof env.DB.prepare === "function" ? { db: env.DB } : {}),
+    environment: env.ENVIRONMENT ?? "prod",
+    appSecret: env.BETTER_AUTH_SECRET,
+    pairwiseSecret: env.PAIRWISE_SECRET,
+    twoFactorCrypto: buildTwoFactorCrypto(env.BETTER_AUTH_SECRET),
+    ...(outboundFetch ? { outboundFetch } : {}),
+    ...(outboundDnsResolver ? { outboundDnsResolver } : {}),
+  };
+}
+
+/**
+ * 投递单条租户 Webhook Outbox 记录并归口结果结构。
+ */
+export async function deliverWebhookOutboxRow(params: {
+  adapter: Parameters<typeof deliverTenantWebhookEvent>[0];
+  env: AuthEnv;
+  row: {
+    id: string;
+    eventType: string;
+    clientId: string;
+    poolId?: string | null;
+    webhookId?: string | null;
+    payloadJson: string;
+    attempts: number;
+    status: string;
+  };
+  force?: boolean;
+  nowMs: number;
+  fetchImpl?: typeof fetch;
+  dnsResolver?: DnsResolver;
+}) {
+  const { adapter, env, row, force, nowMs, fetchImpl, dnsResolver } = params;
+  const effectiveAttempts = force && row.status === "dead_letter" ? 0 : row.attempts;
+  const govOpts = buildOutboundGovernanceOptions(env, { fetchImpl, dnsResolver });
+  const whOutcome = await deliverTenantWebhookEvent(
+    adapter,
+    govOpts,
+    {
+      id: row.id,
+      eventType: row.eventType,
+      clientId: row.clientId,
+      poolId: row.poolId ?? null,
+      webhookId: row.webhookId ?? null,
+      payloadJson: row.payloadJson,
+      attempts: effectiveAttempts,
+    },
+    nowMs,
+  );
+  if (
+    whOutcome.errorReason === "missing_webhook_id" ||
+    whOutcome.errorReason === "webhook_secret_decrypt_failed"
+  ) {
+    await adapter
+      .update({
+        model: "cidEventOutbox",
+        where: [{ field: "id", value: row.id }],
+        update: { status: "dead_letter" },
+      })
+      .catch(() => {});
+  }
+  const noRetry =
+    whOutcome.errorReason === "missing_webhook_id" ||
+    whOutcome.errorReason === "webhook_inactive_or_deleted" ||
+    whOutcome.errorReason === "webhook_secret_decrypt_failed";
+  return {
+    outboxId: row.id,
+    status: whOutcome.status,
+    receiptStatus: whOutcome.status === "delivered" ? "delivered" : "failed",
+    latencyMs: whOutcome.latencyMs,
+    attempts: noRetry ? effectiveAttempts : effectiveAttempts + 1,
+    ...(whOutcome.errorReason ? { errorReason: whOutcome.errorReason } : {}),
+  };
+}
+
+/**
+ * 用户池优先短信验证码分发：
+ * 1. 若当前用户池已配置且测通自定义短信网关，则走 sendPoolSmsViaGateway（Standard Webhooks 签名 + SSRF 守卫）；
+ *    不重复传入 adapter 以避免与 governance before hook 的 cidSmsQuota 冷却校验冲突；
+ * 2. 若池未配置自定义短信网关（pool_sms_gateway_not_ready），则回退平台 dispatchSmsCode。
+ */
+export async function dispatchPoolOrPlatformSmsCode(
+  env: AuthEnv,
+  poolContext: PoolContext,
+  phoneNumber: string,
+  code: string,
+): Promise<void> {
+  if (env.DB && typeof env.DB.prepare === "function") {
+    let gatewayOutcome: Awaited<ReturnType<typeof sendPoolSmsViaGateway>> | null = null;
+    try {
+      gatewayOutcome = await sendPoolSmsViaGateway(buildOutboundGovernanceOptions(env), {
+        poolId: poolContext.poolId,
+        phoneNumber,
+        code,
+      });
+    } catch {
+      gatewayOutcome = null;
+    }
+
+    if (gatewayOutcome) {
+      if (gatewayOutcome.ok) {
+        await recordPoolSmsAudit(env.DB, {
+          poolContext,
+          phoneNumber,
+          result: "success",
+          messageId: gatewayOutcome.messageId,
+        });
+        return;
+      }
+      if (gatewayOutcome.reason !== "pool_sms_gateway_not_ready") {
+        await recordPoolSmsAudit(env.DB, {
+          poolContext,
+          phoneNumber,
+          result: "error",
+          reason: gatewayOutcome.reason,
+        });
+        throw new AppError("internal_error", `用户池短信网关投递失败（${gatewayOutcome.reason}）`);
+      }
+    }
+  }
+
+  await dispatchSmsCode(env, phoneNumber, code);
 }

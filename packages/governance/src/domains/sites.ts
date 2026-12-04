@@ -5,7 +5,7 @@ import { generateHighEntropySecret, generateRandomId, sha256Base64Url } from "..
 import { assertValidLoginMethods, isSilentSso, isSubScope, normalizeLoginMethods, resolveEffectivePolicy, validateOptionalHttpsUrl, validateRedirectUris } from "../policy.ts";
 import { canAccessSite, canAccessTenant, getClientIp, safeParseJsonArray, toIsoString, type GovernancePluginOptions } from "../security.ts";
 import { assertSitePoolReassignable, resolvePoolForNewSite } from "./pools.ts";
-import { validateAndNormalizeSiteUiConfig } from "./site-ui-config.ts";
+import { normalizeM2mScopes, validateAndNormalizeSiteUiConfig } from "./site-ui-config.ts";
 import { assertValidAuthDomainForSite } from "./tenant-domains.ts";
 import {
   errorResponse, formatSiteSummary, getAdapter, getRequestHeaders, guardWriteRequest,
@@ -340,6 +340,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               customAccountUrl,
               allowedCorsOriginsJson:
                 allowedCorsOrigins.length > 0 ? JSON.stringify(allowedCorsOrigins) : null,
+              m2mScopesJson: body.m2mScopes !== undefined ? JSON.stringify(normalizeM2mScopes(body.m2mScopes)) : null,
               verified,
               requireRealEmail: Boolean(requireRealEmail ?? false),
               allowedEmailDomainsJson:
@@ -686,6 +687,10 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               customAccountUrl: nextCustomAccountUrl,
               allowedCorsOriginsJson:
                 nextAllowedCorsOrigins.length > 0 ? JSON.stringify(nextAllowedCorsOrigins) : null,
+              m2mScopesJson:
+                body.m2mScopes !== undefined
+                  ? JSON.stringify(normalizeM2mScopes(body.m2mScopes))
+                  : (bundle.site.m2mScopesJson ?? null),
               verified: nextVerified,
               requireRealEmail: nextRequireRealEmail,
               allowedEmailDomainsJson:

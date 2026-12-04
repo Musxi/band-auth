@@ -1,5 +1,5 @@
 /**
- * @idp/oidc-client — 标准轻量 OIDC 客户端开发包。
+ * @band-auth/oidc-client — 标准轻量 OIDC 客户端开发包。
  *
  * 设计约束（与平台实现一致，见 docs/TENANT-INTEGRATION-v1.md）：
  * - 授权码 + PKCE(S256)，不处理 refresh_token（平台不签发）

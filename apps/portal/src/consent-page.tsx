@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useBandAuth } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
 import { AuthShell } from "@/components/auth-shell";
 import { getAuthBaseUrl } from "@/lib/auth-api";
@@ -17,7 +18,11 @@ const SCOPE_LABELS: Record<string, string> = {
   email: "读取你的邮箱地址",
 };
 
+/**
+ * OAuth 2.0 / OIDC 授权确认页（/consent），接入 @band-auth/react 上下文与统一导航。
+ */
 export default function ConsentPage() {
+  const { branding } = useBandAuth();
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const clientId = params.get("client_id")?.trim() ?? "";
   const scopes = (params.get("scope") ?? "openid").split(" ").filter(Boolean);
@@ -61,7 +66,7 @@ export default function ConsentPage() {
       <Card>
         <CardHeader className="pb-2">
           <div className="text-sm font-medium">
-            {missingClient ? "授权请求无效" : "已接入应用请求授权"}
+            {missingClient ? "授权请求无效" : `${branding?.client?.displayName || "已接入应用"}请求授权`}
           </div>
           <p className="text-xs text-muted-foreground">
             {missingClient

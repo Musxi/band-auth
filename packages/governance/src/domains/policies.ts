@@ -5,15 +5,19 @@ type SubScope
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import {
-ALL_LOGIN_METHODS,
-assertValidLoginMethods,
-isSilentSso,
-isSubScope,
-normalizeLoginMethods,resolveEffectivePolicy
+  ALL_LOGIN_METHODS,
+  assertValidLoginMethods,
+  hasVerifiedPoolSmsGatewayJson,
+  isSilentSso,
+  isSubScope,
+  normalizeLoginMethods,
+  resolveEffectivePolicy,
 } from "../policy.ts";
 import {
-canAccessSite,
-canAccessTenant,getClientIp,type GovernancePluginOptions
+  canAccessSite,
+  canAccessTenant,
+  getClientIp,
+  type GovernancePluginOptions,
 } from "../security.ts";
 import {
 SOCIAL_PROVIDERS,loadPlatformPolicyDetails
@@ -49,10 +53,17 @@ const LOGIN_METHOD_CAPABILITY_MAP: Partial<
  * - 绝不误拦基础 email_password；
  * - 当请求开启 phone_otp 且 options.smsConfigured 显式为 false 时同步拒绝。
  */
-function assertPlatformLoginMethodsReady(
+async function assertPlatformLoginMethodsReady(
   methods: readonly LoginMethod[],
   options: GovernancePluginOptions,
-): void {
+  adapter: {
+    findMany: <T = Record<string, unknown>>(args: {
+      model: string;
+      where?: Array<{ field: string; value: unknown }>;
+      limit?: number;
+    }) => Promise<T[]>;
+  },
+): Promise<void> {
   const capabilities = options.capabilities;
   for (const method of methods) {
     if (method === "email_password") continue;
@@ -76,10 +87,15 @@ function assertPlatformLoginMethodsReady(
     }
 
     if (method === "phone_otp" && options.smsConfigured === false) {
-      throw new AppError(
-        "invalid_request",
-        "短信发送通道尚未配置，无法在平台策略中开启手机验证码登录（phone_otp）",
-      );
+      const pools = await adapter
+        .findMany<{ smsGatewayJson?: string | null }>({ model: "cidUserPool", limit: 100 })
+        .catch(() => []);
+      if (!pools.some((p) => hasVerifiedPoolSmsGatewayJson(p.smsGatewayJson))) {
+        throw new AppError(
+          "invalid_request",
+          "平台短信通道与用户池自定义短信网关均未就绪，无法在平台策略中开启手机验证码登录（phone_otp）",
+        );
+      }
     }
   }
 }
@@ -153,7 +169,7 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             throw new AppError("invalid_request", "平台级至少必须开启一种登录方式");
           }
           if (body.loginMethods !== undefined) {
-            assertPlatformLoginMethodsReady(loginMethods, options);
+            await assertPlatformLoginMethodsReady(loginMethods, options, adapter);
           }
 
           const requireRealEmail =
@@ -354,6 +370,19 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           } else if (body.loginMethods !== undefined) {
             const methods = normalizeLoginMethods(body.loginMethods);
             assertValidLoginMethods(methods, platformPolicy.loginMethods);
+            if (methods.includes("phone_otp") && options.smsConfigured === false) {
+              const tPools = await adapter.findMany<{ smsGatewayJson?: string | null }>({
+                model: "cidUserPool",
+                where: [{ field: "tenantId", value: tenantId }],
+                limit: 50,
+              });
+              if (!tPools.some((p) => hasVerifiedPoolSmsGatewayJson(p.smsGatewayJson))) {
+                throw new AppError(
+                  "invalid_request",
+                  "平台短信通道与租户用户池自定义短信网关均未就绪，无法开启手机验证码登录（phone_otp）",
+                );
+              }
+            }
             loginMethodsJson = JSON.stringify(methods);
           }
 
@@ -558,6 +587,16 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           } else if (body.loginMethods !== undefined) {
             const methods = normalizeLoginMethods(body.loginMethods);
             assertValidLoginMethods(methods, bundle.platformPolicy.loginMethods);
+            if (
+              methods.includes("phone_otp") &&
+              options.smsConfigured === false &&
+              !hasVerifiedPoolSmsGatewayJson(bundle.pool?.smsGatewayJson)
+            ) {
+              throw new AppError(
+                "invalid_request",
+                "平台短信通道与该站点所属用户池自定义短信网关均未就绪，无法开启手机验证码登录（phone_otp）",
+              );
+            }
             loginMethodsJson = JSON.stringify(methods);
           }
 

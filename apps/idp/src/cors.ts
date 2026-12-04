@@ -19,6 +19,7 @@ export function matchAllowedCorsOrigin(
   env: DeploymentEnvLike,
   requestOrigin: string,
   extraAllowedOrigins?: readonly string[],
+  options?: { poolOnly?: boolean },
 ): string | null {
   const originHeader = request.headers.get("origin")?.trim();
   if (!originHeader) return null;
@@ -30,7 +31,7 @@ export function matchAllowedCorsOrigin(
   }
   if (normalized === requestOrigin) return null;
   const environment = env.ENVIRONMENT ?? "prod";
-  const trusted = new Set(resolveTrustedOriginsList(env));
+  const trusted = new Set(options?.poolOnly ? [] : resolveTrustedOriginsList(env));
   for (const extra of extraAllowedOrigins ?? []) {
     const valid = normalizeTrustedOrigin(extra, environment);
     if (valid) trusted.add(valid);
@@ -66,6 +67,7 @@ export function handleCorsPreflight(
   env: DeploymentEnvLike,
   requestOrigin: string,
   extraAllowedOrigins?: readonly string[],
+  options?: { poolOnly?: boolean },
 ): Response | null {
   if (request.method !== "OPTIONS") return null;
   const allowedOrigin = matchAllowedCorsOrigin(
@@ -73,6 +75,7 @@ export function handleCorsPreflight(
     env,
     requestOrigin,
     extraAllowedOrigins,
+    options,
   );
   if (!allowedOrigin) {
     return new Response(null, { status: 403 });

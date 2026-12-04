@@ -17,6 +17,7 @@ import {
 } from "@/lib/admin-auth";
 import { SiteClaimsTab } from "./site-claims-tab";
 import { SiteBlindMatchTab, SiteConfigTab, SitePreviewTab } from "./site-config-and-blind-tabs";
+import { SiteM2mTab } from "./site-m2m-tab";
 import { SitePolicyTab } from "./site-policy-tab";
 import { SiteSnippetsTab } from "./site-snippets-tab";
 
@@ -118,23 +119,26 @@ export function SiteDetailSheet(p: SiteDetailSheetProps) {
         ) : (
           <div className="flex-1 overflow-y-auto px-4">
             <Tabs defaultValue="policy" className="space-y-4">
-              <TabsList className="grid w-full grid-cols-3 sm:grid-cols-6">
-                <TabsTrigger value="policy" className="px-1 text-xs">
+              <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
+                <TabsTrigger value="policy" className="px-2 text-xs">
                   三层策略
                 </TabsTrigger>
-                <TabsTrigger value="config" className="px-1 text-xs">
+                <TabsTrigger value="config" className="px-2 text-xs">
                   基础与密钥
                 </TabsTrigger>
-                <TabsTrigger value="claims" className="px-1 text-xs">
+                <TabsTrigger value="claims" className="px-2 text-xs">
                   自定义 Claims
                 </TabsTrigger>
-                <TabsTrigger value="blind" className="px-1 text-xs">
+                <TabsTrigger value="blind" className="px-2 text-xs">
                   盲匹配/用户
                 </TabsTrigger>
-                <TabsTrigger value="preview" className="px-1 text-xs">
+                <TabsTrigger value="m2m" className="px-2 text-xs">
+                  M2M 权限
+                </TabsTrigger>
+                <TabsTrigger value="preview" className="px-2 text-xs">
                   预演连接
                 </TabsTrigger>
-                <TabsTrigger value="snippets" className="px-1 text-xs">
+                <TabsTrigger value="snippets" className="px-2 text-xs">
                   快速接入
                 </TabsTrigger>
               </TabsList>
@@ -193,6 +197,19 @@ export function SiteDetailSheet(p: SiteDetailSheetProps) {
                   onBlindTypeChange={p.onBlindTypeChange}
                   onBlindValueChange={p.onBlindValueChange}
                   onRunBlindMatch={p.onRunBlindMatch}
+                />
+              </TabsContent>
+
+              <TabsContent value="m2m">
+                <SiteM2mTab
+                  site={p.siteDetail.site}
+                  canWriteSites={p.canWriteSites}
+                  canRotateSecret={p.canRotateSecret}
+                  rotatedSecret={p.rotatedSecret}
+                  copiedRotated={p.copiedRotated}
+                  onCopyRotated={p.onCopyRotated}
+                  onOpenRotate={p.onOpenRotate}
+                  onSiteSaved={p.onSiteSaved}
                 />
               </TabsContent>
 

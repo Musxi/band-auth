@@ -1,0 +1,33 @@
+/** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
+
+import { useEffect, type JSX } from "react";
+import { useBandAuth, useBranding, useSession } from "./auth-context.js";
+import type { RedirectToSignInProps } from "./types.js";
+
+/**
+ * 守卫组件：当会话已加载且未登录时自动跳转至登录页（优先使用 Provider `navigate`）。
+ */
+export function RedirectToSignIn({
+  signInUrl,
+  redirectTo,
+  children = null,
+}: RedirectToSignInProps): JSX.Element {
+  const { navigate } = useBandAuth();
+  const { loaded, isAuthenticated } = useSession();
+  const branding = useBranding();
+
+  useEffect(() => {
+    if (!loaded || isAuthenticated || typeof window === "undefined") return;
+    const baseSignIn = signInUrl || branding.data?.customLoginUrl || "/login";
+    const returnTarget = redirectTo || window.location.href;
+    const sep = baseSignIn.includes("?") ? "&" : "?";
+    const targetUrl = `${baseSignIn}${sep}redirect=${encodeURIComponent(returnTarget)}`;
+    if (navigate) {
+      navigate(targetUrl);
+    } else {
+      window.location.assign(targetUrl);
+    }
+  }, [loaded, isAuthenticated, signInUrl, redirectTo, branding.data?.customLoginUrl, navigate]);
+
+  return <>{children}</>;
+}

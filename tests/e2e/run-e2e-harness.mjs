@@ -56,6 +56,14 @@ const P3_USER_ID = "e2e_p3_end_user_001";
 const P3_USER_EMAIL = process.env.E2E_P3_USER_EMAIL || "alice-p3@example.com";
 const P3_BAN_TARGET_ID = "e2e_p3_ban_target_001";
 const P3_BAN_TARGET_EMAIL = process.env.E2E_P3_BAN_TARGET_EMAIL || "target-p3@example.com";
+const M6_SUPER_ID = "e2e_m6_super_001";
+const M6_SUPER_EMAIL = process.env.E2E_M6_SUPER_EMAIL || "m6-super@example.com";
+const M6_PORTAL_SUPER_ID = "e2e_m6_portal_super_001";
+const M6_PORTAL_SUPER_EMAIL = process.env.E2E_M6_PORTAL_SUPER_EMAIL || "m6-portal-super@example.com";
+const M6_OWNER_ID = "e2e_m6_owner_001";
+const M6_OWNER_EMAIL = process.env.E2E_M6_OWNER_EMAIL || "m6-owner@example.com";
+const M6_MEMBER_ID = "e2e_m6_member_001";
+const M6_MEMBER_EMAIL = process.env.E2E_M6_MEMBER_EMAIL || "m6-member@example.com";
 
 const E2E_SECRET = "e2e-workerd-high-entropy-secret-92837465!";
 const E2E_PAIRWISE_SECRET = "e2e-workerd-pairwise-hmac-secret-19283746!";
@@ -104,6 +112,7 @@ const wranglerConfig = {
     BETTER_AUTH_URL: IDP_URL,
     BETTER_AUTH_SECRET: E2E_SECRET,
     PAIRWISE_SECRET: E2E_PAIRWISE_SECRET,
+    PLATFORM_SIGNUP_ENABLED: "true",
     RESEND_API_KEY: "e2e-mock-resend-key",
     MAIL_API_URL: `${RP_URL}/mock-mail/emails`,
     MAIL_FROM: "Band Auth <no-reply@auth.example.com>",
@@ -118,6 +127,10 @@ const wranglerConfig = {
       socialProviders: true,
       anonymous: true,
       adminImpersonation: true,
+      organization: true,
+      apiKey: true,
+      deviceAuthorization: true,
+      sso: true,
     }),
     WECHAT_APP_ID: "wx_e2e_app_001",
     WECHAT_APP_SECRET: "wx_e2e_secret_001",
@@ -217,17 +230,21 @@ const seedUsers = [
   { id: P4_USER_ID, name: "P4 普通用户", email: P4_USER_EMAIL, role: "user" },
   { id: P3_USER_ID, name: "Alice P3 用户", email: P3_USER_EMAIL, role: "user" },
   { id: P3_BAN_TARGET_ID, name: "待治理用户 Target", email: P3_BAN_TARGET_EMAIL, role: "user" },
+  { id: M6_SUPER_ID, name: "M6 全栈验收超管", email: M6_SUPER_EMAIL, role: "super_admin" },
+  { id: M6_PORTAL_SUPER_ID, name: "M6 门户验收超管", email: M6_PORTAL_SUPER_EMAIL, role: "super_admin" },
+  { id: M6_OWNER_ID, name: "M6 组织负责人", email: M6_OWNER_EMAIL, role: "user" },
+  { id: M6_MEMBER_ID, name: "M6 组织受邀成员", email: M6_MEMBER_EMAIL, role: "user" },
 ];
 
 for (const u of seedUsers) {
   db.prepare(
-    `INSERT INTO "user" ("id", "name", "email", "emailVerified", "image", "createdAt", "updatedAt", "role", "banned", "twoFactorEnabled")
-     VALUES (?, ?, ?, 1, NULL, ?, ?, ?, 0, 0)`,
+    `INSERT INTO "user" ("id", "name", "email", "emailVerified", "image", "createdAt", "updatedAt", "role", "banned", "twoFactorEnabled", "poolId")
+     VALUES (?, ?, ?, 1, NULL, ?, ?, ?, 0, 0, 'platform')`,
   ).run(u.id, u.name, u.email, nowIso, nowIso, u.role);
 
   db.prepare(
-    `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt")
-     VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
+    `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt", "poolId")
+     VALUES (?, ?, 'credential', ?, ?, ?, ?, 'platform')`,
   ).run(randomUUID(), u.id, u.id, passwordHash, nowIso, nowIso);
 }
 
@@ -236,8 +253,8 @@ db.prepare(
      "id", "clientId", "clientSecret", "disabled", "skipConsent", "enableEndSession",
      "subjectType", "scopes", "userId", "createdAt", "updatedAt", "name",
      "redirectUris", "postLogoutRedirectUris", "backchannelLogoutUri", "tokenEndpointAuthMethod",
-     "applicationType", "grantTypes", "responseTypes", "requirePKCE"
-   ) VALUES (?, ?, ?, 0, 1, 1, 'pairwise', ?, ?, ?, ?, ?, ?, ?, ?, 'client_secret_basic', 'native', ?, ?, 1)`,
+     "applicationType", "grantTypes", "responseTypes", "requirePKCE", "poolId"
+   ) VALUES (?, ?, ?, 0, 1, 1, 'pairwise', ?, ?, ?, ?, ?, ?, ?, ?, 'client_secret_basic', 'native', ?, ?, 1, 'platform')`,
 ).run(
   randomUUID(),
   RP_CLIENT_ID,
@@ -256,11 +273,38 @@ db.prepare(
 
 // 预置默认示范租户与 Reference RP 站点元数据（供管理后台 P1/P2 开箱展示）
 const demoTenantId = "ten_e2e_demo_001";
+const demoPoolId = "pool_e2e_demo_default";
 const demoSiteId = "site_e2e_ref_rp_001";
 db.prepare(
   `INSERT INTO "cidTenant" ("id", "name", "slug", "status", "createdBy", "createdAt", "updatedAt")
    VALUES (?, '平台示范租户', 'demo-tenant', 'active', ?, ?, ?)`,
 ).run(demoTenantId, SEED_USER_ID, nowIso, nowIso);
+
+db.prepare(
+  `INSERT INTO "cidUserPool" (
+     "id", "tenantId", "slug", "name", "isDefault", "signupEnabled", "subScope",
+     "loginMethodsJson", "brandingJson", "capabilitiesJson", "smsGatewayJson", "createdAt", "updatedAt"
+   ) VALUES (?, ?, 'default', '默认用户池', 1, 1, 'tenant', NULL, NULL, ?, NULL, ?, ?)`,
+).run(
+  demoPoolId,
+  demoTenantId,
+  JSON.stringify({
+    organization: true,
+    apiKey: true,
+    deviceAuthorization: true,
+    sso: true,
+    passkey: true,
+    phoneNumber: true,
+    emailOtp: true,
+    magicLink: true,
+    username: true,
+    socialProviders: true,
+    anonymous: true,
+    lastLoginMethod: true,
+  }),
+  nowIso,
+  nowIso,
+);
 
 db.prepare(
   `INSERT INTO "cidTenantPolicy" ("id", "tenantId", "loginMethodsJson", "requireRealEmail", "sessionTtl", "claimPolicyJson", "silentSso", "subScope", "updatedBy", "updatedAt")
@@ -269,15 +313,23 @@ db.prepare(
 
 db.prepare(
   `INSERT INTO "cidTenantSite" (
-     "id", "tenantId", "clientId", "displayName", "status", "subStrategy",
-     "allowlistedRedirectHosts", "domain", "verified", "requireRealEmail",
-     "introspectionMode", "createdAt", "updatedAt"
-   ) VALUES (?, ?, ?, '参考 RP（协议验收站点）', 'active', 'pairwise', ?, '127.0.0.1:8788', 1, 0, 'off', ?, ?)`,
+     "id", "tenantId", "poolId", "clientId", "displayName", "status", "subStrategy",
+     "allowlistedRedirectHosts", "domain", "allowedCorsOriginsJson", "m2mScopesJson",
+     "verified", "requireRealEmail", "introspectionMode", "createdAt", "updatedAt"
+   ) VALUES (?, ?, ?, ?, '参考 RP（协议验收站点）', 'active', 'pairwise', ?, '127.0.0.1:8788', ?, ?, 1, 0, 'off', ?, ?)`,
 ).run(
   demoSiteId,
   demoTenantId,
+  demoPoolId,
   RP_CLIENT_ID,
   JSON.stringify([`127.0.0.1:${RP_PORT}`]),
+  JSON.stringify([RP_URL]),
+  JSON.stringify([
+    "users:read",
+    "users:manage",
+    "widgets:issue",
+    "webhooks:manage",
+  ]),
   nowIso,
   nowIso,
 );
@@ -347,8 +399,8 @@ const seededTombstoneHmac = createHmac("sha256", `idp-tombstone:${E2E_SECRET}`)
   .digest("hex");
 const expires365Iso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 db.prepare(
-  `INSERT INTO "cidDeletedIdentityTombstone" ("id", "identifierType", "identifierHmac", "createdAt", "expiresAt")
-   VALUES ('tmb_e2e_seed_001', 'email', ?, ?, ?)`,
+  `INSERT INTO "cidDeletedIdentityTombstone" ("id", "poolId", "identifierType", "identifierHmac", "createdAt", "expiresAt")
+   VALUES ('tmb_e2e_seed_001', 'platform', 'email', ?, ?, ?)`,
 ).run(seededTombstoneHmac, nowIso, expires365Iso);
 db.close();
 

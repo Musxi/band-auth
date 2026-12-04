@@ -1,5 +1,5 @@
 /**
- * 档位 ③（完全自建 UI）同域反向代理 `/api/auth/*` 示例（基于 Hono）。
+ * 档位 ③（完全自建 UI）同域反向代理 `/api/auth/*` 示例（复用 `@band-auth/hono` 的 `authProxy()`）。
  *
  * 适用场景：
  * - 应用域名（如 https://app.example.org）与认证域名（如 https://auth.api.band/t/demo）跨根域，
@@ -7,6 +7,7 @@
  *   收拢到同源 `/api/auth/*`，彻底消除 CORS 与跨站 Cookie 限制。
  */
 import { Hono } from "hono";
+import { authProxy } from "@band-auth/hono";
 
 export interface ProxyEnv {
   /** 所属用户池固定认证基地址，如 https://auth.example.com 或 https://auth.api.band/t/demo */
@@ -14,17 +15,6 @@ export interface ProxyEnv {
   /** 可选应用 Client ID，自动补充至服务端转发请求 */
   IDP_CLIENT_ID?: string;
 }
-
-const FORWARDED_REQUEST_HEADERS = [
-  "accept",
-  "content-type",
-  "cookie",
-  "authorization",
-  "x-idp-client-id",
-  "x-captcha-response",
-  "x-turnstile-token",
-  "x-step-up-code",
-] as const;
 
 function rewriteUpstreamSetCookie(rawCookie: string, isHttps: boolean): string {
   const parts = rawCookie
@@ -38,8 +28,7 @@ function rewriteUpstreamSetCookie(rawCookie: string, isHttps: boolean): string {
   for (const attr of attrs) {
     const lower = attr.toLowerCase();
     // 剥离上游认证域名与子路径，使 Cookie 绑定到当前接入站点的同源根路径
-    if (lower.startsWith("domain=")) continue;
-    if (lower.startsWith("path=")) continue;
+    if (lower.startsWith("domain=") || lower.startsWith("path=")) continue;
     if (lower === "secure" && !isHttps) continue;
     nextAttrs.push(attr);
   }
@@ -63,7 +52,7 @@ export function createAuthProxyApp() {
     const reqUrl = new URL(c.req.url);
     const subPath = reqUrl.pathname.slice("/api/auth".length) || "/";
 
-    // 防路径遍历与协议注入
+    // 防路径遍历与控制字符注入
     if (
       subPath.includes("..") ||
       subPath.includes("\\") ||
@@ -73,54 +62,38 @@ export function createAuthProxyApp() {
       return c.json({ error: "invalid_request" }, 400);
     }
 
-    const upstreamBase = c.env.IDP_BASE_URL.trim().replace(/\/+$/, "");
-    const targetUrl = new URL(`${upstreamBase}${subPath}${reqUrl.search}`);
-
-    const upstreamHeaders = new Headers();
-    for (const headerName of FORWARDED_REQUEST_HEADERS) {
-      const value = c.req.header(headerName);
-      if (value !== undefined) {
-        upstreamHeaders.set(headerName, value);
-      }
-    }
-    if (c.env.IDP_CLIENT_ID && !upstreamHeaders.has("x-idp-client-id")) {
-      upstreamHeaders.set("x-idp-client-id", c.env.IDP_CLIENT_ID);
+    const upstreamReq = new Request(c.req.raw);
+    if (c.env.IDP_CLIENT_ID && !upstreamReq.headers.has("x-idp-client-id")) {
+      upstreamReq.headers.set("x-idp-client-id", c.env.IDP_CLIENT_ID);
     }
 
-    const hasBody = c.req.method !== "GET" && c.req.method !== "HEAD";
-    const upstreamResponse = await fetch(targetUrl.toString(), {
-      method: c.req.method,
-      headers: upstreamHeaders,
-      body: hasBody ? await c.req.raw.arrayBuffer() : undefined,
-      redirect: "manual",
+    const proxy = authProxy({
+      targetBaseUrl: c.env.IDP_BASE_URL,
+      prefix: "/api/auth",
     });
+    const upstreamResponse = await proxy(upstreamReq);
 
-    const responseHeaders = new Headers();
-    const contentType = upstreamResponse.headers.get("content-type");
-    if (contentType) responseHeaders.set("content-type", contentType);
-    const location = upstreamResponse.headers.get("location");
-    if (location) responseHeaders.set("location", location);
-    const cacheControl = upstreamResponse.headers.get("cache-control");
-    if (cacheControl) responseHeaders.set("cache-control", cacheControl);
-
-    const isHttps = reqUrl.protocol === "https:";
-    const getSetCookie = (
-      upstreamResponse.headers as Headers & { getSetCookie?: () => string[] }
-    ).getSetCookie;
+    const headers = new Headers(upstreamResponse.headers);
+    const getSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
     const setCookies =
       typeof getSetCookie === "function"
-        ? getSetCookie.call(upstreamResponse.headers)
-        : upstreamResponse.headers.get("set-cookie")
-          ? [upstreamResponse.headers.get("set-cookie")!]
+        ? getSetCookie.call(headers)
+        : headers.get("set-cookie")
+          ? [headers.get("set-cookie")!]
           : [];
 
-    for (const cookie of setCookies) {
-      responseHeaders.append("set-cookie", rewriteUpstreamSetCookie(cookie, isHttps));
+    if (setCookies.length > 0) {
+      headers.delete("set-cookie");
+      const isHttps = reqUrl.protocol === "https:";
+      for (const cookie of setCookies) {
+        headers.append("set-cookie", rewriteUpstreamSetCookie(cookie, isHttps));
+      }
     }
 
     return new Response(upstreamResponse.body, {
       status: upstreamResponse.status,
-      headers: responseHeaders,
+      statusText: upstreamResponse.statusText,
+      headers,
     });
   });
 

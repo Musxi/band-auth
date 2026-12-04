@@ -1,0 +1,8 @@
+name = "example-pages-functions"
+compatibility_date = "2025-05-01"
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "app-auth-sessions"
+database_id = "replace_with_your_d1_database_id"

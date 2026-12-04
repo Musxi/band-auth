@@ -60,6 +60,74 @@ export function isSubScope(value: unknown): value is SubScope {
   return typeof value === "string" && SUB_SCOPE_SET.has(value);
 }
 
+/** 检验用户池 smsGatewayJson 是否已配置并验证通过 */
+export function hasVerifiedPoolSmsGatewayJson(raw?: string | null): boolean {
+  if (!raw?.trim()) return false;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return Boolean(
+      parsed &&
+        typeof parsed === "object" &&
+        parsed.enabled === true &&
+        parsed.verified === true &&
+        typeof parsed.endpointUrl === "string" &&
+        parsed.endpointUrl.length > 0 &&
+        typeof parsed.secretEnc === "string" &&
+        parsed.secretEnc.length > 0,
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 校验用户池能力开关覆盖，严禁开启平台总开关已禁用的能力 */
+export function normalizePoolCapabilities(
+  raw: unknown,
+  platformCaps?: Record<string, boolean>,
+): Record<string, boolean> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new AppError("invalid_request", "capabilities 必须为键值对对象");
+  }
+  const normalized: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v !== "boolean") {
+      throw new AppError("invalid_request", `能力开关 "${k}" 必须为布尔值`);
+    }
+    if (v === true && platformCaps && platformCaps[k] === false) {
+      throw new AppError("capability_disabled", `平台未启用能力 "${k}"，用户池不得越权开启`);
+    }
+    normalized[k] = v;
+  }
+  return normalized;
+}
+
+/** 合并「平台能力上限 ∧ 用户池裁剪覆盖」后的有效能力开关 */
+export function resolveEffectivePoolCapabilities(params: {
+  platformCapabilities?: Record<string, boolean>;
+  contextCapabilities?: Record<string, boolean>;
+  poolCapabilitiesJson?: string | null;
+}): Record<string, boolean> {
+  const effective: Record<string, boolean> = {
+    ...(params.platformCapabilities ?? {}),
+    ...(params.contextCapabilities ?? {}),
+  };
+  if (params.poolCapabilitiesJson?.trim()) {
+    try {
+      const parsed = JSON.parse(params.poolCapabilitiesJson) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === "boolean") {
+            effective[k] = effective[k] === false ? false : v;
+          }
+        }
+      }
+    } catch {
+      // ignore malformed capabilitiesJson
+    }
+  }
+  return effective;
+}
+
 export function normalizeLoginMethods(input: unknown): LoginMethod[] {
   if (!Array.isArray(input)) {
     throw new AppError("invalid_request", "loginMethods 必须为字符串数组");

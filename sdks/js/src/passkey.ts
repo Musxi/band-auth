@@ -1,5 +1,6 @@
-import type { HttpTransport } from "./http.js";
-import { IdpError, type AuthSessionResult, type PasskeyCredentialsAdapter } from "./types.js";
+import { IdpError } from "./errors.js";
+import type { HttpTransport } from "./transport.js";
+import type { AuthSessionResult, PasskeyCredentialsAdapter } from "./types.js";
 
 function b64uToBytes(input: string): Uint8Array {
   const pad = input.length % 4 === 0 ? "" : "=".repeat(4 - (input.length % 4));

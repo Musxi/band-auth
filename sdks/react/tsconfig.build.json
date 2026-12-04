@@ -2,11 +2,14 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
+    "emitDeclarationOnly": true,
     "declaration": true,
     "declarationMap": false,
     "outDir": "./dist",
     "rootDir": "./src",
-    "paths": {}
+    "paths": {
+      "@idp/ui": ["./types/idp-ui.d.ts"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

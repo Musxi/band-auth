@@ -1,6 +1,6 @@
 /**
  * 档位 ③（完全自建登录 UI）参考页面：
- * 1. 使用 @idp/js 的 createIdpClient 读取用户池品牌与生效登录方式；
+ * 1. 使用 @band-auth/js 的 createIdpClient 读取用户池品牌与生效登录方式；
  * 2. 处理邮箱密码登录与 2FA TOTP 二次验证；
  * 3. 当 URL 携带 OIDC 跳转下发的 `oauth_query` 时，登录完成后调用
  *    client.continueOAuthAuthorization(oauthQuery) 完成授权码签发与回调跳转。
@@ -11,7 +11,7 @@ import {
   createIdpClient,
   type BrandingResponse,
   type PublicLoginMethodsResponse,
-} from "@idp/js";
+} from "@band-auth/js";
 
 // 若通过 src/auth-proxy.ts 同域反代，可设为 `${window.location.origin}/api/auth`
 const IDP_BASE_URL =

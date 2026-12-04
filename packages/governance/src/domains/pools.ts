@@ -7,7 +7,14 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import { AppError, normalizeSubScope, type LoginMethod, type SubScope } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
-import { assertValidLoginMethods, isSubScope, normalizeLoginMethods } from "../policy.ts";
+import {
+  assertValidLoginMethods,
+  hasVerifiedPoolSmsGatewayJson,
+  isSubScope,
+  normalizeLoginMethods,
+  normalizePoolCapabilities,
+  resolveEffectivePoolCapabilities as mergePoolCapabilities,
+} from "../policy.ts";
 import {
   canAccessTenant,
   getClientIp,
@@ -53,6 +60,18 @@ export function validatePoolSlug(raw: unknown): string {
   return slug;
 }
 
+/** 合并「平台能力上限 ∧ 用户池裁剪覆盖」后的有效能力开关 */
+export function resolveEffectivePoolCapabilities(
+  options: GovernancePluginOptions,
+  pool?: Pick<PoolRow, "capabilitiesJson"> | null,
+): Record<string, boolean> {
+  return mergePoolCapabilities({
+    platformCapabilities: options.capabilities,
+    contextCapabilities: options.poolContext?.capabilities,
+    poolCapabilitiesJson: pool?.capabilitiesJson,
+  });
+}
+
 export function formatPoolSummary(
   pool: PoolRow,
   counts?: { siteCount?: number; domainCount?: number },
@@ -67,6 +86,8 @@ export function formatPoolSummary(
     subScope: normalizeSubScope(pool.subScope),
     loginMethods: pool.loginMethodsJson ? safeParseJsonArray(pool.loginMethodsJson) : null,
     branding: safeParseJsonObject(pool.brandingJson),
+    capabilities: safeParseJsonObject(pool.capabilitiesJson) as Record<string, boolean> | null,
+    hasSmsGateway: Boolean(pool.smsGatewayJson),
     ...(counts?.siteCount !== undefined ? { siteCount: counts.siteCount } : {}),
     ...(counts?.domainCount !== undefined ? { domainCount: counts.domainCount } : {}),
     createdAt: toIsoString(pool.createdAt),
@@ -502,6 +523,8 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
             targetType: "user_pool",
             targetId: poolId,
             tenantId: pool.tenantId,
+            requireStepUp: body.capabilities !== undefined,
+            totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
             checkRole: (a) => canAccessTenant(a, pool.tenantId, "manage"),
           });
 
@@ -526,7 +549,26 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
             const platformPolicy = await loadPlatformPolicy(adapter);
             const parsed = normalizeLoginMethods(body.loginMethods);
             assertValidLoginMethods(parsed, platformPolicy.loginMethods);
+            if (
+              parsed.includes("phone_otp") &&
+              options.smsConfigured === false &&
+              !hasVerifiedPoolSmsGatewayJson(pool.smsGatewayJson)
+            ) {
+              throw new AppError(
+                "invalid_request",
+                "平台短信通道与用户池自定义短信网关均未就绪，无法开启手机验证码登录（phone_otp）",
+              );
+            }
             nextLoginMethodsJson = JSON.stringify(parsed);
+          }
+
+          let nextCapabilitiesJson = pool.capabilitiesJson ?? null;
+          if (body.capabilities === null) {
+            nextCapabilitiesJson = null;
+          } else if (body.capabilities !== undefined) {
+            nextCapabilitiesJson = JSON.stringify(
+              normalizePoolCapabilities(body.capabilities, options.capabilities),
+            );
           }
 
           let nextBrandingJson = pool.brandingJson ?? null;
@@ -550,6 +592,7 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
               subScope: nextSubScope,
               loginMethodsJson: nextLoginMethodsJson,
               brandingJson: nextBrandingJson,
+              capabilitiesJson: nextCapabilitiesJson,
               updatedAt: now,
             },
           });
@@ -567,11 +610,73 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
               name: nextName,
               signupEnabled: nextSignupEnabled,
               subScope: nextSubScope,
+              ...(body.capabilities !== undefined
+                ? { capabilities: safeParseJsonObject(nextCapabilitiesJson) }
+                : {}),
             },
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
 
-          return jsonResponse({ pool: formatPoolSummary(updated ?? { ...pool, name: nextName, signupEnabled: nextSignupEnabled, subScope: nextSubScope, loginMethodsJson: nextLoginMethodsJson, brandingJson: nextBrandingJson, updatedAt: now }) });
+          return jsonResponse({ pool: formatPoolSummary(updated ?? { ...pool, name: nextName, signupEnabled: nextSignupEnabled, subScope: nextSubScope, loginMethodsJson: nextLoginMethodsJson, brandingJson: nextBrandingJson, capabilitiesJson: nextCapabilitiesJson, updatedAt: now }) });
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    updatePoolCapabilities: createAuthEndpoint(
+      "/platform/pools/:poolId/capabilities",
+      { method: "PUT", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const poolId = readParam(ctx, "poolId");
+          const body = await readJsonBody(ctx);
+          const adapter = getAdapter(ctx);
+          const pool = await adapter.findOne<PoolRow>({
+            model: "cidUserPool",
+            where: [{ field: "id", value: poolId }],
+          });
+          if (!pool) throw new AppError("not_found", "用户池不存在");
+
+          const { actor } = await guardWriteRequest({
+            ctx,
+            options,
+            action: "pool.capabilities.update",
+            targetType: "user_pool",
+            targetId: poolId,
+            tenantId: pool.tenantId,
+            requireStepUp: true,
+            totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
+            checkRole: (a) => canAccessTenant(a, pool.tenantId, "manage"),
+          });
+
+          const rawCaps = body.capabilities !== undefined ? body.capabilities : body;
+          const nextCaps =
+            rawCaps === null ? null : normalizePoolCapabilities(rawCaps, options.capabilities);
+          const nextJson = nextCaps ? JSON.stringify(nextCaps) : null;
+          await adapter.update({
+            model: "cidUserPool",
+            where: [{ field: "id", value: poolId }],
+            update: { capabilitiesJson: nextJson, updatedAt: new Date() },
+          });
+          await writeAuditLog(adapter, {
+            actorId: actor.userId,
+            actorRole: actor.effectiveRole,
+            action: "pool.capabilities.update",
+            tenantId: pool.tenantId,
+            poolId,
+            targetType: "user_pool",
+            targetId: poolId,
+            result: "success",
+            snapshot: { capabilities: nextCaps },
+            ipAddress: getClientIp(getRequestHeaders(ctx)),
+          });
+          return jsonResponse({
+            poolId,
+            tenantId: pool.tenantId,
+            capabilities: nextCaps,
+            effectiveCapabilities: resolveEffectivePoolCapabilities(options, { capabilitiesJson: nextJson }),
+          });
         } catch (err) {
           return errorResponse(err);
         }

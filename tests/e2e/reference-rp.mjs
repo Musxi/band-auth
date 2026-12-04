@@ -2,7 +2,14 @@
 // 用于在真实浏览器中端到端验证：
 //   PKCE S256 授权请求 -> IdP 同域登录 -> 回调换票 -> UserInfo -> RP-initiated end-session
 import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = dirname(dirname(here));
+const sdkStylesPath = join(repoRoot, "sdks/react/dist/styles.css");
 
 const PORT = Number(process.env.RP_PORT || 8788);
 const IDP_URL = (process.env.IDP_URL || "http://localhost:8787").replace(/\/$/, "");
@@ -15,6 +22,7 @@ let lastSession = null;
 const backchannelEvents = [];
 const mockMails = [];
 const mockSmsList = [];
+const mockWebhookEvents = [];
 const mockWechatCodes = new Map();
 
 const oidcKeyPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -155,6 +163,76 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/mock-sms/messages" && req.method === "GET") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ messages: mockSmsList }));
+    return;
+  }
+
+  // E2E 本地 Mock Standard Webhooks 接收端
+  if (url.pathname === "/mock-webhook" && req.method === "POST") {
+    const raw = await readBody(req);
+    mockWebhookEvents.push({
+      headers: {
+        "webhook-id": req.headers["webhook-id"] || "",
+        "webhook-timestamp": req.headers["webhook-timestamp"] || "",
+        "webhook-signature": req.headers["webhook-signature"] || "",
+      },
+      body: raw,
+      receivedAt: new Date().toISOString(),
+    });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ received: true, count: mockWebhookEvents.length }));
+    return;
+  }
+
+  if (url.pathname === "/mock-webhook/events" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ events: mockWebhookEvents }));
+    return;
+  }
+
+  // E2E 嵌入式 Widget 宿主样式隔离实测静态 CSS 与页面
+  if (url.pathname === "/widget-assets/styles.css" && req.method === "GET") {
+    const css = existsSync(sdkStylesPath) ? readFileSync(sdkStylesPath, "utf8") : "";
+    res.writeHead(200, { "Content-Type": "text/css; charset=utf-8" });
+    res.end(css);
+    return;
+  }
+
+  if (url.pathname === "/widget-host" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Band Auth Widget Host Sandbox</title>
+  <style>
+    body {
+      margin: 24px;
+      font-family: Georgia, serif;
+      font-size: 19px;
+      color: rgb(220, 38, 38);
+      background-color: rgb(254, 249, 195);
+    }
+    .host-sentinel {
+      color: rgb(16, 185, 129);
+      padding: 13px;
+      border: 2px solid rgb(59, 130, 246);
+      font-size: 21px;
+    }
+  </style>
+  <link rel="stylesheet" href="/widget-assets/styles.css">
+</head>
+<body>
+  <h1 id="host-title">第三方业务宿主页面</h1>
+  <div id="host-sentinel" class="host-sentinel">宿主样式哨兵（不应被 .band-auth 污染）</div>
+  <section id="widget-mount" class="band-auth ba:rounded-xl ba:border ba:p-4" data-band-auth-widget="true" data-transport="widget">
+    <h2 class="ba:text-base ba:font-semibold">嵌入式用户管理 Widget</h2>
+    <p id="widget-status" class="ba:text-sm">待挂载</p>
+    <div id="widget-actions" class="ba:flex ba:gap-2">
+      <button type="button" data-action="refresh">刷新用户</button>
+    </div>
+  </section>
+</body>
+</html>`);
     return;
   }
 

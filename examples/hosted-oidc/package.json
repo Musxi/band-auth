@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@idp/oidc-client": "file:../../sdks/oidc-client"
+    "@band-auth/oidc-client": "file:../../sdks/oidc-client"
   }
 }

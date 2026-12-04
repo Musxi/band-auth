@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -10,13 +10,14 @@ const testDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = dirname(testDir);
 const repoRoot = dirname(dirname(pkgRoot));
 const distEntry = join(pkgRoot, "dist", "index.js");
+const distAdminEntry = join(pkgRoot, "dist", "admin", "index.js");
+const distCssEntry = join(pkgRoot, "dist", "styles.css");
 
-if (!existsSync(distEntry)) {
-  const tscBin = join(repoRoot, "node_modules", ".bin", "tsc");
-  execFileSync(existsSync(tscBin) ? tscBin : "tsc", ["-p", join(pkgRoot, "tsconfig.build.json")], {
-    cwd: pkgRoot,
-    stdio: "inherit",
-  });
+if (!existsSync(distEntry) || !existsSync(distAdminEntry) || !existsSync(distCssEntry)) {
+  const pnpmBin = join(repoRoot, "node_modules", ".bin", "pnpm");
+  if (existsSync(pnpmBin)) {
+    execFileSync(pnpmBin, ["run", "build"], { cwd: pkgRoot, stdio: "inherit" });
+  }
 }
 
 // 兼容 workspace 未单独 link 时的依赖解析（优先 package 本地，回退到 apps/portal）
@@ -33,17 +34,34 @@ function loadReactDep(id) {
 const React = loadReactDep("react");
 const { renderToStaticMarkup } = loadReactDep("react-dom/server");
 const sdk = await import("../dist/index.js");
+const adminSdk = await import("../dist/admin/index.js");
 
 const {
+  AccountSwitcher,
+  AccountView,
+  AuthView,
+  BandAuthProvider,
+  DeviceApproval,
   IdpAuthProvider,
+  OrganizationSwitcher,
+  OrganizationView,
+  RedirectToSignIn,
   SignIn,
   SignUp,
+  SignedIn,
+  SignedOut,
   UserButton,
   UserProfile,
   createIdpClient,
+  mergeClassNames,
+  resolveLocalization,
+  resolveSlotClassName,
   resolveThemeCssVariables,
+  useBandAuth,
   useBranding,
+  useCapabilities,
   useIdpAuth,
+  useLocalization,
   useSession,
 } = sdk;
 
@@ -75,9 +93,10 @@ const sampleMethods = {
   siteName: "Acme App",
   appName: "Acme Cloud",
   effectiveMethods: ["email_password", "email_otp", "passkey", "social_github"],
-  anonymousEnabled: false,
+  anonymousEnabled: true,
   oneTapEnabled: false,
   lastLoginMethodEnabled: true,
+  ssoDomains: [{ providerId: "sso_corp", domain: "acme.test", displayName: "Acme Corp SSO" }],
   socialProviders: [
     { id: "github", label: "GitHub", methodKey: "social_github", configured: true, enabled: true },
   ],
@@ -97,20 +116,40 @@ const sampleSession = {
 
 test("导出完整且 resolveThemeCssVariables 正确应用品牌与 appearance 覆盖", () => {
   for (const name of [
+    "BandAuthProvider",
     "IdpAuthProvider",
+    "useBandAuth",
     "useIdpAuth",
     "useSession",
     "useBranding",
+    "useCapabilities",
+    "useLocalization",
+    "AuthView",
+    "AccountView",
+    "AccountSwitcher",
+    "SignedIn",
+    "SignedOut",
+    "RedirectToSignIn",
     "SignIn",
     "SignUp",
     "UserButton",
     "UserProfile",
+    "OrganizationSwitcher",
+    "OrganizationView",
+    "DeviceApproval",
+    "createBandAuthClient",
     "createIdpClient",
     "createAuthClient",
+    "BandAuthError",
+    "BandAuthErrorCode",
     "IdpError",
+    "resolveLocalization",
+    "resolveSlotClassName",
+    "mergeClassNames",
   ]) {
     assert.ok(sdk[name], `缺少导出 ${name}`);
   }
+  assert.ok(adminSdk.BandAuthAdminConsole, "admin 子路径应导出 BandAuthAdminConsole");
 
   const fromBranding = resolveThemeCssVariables(sampleBranding);
   assert.equal(fromBranding["--idp-primary"], "#2563eb");
@@ -123,7 +162,7 @@ test("导出完整且 resolveThemeCssVariables 正确应用品牌与 appearance 
   assert.equal(overridden["--idp-radius"], "4px");
 });
 
-test("useIdpAuth 在 Provider 外部调用时抛出明确错误", () => {
+test("useIdpAuth / useBandAuth 在 Provider 外部调用时抛出明确错误", () => {
   function OrphanConsumer() {
     useIdpAuth();
     return null;
@@ -132,9 +171,18 @@ test("useIdpAuth 在 Provider 外部调用时抛出明确错误", () => {
     () => renderToStaticMarkup(React.createElement(OrphanConsumer)),
     /IdpAuthProvider/,
   );
+
+  function OrphanBandConsumer() {
+    useBandAuth();
+    return null;
+  }
+  assert.throws(
+    () => renderToStaticMarkup(React.createElement(OrphanBandConsumer)),
+    /BandAuthProvider/,
+  );
 });
 
-test("IdpAuthProvider + Hooks + SignIn + SignUp + UserButton + UserProfile SSR 渲染正常", () => {
+test("BandAuthProvider + Hooks + AuthView + AccountView + OrganizationView + DeviceApproval SSR 渲染正常", () => {
   const client = createIdpClient({
     baseUrl: "https://auth.acme.test",
     clientId: "cid_acme",
@@ -142,13 +190,15 @@ test("IdpAuthProvider + Hooks + SignIn + SignUp + UserButton + UserProfile SSR �
   });
 
   function HookProbe() {
-    const auth = useIdpAuth();
+    const auth = useBandAuth();
     const sess = useSession();
     const brand = useBranding();
+    const caps = useCapabilities();
+    const loc = useLocalization();
     return React.createElement(
       "div",
       { "data-probe": "ok" },
-      `${auth.clientId}|${sess.isAuthenticated}|${sess.user?.name}|${brand.brandName}|${brand.signupEnabled}`,
+      `${auth.clientId}|${sess.isAuthenticated}|${sess.user?.name}|${brand.brandName}|${brand.signupEnabled}|${caps.passkey}|${caps.sso}|${loc.locale}`,
     );
   }
 
@@ -164,25 +214,41 @@ test("IdpAuthProvider + Hooks + SignIn + SignUp + UserButton + UserProfile SSR �
         appearance: { variables: { primaryColor: "#7c3aed", borderRadius: "10px" } },
       },
       React.createElement(HookProbe),
+      React.createElement(SignedIn, null, React.createElement("span", null, "SIGNED_IN_MARKER")),
+      React.createElement(SignedOut, null, React.createElement("span", null, "SIGNED_OUT_MARKER")),
       React.createElement(SignIn, { oauthQuery: "client_id=cid_acme", signUpUrl: "/signup" }),
       React.createElement(SignUp, { signInUrl: "/signin" }),
+      React.createElement(AuthView, { view: "forgot-password" }),
       React.createElement(UserButton, { accountUrl: "/account" }),
+      React.createElement(AccountSwitcher, { addAccountUrl: "/login" }),
       React.createElement(UserProfile),
+      React.createElement(AccountView, { view: "security" }),
+      React.createElement(OrganizationSwitcher),
+      React.createElement(OrganizationView),
+      React.createElement(DeviceApproval),
+      React.createElement(adminSdk.BandAuthAdminConsole),
     ),
   );
 
+  assert.ok(html.includes('class="band-auth"'), "根容器应包裹 className=band-auth");
   assert.ok(html.includes("--idp-primary:#7c3aed"), "应注入 --idp-primary CSS 变量");
   assert.ok(html.includes("--idp-radius:10px"), "应注入 --idp-radius CSS 变量");
-  assert.ok(html.includes("cid_acme|true|Alice|Acme Cloud|true"), "hooks 返回值应完整匹配");
+  assert.ok(html.includes("cid_acme|true|Alice|Acme Cloud|true|true|true|zh-CN"), "hooks 返回值应完整匹配");
+  assert.ok(html.includes("SIGNED_IN_MARKER"), "SignedIn 应渲染");
+  assert.ok(!html.includes("SIGNED_OUT_MARKER"), "已登录时 SignedOut 不应渲染");
   assert.ok(html.includes("欢迎回到 Acme"), "SignIn 应渲染自定义品牌登录标题");
   assert.ok(html.includes("使用 Passkey 通行密钥登录"), "SignIn 应渲染 Passkey 按钮");
   assert.ok(html.includes("使用 GitHub 登录"), "SignIn 应渲染社交登录按钮");
+  assert.ok(html.includes("企业单点登录（SSO）"), "开启 sso 时应渲染 SSO 发现");
+  assert.ok(html.includes("免注册匿名试用"), "开启 anonymous 时应渲染匿名试用按钮");
+  assert.ok(html.includes("找回密码"), "AuthView forgot-password 应渲染找回密码标题");
   assert.ok(html.includes("加入 Acme"), "SignUp 应渲染注册表单");
   assert.ok(html.includes("Alice"), "UserButton 应渲染当前用户名");
-  assert.ok(html.includes("账号与安全中心"), "UserProfile 应渲染个人中心界面");
+  assert.ok(html.includes("账号与安全中心"), "UserProfile/AccountView 应渲染个人中心界面");
+  assert.ok(html.includes("嵌入管理控制台"), "admin 占位组件应正常渲染");
 });
 
-test("SignUp 在 branding.signupEnabled=false 时提示未开放自主注册，UserButton 未登录展示登录入口", () => {
+test("能力开关控制 AccountView 标签与 SignUp 关闭态、SignedOut 与 RedirectToSignIn", () => {
   const client = createIdpClient({
     baseUrl: "https://auth.acme.test",
     fetch: mockFetch,
@@ -191,21 +257,92 @@ test("SignUp 在 branding.signupEnabled=false 时提示未开放自主注册，U
   const closedBranding = { ...sampleBranding, signupEnabled: false };
   const html = renderToStaticMarkup(
     React.createElement(
-      IdpAuthProvider,
+      BandAuthProvider,
       {
         client,
         autoLoad: false,
+        capabilities: { apiKey: false, passkey: false, phoneNumber: false },
         initialBranding: closedBranding,
         initialLoginMethods: sampleMethods,
         initialSession: null,
       },
+      React.createElement(SignedOut, null, React.createElement("span", null, "OUT_OK")),
+      React.createElement(RedirectToSignIn, { signInUrl: "/login" }),
       React.createElement(SignUp, { signInUrl: "/signin" }),
       React.createElement(UserButton, { signInUrl: "/signin" }),
       React.createElement(UserProfile),
+      React.createElement(AccountView, { view: "profile" }),
     ),
   );
 
+  assert.ok(html.includes("OUT_OK"));
   assert.ok(html.includes("暂未开放自主注册"));
   assert.ok(html.includes('data-authenticated="false"'));
   assert.ok(html.includes("请先登录后再管理个人资料与账号安全"));
+  assert.ok(!html.includes("API Keys"), "禁用 apiKey 能力时应隐藏 API Keys 导航");
+});
+
+test("i18n 词典支持 en-US 切换与 localization 深度覆盖，classNames 支持插槽合并", () => {
+  const mergedLoc = resolveLocalization("en-US", {
+    signIn: { signInButton: "Custom Sign In" },
+  });
+  assert.equal(mergedLoc.signIn.signInButton, "Custom Sign In");
+  assert.equal(mergedLoc.signIn.passkeyButton, "Sign in with Passkey");
+
+  const mergedSlots = mergeClassNames(
+    { card: "p-4", button: "px-2" },
+    { card: "p-6", input: "border-2" },
+  );
+  assert.equal(mergedSlots.card, "p-6");
+  assert.equal(mergedSlots.input, "border-2");
+  assert.equal(resolveSlotClassName("header", "mb-2", { header: "mb-4" }), "mb-4");
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        transport: { kind: "widget", baseUrl: "https://auth.acme.test", getToken: async () => "tok" },
+        autoLoad: false,
+        locale: "en-US",
+        localization: { signIn: { signInButton: "Custom Sign In" } },
+        classNames: {
+          card: "slot-card-global",
+          header: "slot-header-global",
+          title: "slot-title-global",
+          description: "slot-desc-global",
+          content: "slot-content-global",
+          input: "slot-input-global",
+          primaryButton: "slot-btn-global",
+        },
+        initialBranding: { ...sampleBranding, branding: { ...sampleBranding.branding, copy: {} } },
+        initialLoginMethods: sampleMethods,
+        initialSession: null,
+      },
+      React.createElement(SignIn, { signUpUrl: "/signup", classNames: { footer: "slot-footer-local" } }),
+    ),
+  );
+
+  assert.ok(html.includes("Sign in to Acme Cloud"));
+  assert.ok(html.includes("Custom Sign In"));
+  assert.ok(html.includes("slot-card-global"));
+  assert.ok(html.includes("slot-header-global"));
+  assert.ok(html.includes("slot-title-global"));
+  assert.ok(html.includes("slot-desc-global"));
+  assert.ok(html.includes("slot-content-global"));
+  assert.ok(html.includes("slot-input-global"));
+  assert.ok(html.includes("slot-btn-global"));
+  assert.ok(html.includes("slot-footer-local"));
+});
+
+test("构建产物多入口文件与 dist/styles.css 存在且启用 .band-auth 作用域隔离", () => {
+  assert.ok(existsSync(distEntry), "应产出 dist/index.js");
+  assert.ok(existsSync(join(pkgRoot, "dist", "index.d.ts")), "应产出 dist/index.d.ts");
+  assert.ok(existsSync(distAdminEntry), "应产出 dist/admin/index.js");
+  assert.ok(existsSync(join(pkgRoot, "dist", "admin", "index.d.ts")), "应产出 dist/admin/index.d.ts");
+  assert.ok(existsSync(distCssEntry), "应产出 dist/styles.css");
+
+  const cssContent = readFileSync(distCssEntry, "utf8");
+  assert.ok(cssContent.includes(".band-auth"), "dist/styles.css 必须包含 .band-auth 作用域");
+  assert.ok(!/^\s*body\s*\{/m.test(cssContent), "dist/styles.css 不得存在未隔离的全局 body 规则");
+  assert.ok(!/^\s*\*\s*[,{]/m.test(cssContent), "dist/styles.css 不得存在未隔离的全局通配符规则");
 });

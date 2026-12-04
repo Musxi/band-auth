@@ -1,5 +1,9 @@
-import { useState } from "react";
-import { useBranding, useSession } from "./auth-context.js";
+/** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
+
+import { useState, type JSX } from "react";
+import { AccountSwitcher } from "./account-switcher.js";
+import { useBandAuth, useBranding, useSession } from "./auth-context.js";
+import { resolveSlotClassName } from "./class-names.js";
 import type { UserButtonProps } from "./types.js";
 
 function getInitials(name?: string | null, email?: string | null): string {
@@ -8,7 +12,7 @@ function getInitials(name?: string | null, email?: string | null): string {
 }
 
 /**
- * 用户头像与快捷菜单按钮：支持展示当前用户、跳转个人中心与退出登录。
+ * 用户头像与快捷菜单按钮：支持展示当前用户、multiSession 多账号切换、跳转个人中心与退出登录。
  */
 export function UserButton({
   onProfileClick,
@@ -16,15 +20,21 @@ export function UserButton({
   onSignOut,
   onSignInClick,
   signInUrl,
+  onAddAccountClick,
+  enableAccountSwitcher = true,
   showEmail = true,
   className,
-}: UserButtonProps) {
+  classNames,
+}: UserButtonProps): JSX.Element {
+  const { localization, navigate, classNames: providerClassNames } = useBandAuth();
   const { isAuthenticated, user, signOut } = useSession();
   const branding = useBranding();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const t = localization.userButton;
 
   const resolvedAccountUrl = accountUrl ?? branding.data?.customAccountUrl ?? undefined;
+  const buttonSlotClass = resolveSlotClassName("button", className, providerClassNames, classNames);
 
   if (!isAuthenticated || !user) {
     if (signInUrl) {
@@ -33,7 +43,7 @@ export function UserButton({
           data-idp-user-button=""
           data-authenticated="false"
           href={signInUrl}
-          className={className}
+          className={buttonSlotClass}
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -46,7 +56,7 @@ export function UserButton({
             textDecoration: "none",
           }}
         >
-          登录
+          {t.signIn}
         </a>
       );
     }
@@ -55,7 +65,7 @@ export function UserButton({
         type="button"
         data-idp-user-button=""
         data-authenticated="false"
-        className={className}
+        className={buttonSlotClass}
         onClick={onSignInClick}
         style={{
           display: "inline-flex",
@@ -70,7 +80,7 @@ export function UserButton({
           cursor: "pointer",
         }}
       >
-        登录
+        {t.signIn}
       </button>
     );
   }
@@ -93,8 +103,9 @@ export function UserButton({
       onProfileClick();
       return;
     }
-    if (resolvedAccountUrl && typeof window !== "undefined") {
-      window.location.assign(resolvedAccountUrl);
+    if (resolvedAccountUrl) {
+      if (navigate) navigate(resolvedAccountUrl);
+      else if (typeof window !== "undefined") window.location.assign(resolvedAccountUrl);
     }
   }
 
@@ -109,6 +120,7 @@ export function UserButton({
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
+        className={resolveSlotClassName("button", undefined, providerClassNames, classNames)}
         onClick={() => setOpen((prev) => !prev)}
         style={{
           display: "inline-flex",
@@ -126,11 +138,13 @@ export function UserButton({
           <img
             src={user.image}
             alt={user.name || "Avatar"}
+            className={resolveSlotClassName("avatar", undefined, providerClassNames, classNames)}
             style={{ width: "1.75rem", height: "1.75rem", borderRadius: "9999px", objectFit: "cover" }}
           />
         ) : (
           <span
             aria-hidden="true"
+            className={resolveSlotClassName("avatar", undefined, providerClassNames, classNames)}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -153,11 +167,12 @@ export function UserButton({
       {open && (
         <div
           role="menu"
+          className={resolveSlotClassName("card", undefined, providerClassNames, classNames)}
           style={{
             position: "absolute",
             right: 0,
             marginTop: "0.375rem",
-            minWidth: "13rem",
+            minWidth: "14rem",
             borderRadius: "var(--idp-radius, 0.5rem)",
             border: "1px solid var(--idp-border, #e2e8f0)",
             backgroundColor: "var(--idp-bg, #ffffff)",
@@ -168,6 +183,7 @@ export function UserButton({
           }}
         >
           <div
+            className={resolveSlotClassName("header", undefined, providerClassNames, classNames)}
             style={{
               padding: "0.375rem 0.5rem 0.5rem",
               borderBottom: "1px solid var(--idp-border, #e2e8f0)",
@@ -179,6 +195,17 @@ export function UserButton({
               <div style={{ fontSize: "0.75rem", color: "var(--idp-muted)" }}>{user.email}</div>
             )}
           </div>
+
+          {enableAccountSwitcher && (
+            <div style={{ marginBottom: "0.375rem" }}>
+              <AccountSwitcher
+                onAccountSwitch={() => setOpen(false)}
+                onAddAccount={onAddAccountClick}
+                addAccountUrl={signInUrl}
+                classNames={classNames}
+              />
+            </div>
+          )}
 
           {(onProfileClick || resolvedAccountUrl) && (
             <button
@@ -197,7 +224,7 @@ export function UserButton({
                 cursor: "pointer",
               }}
             >
-              个人中心
+              {t.profile}
             </button>
           )}
 
@@ -218,7 +245,7 @@ export function UserButton({
               cursor: "pointer",
             }}
           >
-            {busy ? "正在退出…" : "退出登录"}
+            {busy ? t.signingOut : t.signOut}
           </button>
         </div>
       )}

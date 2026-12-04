@@ -1,75 +1,57 @@
-import { useEffect, useState } from "react";
+import {
+  AccountSwitcher,
+  UserButton,
+  useCapabilities,
+  useSession,
+} from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
+import { Building2 } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
-import { getAuthBaseUrl } from "@/lib/auth-api";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
-interface SessionPayload {
-  user?: {
-    id: string;
-    name?: string;
-    email?: string;
-  };
-}
-
+/**
+ * 门户首页：展示当前用户会话状态，复用 @band-auth/react 的 useSession、UserButton 与 AccountSwitcher。
+ */
 export default function HomePage() {
   const branding = useBranding();
-  const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState<SessionPayload["user"] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { loaded, isAuthenticated, user, signOut } = useSession();
+  const capabilities = useCapabilities();
 
-  useEffect(() => {
-    let alive = true;
-    fetch(`${getAuthBaseUrl()}/get-session`, { credentials: "include" })
-      .then(async (response) => {
-        if (!response.ok) return null;
-        const ct = response.headers.get("Content-Type") ?? "";
-        if (!ct.includes("application/json")) return null;
-        return (await response.json().catch(() => null)) as SessionPayload | null;
-      })
-      .then((data) => {
-        if (alive) {
-          setUser(data?.user ?? null);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (alive) {
-          setUser(null);
-          setLoading(false);
-        }
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  async function handleSignOut() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await fetch(`${getAuthBaseUrl()}/sign-out`, {
-        method: "POST",
-        credentials: "include",
-      });
-      setUser(null);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const loginUrl = withPortalPrefix(PORTAL_ROUTES.login);
+  const accountUrl = withPortalPrefix(PORTAL_ROUTES.account);
+  const organizationUrl = withPortalPrefix("/organization");
 
   return (
     <AuthShell title={branding.brandName} pageTitle="账号状态">
       <Card>
-        <CardHeader className="pb-2">
+        <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div className="text-sm font-medium">账号状态</div>
+          {isAuthenticated && (
+            <UserButton
+              accountUrl={accountUrl}
+              signInUrl={loginUrl}
+              showEmail
+              onProfileClick={() => {
+                safeNavigate(accountUrl);
+              }}
+              onSignInClick={() => {
+                safeNavigate(loginUrl);
+              }}
+              onSignOut={() => {
+                safeNavigate(loginUrl);
+              }}
+              onAddAccountClick={() => {
+                safeNavigate(loginUrl);
+              }}
+            />
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
-          {loading ? (
+          {!loaded ? (
             <p className="text-xs text-muted-foreground">正在检查登录状态…</p>
-          ) : user ? (
+          ) : isAuthenticated && user ? (
             <>
               <div className="space-y-1 text-sm">
                 <div className="font-medium">{user.name || "已登录用户"}</div>
@@ -78,23 +60,39 @@ export default function HomePage() {
                 )}
               </div>
               <div className="space-y-2">
-                <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.account))}>
+                <Button className="w-full" onClick={() => safeNavigate(accountUrl)}>
                   进入账号自助中心
                 </Button>
+                {capabilities.organization && (
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => safeNavigate(organizationUrl)}
+                  >
+                    <Building2 className="mr-1.5 size-3.5" aria-hidden="true" />
+                    组织管理
+                  </Button>
+                )}
+                <AccountSwitcher
+                  addAccountUrl={loginUrl}
+                  onAccountSwitch={() => window.location.reload()}
+                  onAddAccount={() => safeNavigate(loginUrl)}
+                />
                 <Button
                   variant="outline"
                   className="w-full"
-                  disabled={busy}
-                  onClick={handleSignOut}
+                  onClick={() => void signOut()}
                 >
-                  {busy ? "退出中…" : "退出登录"}
+                  退出登录
                 </Button>
               </div>
             </>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">当前未登录 {branding.brandName} 账号。</p>
-              <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.login))}>
+              <p className="text-xs text-muted-foreground">
+                当前未登录 {branding.brandName} 账号。
+              </p>
+              <Button className="w-full" onClick={() => safeNavigate(loginUrl)}>
                 前往登录
               </Button>
             </>

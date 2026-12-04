@@ -9,7 +9,9 @@ import {
   oneTimeToken,
   openAPI,
   organization,
+  type OrganizationOptions,
 } from "better-auth/plugins";
+import { defaultAc, defaultRoles } from "better-auth/plugins/organization/access";
 import { apiKey } from "@better-auth/api-key";
 import { electron } from "@better-auth/electron";
 import { scim } from "@better-auth/scim";
@@ -17,6 +19,7 @@ import { sso } from "@better-auth/sso";
 import { stripe } from "@better-auth/stripe";
 import { AppError } from "@idp/contracts";
 import { sha256Base64Url } from "@idp/governance";
+import { isSyntheticEmail, type Mailer } from "@idp/mailer";
 import { ALL_CAPABILITIES_ENABLED, type PlatformCapabilities } from "./capabilities.ts";
 import type { AuthEnv, BuildAuthOptionsConfig } from "./env.ts";
 
@@ -77,11 +80,41 @@ export function buildEnterprisePreGovernancePlugins(
   env: AuthEnv,
   capabilities: PlatformCapabilities,
   config?: BuildAuthOptionsConfig,
+  runtimeContext?: {
+    mailer?: Mailer;
+    inviteBaseUrl?: string;
+  },
 ): BetterAuthPlugin[] {
   const plugins: BetterAuthPlugin[] = [];
 
   if (capabilities.organization) {
-    plugins.push(organization());
+    const inviteBaseUrl = (runtimeContext?.inviteBaseUrl || env.BETTER_AUTH_URL || "").replace(/\/$/, "");
+    const poolMailer = runtimeContext?.mailer;
+    plugins.push(
+      organization({
+        ac: defaultAc as unknown as OrganizationOptions["ac"],
+        roles: defaultRoles,
+        teams: { enabled: true },
+        dynamicAccessControl: { enabled: true },
+        ...(poolMailer
+          ? {
+              sendInvitationEmail: async (data) => {
+                if (isSyntheticEmail(data.email)) return;
+                const inviteUrl = `${inviteBaseUrl}?invitationId=${encodeURIComponent(data.id)}`;
+                await poolMailer.send({
+                  to: data.email,
+                  template: "tenant_invite",
+                  data: {
+                    url: inviteUrl,
+                    tenantName: data.organization.name,
+                    userName: data.email,
+                  },
+                });
+              },
+            }
+          : {}),
+      }),
+    );
   }
   if (capabilities.sso) {
     plugins.push(sso());

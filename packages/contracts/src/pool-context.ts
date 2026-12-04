@@ -36,6 +36,8 @@ export interface PoolContext {
   subScope: CanonicalSubScope;
   brandName?: string;
   logoUrl?: string | null;
+  /** 当前池生效能力开关（平台上限 ∧ 用户池裁剪） */
+  capabilities?: Record<string, boolean>;
 }
 
 /**

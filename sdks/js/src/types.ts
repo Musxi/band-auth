@@ -1,7 +1,14 @@
 /**
- * @idp/js — 浏览器 Headless SDK 类型契约。
- * 零运行时第三方依赖，覆盖 Experience API 与 Account API。
+ * @band-auth/js — 浏览器与无头客户端 SDK 类型契约。
+ * 零运行时第三方依赖，覆盖 Experience API、Account API 与平台插件模块。
  */
+
+import type { ApiKeyApi } from "./api-key.js";
+import type { DeviceApi } from "./device.js";
+import type { OrganizationApi } from "./organization.js";
+import type { SendPhoneOtpInput, VerifyPhoneOtpInput } from "./phone.js";
+import type { SsoApi } from "./sso.js";
+import type { BandAuthTransport } from "./transport.js";
 
 export type LoginMethod =
   | "email_password"
@@ -123,6 +130,7 @@ export interface SessionUser {
   role?: string | null;
   banned?: boolean | null;
   twoFactorEnabled?: boolean | null;
+  isAnonymous?: boolean | null;
   locale?: string | null;
   department?: string | null;
 }
@@ -136,6 +144,8 @@ export interface SessionRecord {
   updatedAt?: string;
   ipAddress?: string | null;
   userAgent?: string | null;
+  activeOrganizationId?: string | null;
+  activeTeamId?: string | null;
   isCurrent?: boolean;
 }
 
@@ -233,65 +243,38 @@ export interface UserPasskeyItem {
   createdAt?: string | null;
 }
 
-export interface IdpApiErrorPayload {
-  code?: string;
-  error?: string;
-  message?: string;
-  errorDescription?: string;
-  error_description?: string;
-  requestId?: string;
-}
-
-/**
- * 统一规范化错误实例：自动提取 { code, error, message, errorDescription }。
- */
-export class IdpError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly error: string;
-  readonly errorDescription?: string;
-  readonly requestId?: string;
-  readonly payload: Record<string, unknown> | null;
-
-  constructor(params: {
-    status: number;
-    code: string;
-    error: string;
-    message: string;
-    errorDescription?: string;
-    requestId?: string;
-    payload?: Record<string, unknown> | null;
-  }) {
-    super(params.message);
-    this.name = "IdpError";
-    this.status = params.status;
-    this.code = params.code;
-    this.error = params.error;
-    this.errorDescription = params.errorDescription;
-    this.requestId = params.requestId;
-    this.payload = params.payload ?? null;
-  }
-}
-
 export interface PasskeyCredentialsAdapter {
   create?: (options?: CredentialCreationOptions) => Promise<Credential | null>;
   get?: (options?: CredentialRequestOptions) => Promise<Credential | null>;
 }
 
-export interface IdpClientOptions {
-  /** 认证服务基地址，如 https://auth.b.com 或 https://auth.api.band/t/acme */
-  baseUrl: string;
+export interface BandAuthClientCommonOptions {
   /** 可选默认 OAuth client_id */
   clientId?: string;
   /** 自定义 fetch 实现（默认使用全局 fetch） */
   fetch?: typeof fetch;
   /** 附加到所有请求的默认请求头 */
   headers?: Record<string, string>;
-  /** Cookie 携带策略，默认 "include" */
+  /** Cookie 携带策略（session / console 模式默认 "include"，widget 模式默认不强制携带） */
   credentials?: RequestCredentials;
   /** 可选自定义 WebAuthn credentials 适配器（便于测试或特殊运行时注入） */
   credentialsContainer?: PasskeyCredentialsAdapter;
 }
+
+export type BandAuthClientOptions =
+  | (BandAuthClientCommonOptions & {
+      /** 三态传输配置（session / console / widget） */
+      transport: BandAuthTransport;
+      /** 仅在未传 transport 时使用 */
+      baseUrl?: string;
+    })
+  | (BandAuthClientCommonOptions & {
+      /** 认证服务基地址，如 https://auth.example.com 或 https://auth.example.com/t/acme */
+      baseUrl: string;
+      transport?: undefined;
+    });
+
+export type IdpClientOptions = BandAuthClientOptions;
 
 export interface SignInWithEmailInput {
   email: string;
@@ -359,6 +342,11 @@ export interface SocialSignInInput {
   disableRedirect?: boolean;
 }
 
+export interface SignInWithOneTapInput {
+  idToken: string;
+  callbackURL?: string;
+}
+
 export interface ContinueOAuthResult {
   url?: string;
   uri?: string;
@@ -373,6 +361,25 @@ export interface ChangePasswordInput {
   currentPassword: string;
   newPassword: string;
   revokeOtherSessions?: boolean;
+}
+
+export interface RequestEmailChangeInput {
+  newEmail: string;
+}
+
+export interface ConfirmEmailChangeInput {
+  token: string;
+}
+
+export interface ConfirmEmailMergeInput {
+  token: string;
+  confirmMerge: boolean;
+}
+
+export interface RequestAccountDeletionInput {
+  reason?: string;
+  password?: string;
+  totpCode?: string;
 }
 
 export interface UnlinkAccountInput {
@@ -398,6 +405,7 @@ export interface GenerateBackupCodesInput {
 }
 
 export interface IdpClient {
+  readonly kind: BandAuthTransport["kind"];
   readonly baseUrl: string;
   readonly clientId?: string;
 
@@ -410,14 +418,15 @@ export interface IdpClient {
   sendEmailOtp(input: SendEmailOtpInput): Promise<{ success?: boolean; status?: boolean }>;
   verifyEmailOtp(input: VerifyEmailOtpInput): Promise<AuthSessionResult>;
   sendMagicLink(input: SendMagicLinkInput): Promise<{ status?: boolean }>;
-  sendPhoneOtp(input: { phoneNumber: string }): Promise<{ status?: boolean; message?: string }>;
-  verifyPhoneOtp(input: { phoneNumber: string; code: string }): Promise<AuthSessionResult>;
+  sendPhoneOtp(input: SendPhoneOtpInput): Promise<{ status?: boolean; message?: string }>;
+  verifyPhoneOtp(input: VerifyPhoneOtpInput): Promise<AuthSessionResult>;
   requestPasswordReset(input: RequestPasswordResetInput): Promise<{ status?: boolean }>;
   resetPassword(input: ResetPasswordInput): Promise<{ status?: boolean }>;
   verifyEmail(input: VerifyEmailInput | string): Promise<{ status?: boolean; user?: SessionUser | null }>;
   resendVerificationEmail(input: { email: string; callbackURL?: string }): Promise<{ status?: boolean }>;
   getSocialSignInUrl(input: Omit<SocialSignInInput, "disableRedirect">): Promise<string>;
   signInSocial(input: SocialSignInInput): Promise<{ url?: string; redirect?: boolean; token?: string; user?: SessionUser }>;
+  signInWithOneTap(input: SignInWithOneTapInput): Promise<AuthSessionResult>;
   signInWithPasskey(input?: { autoFill?: boolean }): Promise<AuthSessionResult>;
   verifyTotp(input: { code: string; trustDevice?: boolean }): Promise<AuthSessionResult>;
   verifyBackupCode(input: {
@@ -439,12 +448,49 @@ export interface IdpClient {
     revokedOtherSessions?: number;
     outboxEventsEnqueued?: number;
   }>;
+  requestEmailChange(input: RequestEmailChangeInput): Promise<{
+    status: string;
+    requestId: string;
+    expiresAt: string;
+  }>;
+  confirmEmailChange(input: ConfirmEmailChangeInput | string): Promise<{
+    changed: boolean;
+    email: string;
+    emailVerified?: boolean;
+  }>;
+  confirmEmailMerge(input: ConfirmEmailMergeInput): Promise<{
+    merged: boolean;
+    email: string;
+  }>;
+  listAuthorizedSites(): Promise<AccountAuthorizedSite[]>;
+  revokeAuthorizedSite(siteId: string | { siteId: string }): Promise<{
+    revoked: boolean;
+    siteId?: string;
+    clientId?: string;
+    outboxEventsEnqueued?: number;
+  }>;
+  requestAccountDeletion(input?: RequestAccountDeletionInput): Promise<{
+    status: string;
+    requestId?: string;
+    requestedAt?: string;
+    scheduledDeleteAt: string;
+    coolingOffDays?: number;
+  }>;
+  cancelAccountDeletion(): Promise<{
+    status: string;
+    cancelledAt: string;
+  }>;
   listSessions(): Promise<SessionRecord[]>;
   revokeSession(input: { token?: string; sessionId?: string } | string): Promise<{
     status?: boolean;
     revoked?: boolean;
   }>;
   revokeOtherSessions(): Promise<{ status?: boolean }>;
+  listDeviceSessions(): Promise<SessionPayload[]>;
+  setActiveSession(sessionToken: string | { sessionToken: string }): Promise<SessionPayload>;
+  revokeDeviceSession(sessionToken: string | { sessionToken: string }): Promise<{ status?: boolean }>;
+  signInAnonymous(): Promise<AuthSessionResult>;
+  getLastLoginMethod(): Promise<string | null>;
   linkSocial(input: SocialSignInInput): Promise<{ url?: string; redirect?: boolean; status?: boolean }>;
   unlinkAccount(input: UnlinkAccountInput): Promise<{
     unlinked: boolean;
@@ -463,4 +509,12 @@ export interface IdpClient {
     backupCodes: string[];
   }>;
   verifyAccountTwoFactor(input: { code: string }): Promise<{ twoFactorEnabled: boolean }>;
+
+  // 插件模块命名空间
+  readonly organization: OrganizationApi;
+  readonly apiKey: ApiKeyApi;
+  readonly device: DeviceApi;
+  readonly sso: SsoApi;
 }
+
+export type BandAuthClient = IdpClient;

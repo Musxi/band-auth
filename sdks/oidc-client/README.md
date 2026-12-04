@@ -1,4 +1,4 @@
-# @idp/oidc-client
+# @band-auth/oidc-client
 
 面向标准中央身份平台的最小 OIDC 客户端（v0.2.0）。零运行时依赖，Node 20+ / 现代浏览器 / Cloudflare Workers 通用（原生支持 WebCrypto Ed25519 / RS256 / ES256 验签及 RFC 6749 §2.3.1 标准 URL 编码 Basic Auth）。
 
@@ -22,7 +22,7 @@ npm install <repo>/sdks/oidc-client
 import {
   JwksCache, buildAuthorizationUrl, createPkcePair, exchangeCode,
   randomToken, verifyIdToken,
-} from "@idp/oidc-client";
+} from "@band-auth/oidc-client";
 
 const config = {
   issuer: "https://auth.example.com",
@@ -69,7 +69,7 @@ export async function callback(req, res) {
 ## Back-Channel Logout
 
 ```js
-import { verifyLogoutToken } from "@idp/oidc-client";
+import { verifyLogoutToken } from "@band-auth/oidc-client";
 
 export async function backchannel(req, res) {
   const token = new URLSearchParams(req.body).get("logout_token");

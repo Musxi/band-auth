@@ -1,0 +1,388 @@
+/** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
+
+import { useEffect, useState, type FormEvent, type JSX } from "react";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+} from "@idp/ui";
+import { useBandAuth } from "../auth-context.js";
+import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
+import {
+  alertErrorStyle,
+  alertInfoStyle,
+  cardStyle,
+  inputStyle,
+  primaryButtonStyle,
+} from "../styles.js";
+import { TurnstileSlot } from "./turnstile-slot.js";
+
+export interface ForgotPasswordFormProps {
+  redirectTo?: string;
+  onBackToSignIn?: () => void;
+  onError?: (error: Error) => void;
+  className?: string;
+  classNames?: BandAuthClassNames;
+}
+
+/**
+ * 找回密码表单：输入注册邮箱发送重置密码邮件。
+ */
+export function ForgotPasswordForm({
+  redirectTo,
+  onBackToSignIn,
+  onError,
+  className,
+  classNames,
+}: ForgotPasswordFormProps): JSX.Element {
+  const { client, localization, classNames: providerClassNames } = useBandAuth();
+  const t = localization.auth;
+  const [email, setEmail] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [resetSignal, setResetSignal] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+
+  const slot = (name: Parameters<typeof resolveSlotClassName>[0], base?: string) =>
+    resolveSlotClassName(name, base, providerClassNames, classNames);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await client.requestPasswordReset({
+        email: email.trim(),
+        ...(redirectTo ? { redirectTo } : {}),
+        ...(captchaToken ? { captchaToken } : {}),
+      });
+      setSent(true);
+    } catch (err) {
+      const errObj = err instanceof Error ? err : new Error(String(err));
+      setError(errObj.message || localization.common.unknownError);
+      setResetSignal((n) => n + 1);
+      setCaptchaToken("");
+      onError?.(errObj);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card data-band-auth-forgot-password="" className={slot("card", className)} style={cardStyle}>
+      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+          {t.forgotPasswordTitle}
+        </CardTitle>
+        <CardDescription
+          className={slot("description")}
+          style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
+        >
+          {t.forgotPasswordSubtitle}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className={slot("content")}>
+        {sent ? (
+          <div role="status" className={slot("notice")} style={alertInfoStyle}>
+            {t.resetLinkSent}
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="ba:grid ba:gap-3" style={{ display: "grid", gap: "0.75rem" }}>
+            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
+              <span>{localization.signIn.emailLabel}</span>
+              <Input
+                type="email"
+                required
+                placeholder={localization.signIn.emailPlaceholder}
+                value={email}
+                disabled={busy}
+                onChange={(e) => setEmail(e.target.value)}
+                className={slot("input")}
+                style={inputStyle}
+              />
+            </Label>
+            <TurnstileSlot
+              onToken={setCaptchaToken}
+              onExpire={() => setCaptchaToken("")}
+              resetSignal={resetSignal}
+            />
+            {error && (
+              <div role="alert" className={slot("error")} style={alertErrorStyle}>
+                {error}
+              </div>
+            )}
+            <Button
+              type="submit"
+              disabled={busy}
+              className={cn(slot("primaryButton"), slot("button"))}
+              style={primaryButtonStyle}
+            >
+              {busy ? localization.signIn.sending : t.sendResetLink}
+            </Button>
+          </form>
+        )}
+      </CardContent>
+      {onBackToSignIn && (
+        <CardFooter className={slot("footer")} style={{ marginTop: "1rem", justifyContent: "center" }}>
+          <button
+            type="button"
+            onClick={onBackToSignIn}
+            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--idp-primary)" }}
+          >
+            {localization.signIn.backToSignIn}
+          </button>
+        </CardFooter>
+      )}
+    </Card>
+  );
+}
+
+export interface ResetPasswordFormProps {
+  token?: string;
+  onSuccess?: () => void | Promise<void>;
+  onBackToSignIn?: () => void;
+  onError?: (error: Error) => void;
+  className?: string;
+  classNames?: BandAuthClassNames;
+}
+
+/**
+ * 重置密码表单：校验重置 token 并提交新密码。
+ */
+export function ResetPasswordForm({
+  token: explicitToken,
+  onSuccess,
+  onBackToSignIn,
+  onError,
+  className,
+  classNames,
+}: ResetPasswordFormProps): JSX.Element {
+  const { client, localization, classNames: providerClassNames } = useBandAuth();
+  const t = localization.auth;
+  const resolvedToken =
+    explicitToken ??
+    (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("token") ?? "" : "");
+
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  const slot = (name: Parameters<typeof resolveSlotClassName>[0], base?: string) =>
+    resolveSlotClassName(name, base, providerClassNames, classNames);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    if (!resolvedToken) {
+      setError(t.missingTokenError);
+      return;
+    }
+    if (password.length < 12 || password.length > 128) {
+      setError(localization.signUp.passwordLengthError);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError(localization.signUp.passwordMismatchError);
+      return;
+    }
+    setBusy(true);
+    try {
+      await client.resetPassword({ token: resolvedToken, newPassword: password });
+      setDone(true);
+      await onSuccess?.();
+    } catch (err) {
+      const errObj = err instanceof Error ? err : new Error(String(err));
+      setError(errObj.message || localization.common.unknownError);
+      onError?.(errObj);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card data-band-auth-reset-password="" className={slot("card", className)} style={cardStyle}>
+      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+          {t.resetPasswordTitle}
+        </CardTitle>
+        <CardDescription
+          className={slot("description")}
+          style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
+        >
+          {t.resetPasswordSubtitle}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className={slot("content")}>
+        {done ? (
+          <div role="status" className={slot("notice")} style={alertInfoStyle}>
+            {t.resetPasswordSuccess}
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="ba:grid ba:gap-3" style={{ display: "grid", gap: "0.75rem" }}>
+            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
+              <span>{localization.signUp.passwordLabel}</span>
+              <Input
+                type="password"
+                required
+                minLength={12}
+                maxLength={128}
+                value={password}
+                disabled={busy}
+                onChange={(e) => setPassword(e.target.value)}
+                className={slot("input")}
+                style={inputStyle}
+              />
+            </Label>
+            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
+              <span>{localization.signUp.confirmPasswordLabel}</span>
+              <Input
+                type="password"
+                required
+                minLength={12}
+                maxLength={128}
+                value={confirmPassword}
+                disabled={busy}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className={slot("input")}
+                style={inputStyle}
+              />
+            </Label>
+            {error && (
+              <div role="alert" className={slot("error")} style={alertErrorStyle}>
+                {error}
+              </div>
+            )}
+            <Button
+              type="submit"
+              disabled={busy}
+              className={cn(slot("primaryButton"), slot("button"))}
+              style={primaryButtonStyle}
+            >
+              {busy ? localization.signIn.sending : t.resetPasswordButton}
+            </Button>
+          </form>
+        )}
+      </CardContent>
+      {onBackToSignIn && (
+        <CardFooter className={slot("footer")} style={{ marginTop: "1rem", justifyContent: "center" }}>
+          <button
+            type="button"
+            onClick={onBackToSignIn}
+            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--idp-primary)" }}
+          >
+            {localization.signIn.backToSignIn}
+          </button>
+        </CardFooter>
+      )}
+    </Card>
+  );
+}
+
+export interface EmailCallbackViewProps {
+  token?: string;
+  callbackURL?: string;
+  onSuccess?: () => void | Promise<void>;
+  onBackToSignIn?: () => void;
+  onError?: (error: Error) => void;
+  className?: string;
+  classNames?: BandAuthClassNames;
+}
+
+/**
+ * 邮箱验证回调视图：自动读取 URL 或 props 的 token 并完成邮箱激活。
+ */
+export function EmailCallbackView({
+  token: explicitToken,
+  callbackURL,
+  onSuccess,
+  onBackToSignIn,
+  onError,
+  className,
+  classNames,
+}: EmailCallbackViewProps): JSX.Element {
+  const { client, refreshSession, localization, classNames: providerClassNames } = useBandAuth();
+  const t = localization.auth;
+  const resolvedToken =
+    explicitToken ??
+    (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("token") ?? "" : "");
+
+  const [state, setState] = useState<"verifying" | "success" | "error">(
+    resolvedToken ? "verifying" : "error",
+  );
+  const [errorMessage, setErrorMessage] = useState(resolvedToken ? "" : t.missingTokenError);
+
+  const slot = (name: Parameters<typeof resolveSlotClassName>[0], base?: string) =>
+    resolveSlotClassName(name, base, providerClassNames, classNames);
+
+  useEffect(() => {
+    if (!resolvedToken || typeof window === "undefined") return;
+    let active = true;
+    void client
+      .verifyEmail({ token: resolvedToken, ...(callbackURL ? { callbackURL } : {}) })
+      .then(async () => {
+        if (!active) return;
+        await refreshSession();
+        setState("success");
+        await onSuccess?.();
+      })
+      .catch((err) => {
+        if (!active) return;
+        const errObj = err instanceof Error ? err : new Error(String(err));
+        setState("error");
+        setErrorMessage(errObj.message || t.callbackError);
+        onError?.(errObj);
+      });
+    return () => {
+      active = false;
+    };
+  }, [resolvedToken, callbackURL, client, refreshSession, onSuccess, onError, t.callbackError]);
+
+  return (
+    <Card data-band-auth-callback="" className={slot("card", className)} style={cardStyle}>
+      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+          {t.callbackTitle}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className={slot("content")}>
+        {state === "verifying" && (
+          <div role="status" className={slot("notice")} style={alertInfoStyle}>
+            {t.callbackVerifying}
+          </div>
+        )}
+        {state === "success" && (
+          <div role="status" className={slot("notice")} style={alertInfoStyle}>
+            {t.callbackSuccess}
+          </div>
+        )}
+        {state === "error" && (
+          <div role="alert" className={slot("error")} style={alertErrorStyle}>
+            {errorMessage || t.callbackError}
+          </div>
+        )}
+      </CardContent>
+      {onBackToSignIn && (
+        <CardFooter className={slot("footer")} style={{ marginTop: "1rem", justifyContent: "center" }}>
+          <button
+            type="button"
+            onClick={onBackToSignIn}
+            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--idp-primary)" }}
+          >
+            {localization.signIn.backToSignIn}
+          </button>
+        </CardFooter>
+      )}
+    </Card>
+  );
+}

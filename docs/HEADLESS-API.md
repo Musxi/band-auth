@@ -10,9 +10,9 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 
 | 档位 | 模式标识 | 形态与工具 | 适用场景 | 核心权衡 |
 |---|---|---|---|---|
-| **档位 ①：托管页 + OIDC** | `hosted`（默认） | 平台白标门户 + `@idp/oidc-client` | 绝大多数网站、需要开箱即用全部登录方式（含 2FA/Passkey/社交/微信） | 零 UI 开发成本；需 302 跳转至认证域名（`auth.example.com` 或 `/t/{tenant}/`） |
-| **档位 ②：组件嵌入** | `embedded` | `@idp/react`（`<IdpAuthProvider>`、`<SignIn />`、`<SignUp />`、`<UserButton />`、`<UserProfile />`） | React / Vite / Next.js 应用希望在自有页面直接渲染登录卡片与账号管理面板 | 保留自有页面壳与路由；需与认证入口同根域（或反向代理）并配置 `allowedCorsOrigins` |
-| **档位 ③：完全自建 Headless UI** | `custom` | `@idp/js`（`createIdpClient`）或直调 Experience/Account HTTP API | 对视觉规范、交互动效或已有设计系统有极致定制要求的产品 | 完全掌控 DOM 与交互；必须严格对接错误码、2FA Challenge、Turnstile 与 OIDC `oauth_query` 闭环 |
+| **档位 ①：托管页 + OIDC** | `hosted`（默认） | 平台白标门户 + `@band-auth/oidc-client` | 绝大多数网站、需要开箱即用全部登录方式（含 2FA/Passkey/社交/微信） | 零 UI 开发成本；需 302 跳转至认证域名（`auth.example.com` 或 `/t/{tenant}/`） |
+| **档位 ②：组件嵌入** | `embedded` | `@band-auth/react`（`<BandAuthProvider>`、`<AuthView />`、`<AccountView />`、`<OrganizationView />`、`<DeviceApprovalView />`）及 `@band-auth/react/admin` | React / Vite / Next.js 应用希望在自有页面直接渲染登录、账户中心、组织或 B 端管理微件 | 保留自有页面壳与路由；需与认证入口同根域（或反向代理）并配置 `allowedCorsOrigins` |
+| **档位 ③：完全自建 Headless UI** | `custom` | `@band-auth/js`（`createIdpClient`）或直调 Experience/Account HTTP API | 对视觉规范、交互动效或已有设计系统有极致定制要求的产品 | 完全掌控 DOM 与交互；必须严格对接错误码、2FA Challenge、Turnstile 与 OIDC `oauth_query` 闭环 |
 
 > 注意：无论采用哪种界面档位，**核心协议与服务端安全边界不变**——应用仍应为 OIDC Confidential Client（授权码 + PKCE S256），平台依然强制校验用户池隔离（`poolId === poolContext.poolId`）。
 
@@ -83,6 +83,12 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 | 撤销站点授权 | `POST /platform/account/grants/:siteId/revoke` | 撤销对特定站点的授权 |
 | 账号注销冷静期 | `POST /platform/account/deletion/request`<br>`POST /platform/account/deletion/cancel` | 发起注销申请（默认 7 天冷静期）与冷静期内撤销 |
 
+### 扩展能力与治理端点（Organization / API Key / Device / M2M / Widget / Webhook）
+
+- **多租户组织与设备码**：由 `@band-auth/js` 对应方法直接封装 `/organization/*`、`/api-key/*` 与 `/device/*`；详情参见 [USER-MANAGEMENT-UI-GUIDE.md](./USER-MANAGEMENT-UI-GUIDE.md)；
+- **M2M 与 Widget 隔离 API**：`/platform/m2m/*`（Basic Auth + `m2mScopes`）、`POST /platform/widgets/token` 与 `/platform/widgets/api/*`（15 分钟 Widget JWT）；详情参见 [ADMIN-WIDGETS.md](./ADMIN-WIDGETS.md) 与 [SERVER-SDK.md](./SERVER-SDK.md)；
+- **Webhook 与短信网关**：Standard Webhooks 事件订阅与用户池自定义短信网关详情见 [WEBHOOKS.md](./WEBHOOKS.md) 与 [SMS-GATEWAY.md](./SMS-GATEWAY.md)。
+
 ---
 
 ## 五、浏览器跨域（CORS）、同根域 Cookie 与同域反向代理方案
@@ -119,13 +125,13 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 1. 应用服务端发起标准 OIDC 登录，302 跳转至 `<issuer>/oauth2/authorize?response_type=code&client_id=...&redirect_uri=...&code_challenge=...`；
 2. 平台校验 `client_id` 属于当前用户池且当前用户未登录，识别到该应用配置了 `loginUiMode = "custom"` 与合法的 `customLoginUrl`，遂 302 重定向到：
    `https://app.example.com/auth/login?oauth_query=<signed_or_encoded_query>`（保留签名参数及 `client_id` 等上下文）；
-3. 用户在租户自建页面完成密码 / OTP / 2FA 验证（通过 `@idp/js` 调用 `signInWithEmail` 等，并按需处理 `twoFactorRedirect`）；
+3. 用户在租户自建页面完成密码 / OTP / 2FA 验证（通过 `@band-auth/js` 调用 `signInWithEmail` 等，并按需处理 `twoFactorRedirect`）；
 4. 登录态建立后，自建页面从当前 URL 提取 `oauth_query`，调用 `continueOAuthAuthorization(oauthQuery)`（即 `POST <baseUrl>/oauth2/continue`，请求体 `{ selected: true, oauth_query }`）；
 5. 平台验证会话后返回 `{ redirect: true, url: "https://app.example.com/api/auth/oidc/callback?code=...&state=..." }`；
 6. 浏览器跳转至该 `url`，由应用服务端完成 PKCE `exchangeCode` 与 `verifyIdToken`，建立业务本地会话。
 
 ```
-浏览器                  租户自建登录页(@idp/js)          Band Auth (所属用户池)
+浏览器                  租户自建登录页(@band-auth/js)    Band Auth (所属用户池)
   |  1. /api/auth/oidc/start  ----------------------------------------> /oauth2/authorize (未登录)
   |  2. 302 customLoginUrl?oauth_query=...  <---------------------------|
   |  3. 提交邮箱密码/OTP/2FA  -------------> POST /sign-in/email ------> 校验并种下池会话 Cookie
@@ -136,8 +142,12 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 
 ---
 
-## 七、配套示例工程
+## 七、配套示例工程与扩展文档
 
-- [examples/hosted-oidc/](file:///Volumes/工作/Musxi/Studio/Code/auth-api-band/examples/hosted-oidc/)：档位 ① 托管登录页 + `@idp/oidc-client`
-- [examples/react-embedded/](file:///Volumes/工作/Musxi/Studio/Code/auth-api-band/examples/react-embedded/)：档位 ② Vite + React 接入 `@idp/react`
-- [examples/custom-headless-ui/](file:///Volumes/工作/Musxi/Studio/Code/auth-api-band/examples/custom-headless-ui/)：档位 ③ `@idp/js` 完全自建登录页（含 `oauth_query` / `/oauth2/continue` 闭环）与 Hono `/api/auth/*` 同域反向代理
+- [`examples/hosted-oidc/`](../examples/hosted-oidc/README.md)：档位 ① 托管登录页 + `@band-auth/oidc-client`
+- [`examples/react-embedded/`](../examples/react-embedded/README.md)：档位 ② Vite + React 同页嵌入 C 端 `<AccountView />`（`session`）与 B 端 `<UsersManagement />`（`widget`）
+- [`examples/custom-headless-ui/`](../examples/custom-headless-ui/README.md)：档位 ③ `@band-auth/js` 完全自建登录页与 `@band-auth/hono` `authProxy()` 同域反向代理
+- [`examples/astro-ssr/`](../examples/astro-ssr/README.md)：Astro SSR + `@band-auth/astro` + Webhook 验签
+- [`examples/hono-worker/`](../examples/hono-worker/README.md)：Cloudflare Workers / Hono + `@band-auth/hono` + Widget Token BFF
+- [`examples/pages-functions/`](../examples/pages-functions/README.md)：Cloudflare Pages Functions + `@band-auth/pages` + `d1SessionStore`
+- [`examples/next-app/`](../examples/next-app/README.md)：Next.js App Router + `@band-auth/next` + 同域反代

@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createBandAuthHandlers, signCookiePayload } from "@band-auth/server";
+import {
+  createNextAuthProxy,
+  createNextAuthRouteHandler,
+  createNextMiddleware,
+} from "../dist/index.js";
+
+const SECRET = "next-cookie-secret-at-least-32-chars";
+
+test("createNextMiddleware 保护指定路径、验签通过放行、未登录重定向登录起点", async () => {
+  const middleware = createNextMiddleware({
+    cookieSecret: SECRET,
+    protectedPaths: ["/dashboard", /^\/admin(\/|$)/],
+  });
+
+  // 1) 公开路径直接放行
+  const pubRes = await middleware(new Request("https://next.example.test/"));
+  assert.equal(pubRes.status, 200);
+  assert.equal(pubRes.headers.get("x-middleware-next"), "1");
+
+  // 2) 未登录访问受保护路径 -> 302 跳登录
+  const unauthRes = await middleware(new Request("https://next.example.test/dashboard/billing?tab=1"));
+  assert.equal(unauthRes.status, 302);
+  assert.equal(
+    unauthRes.headers.get("location"),
+    "https://next.example.test/api/auth/start?return_to=%2Fdashboard%2Fbilling%3Ftab%3D1",
+  );
+
+  // 3) 伪造签名 Cookie -> 拒绝并跳转
+  const forgedRes = await middleware(
+    new Request("https://next.example.test/admin", {
+      headers: { cookie: "ba_session=fake.bad" },
+    }),
+  );
+  assert.equal(forgedRes.status, 302);
+
+  // 4) 合法签名 Cookie -> 放行
+  const validCookie = await signCookiePayload("sess_123", SECRET);
+  const okRes = await middleware(
+    new Request("https://next.example.test/dashboard", {
+      headers: { cookie: `ba_session=${encodeURIComponent(validCookie)}` },
+    }),
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get("x-middleware-next"), "1");
+});
+
+test("createNextAuthRouteHandler 与 createNextAuthProxy 正常工作", async () => {
+  const auth = createBandAuthHandlers({
+    issuer: "https://auth.example.test",
+    clientId: "cid_next",
+    clientSecret: "sec_next",
+    redirectUri: "https://next.example.test/api/auth/callback",
+    cookieSecret: SECRET,
+  });
+
+  const route = createNextAuthRouteHandler(auth);
+  const sessRes = await route.GET(new Request("https://next.example.test/api/auth/session"));
+  assert.equal(sessRes.status, 200);
+  assert.deepEqual(await sessRes.json(), { authenticated: false, session: null, user: null });
+
+  let capturedUrl = "";
+  const proxy = createNextAuthProxy({
+    targetBaseUrl: "https://auth.example.test/t/acme",
+    prefix: "/api/auth",
+    fetch: async (url) => {
+      capturedUrl = String(url);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const proxyRes = await proxy.POST(
+    new Request("https://next.example.test/api/auth/sign-in/email", {
+      method: "POST",
+      body: JSON.stringify({ email: "alice@example.test" }),
+    }),
+  );
+  assert.equal(capturedUrl, "https://auth.example.test/t/acme/sign-in/email");
+  assert.equal(proxyRes.status, 200);
+});

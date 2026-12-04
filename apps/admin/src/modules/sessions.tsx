@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, LogOut, RefreshCw, RotateCcw } from "lucide-react";
+import { SessionsManagement } from "@band-auth/react/admin";
+import { CheckCircle2, RefreshCw, RotateCcw } from "lucide-react";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, Input } from "@idp/ui";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   adminApi,
-  type ActiveSessionItem,
   type AdminMeResponse,
   type OutboxQueueItem,
   type OutboxQueueResponse,
@@ -21,58 +20,55 @@ function formatDateTime(iso: string | null | undefined): string {
   }
 }
 
-const STATUS_BADGE_MAP: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+const STATUS_BADGE_MAP: Record<
+  string,
+  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
+> = {
   delivered: { label: "已送达", variant: "default" },
   pending: { label: "待投递", variant: "secondary" },
   failed: { label: "失败", variant: "destructive" },
   dead_letter: { label: "死信队列", variant: "destructive" },
 };
 
+/**
+ * 会话与事件回执模块：
+ * - Outbox Tab：保留 Back-Channel Logout / Webhook 队列筛选与人工重投；
+ * - 活跃会话 Tab：复用 @band-auth/react/admin <SessionsManagement />。
+ */
 export function SessionsModule({ me }: { me: AdminMeResponse }) {
   const canOperate =
     !me.access.isReadOnly &&
     (me.access.platformRole === "super_admin" || me.access.platformRole === "operator");
 
   const [outboxData, setOutboxData] = useState<OutboxQueueResponse | null>(null);
-  const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // Outbox 筛选器
   const [outboxQuery, setOutboxQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [minLatencyMs, setMinLatencyMs] = useState("");
   const [redeliveringId, setRedeliveringId] = useState("");
 
-  // 会话筛选与强制下线
-  const [sessionQuery, setSessionQuery] = useState("");
-  const [revokeTarget, setRevokeTarget] = useState<ActiveSessionItem | null>(null);
-  const [revoking, setRevoking] = useState(false);
-
-  async function loadAll() {
+  async function loadOutbox() {
     setLoading(true);
     setError("");
     try {
-      const [outboxRes, sessionsRes] = await Promise.all([
-        adminApi.listEventOutbox({
-          status: statusFilter || undefined,
-          q: outboxQuery.trim() || undefined,
-          minLatencyMs: minLatencyMs.trim() || undefined,
-        }),
-        adminApi.listSessions({ q: sessionQuery.trim() || undefined }),
-      ]);
+      const outboxRes = await adminApi.listEventOutbox({
+        status: statusFilter || undefined,
+        q: outboxQuery.trim() || undefined,
+        minLatencyMs: minLatencyMs.trim() || undefined,
+      });
       setOutboxData(outboxRes);
-      setSessions(sessionsRes.sessions);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "加载会话与事件回执数据失败");
+      setError(err instanceof Error ? err.message : "加载 Outbox 事件回执数据失败");
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadAll();
+    void loadOutbox();
   }, [statusFilter]);
 
   async function handleRedeliver(item: OutboxQueueItem) {
@@ -84,32 +80,11 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
       setNotice(
         `事件 ${item.id} 手动重投完成：当前状态 ${res.status}（回执：${res.receiptStatus ?? "已入队"}${typeof res.latencyMs === "number" ? `，时延 ${res.latencyMs}ms` : ""}）。`,
       );
-      await loadAll();
+      await loadOutbox();
     } catch (err) {
       setError(err instanceof Error ? err.message : "手动重投失败");
     } finally {
       setRedeliveringId("");
-    }
-  }
-
-  async function handleConfirmRevokeSession() {
-    if (!revokeTarget) return;
-    setRevoking(true);
-    setError("");
-    setNotice("");
-    try {
-      const res = await adminApi.forceRevokeSession(revokeTarget.id, {
-        reason: "admin_sessions_console_revoke",
-      });
-      setNotice(
-        `已强制下线会话 ${revokeTarget.id.slice(0, 12)}…（用户 ${revokeTarget.userEmail}），并入队 ${res.outboxEventsEnqueued} 条带 sid 的单会话撤销事件。`,
-      );
-      setRevokeTarget(null);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "强制下线失败");
-    } finally {
-      setRevoking(false);
     }
   }
 
@@ -196,55 +171,6 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
     },
   ];
 
-  const sessionColumns: readonly DataTableColumn<ActiveSessionItem>[] = [
-    {
-      key: "sid",
-      header: "会话 ID",
-      cell: (row) => (
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-xs">{row.id.slice(0, 14)}…</span>
-          {row.isCurrent && <Badge variant="secondary">当前</Badge>}
-        </div>
-      ),
-    },
-    {
-      key: "user",
-      header: "所属用户",
-      cell: (row) => (
-        <div className="space-y-0.5 text-xs">
-          <div className="font-medium">{row.userName || "—"}</div>
-          <div className="text-muted-foreground">{row.userEmail}</div>
-        </div>
-      ),
-    },
-    {
-      key: "ip",
-      header: "来源 IP",
-      cell: (row) => <span className="font-mono text-xs">{row.ipAddress || "—"}</span>,
-    },
-    {
-      key: "expires",
-      header: "过期时间",
-      cell: (row) => <span className="text-xs">{formatDateTime(row.expiresAt)}</span>,
-    },
-    {
-      key: "op",
-      header: "操作",
-      align: "right",
-      cell: (row) =>
-        canOperate && !row.isCurrent ? (
-          <Button size="sm" variant="destructive" onClick={() => setRevokeTarget(row)}>
-            <LogOut className="mr-1 size-3.5" aria-hidden="true" />
-            强制下线
-          </Button>
-        ) : (
-          <span className="text-xs text-muted-foreground">
-            {row.isCurrent ? "当前会话" : "只读"}
-          </span>
-        ),
-    },
-  ];
-
   const summary = outboxData?.summary;
 
   return (
@@ -256,7 +182,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
             监控 D1 权威活跃会话、强制单会话下线（带 sid）与 Cloudflare Cron Back-Channel Logout Outbox 投递回执
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void loadAll()} disabled={loading}>
+        <Button size="sm" variant="outline" onClick={() => void loadOutbox()} disabled={loading}>
           <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
           刷新
         </Button>
@@ -323,7 +249,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
           <TabsTrigger value="outbox">
             安全事件 Outbox 与回执（{outboxData?.items.length ?? 0}）
           </TabsTrigger>
-          <TabsTrigger value="sessions">活跃会话（{sessions.length}）</TabsTrigger>
+          <TabsTrigger value="sessions">活跃会话</TabsTrigger>
         </TabsList>
 
         <TabsContent value="outbox" className="mt-4">
@@ -359,7 +285,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
                       value={minLatencyMs}
                       onChange={(e) => setMinLatencyMs(e.target.value)}
                     />
-                    <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+                    <Button size="sm" variant="outline" onClick={() => void loadOutbox()}>
                       筛选
                     </Button>
                   </div>
@@ -374,41 +300,9 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
         </TabsContent>
 
         <TabsContent value="sessions" className="mt-4">
-          <Card>
-            <CardContent className="pt-6">
-              <DataTable
-                columns={sessionColumns}
-                data={sessions}
-                rowKey={(r) => r.id}
-                searchValue={sessionQuery}
-                onSearchChange={setSessionQuery}
-                searchPlaceholder="按用户邮箱、姓名或会话 ID 搜索..."
-                toolbarExtra={
-                  <Button size="sm" variant="outline" onClick={() => void loadAll()}>
-                    搜索
-                  </Button>
-                }
-                totalLabel={`${sessions.length} 条活跃会话`}
-                emptyTitle={loading ? "正在加载活跃会话…" : "暂无活跃会话"}
-                emptyDescription="强制撤销单会话将立即从 D1 删除并向关联站点推送带 sid 的 logout_token。"
-              />
-            </CardContent>
-          </Card>
+          <SessionsManagement />
         </TabsContent>
       </Tabs>
-
-      <ConfirmDialog
-        open={Boolean(revokeTarget)}
-        onOpenChange={(open) => {
-          if (!open) setRevokeTarget(null);
-        }}
-        title="确认强制下线该会话？"
-        desc={`将立即从 D1 删除用户 ${revokeTarget?.userEmail ?? ""} 的指定会话，并向该用户已授权站点推送携带 sid 的单会话撤销事件。`}
-        confirmText={revoking ? "正在下线…" : "确认强制下线"}
-        destructive
-        isLoading={revoking}
-        handleConfirm={() => void handleConfirmRevokeSession()}
-      />
     </div>
   );
 }

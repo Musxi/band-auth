@@ -403,6 +403,13 @@ export interface PublicLoginMethodsResponse {
     enabled: boolean;
     siteKey: string | null;
   };
+  ssoDomains?: Array<{
+    providerId: string;
+    displayName?: string;
+    domains?: string[];
+  }>;
+  turnstileSiteKey?: string | null;
+  oneTapClientId?: string | null;
   ui?: SiteUiConfigInfo | null;
 }
 
@@ -459,6 +466,8 @@ export type AppErrorCode =
   | "sub_scope_not_allowed"
   | "two_factor_required"
   | "step_up_required"
+  | "widget_token_expired"
+  | "capability_disabled"
   | "cf_saas_not_configured"
   | "internal_error";
 
@@ -556,6 +565,18 @@ export type {
   PublicSocialProviderDto,
   SessionUserSummaryDto,
 } from "./api-dto.ts";
+
+export {
+  M2M_SCOPES,
+  WIDGET_SCOPES,
+  type M2mScope,
+  type SmsGatewayConfigDto,
+  type SsoDiscoveryResultDto,
+  type TenantWebhookDeliveryDto,
+  type TenantWebhookDto,
+  type WidgetScope,
+  type WidgetTokenResponseDto,
+} from "./m2m-and-widgets.ts";
 
 export type {
   BrandingResponseDto,

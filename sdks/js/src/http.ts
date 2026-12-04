@@ -1,88 +1,15 @@
-import { IdpError, type IdpApiErrorPayload, type IdpClientOptions } from "./types.js";
+import { BandAuthErrorCode, parseIdpError } from "./errors.js";
+import {
+  buildEndpointUrl,
+  normalizeBaseUrl,
+  type BandAuthTransport,
+  type HttpRequestOptions,
+  type HttpTransport,
+} from "./transport.js";
+import type { IdpClientOptions } from "./types.js";
 
-export interface HttpTransport {
-  readonly baseUrl: string;
-  readonly clientId?: string;
-  request<T>(
-    method: string,
-    path: string,
-    options?: {
-      query?: Record<string, string | number | boolean | undefined | null>;
-      body?: unknown;
-      headers?: Record<string, string>;
-      allowNotFoundAsNull?: boolean;
-      allowUnauthorizedAsNull?: boolean;
-    },
-  ): Promise<T>;
-}
-
-/**
- * 规范化基础服务地址：去除尾部多余斜杠，保留如 /t/acme 的租户前缀路径。
- */
-export function normalizeBaseUrl(rawBaseUrl: string): string {
-  const trimmed = (rawBaseUrl ?? "").trim();
-  if (!trimmed || trimmed === "/") return "";
-  return trimmed.replace(/\/+$/, "");
-}
-
-/**
- * 拼接端点 URL 与查询参数。
- */
-export function buildEndpointUrl(
-  baseUrl: string,
-  path: string,
-  query?: Record<string, string | number | boolean | undefined | null>,
-): string {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const fullPath = `${baseUrl}${normalizedPath}`;
-  if (!query) return fullPath;
-
-  const params = new URLSearchParams();
-  for (const [key, val] of Object.entries(query)) {
-    if (val === undefined || val === null || val === "") continue;
-    params.set(key, String(val));
-  }
-  const qs = params.toString();
-  if (!qs) return fullPath;
-  return fullPath.includes("?") ? `${fullPath}&${qs}` : `${fullPath}?${qs}`;
-}
-
-/**
- * 统一解析后端标准错误体 `{ code, error, message, errorDescription }`。
- */
-export function parseIdpError(status: number, payload: unknown): IdpError {
-  const obj =
-    payload && typeof payload === "object" && !Array.isArray(payload)
-      ? (payload as IdpApiErrorPayload & Record<string, unknown>)
-      : null;
-
-  const rawCode = typeof obj?.code === "string" && obj.code.trim() ? obj.code.trim() : undefined;
-  const rawError = typeof obj?.error === "string" && obj.error.trim() ? obj.error.trim() : undefined;
-  const rawDesc =
-    typeof obj?.errorDescription === "string" && obj.errorDescription.trim()
-      ? obj.errorDescription.trim()
-      : typeof obj?.error_description === "string" && obj.error_description.trim()
-        ? obj.error_description.trim()
-        : undefined;
-  const rawMessage =
-    typeof obj?.message === "string" && obj.message.trim() ? obj.message.trim() : undefined;
-  const requestId =
-    typeof obj?.requestId === "string" && obj.requestId.trim() ? obj.requestId.trim() : undefined;
-
-  const code = rawCode ?? rawError ?? `http_${status}`;
-  const error = rawError ?? rawCode ?? `http_${status}`;
-  const message = rawDesc ?? rawMessage ?? rawError ?? rawCode ?? `Request failed (HTTP ${status})`;
-
-  return new IdpError({
-    status,
-    code,
-    error,
-    message,
-    errorDescription: rawDesc,
-    requestId,
-    payload: obj,
-  });
-}
+export { buildEndpointUrl, normalizeBaseUrl, type HttpRequestOptions, type HttpTransport };
+export { parseIdpError };
 
 async function safeParseResponseBody(response: Response): Promise<unknown> {
   if (response.status === 204) return null;
@@ -99,50 +26,102 @@ async function safeParseResponseBody(response: Response): Promise<unknown> {
   }
 }
 
+function resolveTransport(options: IdpClientOptions): BandAuthTransport {
+  if (options.transport) {
+    return options.transport;
+  }
+  return {
+    kind: "session",
+    baseUrl: options.baseUrl ?? "",
+    clientId: options.clientId,
+  };
+}
+
+function isWidgetTokenExpired(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return false;
+  }
+  const record = payload as Record<string, unknown>;
+  return (
+    record.code === BandAuthErrorCode.widget_token_expired ||
+    record.error === BandAuthErrorCode.widget_token_expired
+  );
+}
+
+/**
+ * 创建 HTTP 传输实例。
+ * - `session` / `console` 模式：携带 `credentials: "include"`（可通过 options.credentials 覆盖）；
+ * - `widget` 模式：通过 `getToken()` 注入 `Authorization: Bearer <token>`，不强依 Cookie，
+ *   并在遇到 `401` 且错误码为 `widget_token_expired` 时自动再调用一次 `getToken()` 重试 1 次。
+ */
 export function createHttpTransport(options: IdpClientOptions): HttpTransport {
-  const baseUrl = normalizeBaseUrl(options.baseUrl);
+  const transport = resolveTransport(options);
+  const baseUrl = normalizeBaseUrl(transport.baseUrl);
+  const clientId =
+    options.clientId ?? (transport.kind === "session" ? transport.clientId : undefined);
   const fetchImpl = options.fetch ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") {
-    throw new Error("@idp/js requires a fetch implementation");
+    throw new Error("@band-auth/js requires a fetch implementation");
   }
-  const defaultCredentials: RequestCredentials = options.credentials ?? "include";
+
+  const defaultCredentials: RequestCredentials | undefined =
+    transport.kind === "widget" ? options.credentials : (options.credentials ?? "include");
   const defaultHeaders = options.headers ?? {};
 
+  const executeFetch = async (
+    method: string,
+    targetUrl: string,
+    reqOptions: HttpRequestOptions,
+    bearerToken?: string,
+  ): Promise<{ response: Response; parsed: unknown }> => {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...defaultHeaders,
+      ...(reqOptions.headers ?? {}),
+    };
+
+    if (bearerToken) {
+      headers.Authorization = `Bearer ${bearerToken}`;
+    }
+
+    let bodyStr: string | undefined;
+    if (reqOptions.body !== undefined) {
+      headers["Content-Type"] = headers["Content-Type"] ?? "application/json";
+      bodyStr = JSON.stringify(reqOptions.body);
+    }
+
+    const init: RequestInit = {
+      method: method.toUpperCase(),
+      headers,
+      ...(defaultCredentials !== undefined ? { credentials: defaultCredentials } : {}),
+      ...(bodyStr !== undefined ? { body: bodyStr } : {}),
+    };
+
+    const response = await fetchImpl(targetUrl, init);
+    const parsed = await safeParseResponseBody(response);
+    return { response, parsed };
+  };
+
   return {
+    kind: transport.kind,
     baseUrl,
-    clientId: options.clientId,
+    clientId,
     async request<T>(
       method: string,
       path: string,
-      reqOptions: {
-        query?: Record<string, string | number | boolean | undefined | null>;
-        body?: unknown;
-        headers?: Record<string, string>;
-        allowNotFoundAsNull?: boolean;
-        allowUnauthorizedAsNull?: boolean;
-      } = {},
+      reqOptions: HttpRequestOptions = {},
     ): Promise<T> {
       const targetUrl = buildEndpointUrl(baseUrl, path, reqOptions.query);
-      const headers: Record<string, string> = {
-        Accept: "application/json",
-        ...defaultHeaders,
-        ...(reqOptions.headers ?? {}),
-      };
 
-      let bodyStr: string | undefined;
-      if (reqOptions.body !== undefined) {
-        headers["Content-Type"] = headers["Content-Type"] ?? "application/json";
-        bodyStr = JSON.stringify(reqOptions.body);
+      let token =
+        transport.kind === "widget" ? (await transport.getToken())?.trim() || undefined : undefined;
+      let { response, parsed } = await executeFetch(method, targetUrl, reqOptions, token);
+
+      // widget 模式下收到 401 且错误码为 widget_token_expired 时，刷新 token 并自动重试 1 次
+      if (transport.kind === "widget" && response.status === 401 && isWidgetTokenExpired(parsed)) {
+        token = (await transport.getToken())?.trim() || undefined;
+        ({ response, parsed } = await executeFetch(method, targetUrl, reqOptions, token));
       }
-
-      const response = await fetchImpl(targetUrl, {
-        method: method.toUpperCase(),
-        credentials: defaultCredentials,
-        headers,
-        ...(bodyStr !== undefined ? { body: bodyStr } : {}),
-      });
-
-      const parsed = await safeParseResponseBody(response);
 
       if (response.status === 401 && reqOptions.allowUnauthorizedAsNull) {
         return null as T;

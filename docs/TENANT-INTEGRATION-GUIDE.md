@@ -57,7 +57,7 @@ Band Auth 采用「**平台 → 租户 → 用户池 → 应用**」四层架构
 在「新建应用向导」中填写回调地址 `redirect_uri`（生产必须 `https://`，且同应用所有回调必须共享同一主机名），并选择界面模式 `loginUiMode`：
 
 - **档位 ① `hosted`（默认）**：使用平台按你的品牌实时渲染的白标托管页；
-- **档位 ② `embedded`**：在你的 React 前端里直接嵌入 `@idp/react` 组件；
+- **档位 ② `embedded`**：在你的 React 前端里直接嵌入 `@band-auth/react` 组件；
 - **档位 ③ `custom`**：你完全自己编写登录页面，填写 `customLoginUrl` 与 `customAccountUrl`。
 
 > 保存后会一次性展示 `client_id` 与 `client_secret`。`client_secret` 仅存哈希，无法再次查看，请立刻存入服务端环境变量；若丢失可在应用详情抽屉使用无停机双密钥重叠轮换。
@@ -68,11 +68,11 @@ Band Auth 采用「**平台 → 租户 → 用户池 → 应用**」四层架构
 
 > 无论采用哪一档登录界面，**换取令牌与建立业务会话必须由你的服务端完成**，严禁把 `client_secret` 暴露到浏览器产物中。详情抽屉的「**快速接入**」标签页已为你预填好当前应用的配置片段。
 
-### 档位 ①：托管白标页 + `@idp/oidc-client`（零前端开发，最快上线）
+### 档位 ①：托管白标页 + `@band-auth/oidc-client`（零前端开发，最快上线）
 
 适用：绝大多数网站，开箱支持密码、邮箱 OTP、Magic Link、Google/GitHub/微信扫码、2FA 与 Passkey。
 
-1. 在站点接入 `@idp/oidc-client`（[完整示例见 `examples/hosted-oidc/`](../examples/hosted-oidc/README.md)）：
+1. 在站点接入 `@band-auth/oidc-client`（[完整示例见 `examples/hosted-oidc/`](../examples/hosted-oidc/README.md)）：
 
 ```ts
 import {
@@ -82,7 +82,7 @@ import {
   exchangeCode,
   randomToken,
   verifyIdToken,
-} from "@idp/oidc-client";
+} from "@band-auth/oidc-client";
 
 const oidcConfig = {
   issuer: "https://auth.example.com", // 兜底路径模式填写 https://auth.api.band/t/{tenant}
@@ -122,37 +122,41 @@ export async function handleCallback(code: string, codeVerifier: string, expecte
 
 ---
 
-### 档位 ②：React 组件嵌入（`@idp/react`）
+### 档位 ②：React 组件嵌入（`@band-auth/react` + `@band-auth/react/admin`）
 
-适用：React / Vite / Next.js 应用，希望把登录卡片和个人中心直接融进自己网站的页面布局。
+适用：React / Vite / Next.js 应用，希望把登录卡片、账户中心、多租户组织甚至 B 端管理微件直接融进自己网站的页面布局。
 
 **前提条件（满足其一即可让浏览器正常携带 `HttpOnly` 会话 Cookie）：**
 - **同根自定义域名**（推荐）：业务站是 `https://app.example.com`，认证域名配 `https://auth.example.com`，并在应用配置把 `https://app.example.com` 加入 `allowedCorsOrigins`；
-- **同域反向代理**：无自定义域名时，由业务站点服务端把 `/api/auth/*` 转发给 Band Auth（示例见 `examples/custom-headless-ui/src/auth-proxy.ts`）。
+- **同域反向代理**：无自定义域名时，可直接使用 `@band-auth/hono` `authProxy()` 或 `@band-auth/next` `createNextAuthProxy()` 把 `/api/auth/*` 转发给 Band Auth（示例见 `examples/custom-headless-ui/` 与 `examples/hono-worker/`）。
 
 **前端接入示例（[完整工程见 `examples/react-embedded/`](../examples/react-embedded/README.md)）：**
 
 ```tsx
+import "@band-auth/react/styles.css";
 import {
-  IdpAuthProvider,
+  AccountView,
+  BandAuthProvider,
   SignIn,
   UserButton,
-  UserProfile,
   useSession,
-} from "@idp/react";
+} from "@band-auth/react";
 
 export function App() {
   const oauthQuery =
     new URLSearchParams(window.location.search).get("oauth_query") ?? undefined;
 
   return (
-    <IdpAuthProvider
-      baseUrl="https://auth.example.com"
-      clientId="cs_live_app_xxx"
+    <BandAuthProvider
+      transport={{
+        kind: "session",
+        baseUrl: "https://auth.example.com",
+        clientId: "cs_live_app_xxx",
+      }}
     >
       <Header />
       <Main oauthQuery={oauthQuery} />
-    </IdpAuthProvider>
+    </BandAuthProvider>
   );
 }
 
@@ -164,26 +168,30 @@ function Main({ oauthQuery }: { oauthQuery?: string }) {
   const { loaded, isAuthenticated } = useSession();
   if (!loaded) return <p>正在检查登录状态…</p>;
   if (!isAuthenticated) return <SignIn oauthQuery={oauthQuery} />;
-  return <UserProfile />;
+  return <AccountView />;
 }
 ```
 
-> 嵌入模式下拿到认证中心会话后，若业务后端仍通过标准 OIDC 拿 `id_token`，只需从业务站发起一次 `/oauth2/authorize`（携带 `prompt=none` 或已有会话），用户无感静默完成回调换票。
+> 更多组件与接入手册：
+> - C 端认证、账户中心、组织与设备码组件全指南：[USER-MANAGEMENT-UI-GUIDE.md](./USER-MANAGEMENT-UI-GUIDE.md)
+> - B 端嵌入式管理微件与 15 分钟 Widget Token：[ADMIN-WIDGETS.md](./ADMIN-WIDGETS.md)
+> - 服务端框架快速接入（Astro / Hono / Cloudflare Pages / Next.js）：[SERVER-SDK.md](./SERVER-SDK.md)
+> - 嵌入模式下拿到认证中心会话后，若业务后端仍通过标准 OIDC 拿 `id_token`，只需从业务站发起一次 `/oauth2/authorize`（携带 `prompt=none` 或已有会话），用户无感静默完成回调换票。
 
 ---
 
-### 档位 ③：完全自建登录页（`@idp/js` Headless）
+### 档位 ③：完全自建登录页（`@band-auth/js` Headless）
 
 适用：对 UI、动效与表单交互有 100% 控制要求的产品。
 
 1. 在控制台把应用 `loginUiMode` 设为 `custom`，填好你的 `customLoginUrl`（如 `https://app.example.com/login`），并把 `https://app.example.com` 加入 `allowedCorsOrigins`。
 2. **授权流转闭环**：
    - 当未登录用户触发 `/oauth2/authorize` 时，Band Auth 会将浏览器 **302 重定向到你的 `customLoginUrl`**，并在查询参数中保留签名信息及 `oauth_query`；
-   - 你的页面使用 `@idp/js` 的 `createIdpClient` 完成密码 / OTP / 2FA 登录后，调用 `client.continueOAuthAuthorization(oauthQuery)`；
+   - 你的页面使用 `@band-auth/js` 的 `createIdpClient` 完成密码 / OTP / 2FA 登录后，调用 `client.continueOAuthAuthorization(oauthQuery)`；
    - 服务端校验签名与会话后返回含 `code` 与 `state` 的回调地址，前端跳回即可接上标准 OIDC 回调换票（[完整代码与反代示例见 `examples/custom-headless-ui/`](../examples/custom-headless-ui/README.md)）：
 
 ```ts
-import { IdpError, createIdpClient } from "@idp/js";
+import { IdpError, createIdpClient } from "@band-auth/js";
 
 const client = createIdpClient({
   baseUrl: "https://auth.example.com", // 若走同域反代可填 `${window.location.origin}/api/auth`

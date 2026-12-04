@@ -1,24 +1,26 @@
-import type { HttpTransport } from "./http.js";
+import { IdpError } from "./errors.js";
 import { performPasskeyAuthentication } from "./passkey.js";
-import {
-  IdpError,
-  type AuthSessionResult,
-  type BrandingResponse,
-  type ContinueOAuthResult,
-  type IdpClient,
-  type PasskeyCredentialsAdapter,
-  type PublicLoginMethodsResponse,
-  type RequestPasswordResetInput,
-  type ResetPasswordInput,
-  type SendEmailOtpInput,
-  type SendMagicLinkInput,
-  type SessionUser,
-  type SignInWithEmailInput,
-  type SignInWithUsernameInput,
-  type SignUpWithEmailInput,
-  type SocialSignInInput,
-  type VerifyEmailInput,
-  type VerifyEmailOtpInput,
+import { createPhoneApi } from "./phone.js";
+import type { HttpTransport } from "./transport.js";
+import type {
+  AuthSessionResult,
+  BrandingResponse,
+  ContinueOAuthResult,
+  IdpClient,
+  PasskeyCredentialsAdapter,
+  PublicLoginMethodsResponse,
+  RequestPasswordResetInput,
+  ResetPasswordInput,
+  SendEmailOtpInput,
+  SendMagicLinkInput,
+  SessionUser,
+  SignInWithEmailInput,
+  SignInWithOneTapInput,
+  SignInWithUsernameInput,
+  SignUpWithEmailInput,
+  SocialSignInInput,
+  VerifyEmailInput,
+  VerifyEmailOtpInput,
 } from "./types.js";
 
 function normalizeOAuthQueryInput(
@@ -54,6 +56,7 @@ export type ExperienceApi = Pick<
   | "resendVerificationEmail"
   | "getSocialSignInUrl"
   | "signInSocial"
+  | "signInWithOneTap"
   | "signInWithPasskey"
   | "verifyTotp"
   | "verifyBackupCode"
@@ -64,6 +67,8 @@ export function createExperienceApi(
   transport: HttpTransport,
   credentialsContainer?: PasskeyCredentialsAdapter,
 ): ExperienceApi {
+  const phoneApi = createPhoneApi(transport);
+
   const resolveClientId = (override?: string): string | undefined => {
     const trimmed = (override ?? transport.clientId)?.trim();
     return trimmed || undefined;
@@ -172,24 +177,7 @@ export function createExperienceApi(
       });
     },
 
-    sendPhoneOtp(input: { phoneNumber: string }) {
-      return transport.request<{ status?: boolean; message?: string }>(
-        "POST",
-        "/phone-number/send-otp",
-        {
-          body: { phoneNumber: input.phoneNumber.trim() },
-        },
-      );
-    },
-
-    verifyPhoneOtp(input: { phoneNumber: string; code: string }) {
-      return transport.request<AuthSessionResult>("POST", "/phone-number/verify", {
-        body: {
-          phoneNumber: input.phoneNumber.trim(),
-          code: input.code.trim(),
-        },
-      });
-    },
+    ...phoneApi,
 
     requestPasswordReset(input: RequestPasswordResetInput) {
       return transport.request<{ status?: boolean }>("POST", "/request-password-reset", {
@@ -246,6 +234,15 @@ export function createExperienceApi(
         });
       }
       return res.url;
+    },
+
+    signInWithOneTap(input: SignInWithOneTapInput) {
+      return transport.request<AuthSessionResult>("POST", "/one-tap/callback", {
+        body: {
+          idToken: input.idToken,
+          ...(input.callbackURL ? { callbackURL: input.callbackURL } : {}),
+        },
+      });
     },
 
     signInWithPasskey(input?: { autoFill?: boolean }) {

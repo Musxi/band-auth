@@ -9,7 +9,12 @@
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { writeAuditLog } from "./audit.ts";
 import { buildAllGovernanceEndpoints } from "./domains/index.ts";
-import { M2M_BASIC_PATHS_RE, UPGRADE_OIDC_SYNC_PATH_RE } from "./hook-helpers.ts";
+import {
+  M2M_BASIC_PATHS_RE,
+  PUBLIC_SSO_DISCOVER_PATH_RE,
+  UPGRADE_OIDC_SYNC_PATH_RE,
+  WIDGET_BEARER_PATH_RE,
+} from "./hook-helpers.ts";
 import { buildGovernanceAfterHooks } from "./hooks-after.ts";
 import { buildGovernanceBeforeHooks } from "./hooks-before.ts";
 import { governanceSchema } from "./schema.ts";
@@ -68,6 +73,20 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
         authHeader.toLowerCase().startsWith("bearer ") &&
         authHeader.length > 20
       ) {
+        return;
+      }
+
+      // Widget Bearer 令牌 API（自带短期 JWKS JWT 校验，不依赖管理会话 Cookie）
+      if (
+        WIDGET_BEARER_PATH_RE.test(effectivePath) &&
+        authHeader.toLowerCase().startsWith("bearer ") &&
+        authHeader.length > 20
+      ) {
+        return;
+      }
+
+      // 公开 SSO 域名探测端点（防枚举限流，不依赖管理会话 Cookie）
+      if (PUBLIC_SSO_DISCOVER_PATH_RE.test(effectivePath)) {
         return;
       }
 
@@ -179,4 +198,13 @@ export {
   validateAndNormalizeSiteUiConfig,
   validateSiteUiUrl,
 } from "./domains/site-ui-config.ts";
+export {
+  hasVerifiedPoolSmsGateway,
+  sendPoolSmsViaGateway,
+} from "./domains/sms-gateway.ts";
+export {
+  deliverTenantWebhookEvent,
+  enqueueTenantWebhookEvents,
+  type TenantWebhookRow,
+} from "./domains/tenant-webhooks.ts";
 export type { TenantDomainRow } from "./domains/tenant-domains.ts";

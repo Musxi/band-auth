@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@band-auth/js": "workspace:*",
+    "@band-auth/react": "workspace:*",
     "@idp/contracts": "workspace:*",
     "@idp/ui": "workspace:*",
     "lucide-react": "^0.468.0",

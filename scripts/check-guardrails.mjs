@@ -177,8 +177,8 @@ if (!coreOnly) {
         /reset-password|resetPassword/.test(uiSource) &&
         /verify-email|verifyEmail/.test(uiSource),
     );
-    ok("账号选择页调用 oauth2/continue", /oauth2\/continue/.test(pageSource));
-    ok("账号选择页切换会话", /multi-session\/set-active/.test(pageSource));
+    ok("账号选择页调用 oauth2/continue", /oauth2\/continue|continueOAuthAuthorization/.test(pageSource));
+    ok("账号选择页切换会话", /multi-session\/set-active|setActiveSession/.test(pageSource));
     ok(
       "静态资源 _headers 配置防点击劫持（含密码重置、验证页与管理台）",
       /frame-ancestors\s+'none'/.test(headersFile) &&
@@ -311,7 +311,7 @@ ok("FEATURE_REGISTRY 所有 integrated 项依赖真实存在", !missingIntegrate
 ok(
   "packages/auth 真实注册 P5 全量官方插件与 additionalFields",
   [
-    "organization()",
+    "organization(",
     "sso()",
     "scim(",
     "apiKey()",

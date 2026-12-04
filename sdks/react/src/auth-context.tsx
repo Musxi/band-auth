@@ -8,46 +8,77 @@ import {
   type CSSProperties,
 } from "react";
 import {
-  createIdpClient,
+  createBandAuthClient,
+  type BandAuthClient,
   type BrandingResponse,
-  type IdpClient,
+  type LoginMethod,
   type PublicLoginMethodsResponse,
   type SessionPayload,
-} from "@idp/js";
+} from "@band-auth/js";
+import { cn } from "./class-names.js";
+import { resolveLocalization } from "./i18n.js";
 import { resolveThemeCssVariables } from "./styles.js";
 import type {
-  IdpAuthContextValue,
-  IdpAuthProviderProps,
+  BandAuthContextValue,
+  BandAuthProviderProps,
+  SsoDomainInfo,
   UseBrandingResult,
+  UseCapabilitiesResult,
   UseSessionResult,
 } from "./types.js";
 
-const IdpAuthContext = createContext<IdpAuthContextValue | null>(null);
+const BandAuthContext = createContext<BandAuthContextValue | null>(null);
 
 /**
  * 嵌入式身份认证上下文 Provider：
- * 自动加载 branding、loginMethods 与 session，并注入 `--idp-primary` / `--idp-radius` CSS 变量。
+ * 自动加载 branding、loginMethods 与 session，支持 session / console / widget 三态传输模式，
+ * 注入 `--idp-primary` / `--idp-radius` CSS 变量，并包裹 `.band-auth` 样式隔离根容器。
  */
-export function IdpAuthProvider({
+export function BandAuthProvider({
   children,
   client: externalClient,
+  transport,
   baseUrl,
   clientId,
   appearance,
+  locale = "zh-CN",
+  localization: localizationOverrides,
+  classNames,
+  capabilities: capabilitiesOverride,
+  navigate,
   initialSession,
   initialBranding,
   initialLoginMethods,
   autoLoad = true,
-}: IdpAuthProviderProps) {
-  const client = useMemo<IdpClient>(() => {
+}: BandAuthProviderProps) {
+  const client = useMemo<BandAuthClient>(() => {
     if (externalClient) return externalClient;
-    if (!baseUrl) {
-      throw new Error("<IdpAuthProvider> 必须提供 client 或 baseUrl 属性");
+    if (transport) {
+      const resolvedClientId =
+        clientId ?? (transport.kind === "session" ? transport.clientId : undefined);
+      return createBandAuthClient({
+        transport,
+        ...(resolvedClientId ? { clientId: resolvedClientId } : {}),
+      });
     }
-    return createIdpClient({ baseUrl, clientId });
-  }, [externalClient, baseUrl, clientId]);
+    if (!baseUrl) {
+      throw new Error("<BandAuthProvider> 必须提供 client、transport 或 baseUrl 属性");
+    }
+    return createBandAuthClient({
+      baseUrl,
+      ...(clientId ? { clientId } : {}),
+    });
+  }, [externalClient, transport, baseUrl, clientId]);
 
-  const effectiveClientId = clientId ?? client.clientId;
+  const effectiveClientId =
+    clientId ??
+    (transport?.kind === "session" ? transport.clientId : undefined) ??
+    client.clientId;
+
+  const localization = useMemo(
+    () => resolveLocalization(locale, localizationOverrides),
+    [locale, localizationOverrides],
+  );
 
   const [session, setSession] = useState<SessionPayload | null>(initialSession ?? null);
   const [sessionLoaded, setSessionLoaded] = useState<boolean>(initialSession !== undefined);
@@ -61,7 +92,7 @@ export function IdpAuthProvider({
   const [loginMethodsLoaded, setLoginMethodsLoaded] = useState<boolean>(
     initialLoginMethods !== undefined,
   );
-
+  const [lastLoginMethod, setLastLoginMethod] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
   const refreshSession = useCallback(async () => {
@@ -169,6 +200,20 @@ export function IdpAuthProvider({
     };
   }, [autoLoad, client, effectiveClientId, initialBranding, initialLoginMethods, initialSession]);
 
+  useEffect(() => {
+    if (!loginMethods?.lastLoginMethodEnabled || typeof document === "undefined") return;
+    let active = true;
+    void client
+      .getLastLoginMethod()
+      .then((method) => {
+        if (active && method) setLastLoginMethod(method);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [client, loginMethods?.lastLoginMethodEnabled]);
+
   const cssVariables = useMemo(
     () => resolveThemeCssVariables(branding, appearance),
     [branding, appearance],
@@ -190,10 +235,11 @@ export function IdpAuthProvider({
     };
   }, [cssVariables]);
 
-  const value = useMemo<IdpAuthContextValue>(
+  const value = useMemo<BandAuthContextValue>(
     () => ({
       client,
       clientId: effectiveClientId,
+      transport,
       session,
       user: session?.user ?? null,
       sessionLoaded,
@@ -201,7 +247,13 @@ export function IdpAuthProvider({
       brandingLoaded,
       loginMethods,
       loginMethodsLoaded,
+      capabilitiesOverride,
+      lastLoginMethod,
       appearance,
+      locale,
+      localization,
+      classNames,
+      navigate,
       error,
       refreshSession,
       refreshBranding,
@@ -211,13 +263,20 @@ export function IdpAuthProvider({
     [
       client,
       effectiveClientId,
+      transport,
       session,
       sessionLoaded,
       branding,
       brandingLoaded,
       loginMethods,
       loginMethodsLoaded,
+      capabilitiesOverride,
+      lastLoginMethod,
       appearance,
+      locale,
+      localization,
+      classNames,
+      navigate,
       error,
       refreshSession,
       refreshBranding,
@@ -227,34 +286,41 @@ export function IdpAuthProvider({
   );
 
   return (
-    <IdpAuthContext.Provider value={value}>
+    <BandAuthContext.Provider value={value}>
       <div
+        data-band-auth-provider=""
         data-idp-provider=""
-        className={appearance?.className}
+        className={cn("band-auth", appearance?.className, classNames?.root)}
         style={cssVariables as CSSProperties}
       >
         {children}
       </div>
-    </IdpAuthContext.Provider>
+    </BandAuthContext.Provider>
   );
 }
 
+/** `BandAuthProvider` 的向后兼容别名 */
+export const IdpAuthProvider = BandAuthProvider;
+
 /**
- * 获取完整认证上下文（含 @idp/js 客户端、会话、品牌与登录方式）。
+ * 获取完整认证上下文（含 @band-auth/js 客户端、会话、品牌、登录方式与本地化词典）。
  */
-export function useIdpAuth(): IdpAuthContextValue {
-  const ctx = useContext(IdpAuthContext);
+export function useBandAuth(): BandAuthContextValue {
+  const ctx = useContext(BandAuthContext);
   if (!ctx) {
-    throw new Error("useIdpAuth() 必须在 <IdpAuthProvider> 内部使用");
+    throw new Error("useBandAuth() / useIdpAuth() 必须在 <BandAuthProvider> / <IdpAuthProvider> 内部使用");
   }
   return ctx;
 }
+
+/** `useBandAuth` 的向后兼容别名 */
+export const useIdpAuth = useBandAuth;
 
 /**
  * 读取当前登录会话与状态。
  */
 export function useSession(): UseSessionResult {
-  const ctx = useIdpAuth();
+  const ctx = useBandAuth();
   return useMemo(
     () => ({
       loaded: ctx.sessionLoaded,
@@ -272,7 +338,7 @@ export function useSession(): UseSessionResult {
  * 读取租户 / 用户池 / 应用解析后的品牌配置。
  */
 export function useBranding(): UseBrandingResult {
-  const ctx = useIdpAuth();
+  const ctx = useBandAuth();
   return useMemo(() => {
     const data = ctx.branding;
     const brandName =
@@ -292,4 +358,65 @@ export function useBranding(): UseBrandingResult {
       refresh: ctx.refreshBranding,
     };
   }, [ctx.branding, ctx.brandingLoaded, ctx.loginMethods, ctx.refreshBranding]);
+}
+
+/**
+ * 读取当前池生效能力开关（结合 loginMethods、branding 与 Provider capabilities 覆写）。
+ */
+export function useCapabilities(): UseCapabilitiesResult {
+  const ctx = useBandAuth();
+  return useMemo(() => {
+    const lm = ctx.loginMethods as
+      | (PublicLoginMethodsResponse & {
+          ssoDomains?: SsoDomainInfo[];
+          turnstileSiteKey?: string | null;
+          oneTapClientId?: string | null;
+          capabilities?: Record<string, boolean>;
+        })
+      | null;
+    const effectiveMethods: readonly LoginMethod[] = lm?.effectiveMethods ?? [];
+    const ssoDomains = lm?.ssoDomains ?? [];
+    const caps = lm?.capabilities;
+    const ov = ctx.capabilitiesOverride;
+
+    return {
+      loaded: ctx.loginMethodsLoaded,
+      effectiveMethods,
+      emailPassword: ov?.emailPassword ?? (effectiveMethods.length === 0 || effectiveMethods.includes("email_password")),
+      username: ov?.username ?? effectiveMethods.includes("username_password"),
+      phoneNumber: ov?.phoneNumber ?? (caps?.phoneNumber !== false && effectiveMethods.includes("phone_otp")),
+      emailOtp: ov?.emailOtp ?? effectiveMethods.includes("email_otp"),
+      magicLink: ov?.magicLink ?? effectiveMethods.includes("magic_link"),
+      passkey: ov?.passkey ?? (caps?.passkey !== false && effectiveMethods.includes("passkey")),
+      wechatQr: ov?.wechatQr ?? Boolean(lm?.wechat?.enabled),
+      socialProviders: ov?.socialProviders ?? (lm?.socialProviders ?? []).some((s) => s.enabled),
+      anonymous: ov?.anonymous ?? Boolean(lm?.anonymousEnabled),
+      oneTap: ov?.oneTap ?? Boolean(lm?.oneTapEnabled),
+      oneTapClientId: ov?.oneTapClientId ?? lm?.oneTapClientId ?? null,
+      lastLoginMethod: ov?.lastLoginMethod ?? Boolean(lm?.lastLoginMethodEnabled),
+      captcha: ov?.captcha ?? Boolean(lm?.turnstile?.enabled),
+      turnstileSiteKey: ov?.turnstileSiteKey ?? lm?.turnstile?.siteKey ?? lm?.turnstileSiteKey ?? null,
+      sso: ov?.sso ?? (caps?.sso !== false && ssoDomains.length > 0),
+      ssoDomains: ov?.ssoDomains ?? ssoDomains,
+      organization: ov?.organization ?? (caps?.organization !== false),
+      apiKey: ov?.apiKey ?? (caps?.apiKey !== false),
+      deviceAuthorization: ov?.deviceAuthorization ?? (caps?.deviceAuthorization !== false),
+      twoFactor: ov?.twoFactor ?? (caps?.twoFactor !== false),
+      signupEnabled: ov?.signupEnabled ?? Boolean(ctx.branding?.signupEnabled),
+    };
+  }, [ctx.loginMethods, ctx.loginMethodsLoaded, ctx.branding, ctx.capabilitiesOverride]);
+}
+
+/**
+ * 读取当前本地化语言与词典。
+ */
+export function useLocalization() {
+  const ctx = useBandAuth();
+  return useMemo(
+    () => ({
+      locale: ctx.locale,
+      localization: ctx.localization,
+    }),
+    [ctx.locale, ctx.localization],
+  );
 }

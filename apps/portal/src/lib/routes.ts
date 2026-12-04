@@ -8,7 +8,12 @@ export const PORTAL_ROUTES: UiRouteMap = resolveClientUiRoutes(
   (import.meta.env ?? {}) as Record<string, string | undefined>,
 );
 
-export type PortalRouteKey = Exclude<keyof UiRouteMap, "adminBase"> | "home";
+export type PortalRouteKey =
+  | Exclude<keyof UiRouteMap, "adminBase">
+  | "home"
+  | "organization"
+  | "acceptInvitation"
+  | "device";
 
 export interface ResolvedPortalLocation {
   route: PortalRouteKey;
@@ -38,6 +43,9 @@ export function matchesConfiguredPath(
 }
 
 function matchKnownPortalRoute(pathname: string): PortalRouteKey | null {
+  if (matchesConfiguredPath(pathname, "/organization")) return "organization";
+  if (matchesConfiguredPath(pathname, "/accept-invitation")) return "acceptInvitation";
+  if (matchesConfiguredPath(pathname, "/device")) return "device";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.consent)) return "consent";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.selectAccount)) return "selectAccount";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.forgotPassword)) return "forgotPassword";

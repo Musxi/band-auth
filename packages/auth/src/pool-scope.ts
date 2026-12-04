@@ -54,6 +54,9 @@ export const MODEL_SCOPE: Record<string, ModelScopeType> = {
   organization: "pool",
   member: "pool",
   invitation: "pool",
+  team: "pool",
+  teamMember: "pool",
+  organizationRole: "pool",
   ssoProvider: "pool",
   apikey: "pool",
   deviceCode: "pool",
@@ -102,6 +105,7 @@ export const MODEL_SCOPE: Record<string, ModelScopeType> = {
   cidAccountClaim: "global",
   cidSsoTenantBinding: "global",
   cidScimTenantToken: "global",
+  cidTenantWebhook: "global",
   cidUpgradeRun: "global",
 };
 

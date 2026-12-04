@@ -14,7 +14,12 @@ import {
   PLATFORM_POOL_ID,
   type PoolContext,
 } from "@idp/contracts";
-import type { AuthEnv } from "@idp/auth";
+import {
+  parsePoolCapabilitiesJson,
+  resolveCapabilities,
+  resolveEffectiveCapabilities,
+  type AuthEnv,
+} from "@idp/auth";
 
 export interface TenantResolverEnv extends AuthEnv {
   PLATFORM_HOST?: string;
@@ -40,6 +45,7 @@ interface DomainRow {
   signupEnabled: number | boolean;
   subScope: string;
   brandingJson: string | null;
+  capabilitiesJson?: string | null;
 }
 
 interface TenantRow {
@@ -56,11 +62,13 @@ interface PoolRow {
   signupEnabled: number | boolean;
   subScope: string;
   brandingJson: string | null;
+  capabilitiesJson?: string | null;
 }
 
 interface CachedPoolEntry {
   expiresAt: number;
   poolContext: PoolContext;
+  rawPoolCapabilities?: Record<string, boolean>;
   strippedPrefix: string;
   allowedCorsOrigins: string[];
 }
@@ -102,6 +110,10 @@ function setCachedEntry(key: string, entry: Omit<CachedPoolEntry, "expiresAt">, 
 
 function hasPreparedDb(db: unknown): db is D1Database {
   return Boolean(db && typeof (db as D1Database).prepare === "function");
+}
+
+function toCapabilitiesRecord(caps: ReturnType<typeof resolveCapabilities>): Record<string, boolean> {
+  return { ...caps } as Record<string, boolean>;
 }
 
 function toBoolean(value: unknown): boolean {
@@ -267,9 +279,16 @@ async function resolveCustomDomainRoute(
   const cacheKey = `domain:${url.protocol}//${rawHost}`;
   const cached = getCachedEntry(cacheKey, env);
   if (cached) {
+    const effectiveCapabilities = resolveEffectiveCapabilities(
+      resolveCapabilities(env),
+      cached.rawPoolCapabilities,
+    );
     return {
       kind: "resolved",
-      poolContext: cached.poolContext,
+      poolContext: {
+        ...cached.poolContext,
+        capabilities: toCapabilitiesRecord(effectiveCapabilities),
+      },
       effectivePathname: url.pathname,
       strippedPrefix: "",
       allowedCorsOrigins: cached.allowedCorsOrigins,
@@ -292,7 +311,8 @@ async function resolveCustomDomainRoute(
              p."name" AS poolName,
              p."signupEnabled" AS signupEnabled,
              p."subScope" AS subScope,
-             p."brandingJson" AS brandingJson
+             p."brandingJson" AS brandingJson,
+             p."capabilitiesJson" AS capabilitiesJson
            FROM "cidTenantDomain" d
            INNER JOIN "cidTenant" t ON t."id" = d."tenantId"
            INNER JOIN "cidUserPool" p ON p."id" = d."poolId"
@@ -306,7 +326,8 @@ async function resolveCustomDomainRoute(
              p."name" AS poolName,
              p."signupEnabled" AS signupEnabled,
              p."subScope" AS subScope,
-             p."brandingJson" AS brandingJson
+             p."brandingJson" AS brandingJson,
+             p."capabilitiesJson" AS capabilitiesJson
            FROM "cidTenantDomain" d
            INNER JOIN "cidTenant" t ON t."id" = d."tenantId"
            INNER JOIN "cidUserPool" p ON p."id" = d."poolId"
@@ -325,6 +346,11 @@ async function resolveCustomDomainRoute(
 
   const origin = `${url.protocol}//${rawHost}`;
   const branding = parseBrandingJson(row.brandingJson, row.poolName);
+  const rawPoolCapabilities = parsePoolCapabilitiesJson(row.capabilitiesJson);
+  const effectiveCapabilities = resolveEffectiveCapabilities(
+    resolveCapabilities(env),
+    rawPoolCapabilities,
+  );
   const poolContext: PoolContext = {
     mode: "custom_domain",
     tenantId: row.tenantId,
@@ -339,12 +365,17 @@ async function resolveCustomDomainRoute(
     passkeyEnabled: true,
     signupEnabled: toBoolean(row.signupEnabled),
     subScope: normalizeSubScope(row.subScope, "pool"),
+    capabilities: toCapabilitiesRecord(effectiveCapabilities),
     ...(branding.brandName ? { brandName: branding.brandName } : {}),
     ...(branding.logoUrl !== undefined ? { logoUrl: branding.logoUrl } : {}),
   };
 
   const allowedCorsOrigins = await queryPoolAllowedCorsOrigins(env.DB, row.poolId);
-  setCachedEntry(cacheKey, { poolContext, strippedPrefix: "", allowedCorsOrigins }, env);
+  setCachedEntry(
+    cacheKey,
+    { poolContext, rawPoolCapabilities, strippedPrefix: "", allowedCorsOrigins },
+    env,
+  );
 
   return {
     kind: "resolved",
@@ -399,9 +430,16 @@ async function resolvePathFallbackByFallbackPath(
       effectivePathname = rest ? `/${rest}` : "/";
     }
 
+    const effectiveCapabilities = resolveEffectiveCapabilities(
+      resolveCapabilities(env),
+      cached.rawPoolCapabilities,
+    );
     return {
       kind: "resolved",
-      poolContext: cached.poolContext,
+      poolContext: {
+        ...cached.poolContext,
+        capabilities: toCapabilitiesRecord(effectiveCapabilities),
+      },
       effectivePathname,
       strippedPrefix: cached.strippedPrefix,
       allowedCorsOrigins: cached.allowedCorsOrigins,
@@ -426,7 +464,7 @@ async function resolvePathFallbackByFallbackPath(
     }
 
     const poolResult = await env.DB.prepare(
-      `SELECT "id", "slug", "name", "isDefault", "signupEnabled", "subScope", "brandingJson"
+      `SELECT "id", "slug", "name", "isDefault", "signupEnabled", "subScope", "brandingJson", "capabilitiesJson"
        FROM "cidUserPool"
        WHERE "tenantId" = ?`,
     )
@@ -471,6 +509,11 @@ async function resolvePathFallbackByFallbackPath(
 
   const origin = `${url.protocol}//${rawHost}`;
   const branding = parseBrandingJson(targetPool.brandingJson, targetPool.name);
+  const rawPoolCapabilities = parsePoolCapabilitiesJson(targetPool.capabilitiesJson);
+  const effectiveCapabilities = resolveEffectiveCapabilities(
+    resolveCapabilities(env),
+    rawPoolCapabilities,
+  );
   const poolContext: PoolContext = {
     mode: "path_fallback",
     tenantId: tenant.id,
@@ -485,12 +528,17 @@ async function resolvePathFallbackByFallbackPath(
     passkeyEnabled: false,
     signupEnabled: toBoolean(targetPool.signupEnabled),
     subScope: normalizeSubScope(targetPool.subScope, "pool"),
+    capabilities: toCapabilitiesRecord(effectiveCapabilities),
     ...(branding.brandName ? { brandName: branding.brandName } : {}),
     ...(branding.logoUrl !== undefined ? { logoUrl: branding.logoUrl } : {}),
   };
 
   const allowedCorsOrigins = await queryPoolAllowedCorsOrigins(env.DB, targetPool.id);
-  setCachedEntry(cacheKey, { poolContext, strippedPrefix, allowedCorsOrigins }, env);
+  setCachedEntry(
+    cacheKey,
+    { poolContext, rawPoolCapabilities, strippedPrefix, allowedCorsOrigins },
+    env,
+  );
 
   return {
     kind: "resolved",
@@ -562,6 +610,7 @@ export async function resolvePoolRoute(
   const platformBaseUrl = env.BETTER_AUTH_URL?.trim() || `${url.protocol}//${rawHost}`;
   const poolContext = buildDefaultPlatformPoolContext(platformBaseUrl);
   poolContext.signupEnabled = await resolvePlatformSignupEnabled(env);
+  poolContext.capabilities = { ...resolveCapabilities(env) };
   const allowedCorsOrigins =
     request.headers.has("origin") && hasPreparedDb(env.DB)
       ? await queryPoolAllowedCorsOrigins(env.DB, PLATFORM_POOL_ID)

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@idp/js": "file:../../sdks/js",
+    "@band-auth/hono": "file:../../sdks/hono",
+    "@band-auth/js": "file:../../sdks/js",
     "hono": "^4.7.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

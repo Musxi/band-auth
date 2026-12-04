@@ -1,6 +1,6 @@
 /**
  * 档位 ①（托管登录页）标准 OIDC 服务端处理器示例（兼容 Node / Cloudflare Workers）。
- * 依赖零运行时依赖的 @idp/oidc-client，完整覆盖授权发起、PKCE 换票、ID Token 验签、
+ * 依赖零运行时依赖的 @band-auth/oidc-client，完整覆盖授权发起、PKCE 换票、ID Token 验签、
  * RP-initiated 登出与 Back-Channel Logout。
  */
 import {
@@ -12,7 +12,7 @@ import {
   randomToken,
   verifyIdToken,
   verifyLogoutToken,
-} from "@idp/oidc-client";
+} from "@band-auth/oidc-client";
 
 export interface HostedOidcEnv {
   OIDC_ISSUER: string;

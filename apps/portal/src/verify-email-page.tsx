@@ -1,55 +1,28 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { AuthView, useBandAuth } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader, Input, Label } from "@idp/ui";
 import { CheckCircle2, Mail } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
-import {
-  isReservedSyntheticEmail,
-  resendVerificationEmail,
-  translateAuthErrorCode,
-  verifyEmailToken,
-} from "@/lib/auth-api";
+import { isReservedSyntheticEmail, translateAuthErrorCode } from "@/lib/auth-api";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
-type VerifyState = "loading" | "success" | "error" | "idle";
-
+/**
+ * 门户邮箱验证页：携带 token 时复用 @band-auth/react <AuthView view="callback" />，并支持未收到邮件时重发验证。
+ */
 export default function VerifyEmailPage() {
+  const { client } = useBandAuth();
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const token = params.get("token")?.trim() ?? "";
   const urlError = params.get("error");
   const verifiedFlag = params.get("verified") === "1";
-
-  const [state, setState] = useState<VerifyState>(() => {
-    if (urlError) return "error";
-    if (verifiedFlag) return "success";
-    if (token) return "loading";
-    return "idle";
-  });
-  const [errorMessage, setErrorMessage] = useState(() =>
-    urlError ? translateAuthErrorCode(urlError, "邮箱验证失败或链接已失效") : "",
-  );
 
   const [resendEmail, setResendEmail] = useState(params.get("email")?.trim() ?? "");
   const [resending, setResending] = useState(false);
   const [resendSuccess, setResendSuccess] = useState("");
   const [resendError, setResendError] = useState("");
 
-  useEffect(() => {
-    if (!token || urlError || verifiedFlag) return;
-    let alive = true;
-    verifyEmailToken(token).then((result) => {
-      if (!alive) return;
-      if (result.ok) {
-        setState("success");
-      } else {
-        setState("error");
-        setErrorMessage(result.message);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [token, urlError, verifiedFlag]);
+  const loginUrl = withPortalPrefix(PORTAL_ROUTES.login);
 
   async function handleResendSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,13 +39,33 @@ export default function VerifyEmailPage() {
     setResending(true);
     setResendError("");
     setResendSuccess("");
-    const result = await resendVerificationEmail(clean);
-    setResending(false);
-    if (!result.ok) {
-      setResendError(result.message);
-      return;
+    try {
+      await client.resendVerificationEmail({ email: clean });
+      setResendSuccess("若该邮箱已注册且尚未验证，我们已重新发送验证邮件，请查收。");
+    } catch (err) {
+      setResendError(err instanceof Error ? err.message : "发送验证邮件失败");
+    } finally {
+      setResending(false);
     }
-    setResendSuccess("若该邮箱已注册且尚未验证，我们已重新发送验证邮件，请查收。");
+  }
+
+  if (token && !urlError && !verifiedFlag) {
+    return (
+      <AuthShell title="邮箱验证">
+        <div className="space-y-3">
+          <AuthView
+            view="callback"
+            token={token}
+            onViewChange={(nextView) => {
+              if (nextView === "sign-in") safeNavigate(loginUrl);
+            }}
+          />
+          <Button className="w-full" onClick={() => safeNavigate(loginUrl)}>
+            前往登录
+          </Button>
+        </div>
+      </AuthShell>
+    );
   }
 
   return (
@@ -80,42 +73,35 @@ export default function VerifyEmailPage() {
       <Card>
         <CardHeader className="pb-2">
           <div className="text-sm font-medium">
-            {state === "loading" && "正在验证邮箱…"}
-            {state === "success" && "邮箱验证完成"}
-            {state === "error" && "验证未能完成"}
-            {state === "idle" && "查收或重发验证邮件"}
+            {verifiedFlag ? "邮箱验证完成" : urlError ? "验证未能完成" : "查收或重发验证邮件"}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {state === "loading" && (
-            <p className="text-xs text-muted-foreground">正在校验验证链接，请稍候…</p>
-          )}
-
-          {state === "success" && (
+          {verifiedFlag && (
             <div className="flex items-start gap-2.5 rounded-sm border border-border bg-muted/40 px-3 py-3 text-xs leading-relaxed">
               <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
               <span>你的邮箱已成功验证，现在可以正常登录授权。</span>
             </div>
           )}
 
-          {state === "error" && (
+          {urlError && (
             <div
               role="alert"
               aria-live="polite"
               className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-xs text-destructive"
             >
-              {errorMessage}
+              {translateAuthErrorCode(urlError, "邮箱验证失败或链接已失效")}
             </div>
           )}
 
-          {state === "idle" && (
+          {!verifiedFlag && !urlError && (
             <div className="flex items-start gap-2.5 rounded-sm border border-border bg-muted/40 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
               <Mail className="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden="true" />
               <span>请从你邮箱收到的验证邮件链接打开此页面；如未收到可在下方重新发送。</span>
             </div>
           )}
 
-          {(state === "idle" || state === "error") && (
+          {!verifiedFlag && (
             <form className="space-y-3 border-t border-border pt-3" onSubmit={handleResendSubmit}>
               <div className="space-y-1.5">
                 <Label htmlFor="resend-verify-email">重发验证邮件</Label>
@@ -154,7 +140,7 @@ export default function VerifyEmailPage() {
             </form>
           )}
 
-          <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.login))}>
+          <Button className="w-full" onClick={() => safeNavigate(loginUrl)}>
             前往登录
           </Button>
         </CardContent>

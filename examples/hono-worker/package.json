@@ -1,0 +1,14 @@
+{
+  "name": "example-hono-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@band-auth/hono": "file:../../sdks/hono",
+    "@band-auth/server": "file:../../sdks/server",
+    "hono": "^4.7.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

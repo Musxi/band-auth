@@ -34,11 +34,20 @@ const outDir = rawOutArg ? resolve(rawOutArg) : null;
 const EXPORT_WORKSPACES = [
   "packages/contracts",
   "packages/ui",
+  "sdks/js",
+  "sdks/react",
   "apps/portal",
   "apps/admin",
 ];
 
-const ALLOWED_WORKSPACE_DEPS = new Set(["@idp/contracts", "@idp/ui", "@idp/portal", "@idp/admin"]);
+const ALLOWED_WORKSPACE_DEPS = new Set([
+  "@idp/contracts",
+  "@idp/ui",
+  "@idp/portal",
+  "@idp/admin",
+  "@band-auth/js",
+  "@band-auth/react",
+]);
 
 const errors = [];
 for (const ws of EXPORT_WORKSPACES) {
@@ -103,11 +112,13 @@ const standaloneTsconfig = {
     paths: {
       "@idp/contracts": ["./packages/contracts/src/index.ts"],
       "@idp/ui": ["./packages/ui/src/index.ts"],
+      "@band-auth/js": ["./sdks/js/src/index.ts"],
+      "@band-auth/react": ["./sdks/react/src/index.ts"],
     },
   },
 };
 
-const standaloneWorkspaceYaml = `packages:\n  - "apps/*"\n  - "packages/*"\n`;
+const standaloneWorkspaceYaml = `packages:\n  - "apps/*"\n  - "packages/*"\n  - "sdks/*"\n`;
 
 if (dryRun || !outDir) {
   console.log("[export-ui] OK — 独立前端拆仓校验通过（零后端依赖）");

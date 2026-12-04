@@ -1,70 +1,168 @@
 import { createAccountApi } from "./account.js";
+import { createApiKeyApi } from "./api-key.js";
+import { createDeviceApi } from "./device.js";
 import { createExperienceApi } from "./experience.js";
 import { createHttpTransport } from "./http.js";
-import type { IdpClient, IdpClientOptions } from "./types.js";
+import { createOrganizationApi } from "./organization.js";
+import { createSsoApi } from "./sso.js";
+import type { BandAuthClient, BandAuthClientOptions } from "./types.js";
 
 /**
- * 创建浏览器 Headless 认证客户端实例（@idp/js）。
- * 自动携带 Cookie（`credentials: "include"`），支持租户前缀地址（如 `/t/acme`）与独立域名。
+ * 创建浏览器与无头应用认证客户端实例（@band-auth/js）。
+ * 支持三态传输模式：`session`（默认 Cookie 会话）、`console`（控制台会话）与 `widget`（Bearer Token + 401 自动续期重试）。
  */
-export function createIdpClient(options: IdpClientOptions): IdpClient {
+export function createBandAuthClient(options: BandAuthClientOptions): BandAuthClient {
   const transport = createHttpTransport(options);
   const experience = createExperienceApi(transport, options.credentialsContainer);
   const account = createAccountApi(transport, options.credentialsContainer);
+  const organization = createOrganizationApi(transport);
+  const apiKey = createApiKeyApi(transport);
+  const device = createDeviceApi(transport);
+  const sso = createSsoApi(transport);
 
   return {
+    kind: transport.kind,
     baseUrl: transport.baseUrl,
     clientId: transport.clientId,
     ...experience,
     ...account,
+    organization,
+    apiKey,
+    device,
+    sso,
   };
 }
 
-/** `createIdpClient` 的兼容别名 */
-export const createAuthClient = createIdpClient;
+/** 向后兼容别名：`createIdpClient` */
+export const createIdpClient = createBandAuthClient;
 
-export { buildEndpointUrl, normalizeBaseUrl, parseIdpError } from "./http.js";
+/** 通用别名：`createAuthClient` */
+export const createAuthClient = createBandAuthClient;
+
 export {
+  BandAuthError,
+  BandAuthErrorCode,
   IdpError,
-  type AccountAuthorizedSite,
-  type AccountProfileMethod,
-  type AccountProfileResponse,
-  type AccountProfileSession,
-  type AuthSessionResult,
-  type BrandingConfig,
-  type BrandingCopy,
-  type BrandingDarkMode,
-  type BrandingLegalLinks,
-  type BrandingResponse,
-  type ChangePasswordInput,
-  type ContinueOAuthResult,
-  type DisableTwoFactorInput,
-  type EnableTwoFactorInput,
-  type GenerateBackupCodesInput,
+  isBandAuthError,
+  parseBandAuthError,
+  parseIdpError,
+  type BandAuthApiErrorPayload,
   type IdpApiErrorPayload,
-  type IdpClient,
-  type IdpClientOptions,
-  type LoginMethod,
-  type LoginUiMode,
-  type PasskeyCredentialsAdapter,
-  type PoolMode,
-  type PublicLoginMethodsResponse,
-  type RegisterPasskeyInput,
-  type RequestPasswordResetInput,
-  type ResetPasswordInput,
-  type SendEmailOtpInput,
-  type SendMagicLinkInput,
-  type SessionPayload,
-  type SessionRecord,
-  type SessionUser,
-  type SignInWithEmailInput,
-  type SignInWithUsernameInput,
-  type SignUpWithEmailInput,
-  type SocialProviderStatusItem,
-  type SocialSignInInput,
-  type UnlinkAccountInput,
-  type UpdateProfileInput,
-  type UserPasskeyItem,
-  type VerifyEmailInput,
-  type VerifyEmailOtpInput,
+} from "./errors.js";
+export {
+  buildEndpointUrl,
+  createHttpTransport,
+  normalizeBaseUrl,
+  type HttpRequestOptions,
+  type HttpTransport,
+} from "./http.js";
+export type { BandAuthTransport } from "./transport.js";
+export {
+  createPhoneApi,
+  type PhoneApi,
+  type SendPhoneOtpInput,
+  type VerifyPhoneOtpInput,
+} from "./phone.js";
+export {
+  createOrganizationApi,
+  type CreateOrganizationInput,
+  type CreateOrganizationRoleInput,
+  type CreateTeamInput,
+  type DeleteOrganizationRoleInput,
+  type FullOrganizationRecord,
+  type GetFullOrganizationQuery,
+  type HasPermissionInput,
+  type InviteMemberInput,
+  type OrganizationApi,
+  type OrganizationInvitationRecord,
+  type OrganizationMemberRecord,
+  type OrganizationRecord,
+  type OrganizationRoleRecord,
+  type OrganizationTeamMemberRecord,
+  type OrganizationTeamRecord,
+  type RemoveMemberInput,
+  type RemoveTeamInput,
+  type SetActiveOrganizationInput,
+  type TeamMemberInput,
+  type UpdateMemberRoleInput,
+  type UpdateOrganizationInput,
+  type UpdateOrganizationRoleInput,
+  type UpdateTeamInput,
+} from "./organization.js";
+export {
+  createApiKeyApi,
+  type ApiKeyApi,
+  type ApiKeyCreatedRecord,
+  type ApiKeyRecord,
+  type CreateApiKeyInput,
+  type DeleteApiKeyInput,
+  type GetApiKeyInput,
+  type ListApiKeysQuery,
+  type ListApiKeysResponse,
+  type UpdateApiKeyInput,
+} from "./api-key.js";
+export {
+  createDeviceApi,
+  type DeviceApi,
+  type DeviceCodeInput,
+  type DeviceCodeResponse,
+  type DevicePollTokenInput,
+} from "./device.js";
+export {
+  createSsoApi,
+  type SsoApi,
+  type SsoDiscoverInput,
+  type SsoDiscoverResponse,
+  type SsoSignInInput,
+  type SsoSignInResponse,
+} from "./sso.js";
+export type {
+  AccountAuthorizedSite,
+  AccountProfileMethod,
+  AccountProfileResponse,
+  AccountProfileSession,
+  AuthSessionResult,
+  BandAuthClient,
+  BandAuthClientCommonOptions,
+  BandAuthClientOptions,
+  BrandingConfig,
+  BrandingCopy,
+  BrandingDarkMode,
+  BrandingLegalLinks,
+  BrandingResponse,
+  ChangePasswordInput,
+  ConfirmEmailChangeInput,
+  ConfirmEmailMergeInput,
+  ContinueOAuthResult,
+  DisableTwoFactorInput,
+  EnableTwoFactorInput,
+  GenerateBackupCodesInput,
+  IdpClient,
+  IdpClientOptions,
+  LoginMethod,
+  LoginUiMode,
+  PasskeyCredentialsAdapter,
+  PoolMode,
+  PublicLoginMethodsResponse,
+  RegisterPasskeyInput,
+  RequestAccountDeletionInput,
+  RequestEmailChangeInput,
+  RequestPasswordResetInput,
+  ResetPasswordInput,
+  SendEmailOtpInput,
+  SendMagicLinkInput,
+  SessionPayload,
+  SessionRecord,
+  SessionUser,
+  SignInWithEmailInput,
+  SignInWithOneTapInput,
+  SignInWithUsernameInput,
+  SignUpWithEmailInput,
+  SocialProviderStatusItem,
+  SocialSignInInput,
+  UnlinkAccountInput,
+  UpdateProfileInput,
+  UserPasskeyItem,
+  VerifyEmailInput,
+  VerifyEmailOtpInput,
 } from "./types.js";

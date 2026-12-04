@@ -46,10 +46,11 @@ import {
   ALL_CAPABILITIES_ENABLED,
   resolveCapabilities,
 } from "./capabilities.ts";
+import { resolveEffectiveCapabilities } from "./pool-capabilities.ts";
 import {
   OAUTH_GRANT_TYPES,
   OAUTH_SCOPES,
-  dispatchSmsCode,
+  dispatchPoolOrPlatformSmsCode,
   ensureVerifyCallbackUrl,
   resolveAppName,
   resolveDeploymentContext,
@@ -150,7 +151,11 @@ export function buildAuthOptions(
     mailFromName?: string;
     mailFromEmail?: string;
   };
-  const capabilities = resolveCapabilities(env, config?.capabilities);
+  const platformCapabilities = resolveCapabilities(env, config?.capabilities);
+  const capabilities =
+    config?.capabilities === ALL_CAPABILITIES_ENABLED
+      ? platformCapabilities
+      : resolveEffectiveCapabilities(platformCapabilities, poolContext.capabilities);
   const mailer = resolveMailer(env, {
     tenantId: isPlatformMode ? null : poolContext.tenantId,
     appName: isPlatformMode ? appName : poolContext.brandName?.trim() || undefined,
@@ -261,7 +266,10 @@ export function buildAuthOptions(
   }
 
   if (capabilities.oneTap) {
-    const googleId = env.OAUTH_GOOGLE_CLIENT_ID?.trim() || "unconfigured-one-tap-client-id";
+    const googleId =
+      env.OAUTH_GOOGLE_CLIENT_ID?.trim() ||
+      env.GOOGLE_CLIENT_ID?.trim() ||
+      "unconfigured-one-tap-client-id";
     plugins.push(oneTap({ clientId: googleId }));
   }
 
@@ -302,10 +310,10 @@ export function buildAuthOptions(
           getTempName: (phone) => `手机用户_${phone.slice(-4)}`,
         },
         sendOTP: async ({ phoneNumber: targetPhone, code }) => {
-          await dispatchSmsCode(env, targetPhone, code);
+          await dispatchPoolOrPlatformSmsCode(env, poolContext, targetPhone, code);
         },
         sendPasswordResetOTP: async ({ phoneNumber: targetPhone, code }) => {
-          await dispatchSmsCode(env, targetPhone, code);
+          await dispatchPoolOrPlatformSmsCode(env, poolContext, targetPhone, code);
         },
       }),
     );
@@ -409,7 +417,12 @@ export function buildAuthOptions(
   }
 
   // 企业管理、组织、联邦与扩展插件
-  plugins.push(...buildEnterprisePreGovernancePlugins(env, capabilities, config));
+  plugins.push(
+    ...buildEnterprisePreGovernancePlugins(env, capabilities, config, {
+      mailer,
+      inviteBaseUrl: `${effectiveUi}${routes.login}`,
+    }),
+  );
 
   let baseAdapterPromise: Promise<RawAdapterMethods> | null = null;
   const getPoolAdapter =
@@ -603,6 +616,12 @@ export {
   type CapabilityKey,
   type PlatformCapabilities,
 } from "./capabilities.ts";
+export {
+  POOL_TOGGLEABLE_CAPABILITIES,
+  parsePoolCapabilitiesJson,
+  resolveEffectiveCapabilities,
+  type PoolToggleableCapability,
+} from "./pool-capabilities.ts";
 export {
   PLATFORM_ADMIN_ROLES,
   accessControl,

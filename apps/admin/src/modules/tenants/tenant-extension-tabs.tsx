@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Building2, Globe, Layers, Palette } from "lucide-react";
+import { SsoScimPortal, WebhooksManagement } from "@band-auth/react/admin";
+import { Building2, Globe, Layers, MessageSquare, Palette, Sliders, Users, Webhook } from "lucide-react";
+import { Label } from "@idp/ui";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   adminApi,
@@ -8,8 +10,10 @@ import {
   type UserPoolItem,
 } from "@/lib/admin-auth";
 import { BrandingEditorPanel } from "@/modules/tenants/branding-editor-panel";
+import { PoolCapabilitiesPanel } from "@/modules/tenants/pool-capabilities-panel";
+import { PoolSmsGatewayPanel } from "@/modules/tenants/pool-sms-gateway-panel";
 import { TenantDomainsPanel } from "@/modules/tenants/tenant-domains-panel";
-import { TenantEnterprisePanel } from "@/modules/tenants/tenant-enterprise-panel";
+import { TenantOrgWorkspace } from "@/modules/tenants/tenant-org-workspace";
 import { TenantPoolsPanel } from "@/modules/tenants/tenant-pools-panel";
 
 export interface TenantExtensionTabsProps {
@@ -24,7 +28,8 @@ export interface TenantExtensionTabsProps {
 }
 
 /**
- * 租户扩展治理 Tabs 容器：集中挂载用户池、自定义认证域名、品牌白标与企业连接面板。
+ * 租户扩展治理 Tabs 容器：
+ * 集中挂载用户池、池能力、短信网关、自定义域名、品牌白标、企业 SSO/SCIM、组织与角色及 Webhook 管理。
  */
 export function TenantExtensionTabs({
   tenant,
@@ -37,6 +42,7 @@ export function TenantExtensionTabs({
   onReloadSites,
 }: TenantExtensionTabsProps) {
   const [pools, setPools] = useState<UserPoolItem[]>([]);
+  const [webhookPoolId, setWebhookPoolId] = useState("");
 
   const loadPools = useCallback(async () => {
     try {
@@ -48,15 +54,24 @@ export function TenantExtensionTabs({
   }, [tenant.id]);
 
   useEffect(() => {
+    setWebhookPoolId("");
     void loadPools();
   }, [loadPools]);
 
   return (
     <Tabs defaultValue="pools" className="w-full space-y-4">
-      <TabsList className="grid w-full grid-cols-2 sm:w-auto sm:inline-grid sm:grid-cols-4">
+      <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="pools" className="gap-1.5">
           <Layers className="h-3.5 w-3.5" />
           用户池
+        </TabsTrigger>
+        <TabsTrigger value="capabilities" className="gap-1.5">
+          <Sliders className="h-3.5 w-3.5" />
+          池能力
+        </TabsTrigger>
+        <TabsTrigger value="sms-gateway" className="gap-1.5">
+          <MessageSquare className="h-3.5 w-3.5" />
+          短信网关
         </TabsTrigger>
         <TabsTrigger value="domains" className="gap-1.5">
           <Globe className="h-3.5 w-3.5" />
@@ -66,9 +81,17 @@ export function TenantExtensionTabs({
           <Palette className="h-3.5 w-3.5" />
           品牌白标
         </TabsTrigger>
+        <TabsTrigger value="org-workspace" className="gap-1.5">
+          <Users className="h-3.5 w-3.5" />
+          组织与角色
+        </TabsTrigger>
         <TabsTrigger value="enterprise" className="gap-1.5">
           <Building2 className="h-3.5 w-3.5" />
           企业连接
+        </TabsTrigger>
+        <TabsTrigger value="webhooks" className="gap-1.5">
+          <Webhook className="h-3.5 w-3.5" />
+          Webhooks
         </TabsTrigger>
       </TabsList>
 
@@ -78,6 +101,29 @@ export function TenantExtensionTabs({
           canManageTenant={canManageTenant}
           stepUpActive={stepUpActive}
           onPoolsChanged={setPools}
+          onSecurityRefresh={onSecurityRefresh}
+        />
+      </TabsContent>
+
+      <TabsContent value="capabilities" className="mt-0">
+        <PoolCapabilitiesPanel
+          tenant={tenant}
+          pools={pools}
+          platformCapabilities={capabilities}
+          canManageTenant={canManageTenant}
+          stepUpActive={stepUpActive}
+          onCapabilitiesSaved={() => void loadPools()}
+          onSecurityRefresh={onSecurityRefresh}
+        />
+      </TabsContent>
+
+      <TabsContent value="sms-gateway" className="mt-0">
+        <PoolSmsGatewayPanel
+          tenant={tenant}
+          pools={pools}
+          canManageTenant={canManageTenant}
+          stepUpActive={stepUpActive}
+          onGatewayChanged={() => void loadPools()}
           onSecurityRefresh={onSecurityRefresh}
         />
       </TabsContent>
@@ -106,11 +152,38 @@ export function TenantExtensionTabs({
         />
       </TabsContent>
 
+      <TabsContent value="org-workspace" className="mt-0">
+        <TenantOrgWorkspace tenant={tenant} sites={sites} />
+      </TabsContent>
+
       <TabsContent value="enterprise" className="mt-0">
-        <TenantEnterprisePanel
-          tenant={tenant}
-          capabilities={capabilities}
-          canManageTenant={canManageTenant}
+        <SsoScimPortal tenantId={tenant.id} />
+      </TabsContent>
+
+      <TabsContent value="webhooks" className="mt-0 space-y-3">
+        {pools.length > 0 && (
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs">
+            <Label htmlFor="wh-pool-filter" className="text-xs text-muted-foreground">
+              筛选用户池 Webhook
+            </Label>
+            <select
+              id="wh-pool-filter"
+              className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+              value={webhookPoolId}
+              onChange={(e) => setWebhookPoolId(e.target.value)}
+            >
+              <option value="">全部用户池</option>
+              {pools.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.slug})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <WebhooksManagement
+          tenantId={tenant.id}
+          poolId={webhookPoolId || undefined}
         />
       </TabsContent>
     </Tabs>

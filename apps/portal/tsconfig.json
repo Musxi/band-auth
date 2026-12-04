@@ -19,6 +19,18 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@band-auth/react": [
+        "../../sdks/react/src/index.ts"
+      ],
+      "@band-auth/react/styles.css": [
+        "../../sdks/react/src/styles/band-auth.css"
+      ],
+      "@band-auth/js": [
+        "../../sdks/js/src/index.ts"
+      ],
+      "@idp/ui": [
+        "../../packages/ui/src/index.ts"
       ]
     }
   },

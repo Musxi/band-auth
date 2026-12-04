@@ -23,8 +23,16 @@ import {
 } from "@idp/contracts";
 import { writeAuditLog } from "./audit.ts";
 import { resolveSafeSiteUiInfo } from "./domains/site-ui-config.ts";
+import { listPoolSsoDomains } from "./domains/sso-discovery.ts";
 import { isSyntheticEmailAddress, sha256Base64Url } from "./crypto.ts";
-import { DEFAULT_PLATFORM_POLICY, isSilentSso, isSubScope, ALL_LOGIN_METHODS, resolveEffectivePolicy } from "./policy.ts";
+import {
+  ALL_LOGIN_METHODS,
+  DEFAULT_PLATFORM_POLICY,
+  isSilentSso,
+  isSubScope,
+  resolveEffectivePolicy,
+  resolveEffectivePoolCapabilities,
+} from "./policy.ts";
 import {
   getClientIp,
   safeParseJsonArray,
@@ -465,12 +473,16 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
           const clientId = url?.searchParams.get("client_id")?.trim() || null;
 
           const platformPolicy = await loadPlatformPolicyDetails(adapter);
-          const capabilities = options.capabilities ?? {};
           const configuredSet = new Set(options.configuredSocialProviders ?? []);
 
           let effectiveMethods: readonly LoginMethod[] = platformPolicy.loginMethods;
           let siteName: string | null = null;
           let siteUi: SiteUiConfigInfo | null = null;
+          let resolvedTenantId: string | null =
+            options.poolContext && options.poolContext.tenantId !== "platform"
+              ? options.poolContext.tenantId
+              : null;
+          let resolvedPoolId: string = options.poolContext?.poolId ?? PLATFORM_POOL_ID;
 
           if (clientId) {
             const site = await adapter.findOne<{
@@ -495,6 +507,8 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
                   (site.poolId || PLATFORM_POOL_ID) === options.poolContext.poolId);
               if (isAllowedPoolSite) {
                 siteUi = resolveSafeSiteUiInfo(site, (options.environment ?? "prod") === "dev");
+                resolvedTenantId = site.tenantId;
+                resolvedPoolId = site.poolId || resolvedPoolId;
               }
               const [tenantRow, siteRow] = await Promise.all([
                 adapter.findOne<{
@@ -558,6 +572,21 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             }
           }
 
+          const [poolRow, ssoDomains] = await Promise.all([
+            resolvedPoolId && resolvedPoolId !== PLATFORM_POOL_ID
+              ? adapter.findOne<{ capabilitiesJson?: string | null }>({
+                  model: "cidUserPool",
+                  where: [{ field: "id", value: resolvedPoolId }],
+                })
+              : Promise.resolve(null),
+            listPoolSsoDomains(adapter, options, resolvedTenantId, resolvedPoolId),
+          ]);
+          const capabilities = resolveEffectivePoolCapabilities({
+            platformCapabilities: options.capabilities,
+            contextCapabilities: options.poolContext?.capabilities,
+            poolCapabilitiesJson: poolRow?.capabilitiesJson,
+          });
+
           const isCapabilityReady = (method: LoginMethod): boolean => {
             if (method === "email_password") return capabilities.emailPassword !== false;
             if (method === "username_password") return capabilities.username !== false;
@@ -615,8 +644,13 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             },
             turnstile: {
               enabled: capabilities.captcha !== false && Boolean(options.turnstileSiteKey),
-              siteKey: options.turnstileSiteKey ?? null,
+              siteKey: capabilities.captcha !== false ? (options.turnstileSiteKey ?? null) : null,
             },
+            ...(ssoDomains.length > 0 ? { ssoDomains } : {}),
+            turnstileSiteKey:
+              capabilities.captcha !== false ? (options.turnstileSiteKey ?? null) : null,
+            oneTapClientId:
+              capabilities.oneTap !== false ? (options.oneTapClientId ?? null) : null,
             ...(siteUi ? { ui: siteUi } : {}),
           };
 

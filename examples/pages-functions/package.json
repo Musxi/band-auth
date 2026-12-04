@@ -1,0 +1,13 @@
+{
+  "name": "example-pages-functions",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@band-auth/pages": "file:../../sdks/pages",
+    "@band-auth/server": "file:../../sdks/server"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

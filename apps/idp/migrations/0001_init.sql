@@ -4,7 +4,7 @@
 
 create table "user" ("id" text not null primary key, "name" text not null, "email" text not null, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text, "banned" integer, "banReason" text, "banExpires" date, "twoFactorEnabled" integer, "username" text, "displayUsername" text, "phoneNumber" text, "phoneNumberVerified" integer, "isAnonymous" integer, "stripeCustomerId" text, "poolId" text, "locale" text, "department" text);
 
-create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade, "impersonatedBy" text, "activeOrganizationId" text, "poolId" text);
+create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade, "impersonatedBy" text, "activeOrganizationId" text, "activeTeamId" text, "poolId" text);
 
 create table "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null, "poolId" text);
 
@@ -32,9 +32,15 @@ create table "passkey" ("id" text not null primary key, "name" text, "publicKey"
 
 create table "organization" ("id" text not null primary key, "name" text not null, "slug" text not null, "logo" text, "createdAt" date not null, "metadata" text, "poolId" text);
 
+create table "organizationRole" ("id" text not null primary key, "organizationId" text not null references "organization" ("id") on delete cascade, "role" text not null, "permission" text not null, "createdAt" date not null, "updatedAt" date, "poolId" text);
+
+create table "team" ("id" text not null primary key, "name" text not null, "memberCount" integer not null, "organizationId" text not null references "organization" ("id") on delete cascade, "createdAt" date not null, "updatedAt" date, "poolId" text);
+
+create table "teamMember" ("id" text not null primary key, "teamId" text not null references "team" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "membershipKey" text unique, "createdAt" date, "poolId" text);
+
 create table "member" ("id" text not null primary key, "organizationId" text not null references "organization" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "role" text not null, "createdAt" date not null, "poolId" text);
 
-create table "invitation" ("id" text not null primary key, "organizationId" text not null references "organization" ("id") on delete cascade, "email" text not null, "role" text, "status" text not null, "expiresAt" date not null, "createdAt" date not null, "inviterId" text not null references "user" ("id") on delete cascade, "poolId" text);
+create table "invitation" ("id" text not null primary key, "organizationId" text not null references "organization" ("id") on delete cascade, "email" text not null, "role" text, "teamId" text, "status" text not null, "expiresAt" date not null, "createdAt" date not null, "inviterId" text not null references "user" ("id") on delete cascade, "poolId" text);
 
 create table "ssoProvider" ("id" text not null primary key, "issuer" text not null, "oidcConfig" text, "samlConfig" text, "userId" text not null references "user" ("id") on delete cascade, "providerId" text not null, "organizationId" text, "domain" text not null, "poolId" text);
 
@@ -44,13 +50,13 @@ create table "deviceCode" ("id" text not null primary key, "deviceCode" text not
 
 create table "cidTenant" ("id" text not null primary key, "name" text not null, "slug" text not null unique, "status" text not null, "createdBy" text, "createdAt" date not null, "updatedAt" date not null);
 
-create table "cidUserPool" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "slug" text not null, "name" text not null, "isDefault" integer not null, "signupEnabled" integer not null, "subScope" text not null, "loginMethodsJson" text, "brandingJson" text, "createdAt" date not null, "updatedAt" date not null);
+create table "cidUserPool" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "slug" text not null, "name" text not null, "isDefault" integer not null, "signupEnabled" integer not null, "subScope" text not null, "loginMethodsJson" text, "brandingJson" text, "capabilitiesJson" text, "smsGatewayJson" text, "createdAt" date not null, "updatedAt" date not null);
 
 create table "cidTenantDomain" ("id" text not null primary key, "hostname" text not null unique, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "poolId" text not null references "cidUserPool" ("id") on delete cascade, "kind" text not null, "status" text not null, "cfHostnameId" text, "sslStatus" text, "verificationJson" text, "createdAt" date not null, "updatedAt" date not null);
 
 create table "cidPlatformSettings" ("id" text not null primary key, "key" text not null unique, "tenantSelfSignup" integer not null, "updatedBy" text, "updatedAt" date not null);
 
-create table "cidTenantSite" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "poolId" text, "authDomainId" text, "clientId" text not null unique references "oauthClient" ("clientId") on delete cascade, "displayName" text not null, "status" text not null, "subStrategy" text not null, "allowlistedRedirectHosts" text not null, "domain" text, "logoUrl" text, "contactEmail" text, "loginUiMode" text, "customLoginUrl" text, "customAccountUrl" text, "allowedCorsOriginsJson" text, "verified" integer not null, "requireRealEmail" integer not null, "allowedEmailDomainsJson" text, "introspectionMode" text not null, "secretOverlapExpiresAt" date, "deletedAt" date, "createdAt" date not null, "updatedAt" date not null);
+create table "cidTenantSite" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "poolId" text, "authDomainId" text, "clientId" text not null unique references "oauthClient" ("clientId") on delete cascade, "displayName" text not null, "status" text not null, "subStrategy" text not null, "allowlistedRedirectHosts" text not null, "domain" text, "logoUrl" text, "contactEmail" text, "loginUiMode" text, "customLoginUrl" text, "customAccountUrl" text, "allowedCorsOriginsJson" text, "m2mScopesJson" text, "verified" integer not null, "requireRealEmail" integer not null, "allowedEmailDomainsJson" text, "introspectionMode" text not null, "secretOverlapExpiresAt" date, "deletedAt" date, "createdAt" date not null, "updatedAt" date not null);
 
 create table "cidTenantMembership" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "userId" text not null references "user" ("id") on delete cascade, "status" text not null, "joinedAt" date, "removedAt" date);
 
@@ -82,7 +88,9 @@ create table "cidBlindMatchQuota" ("id" text not null primary key, "clientId" te
 
 create table "cidAuditLog" ("id" text not null primary key, "actorId" text, "actorRole" text, "action" text not null, "tenantId" text, "poolId" text, "siteId" text, "targetType" text not null, "targetId" text, "result" text not null, "reason" text, "targetSnapshotJson" text, "ipHash" text, "createdAt" date not null);
 
-create table "cidEventOutbox" ("id" text not null primary key, "eventType" text not null, "clientId" text not null, "poolId" text, "payloadJson" text not null, "attempts" integer not null, "nextAttemptAt" date not null, "status" text not null, "createdAt" date not null);
+create table "cidEventOutbox" ("id" text not null primary key, "eventType" text not null, "clientId" text not null, "poolId" text, "webhookId" text, "payloadJson" text not null, "attempts" integer not null, "nextAttemptAt" date not null, "status" text not null, "createdAt" date not null);
+
+create table "cidTenantWebhook" ("id" text not null primary key, "tenantId" text not null references "cidTenant" ("id") on delete cascade, "poolId" text not null references "cidUserPool" ("id") on delete cascade, "siteId" text references "cidTenantSite" ("id") on delete cascade, "url" text not null, "eventsJson" text not null, "secretEnc" text not null, "prevSecretEnc" text, "prevSecretExpiresAt" date, "status" text not null, "createdAt" date not null, "updatedAt" date not null);
 
 create table "cidEventReceipt" ("id" text not null primary key, "outboxId" text not null references "cidEventOutbox" ("id") on delete cascade, "clientId" text not null, "status" text not null, "latencyMs" integer, "receivedAt" date not null);
 
@@ -165,6 +173,16 @@ create index "twoFactor_userId_idx" on "twoFactor" ("userId");
 create index "passkey_userId_idx" on "passkey" ("userId");
 
 create index "passkey_credentialID_idx" on "passkey" ("credentialID");
+
+create index "organizationRole_organizationId_idx" on "organizationRole" ("organizationId");
+
+create index "organizationRole_role_idx" on "organizationRole" ("role");
+
+create index "team_organizationId_idx" on "team" ("organizationId");
+
+create index "teamMember_teamId_idx" on "teamMember" ("teamId");
+
+create index "teamMember_userId_idx" on "teamMember" ("userId");
 
 create index "member_organizationId_idx" on "member" ("organizationId");
 
@@ -262,6 +280,12 @@ create index "organization_poolId_idx" on "organization" ("poolId");
 
 create unique index "organization_poolId_slug_uidx" on "organization" ("poolId", "slug");
 
+create index "organizationRole_poolId_idx" on "organizationRole" ("poolId");
+
+create index "team_poolId_idx" on "team" ("poolId");
+
+create index "teamMember_poolId_idx" on "teamMember" ("poolId");
+
 create index "member_poolId_idx" on "member" ("poolId");
 
 create index "invitation_poolId_idx" on "invitation" ("poolId");
@@ -337,6 +361,14 @@ create index "cidAuditLog_actorId_createdAt_idx" on "cidAuditLog" ("actorId", "c
 create index "cidEventOutbox_status_nextAttemptAt_idx" on "cidEventOutbox" ("status", "nextAttemptAt");
 
 create index "cidEventOutbox_poolId_idx" on "cidEventOutbox" ("poolId");
+
+create index "cidEventOutbox_webhookId_idx" on "cidEventOutbox" ("webhookId");
+
+create index "cidTenantWebhook_tenantId_idx" on "cidTenantWebhook" ("tenantId");
+
+create index "cidTenantWebhook_poolId_idx" on "cidTenantWebhook" ("poolId");
+
+create index "cidTenantWebhook_status_idx" on "cidTenantWebhook" ("status");
 
 create index "cidEventReceipt_outboxId_idx" on "cidEventReceipt" ("outboxId");
 

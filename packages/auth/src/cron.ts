@@ -13,6 +13,7 @@ import { signJWT } from "better-auth/plugins";
 import {
   buildDefaultPlatformPoolContext,
   normalizeSubScope,
+  type DnsResolver,
   type PoolContext,
 } from "@idp/contracts";
 import {
@@ -31,6 +32,7 @@ import {
   type GovernancePluginOptions,
 } from "@idp/governance";
 import { pollPendingCustomDomains } from "./custom-domains-cron.ts";
+import { deliverWebhookOutboxRow } from "./env.ts";
 import { createAuth, resolveMailer, type AuthEnv } from "./index.ts";
 
 interface GenericAdapter {
@@ -103,10 +105,12 @@ function parseJsonRecord(raw: string): Record<string, unknown> {
 export interface OutboxDeliveryRunOptions extends BackchannelDeliveryOptions {
   /** 强制立即投递（用于后台一键手动重投 dead_letter/failed/pending 事件） */
   force?: boolean;
-  /** 覆盖当前时间戳（毫秒），便于确定性单测退避窗口与到期清理 */
+  /** 可选覆盖当前时间戳（毫秒），便于确定性单测退避窗口与到期清理 */
   nowMs?: number;
   /** 可选注入 Cloudflare for SaaS fetch 实现（便于测试自定义域名轮询） */
   cfSaasFetch?: typeof fetch;
+  /** 可选 DNS 解析器（用于 Webhook 出站 SSRF 防护与测试注入） */
+  dnsResolver?: DnsResolver;
 }
 
 export interface SingleDeliveryOutcome {
@@ -293,6 +297,8 @@ export async function deliverSingleOutboxEvent(
     id: string;
     eventType: string;
     clientId: string;
+    poolId?: string | null;
+    webhookId?: string | null;
     payloadJson: string;
     attempts: number;
     nextAttemptAt: Date | string;
@@ -318,6 +324,18 @@ export async function deliverSingleOutboxEvent(
   }
 
   try {
+    if (Boolean(row.webhookId?.trim()) || row.eventType.startsWith("webhook:")) {
+      return await deliverWebhookOutboxRow({
+        adapter: adapter as never,
+        env,
+        row,
+        force: opts.force,
+        nowMs,
+        fetchImpl: opts.fetchImpl,
+        dnsResolver: opts.dnsResolver,
+      });
+    }
+
     const poolContext = await resolvePoolContextForClient(env, row.clientId);
     const poolAuth =
       poolContext.poolId === "platform" ? auth : createAuth(env, { poolContext });

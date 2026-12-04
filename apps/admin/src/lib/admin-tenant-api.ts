@@ -7,6 +7,7 @@ import type {
   BrandingResponseDto,
   PlatformSettingsData,
   PoolDetailResponse,
+  SmsGatewayConfigDto,
   SubScope,
   TenantBrandingPatch,
   TenantDomainItem,
@@ -66,6 +67,70 @@ export const adminTenantApi = {
       `/platform/pools/${encodeURIComponent(poolId)}`,
       { method: "DELETE", body },
     ),
+
+  updatePoolCapabilities: (
+    poolId: string,
+    body: { capabilities: Record<string, boolean> | null; totpCode?: string },
+  ) =>
+    apiFetch<{
+      poolId: string;
+      tenantId: string;
+      capabilities: Record<string, boolean> | null;
+      effectiveCapabilities: Record<string, boolean>;
+    }>(`/platform/pools/${encodeURIComponent(poolId)}/capabilities`, {
+      method: "PUT",
+      body,
+    }),
+
+  // ---------------- 池短信网关 ----------------
+  getPoolSmsGateway: (poolId: string) =>
+    apiFetch<{ poolId: string; tenantId: string; gateway: SmsGatewayConfigDto }>(
+      `/platform/pools/${encodeURIComponent(poolId)}/sms-gateway`,
+    ),
+
+  updatePoolSmsGateway: (
+    poolId: string,
+    body: {
+      enabled?: boolean;
+      endpointUrl?: string | null;
+      secret?: string;
+      cooldownSeconds?: number;
+      dailyLimit?: number;
+      totpCode?: string;
+    },
+  ) =>
+    apiFetch<{
+      poolId: string;
+      tenantId: string;
+      gateway: SmsGatewayConfigDto;
+      secret?: string;
+      shownOnce?: boolean;
+    }>(`/platform/pools/${encodeURIComponent(poolId)}/sms-gateway`, {
+      method: "PUT",
+      body,
+    }),
+
+  testPoolSmsGateway: (poolId: string, body: { phoneNumber?: string } = {}) =>
+    apiFetch<{
+      ok: boolean;
+      statusCode?: number;
+      latencyMs: number;
+      gateway: SmsGatewayConfigDto;
+    }>(`/platform/pools/${encodeURIComponent(poolId)}/sms-gateway/test`, {
+      method: "POST",
+      body,
+    }),
+
+  rotatePoolSmsGatewaySecret: (poolId: string, body: { totpCode?: string } = {}) =>
+    apiFetch<{
+      poolId: string;
+      secret: string;
+      shownOnce: boolean;
+      gateway: SmsGatewayConfigDto;
+    }>(`/platform/pools/${encodeURIComponent(poolId)}/sms-gateway/rotate-secret`, {
+      method: "POST",
+      body,
+    }),
 
   // ---------------- 自定义域名 ----------------
   listTenantDomains: (tenantId: string, poolId?: string) => {

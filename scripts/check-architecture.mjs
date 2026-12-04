@@ -3,10 +3,12 @@
 // 2. 唯一 URL/SSRF 守卫源：严禁在 packages/contracts/src/url-guard.ts 外重复实现 IPv4/IPv6 解析。
 // 3. 禁止阶段编号命名文件（如 p1-*.ts ~ p6-*.ts）残留于生产源码与测试目录。
 // 4. 前端与共享组件库文件名统一 kebab-case，且共享组件库导出不带冗余 Ui* 前缀。
-// 5. 开源去品牌硬编码：源码与 SDK 禁止出现 @band-auth、band_auth_、band-auth- 内部标识符。
+// 5. 开源去品牌硬编码：放行对外 SDK 前缀 @band-auth/*，严禁内部代号 @zeph/、zeph-auth、aistudio、band_auth_、BandAuth-PasswordChecker 与私人域名。
 // 6. 单文件行数上限：UI 文件 <= 600 行，后端领域文件 <= 800 行。
 // 7. 内部文档隔离：.gitignore 必须忽略 docs/internal/ 且 docs/internal/ 不得被 Git 跟踪。
 // 8. 模型隔离覆盖率：packages/auth/src/pool-scope.ts 的 MODEL_SCOPE 必须全量覆盖基线迁移表清单。
+// 9. 依赖方向铁律：packages/* 平台后端核心与共享契约严禁反向依赖或导入 @band-auth/*。
+// 10. 第三方开源移植合规：根目录存在 THIRD_PARTY_NOTICES.md（MIT），且 sdks/** 移植文件需含来源仓库与 MIT 注释。
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -154,8 +156,11 @@ ok(
   !/\bUi[A-Z]\w*/.test(uiEntrySource),
 );
 
-// ---------- 5. 开源代码与 SDK 去项目名硬编码及外部沙箱元数据拦截 ----------
-const BRAND_COUPLED_ID_RE = /@band-auth\/|band_auth_|band-auth-|BandAuth-PasswordChecker|@zeph\/|zeph-auth|aistudio/i;
+// ---------- 5. 开源代码与 SDK 内部代号/私人域名拦截与外部沙箱元数据校验 ----------
+// 正式放行对外 SDK 包名与导入前缀 @band-auth/* 及全大写公开常量（如 BAND_AUTH_LOCALIZATIONS），继续严禁小写内部前缀 band_auth_ 与内部代号
+const BRAND_COUPLED_ID_RE =
+  /BandAuth-PasswordChecker|@zeph\/|zeph-auth|aistudio|biquan\.li|biquanli\.com|niux\.com|tlpu\.tl\.edu\.kg|feed\.api\.band/i;
+const BRAND_COUPLED_LOWER_RE = /band_auth_/;
 const brandViolations = [];
 for (const dir of ["packages", "apps", "sdks"]) {
   const files = walkFiles(
@@ -167,7 +172,7 @@ for (const dir of ["packages", "apps", "sdks"]) {
   );
   for (const file of files) {
     const text = readFileSync(file, "utf8");
-    if (BRAND_COUPLED_ID_RE.test(text)) {
+    if (BRAND_COUPLED_ID_RE.test(text) || BRAND_COUPLED_LOWER_RE.test(text)) {
       brandViolations.push(relative(repoRoot, file));
     }
   }
@@ -312,6 +317,72 @@ ok(
         : missingModelScopes.length
           ? `未在 MODEL_SCOPE 登记: ${missingModelScopes.join(", ")}`
           : `${sqlTables.length}/${sqlTables.length} tables covered (${modelScopeMap.size} registered)`,
+);
+
+// ---------- 9. 依赖方向铁律（packages/* 严禁反向引用或依赖 @band-auth/*） ----------
+const reverseDepViolations = [];
+const packagesRoot = join(repoRoot, "packages");
+if (existsSync(packagesRoot)) {
+  for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pkgDir = join(packagesRoot, entry.name);
+    const pkgJsonPath = join(pkgDir, "package.json");
+    if (existsSync(pkgJsonPath)) {
+      const pkgJson = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
+      for (const sec of ["dependencies", "devDependencies", "peerDependencies"]) {
+        for (const dep of Object.keys(pkgJson[sec] ?? {})) {
+          if (dep.startsWith("@band-auth/")) {
+            reverseDepViolations.push(`packages/${entry.name}/package.json:${sec}.${dep}`);
+          }
+        }
+      }
+    }
+    const srcFiles = walkFiles(join(pkgDir, "src"), (_, name) => /\.(ts|tsx|js|mjs)$/.test(name));
+    for (const file of srcFiles) {
+      const content = readFileSync(file, "utf8");
+      for (const match of content.matchAll(IMPORT_SPECIFIER_RE)) {
+        const spec = match[1] || match[2] || "";
+        if (spec.startsWith("@band-auth/")) {
+          reverseDepViolations.push(`${relative(repoRoot, file)} -> ${spec}`);
+        }
+      }
+    }
+  }
+}
+ok(
+  "依赖方向铁律（packages/* 严禁引用或依赖 @band-auth/*）",
+  reverseDepViolations.length === 0,
+  reverseDepViolations.length ? reverseDepViolations.join(", ") : "clean",
+);
+
+// ---------- 10. 第三方开源移植合规门禁 ----------
+const noticesPath = join(repoRoot, "THIRD_PARTY_NOTICES.md");
+const noticesExists = existsSync(noticesPath);
+const noticesText = noticesExists ? readFileSync(noticesPath, "utf8") : "";
+const noticesValid = noticesExists && /\bMIT\b/.test(noticesText) && /better-auth-ui/i.test(noticesText);
+
+const portedComplianceViolations = [];
+const sdkSrcFiles = walkFiles(join(repoRoot, "sdks"), (_, name) => /\.(ts|tsx|js|mjs)$/.test(name));
+for (const file of sdkSrcFiles) {
+  const content = readFileSync(file, "utf8");
+  if (/Ported from better-auth-ui/i.test(content)) {
+    const hasRepo = /(?:daveycodez|daveyplate)\/better-auth-ui|https:\/\/github\.com\/(?:daveycodez|daveyplate)\/better-auth-ui/i.test(content);
+    const hasLicense = /\bMIT\b/i.test(content);
+    if (!hasRepo || !hasLicense) {
+      portedComplianceViolations.push(relative(repoRoot, file));
+    }
+  }
+}
+ok(
+  "第三方开源移植合规门禁（THIRD_PARTY_NOTICES.md 与 MIT 来源注释）",
+  noticesValid && portedComplianceViolations.length === 0,
+  !noticesExists
+    ? "缺少根目录 THIRD_PARTY_NOTICES.md"
+    : !noticesValid
+      ? "THIRD_PARTY_NOTICES.md 缺少 MIT 或 better-auth-ui 声明"
+      : portedComplianceViolations.length
+        ? `移植文件缺少仓库或 MIT 注释: ${portedComplianceViolations.join(", ")}`
+        : "notices & headers compliant",
 );
 
 if (failures.length) {

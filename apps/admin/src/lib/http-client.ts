@@ -14,7 +14,7 @@ import type { AdminMeResponse, SessionCheckResult } from "./admin-types.ts";
  */
 const VITE_ENV = (import.meta.env ?? {}) as Record<string, string | undefined>;
 
-const API_BASE = (
+export const API_BASE = (
   import.meta.env?.VITE_AUTH_API_ORIGIN ||
   import.meta.env?.VITE_AUTH_BASE_URL ||
   (typeof window !== "undefined" ? window.location.origin : "")
