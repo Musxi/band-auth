@@ -4,8 +4,9 @@
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { generateExportedKeyPair } from "better-auth/plugins";
+import { isTrustedSameSiteSubdomain, type PoolContext } from "@idp/contracts";
 import type { Mailer } from "@idp/mailer";
-import { governancePlugin } from "@idp/governance";
+import { governancePlugin, type GovernancePluginOptions } from "@idp/governance";
 import type { PlatformCapabilities } from "./capabilities.ts";
 import { deliverSingleOutboxEvent } from "./cron.ts";
 import {
@@ -14,9 +15,48 @@ import {
   type AuthEnv,
 } from "./env.ts";
 
+async function isDynamicAccountWriteOriginAllowed(
+  request: Request,
+  resolveDynamicOrigins: () => Promise<readonly string[]>,
+  environment: "dev" | "staging" | "prod",
+  poolBaseUrl: string,
+  cookieDomain: string | null,
+): Promise<boolean> {
+  const rawOrigin = request.headers.get("origin")?.trim();
+  if (!rawOrigin) return false;
+
+  let normalizedOrigin: string;
+  try {
+    normalizedOrigin = new URL(rawOrigin).origin;
+  } catch {
+    return false;
+  }
+
+  const allowed = await resolveDynamicOrigins();
+  if (!allowed.includes(normalizedOrigin)) {
+    return false;
+  }
+
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (!secFetchSite || secFetchSite === "same-origin" || secFetchSite === "none") {
+    return true;
+  }
+  if (secFetchSite === "same-site") {
+    return (
+      environment === "dev" ||
+      isTrustedSameSiteSubdomain(normalizedOrigin, poolBaseUrl, cookieDomain)
+    );
+  }
+  return false;
+}
+
 export function buildGovernanceBridgePlugin(params: {
   env: AuthEnv;
   appName: string;
+  baseUrl?: string;
+  poolContext?: PoolContext;
+  getPoolAdapter?: GovernancePluginOptions["getPoolAdapter"];
+  resolveDynamicOrigins?: () => Promise<readonly string[]>;
   capabilities: PlatformCapabilities;
   mailer: Mailer;
   configuredIds: string[];
@@ -27,6 +67,10 @@ export function buildGovernanceBridgePlugin(params: {
   const {
     env,
     appName,
+    baseUrl,
+    poolContext,
+    getPoolAdapter,
+    resolveDynamicOrigins,
     capabilities,
     mailer,
     configuredIds,
@@ -41,9 +85,27 @@ export function buildGovernanceBridgePlugin(params: {
   const parsedSmsLimit = Number(env.SMS_DAILY_LIMIT);
   const parsedSmsCooldown = Number(env.SMS_COOLDOWN_SECONDS);
 
-  return governancePlugin({
+  const plugin = governancePlugin({
     appName,
-    baseUrl: env.BETTER_AUTH_URL,
+    baseUrl: baseUrl || env.BETTER_AUTH_URL,
+    ...(poolContext ? { poolContext } : {}),
+    ...(getPoolAdapter ? { getPoolAdapter } : {}),
+    ...(resolveDynamicOrigins ? { resolveAccountTrustedOrigins: resolveDynamicOrigins } : {}),
+    ...((env.CF_SAAS_ZONE_ID?.trim() ||
+      env.CF_SAAS_API_TOKEN?.trim() ||
+      env.CF_SAAS_FALLBACK_ORIGIN?.trim() ||
+      env.CF_SAAS_FETCH)
+      ? {
+          cfSaas: {
+            ...(env.CF_SAAS_ZONE_ID?.trim() ? { zoneId: env.CF_SAAS_ZONE_ID.trim() } : {}),
+            ...(env.CF_SAAS_API_TOKEN?.trim() ? { apiToken: env.CF_SAAS_API_TOKEN.trim() } : {}),
+            ...(env.CF_SAAS_FALLBACK_ORIGIN?.trim()
+              ? { fallbackOrigin: env.CF_SAAS_FALLBACK_ORIGIN.trim() }
+              : {}),
+            ...(env.CF_SAAS_FETCH ? { fetch: env.CF_SAAS_FETCH } : {}),
+          },
+        }
+      : {}),
     environment: env.ENVIRONMENT ?? "prod",
     pairwiseSecret: env.PAIRWISE_SECRET,
     appSecret: env.BETTER_AUTH_SECRET,
@@ -159,4 +221,37 @@ export function buildGovernanceBridgePlugin(params: {
       ? { auditRetentionDays: Math.floor(parsedRetentionDays) }
       : {}),
   });
+
+  if (resolveDynamicOrigins && plugin.onRequest) {
+    const originalOnRequest = plugin.onRequest;
+    const basePath =
+      poolContext?.basePath && poolContext.basePath !== "/"
+        ? poolContext.basePath.replace(/\/$/, "")
+        : "";
+    plugin.onRequest = async (request, ctx) => {
+      const url = new URL(request.url);
+      const effectivePath =
+        basePath && url.pathname.startsWith(`${basePath}/`)
+          ? url.pathname.slice(basePath.length)
+          : url.pathname;
+      const method = request.method.toUpperCase();
+      if (
+        effectivePath.startsWith("/platform/account/") &&
+        method !== "GET" &&
+        method !== "HEAD" &&
+        (await isDynamicAccountWriteOriginAllowed(
+          request,
+          resolveDynamicOrigins,
+          env.ENVIRONMENT ?? "prod",
+          poolContext?.baseURL || baseUrl || request.url,
+          cookieDomain,
+        ))
+      ) {
+        return;
+      }
+      return originalOnRequest(request, ctx);
+    };
+  }
+
+  return plugin;
 }

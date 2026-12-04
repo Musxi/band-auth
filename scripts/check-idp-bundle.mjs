@@ -73,6 +73,7 @@ try {
   const env = {
     ...process.env,
     CI: "1",
+    WRANGLER_HIDE_BANNER: "true",
     WRANGLER_SEND_METRICS: "false",
     XDG_CONFIG_HOME: workDir,
   };

@@ -116,6 +116,7 @@ export interface WriteAuditInput {
   actorRole?: string | null;
   action: string;
   tenantId?: string | null;
+  poolId?: string | null;
   siteId?: string | null;
   targetType: string;
   targetId?: string | null;
@@ -139,6 +140,7 @@ export async function writeAuditLog(
       actorRole: input.actorRole ?? null,
       action: input.action,
       tenantId: input.tenantId ?? null,
+      poolId: input.poolId ?? null,
       siteId: input.siteId ?? null,
       targetType: input.targetType,
       targetId: input.targetId ?? null,

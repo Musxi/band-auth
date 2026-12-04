@@ -13,6 +13,7 @@ import {
 } from "@idp/ui";
 import { Switch } from "@/components/ui/switch";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
+import { PlatformSignupCard } from "@/modules/platform-signup-card";
 import {
   adminApi,
   LOGIN_METHOD_LABELS,
@@ -206,6 +207,8 @@ export function PoliciesModule({
         </div>
       )}
 
+      <PlatformSignupCard me={me} onSecurityRefresh={onSecurityRefresh} />
+
       {loading && !policy ? (
         <div className="text-sm text-muted-foreground">正在加载平台策略…</div>
       ) : policy ? (
@@ -224,7 +227,7 @@ export function PoliciesModule({
                   <select
                     id="plat-sub-scope"
                     disabled={!canEdit}
-                    value={policy.subScope}
+                    value={policy.subScope === "app" || policy.subScope === "site" ? "site" : "tenant"}
                     onChange={(e) =>
                       setPolicy({ ...policy, subScope: e.target.value as "tenant" | "site" })
                     }

@@ -1,8 +1,8 @@
 import { ShieldCheck } from "lucide-react";
-import { MetadataRow } from "@idp/ui";
+import { Badge, MetadataRow } from "@idp/ui";
 import { APP_NAME } from "@/lib/app-config";
 import { ROLE_LABELS, type AdminMeResponse } from "@/lib/admin-auth";
-import type { ModuleKey, NavItem } from "./nav-config.ts";
+import { getWorkspaceViewMeta, type ModuleKey, type NavItem } from "./nav-config.ts";
 
 export function Sidebar({
   items,
@@ -16,14 +16,23 @@ export function Sidebar({
   onSelect: (m: ModuleKey) => void;
 }) {
   const groups: readonly ("核心运维" | "安全与治理")[] = ["核心运维", "安全与治理"];
+  const workspace = getWorkspaceViewMeta(me.access);
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center gap-2 border-b border-sidebar-border px-4">
         <ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold tracking-tight">{APP_NAME}</div>
-          <div className="truncate text-[11px] text-muted-foreground">管理控制台</div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-semibold tracking-tight">{APP_NAME}</span>
+            <Badge
+              variant={workspace.isPlatformView ? "default" : "secondary"}
+              className="shrink-0 px-1.5 py-0 text-[10px]"
+            >
+              {workspace.badgeLabel}
+            </Badge>
+          </div>
+          <div className="truncate text-[11px] text-muted-foreground">{workspace.workspaceLabel}</div>
         </div>
       </div>
 

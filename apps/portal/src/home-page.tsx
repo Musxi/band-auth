@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
 import { AuthShell } from "@/components/auth-shell";
-import { APP_NAME } from "@/lib/app-config";
 import { getAuthBaseUrl } from "@/lib/auth-api";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { useBranding } from "@/lib/branding";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 interface SessionPayload {
@@ -15,6 +15,7 @@ interface SessionPayload {
 }
 
 export default function HomePage() {
+  const branding = useBranding();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<SessionPayload["user"] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,7 +61,7 @@ export default function HomePage() {
   }
 
   return (
-    <AuthShell title={APP_NAME} pageTitle="账号状态">
+    <AuthShell title={branding.brandName} pageTitle="账号状态">
       <Card>
         <CardHeader className="pb-2">
           <div className="text-sm font-medium">账号状态</div>
@@ -77,7 +78,7 @@ export default function HomePage() {
                 )}
               </div>
               <div className="space-y-2">
-                <Button className="w-full" onClick={() => safeNavigate(PORTAL_ROUTES.account)}>
+                <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.account))}>
                   进入账号自助中心
                 </Button>
                 <Button
@@ -92,8 +93,8 @@ export default function HomePage() {
             </>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">当前未登录 {APP_NAME} 账号。</p>
-              <Button className="w-full" onClick={() => safeNavigate(PORTAL_ROUTES.login)}>
+              <p className="text-xs text-muted-foreground">当前未登录 {branding.brandName} 账号。</p>
+              <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.login))}>
                 前往登录
               </Button>
             </>

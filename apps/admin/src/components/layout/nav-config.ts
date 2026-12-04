@@ -9,7 +9,7 @@ import {
   Users,
 } from "lucide-react";
 import type { CommandNavItem } from "@/components/command-menu";
-import type { AdminUser } from "@/lib/admin-auth";
+import type { AdminAccessInfo, AdminUser } from "@/lib/admin-auth";
 
 export type ModuleKey =
   | "overview"
@@ -95,6 +95,38 @@ export const NAV_ITEMS: readonly NavItem[] = [
 ] as const;
 
 export const MODULE_SET = new Set<string>(NAV_ITEMS.map((i) => i.id));
+export const PLATFORM_ONLY_MODULES = new Set<ModuleKey>(["policies", "admins", "upgrades"]);
+
+export interface WorkspaceViewMeta {
+  isPlatformView: boolean;
+  workspaceLabel: string;
+  badgeLabel: string;
+}
+
+export function getWorkspaceViewMeta(access: AdminAccessInfo): WorkspaceViewMeta {
+  if (access.isPlatformAdmin) {
+    return {
+      isPlatformView: true,
+      workspaceLabel: "平台管理台",
+      badgeLabel: "平台视图",
+    };
+  }
+  return {
+    isPlatformView: false,
+    workspaceLabel: "租户工作台",
+    badgeLabel: "租户视图",
+  };
+}
+
+export function resolveVisibleNavItems(access: AdminAccessInfo): readonly NavItem[] {
+  const allowed = new Set(access.visibleModules);
+  if (allowed.size === 0) return [];
+  return NAV_ITEMS.filter((item) => {
+    if (!allowed.has(item.id)) return false;
+    if (!access.isPlatformAdmin && PLATFORM_ONLY_MODULES.has(item.id)) return false;
+    return true;
+  });
+}
 
 export function resolveBasePath(): string {
   const base = import.meta.env.BASE_URL || "/admin/";

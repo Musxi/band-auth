@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Button } from "@idp/ui";
 import {
   Sheet,
@@ -8,10 +9,16 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { SiteDetailResponse } from "@/lib/admin-auth";
+import {
+  adminApi,
+  type SiteDetailResponse,
+  type TenantDomainItem,
+  type UserPoolItem,
+} from "@/lib/admin-auth";
 import { SiteClaimsTab } from "./site-claims-tab";
 import { SiteBlindMatchTab, SiteConfigTab, SitePreviewTab } from "./site-config-and-blind-tabs";
 import { SitePolicyTab } from "./site-policy-tab";
+import { SiteSnippetsTab } from "./site-snippets-tab";
 
 export interface SiteDetailSheetProps {
   activeSiteId: string | null;
@@ -64,6 +71,38 @@ export interface SiteDetailSheetProps {
 }
 
 export function SiteDetailSheet(p: SiteDetailSheetProps) {
+  const [pools, setPools] = useState<UserPoolItem[]>([]);
+  const [domains, setDomains] = useState<TenantDomainItem[]>([]);
+
+  const tenantId = p.siteDetail?.site.tenantId;
+  useEffect(() => {
+    if (!tenantId) {
+      setPools([]);
+      setDomains([]);
+      return;
+    }
+    let active = true;
+    void Promise.all([
+      adminApi.listTenantPools(tenantId).catch(() => ({ pools: [] as UserPoolItem[] })),
+      adminApi.listTenantDomains(tenantId).catch(() => ({ domains: [] as TenantDomainItem[] })),
+    ]).then(([poolRes, domainRes]) => {
+      if (!active) return;
+      setPools(poolRes.pools);
+      setDomains(domainRes.domains);
+    });
+    return () => {
+      active = false;
+    };
+  }, [tenantId]);
+
+  const activeSite = p.siteDetail?.site;
+  const matchedPool = activeSite?.poolId
+    ? pools.find((item) => item.id === activeSite.poolId)
+    : undefined;
+  const matchedDomain = activeSite?.authDomainId
+    ? domains.find((item) => item.id === activeSite.authDomainId)
+    : domains.find((item) => item.poolId === activeSite?.poolId && item.status === "active");
+
   return (
     <Sheet open={Boolean(p.activeSiteId)} onOpenChange={(open) => !open && p.onClose()}>
       <SheetContent side="right" className="w-full sm:max-w-2xl">
@@ -79,7 +118,7 @@ export function SiteDetailSheet(p: SiteDetailSheetProps) {
         ) : (
           <div className="flex-1 overflow-y-auto px-4">
             <Tabs defaultValue="policy" className="space-y-4">
-              <TabsList className="grid w-full grid-cols-5">
+              <TabsList className="grid w-full grid-cols-3 sm:grid-cols-6">
                 <TabsTrigger value="policy" className="px-1 text-xs">
                   三层策略
                 </TabsTrigger>
@@ -94,6 +133,9 @@ export function SiteDetailSheet(p: SiteDetailSheetProps) {
                 </TabsTrigger>
                 <TabsTrigger value="preview" className="px-1 text-xs">
                   预演连接
+                </TabsTrigger>
+                <TabsTrigger value="snippets" className="px-1 text-xs">
+                  快速接入
                 </TabsTrigger>
               </TabsList>
 
@@ -160,6 +202,14 @@ export function SiteDetailSheet(p: SiteDetailSheetProps) {
                   previewRunning={p.drawerPreviewRunning}
                   previewChecks={p.drawerPreviewChecks}
                   onRunPreview={p.onRunPreview}
+                />
+              </TabsContent>
+
+              <TabsContent value="snippets">
+                <SiteSnippetsTab
+                  site={p.siteDetail.site}
+                  poolSlug={matchedPool?.slug}
+                  customHostname={matchedDomain?.hostname}
                 />
               </TabsContent>
             </Tabs>

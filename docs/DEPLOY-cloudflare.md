@@ -120,6 +120,27 @@ npx wrangler deploy --config apps/idp/wrangler.deploy.jsonc
 
 ---
 
-## 四、带外应急回滚手册（`<5 分钟`）
+## 四、Cloudflare for SaaS 自定义域名与平台入口配置
+
+为支持第三方租户绑定自有子域名（如 `auth.tenant.com`）与平台兜底路径（`https://auth.example.com/t/{tenant}`），需按以下步骤配置：
+
+### 1. 平台入口与注册守卫环境变量
+| 变量 | 建议值 / 说明 |
+|---|---|
+| `PLATFORM_HOST` | 平台主域名 Host（如 `auth.api.band`；多值逗号分隔）。非平台 Host 仅放行已激活 `cidTenantDomain`，未知域名返回 404 |
+| `PLATFORM_SIGNUP_ENABLED` | 平台主域是否允许路人自主注册。**生产保持留空或 `false`**（管理员由 `bootstrap-admin.mjs` 引导） |
+| `CF_SAAS_ZONE_ID` | 平台主域名所在的 Cloudflare Zone ID |
+| `CF_SAAS_API_TOKEN` | Cloudflare API Token（最小权限：仅授予目标 Zone 的 `SSL and Certificates: Edit` / `Custom Hostnames: Edit`） |
+| `CF_SAAS_FALLBACK_ORIGIN` | Cloudflare for SaaS 回源域名（例如 `proxy-fallback.api.band`，展示在租户 CNAME 引导卡片中） |
+
+### 2. Cloudflare DNS 与 Workers 路由准备
+1. 在平台 Zone 开启 **Cloudflare for SaaS**；
+2. 新建一条已开启代理（橙云）的占位记录（如 `proxy-fallback.api.band`），并将其设为 SaaS 的 **Fallback Origin**；
+3. 为认证 Worker 配置通配路由（如 `*/*` 绑至本 Zone 下的自定义主机名流量），使租户 CNAME 指向的自定义域名流量全部落入 Worker `fetch` 入口；
+4. `wrangler` Cron 触发器会自动调用 `pollPendingCustomDomains` 轮询 `pending` 状态的自定义域名，待域名验证与 SSL 证书双双 `active` 后自动激活（租户也可在控制台手动点击刷新状态）。
+
+---
+
+## 五、带外应急回滚手册（`<5 分钟`）
 
 详见 [REPORT-Backup-Rollback-Drill.md](./REPORT-Backup-Rollback-Drill.md) 第二节：`wrangler rollback --yes` + D1 Time Travel `wrangler d1 time-travel restore`（不依赖被升级的 Worker 后台界面）。

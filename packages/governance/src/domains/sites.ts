@@ -1,45 +1,17 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
-import {
-AppError,type LoginMethod,type SilentSso,
-type SubScope
-} from "@idp/contracts";
+import { AppError, normalizeSubScope, type LoginMethod, type SilentSso, type SubScope } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
+import { generateHighEntropySecret, generateRandomId, sha256Base64Url } from "../crypto.ts";
+import { assertValidLoginMethods, isSilentSso, isSubScope, normalizeLoginMethods, resolveEffectivePolicy, validateOptionalHttpsUrl, validateRedirectUris } from "../policy.ts";
+import { canAccessSite, canAccessTenant, getClientIp, safeParseJsonArray, toIsoString, type GovernancePluginOptions } from "../security.ts";
+import { assertSitePoolReassignable, resolvePoolForNewSite } from "./pools.ts";
+import { validateAndNormalizeSiteUiConfig } from "./site-ui-config.ts";
+import { assertValidAuthDomainForSite } from "./tenant-domains.ts";
 import {
-generateHighEntropySecret,
-generateRandomId,sha256Base64Url
-} from "../crypto.ts";
-import {
-assertValidLoginMethods,
-isSilentSso,
-isSubScope,
-normalizeLoginMethods,resolveEffectivePolicy,
-validateOptionalHttpsUrl,
-validateRedirectUris
-} from "../policy.ts";
-import {
-canAccessSite,
-canAccessTenant,getClientIp,safeParseJsonArray,toIsoString,type GovernancePluginOptions
-} from "../security.ts";
-import {
-errorResponse,
-formatSiteSummary,
-getAdapter,getRequestHeaders,
-guardWriteRequest,
-jsonResponse,
-loadPlatformPolicy,
-loadSiteBundle,
-mapSitePolicyRow,
-mapTenantPolicyRow,
-readJsonBody,
-readParam,
-readQueryParam,
-requireSessionAndActor,
-syncLoginMethodTable,
-type OAuthClientRow,
-type SitePolicyRow,
-type SiteRow,
-type TenantPolicyRow,
-type TenantRow
+  errorResponse, formatSiteSummary, getAdapter, getRequestHeaders, guardWriteRequest,
+  jsonResponse, loadPlatformPolicy, loadSiteBundle, mapSitePolicyRow, mapTenantPolicyRow,
+  readJsonBody, readParam, readQueryParam, requireSessionAndActor, resolveTargetPoolAdapter,
+  syncLoginMethodTable, type OAuthClientRow, type SitePolicyRow, type SiteRow, type TenantPolicyRow, type TenantRow,
 } from "./shared.ts";
 
 export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
@@ -59,7 +31,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const filterTenantId = readQueryParam(ctx, "tenantId")?.trim() || null;
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
 
-          const [tenants, sites, clients, tenantPolicies, sitePolicies, platformPolicy] =
+          const [tenants, sites, tenantPolicies, sitePolicies, platformPolicy] =
             await Promise.all([
               adapter.findMany<TenantRow>({ model: "cidTenant", limit: 500 }),
               adapter.findMany<SiteRow>({
@@ -68,11 +40,21 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
                 limit: 500,
                 sortBy: { field: "createdAt", direction: "desc" },
               }),
-              adapter.findMany<OAuthClientRow>({ model: "oauthClient", limit: 500 }),
               adapter.findMany<TenantPolicyRow>({ model: "cidTenantPolicy", limit: 500 }),
               adapter.findMany<SitePolicyRow>({ model: "cidSitePolicy", limit: 500 }),
               loadPlatformPolicy(adapter),
             ]);
+
+          const distinctPoolIds = [...new Set(sites.map((s) => s.poolId ?? null))];
+          const clientBatches = await Promise.all(
+            distinctPoolIds.map((pid) =>
+              resolveTargetPoolAdapter(options, adapter, pid).findMany<OAuthClientRow>({
+                model: "oauthClient",
+                limit: 500,
+              }),
+            ),
+          );
+          const clients = clientBatches.flat();
 
           const tenantMap = new Map(tenants.map((t) => [t.id, t]));
           const clientMap = new Map(clients.map((c) => [c.clientId, c]));
@@ -220,9 +202,34 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           let siteSubScope: SubScope | null = null;
           if (body.subScope !== undefined && body.subScope !== null && body.subScope !== "") {
             if (!isSubScope(body.subScope)) {
-              throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
+              throw new AppError("invalid_request", "subScope 仅允许 pool / app（兼容 tenant / site）");
             }
-            siteSubScope = body.subScope;
+            siteSubScope = normalizeSubScope(body.subScope);
+          }
+
+          const targetPool = await resolvePoolForNewSite(adapter, {
+            tenantId,
+            poolId: body.poolId,
+            newPool: body.newPool,
+            defaultSubScope:
+              (tenantPolicyRow?.subScope && isSubScope(tenantPolicyRow.subScope)
+                ? tenantPolicyRow.subScope
+                : undefined) ?? platformPolicy.subScope,
+          });
+          const { loginUiMode, customLoginUrl, customAccountUrl, allowedCorsOrigins } =
+            validateAndNormalizeSiteUiConfig({
+              loginUiMode: body.loginUiMode,
+              customLoginUrl: body.customLoginUrl,
+              customAccountUrl: body.customAccountUrl,
+              allowedCorsOrigins: body.allowedCorsOrigins,
+              allowHttpLocalhost,
+            });
+          const authDomainId =
+            typeof body.authDomainId === "string" && body.authDomainId.trim()
+              ? body.authDomainId.trim()
+              : null;
+          if (authDomainId) {
+            await assertValidAuthDomainForSite(adapter, authDomainId, tenantId, targetPool.id);
           }
 
           const tokenEndpointAuthMethod =
@@ -255,11 +262,18 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             typeof body.clientId === "string" && /^[a-zA-Z0-9._-]{4,64}$/.test(body.clientId.trim())
               ? body.clientId.trim()
               : generateRandomId("client", 12);
-          const dupClient = await adapter.findOne<{ id: string }>({
-            model: "oauthClient",
-            where: [{ field: "clientId", value: clientId }],
-          });
-          if (dupClient) {
+          const targetPoolAdapter = resolveTargetPoolAdapter(options, adapter, targetPool.id);
+          const [dupSite, dupClient] = await Promise.all([
+            adapter.findOne<{ id: string }>({
+              model: "cidTenantSite",
+              where: [{ field: "clientId", value: clientId }],
+            }),
+            targetPoolAdapter.findOne<{ id: string }>({
+              model: "oauthClient",
+              where: [{ field: "clientId", value: clientId }],
+            }),
+          ]);
+          if (dupSite || dupClient) {
             throw new AppError("conflict", `clientId "${clientId}" 已存在`);
           }
 
@@ -267,10 +281,11 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const hashedClientSecret = await sha256Base64Url(plainClientSecret);
           const now = new Date();
 
-          // 1. 写入 oauthClient（严格直写四字段：subjectType, enableEndSession=true, skipConsent, requirePKCE=true）
-          await adapter.create({
+          // 1. 写入目标池 oauthClient（显式落库 poolId，确保跨池查找/授权 100% 命中目标池）
+          await targetPoolAdapter.create({
             model: "oauthClient",
             data: {
+              poolId: targetPool.id,
               clientId,
               clientSecret: hashedClientSecret,
               disabled: false,
@@ -310,6 +325,8 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             model: "cidTenantSite",
             data: {
               tenantId,
+              poolId: targetPool.id,
+              authDomainId,
               clientId,
               displayName,
               status: "active",
@@ -318,6 +335,11 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               domain,
               logoUrl,
               contactEmail,
+              loginUiMode,
+              customLoginUrl,
+              customAccountUrl,
+              allowedCorsOriginsJson:
+                allowedCorsOrigins.length > 0 ? JSON.stringify(allowedCorsOrigins) : null,
               verified,
               requireRealEmail: Boolean(requireRealEmail ?? false),
               allowedEmailDomainsJson:
@@ -338,7 +360,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               siteId,
               loginMethodsJson: siteLoginMethods ? JSON.stringify(siteLoginMethods) : null,
               redirectUris: JSON.stringify(redirectUris),
-              brandingJson: logoUrl ? JSON.stringify({ logoUrl, displayName }) : null,
+              brandingJson: logoUrl ? JSON.stringify({ logoUrl }) : null,
               requireRealEmail: requireRealEmail ?? null,
               sessionTtl: sessionTtl ?? null,
               claimPolicyJson:
@@ -389,7 +411,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
 
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           return jsonResponse(
             {
@@ -423,7 +445,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const siteId = readParam(ctx, "siteId");
           const { actor } = await requireSessionAndActor(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           if (
             !canAccessSite(
@@ -487,12 +509,15 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           const isLifecycleChange =
             typeof body.status === "string" && body.status !== bundle.site.status;
           const isSensitiveSubStrategyChange =
             typeof body.subStrategy === "string" && body.subStrategy !== bundle.site.subStrategy;
+          const requestedPoolId =
+            typeof body.poolId === "string" && body.poolId.trim() ? body.poolId.trim() : null;
+          const isPoolChange = Boolean(requestedPoolId && requestedPoolId !== bundle.site.poolId);
 
           const { actor } = await guardWriteRequest({
             ctx,
@@ -502,11 +527,11 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             targetId: bundle.site.id,
             tenantId: bundle.site.tenantId,
             siteId: bundle.site.id,
-            requireStepUp: isLifecycleChange || isSensitiveSubStrategyChange,
+            requireStepUp: isLifecycleChange || isSensitiveSubStrategyChange || isPoolChange,
             totpCode: typeof body.totpCode === "string" ? body.totpCode : undefined,
             checkRole: (a) => {
               if (isSensitiveSubStrategyChange) return a.platformRole === "super_admin";
-              if (isLifecycleChange) {
+              if (isLifecycleChange || isPoolChange) {
                 return (
                   a.platformRole === "super_admin" ||
                   canAccessTenant(a, bundle.site.tenantId, "manage")
@@ -523,6 +548,17 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               );
             },
           });
+
+          let nextPoolId = bundle.site.poolId ?? null;
+          if (requestedPoolId && isPoolChange) {
+            const reassignedPool = await assertSitePoolReassignable(
+              adapter,
+              options,
+              bundle.site,
+              requestedPoolId,
+            );
+            nextPoolId = reassignedPool.id;
+          }
 
           const nextSubStrategy =
             body.subStrategy === "pairwise" || body.subStrategy === "global"
@@ -589,44 +625,55 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             }
             nextStatus = body.status;
           }
-          const nextDomain =
-            body.domain !== undefined
-              ? typeof body.domain === "string" && body.domain.trim()
-                ? body.domain.trim()
-                : null
-              : (bundle.site.domain ?? null);
-          const nextContactEmail =
-            body.contactEmail !== undefined
-              ? typeof body.contactEmail === "string" && body.contactEmail.trim()
-                ? body.contactEmail.trim()
-                : null
-              : (bundle.site.contactEmail ?? null);
-          const nextVerified =
-            body.verified !== undefined && actor.platformRole === "super_admin"
-              ? Boolean(body.verified)
-              : Boolean(bundle.site.verified);
-          const nextRequireRealEmail =
-            typeof body.requireRealEmail === "boolean"
-              ? body.requireRealEmail
-              : Boolean(bundle.site.requireRealEmail);
+          const nextOptionalTrimmed = (val: unknown, prev?: string | null) =>
+            val !== undefined ? (typeof val === "string" && val.trim() ? val.trim() : null) : (prev ?? null);
+          const nextDomain = nextOptionalTrimmed(body.domain, bundle.site.domain);
+          const nextContactEmail = nextOptionalTrimmed(body.contactEmail, bundle.site.contactEmail);
+          const nextVerified = body.verified !== undefined && actor.platformRole === "super_admin" ? Boolean(body.verified) : Boolean(bundle.site.verified);
+          const nextRequireRealEmail = typeof body.requireRealEmail === "boolean" ? body.requireRealEmail : Boolean(bundle.site.requireRealEmail);
           const nextAllowedEmailDomains =
             body.allowedEmailDomains !== undefined
               ? Array.isArray(body.allowedEmailDomains)
-                ? body.allowedEmailDomains
-                    .filter((d): d is string => typeof d === "string" && d.trim().length > 0)
-                    .map((d) => d.trim().toLowerCase())
+                ? body.allowedEmailDomains.filter((d): d is string => typeof d === "string" && d.trim().length > 0).map((d) => d.trim().toLowerCase())
                 : []
               : safeParseJsonArray(bundle.site.allowedEmailDomainsJson);
-          const nextIntrospectionMode =
-            body.introspectionMode === "enabled" || body.introspectionMode === "off"
-              ? body.introspectionMode
-              : (bundle.site.introspectionMode ?? "off");
+          const nextIntrospectionMode = body.introspectionMode === "enabled" || body.introspectionMode === "off" ? body.introspectionMode : (bundle.site.introspectionMode ?? "off");
+          const nextAuthDomainId = nextOptionalTrimmed(body.authDomainId, bundle.site.authDomainId);
+          if (nextAuthDomainId && body.authDomainId !== undefined) {
+            await assertValidAuthDomainForSite(
+              adapter,
+              nextAuthDomainId,
+              bundle.site.tenantId,
+              nextPoolId,
+            );
+          }
+          const {
+            loginUiMode: nextLoginUiMode,
+            customLoginUrl: nextCustomLoginUrl,
+            customAccountUrl: nextCustomAccountUrl,
+            allowedCorsOrigins: nextAllowedCorsOrigins,
+          } = validateAndNormalizeSiteUiConfig({
+            loginUiMode: body.loginUiMode,
+            customLoginUrl: body.customLoginUrl,
+            customAccountUrl: body.customAccountUrl,
+            allowedCorsOrigins: body.allowedCorsOrigins,
+            fallbackMode:
+              bundle.site.loginUiMode === "embedded" || bundle.site.loginUiMode === "custom"
+                ? bundle.site.loginUiMode
+                : "hosted",
+            fallbackCustomLoginUrl: bundle.site.customLoginUrl ?? null,
+            fallbackCustomAccountUrl: bundle.site.customAccountUrl ?? null,
+            fallbackAllowedCorsOrigins: safeParseJsonArray(bundle.site.allowedCorsOriginsJson),
+            allowHttpLocalhost,
+          });
 
           const now = new Date();
           await adapter.update({
             model: "cidTenantSite",
             where: [{ field: "id", value: bundle.site.id }],
             update: {
+              poolId: nextPoolId,
+              authDomainId: nextAuthDomainId,
               displayName: nextDisplayName,
               status: nextStatus,
               subStrategy: nextSubStrategy,
@@ -634,6 +681,11 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               domain: nextDomain,
               logoUrl: nextLogoUrl,
               contactEmail: nextContactEmail,
+              loginUiMode: nextLoginUiMode,
+              customLoginUrl: nextCustomLoginUrl,
+              customAccountUrl: nextCustomAccountUrl,
+              allowedCorsOriginsJson:
+                nextAllowedCorsOrigins.length > 0 ? JSON.stringify(nextAllowedCorsOrigins) : null,
               verified: nextVerified,
               requireRealEmail: nextRequireRealEmail,
               allowedEmailDomainsJson:
@@ -643,10 +695,12 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             },
           });
 
-          await adapter.update({
+          const clientPoolAdapter = resolveTargetPoolAdapter(options, adapter, bundle.site.poolId);
+          await clientPoolAdapter.update({
             model: "oauthClient",
             where: [{ field: "clientId", value: bundle.site.clientId }],
             update: {
+              ...(nextPoolId && nextPoolId !== bundle.site.poolId ? { poolId: nextPoolId } : {}),
               name: nextDisplayName,
               disabled: nextStatus !== "active",
               subjectType: nextSubStrategy,
@@ -666,7 +720,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           });
 
           if (nextStatus === "disabled" && bundle.site.status !== "disabled") {
-            await adapter.updateMany({
+            await clientPoolAdapter.updateMany({
               model: "oauthAccessToken",
               where: [{ field: "clientId", value: bundle.site.clientId }],
               update: { revoked: now },
@@ -676,6 +730,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               data: {
                 eventType: "site_disabled",
                 clientId: bundle.site.clientId,
+                poolId: nextPoolId,
                 payloadJson: JSON.stringify({
                   tenantId: bundle.site.tenantId,
                   siteId: bundle.site.id,
@@ -694,6 +749,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             actorRole: actor.effectiveRole,
             action: isLifecycleChange ? "site.status.update" : "site.update",
             tenantId: bundle.site.tenantId,
+            poolId: nextPoolId,
             siteId: bundle.site.id,
             targetType: "site",
             targetId: bundle.site.id,
@@ -710,7 +766,7 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
 
-          const refreshed = await loadSiteBundle(adapter, bundle.site.id);
+          const refreshed = await loadSiteBundle(adapter, bundle.site.id, options);
           return jsonResponse({
             site: formatSiteSummary(
               refreshed.site,

@@ -36,8 +36,9 @@ export function collectSocialProviders(env: AuthEnv, enabled: boolean) {
   return { socialProviders, configuredIds };
 }
 
-function createWechatAuditAdapter(db: D1Database | undefined) {
+function createWechatAuditAdapter(db: D1Database | undefined, tenantId?: string | null) {
   if (!db || typeof db.prepare !== "function") return null;
+  const normalizedTenantId = tenantId && tenantId !== "platform" ? tenantId : null;
   return {
     findOne: async () => null,
     findMany: async () => [],
@@ -47,13 +48,14 @@ function createWechatAuditAdapter(db: D1Database | undefined) {
       await db
         .prepare(
           `INSERT INTO "cidAuditLog" ("id", "actorId", "actorRole", "action", "tenantId", "siteId", "targetType", "targetId", "result", "reason", "targetSnapshotJson", "ipHash", "createdAt")
-           VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, NULL, ?)`,
+           VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?)`,
         )
         .bind(
           id,
           String(d.actorId ?? "system:wechat"),
           String(d.actorRole ?? "system"),
           String(d.action ?? "auth.wechat.unionid_missing"),
+          normalizedTenantId,
           String(d.targetType ?? "oauth_provider"),
           String(d.targetId ?? "wechat"),
           String(d.result ?? "denied"),
@@ -74,6 +76,7 @@ export function buildWechatGenericOAuthPlugin(
   env: AuthEnv,
   wechatAppId: string,
   wechatAppSecret: string,
+  tenantId?: string | null,
 ): BetterAuthPlugin {
   const wechatMockBase =
     env.ENVIRONMENT === "dev" && env.WECHAT_MOCK_BASE_URL?.trim()
@@ -163,7 +166,7 @@ export function buildWechatGenericOAuthPlugin(
                 fallbackAllowed = false;
               }
             }
-            const auditAdapter = createWechatAuditAdapter(env.DB);
+            const auditAdapter = createWechatAuditAdapter(env.DB, tenantId);
 
             if (!fallbackAllowed || !openid) {
               if (auditAdapter) {

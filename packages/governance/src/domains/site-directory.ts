@@ -18,8 +18,19 @@ errorResponse,getAdapter,getPairwiseSecret,
 getRequestHeaders,
 guardWriteRequest,
 jsonResponse,loadSiteBundle,readJsonBody,
-readParam,requireSessionAndActor
+readParam,requireSessionAndActor,
+resolveTargetPoolAdapter,
 } from "./shared.ts";
+
+function assertSiteInPoolContext(
+  site: { poolId?: string | null },
+  options: GovernancePluginOptions,
+): void {
+  const poolCtx = options.poolContext;
+  if (poolCtx && poolCtx.mode !== "platform" && site.poolId && site.poolId !== poolCtx.poolId) {
+    throw new AppError("pool_mismatch", "禁止跨用户池访问站点目录");
+  }
+}
 
 export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {}) {
   const dailyBlindQuota = options.blindMatchDailyQuota ?? 200;
@@ -32,7 +43,9 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
+          assertSiteInPoolContext(bundle.site, options);
+          assertSiteInPoolContext(bundle.site, options);
           const headers = getRequestHeaders(ctx);
           const ipAddress = getClientIp(headers);
 
@@ -126,6 +139,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
             const activeUserIds = [...candidateSet];
             const redirectUris = safeParseJsonArray(bundle.client.redirectUris);
             const sector = resolveSectorIdentifier({
+              poolSlug: bundle.pool?.slug ?? null,
               tenantSlug: bundle.tenant.slug,
               redirectUri: redirectUris[0] ?? "https://localhost/callback",
               subScope: bundle.effectivePolicy.subScope,
@@ -135,6 +149,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
               const { sub } = await computeSubForSite({
                 userId: uid,
                 tenantSlug: bundle.tenant.slug,
+                poolSlug: bundle.pool?.slug ?? null,
                 redirectUris,
                 subStrategy: bundle.site.subStrategy,
                 subScope: bundle.effectivePolicy.subScope,
@@ -285,16 +300,43 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
             usedQuota = currentCount + 1;
           }
 
-          const user =
-            identifierType === "email"
-              ? await adapter.findOne<{ id: string; email: string }>({
-                  model: "user",
-                  where: [{ field: "email", value: value.toLowerCase() }],
-                })
-              : await adapter.findOne<{ id: string; phoneNumber?: string }>({
-                  model: "user",
-                  where: [{ field: "phoneNumber", value }],
-                }).catch(() => null);
+          const poolAdapter = resolveTargetPoolAdapter(options, adapter, bundle.site.poolId);
+          let user: { id: string; email?: string; phoneNumber?: string } | null = null;
+          if (options.getPoolAdapter && bundle.site.poolId) {
+            user =
+              identifierType === "email"
+                ? await poolAdapter.findOne<{ id: string; email: string }>({
+                    model: "user",
+                    where: [{ field: "email", value: value.toLowerCase() }],
+                  })
+                : await poolAdapter.findOne<{ id: string; phoneNumber?: string }>({
+                    model: "user",
+                    where: [{ field: "phoneNumber", value }],
+                  }).catch(() => null);
+          } else if (options.db && bundle.site.poolId) {
+            const sql =
+              identifierType === "email"
+                ? `SELECT "id", "email" FROM "user" WHERE "email" = ? AND "poolId" = ? LIMIT 1`
+                : `SELECT "id", "phoneNumber" FROM "user" WHERE "phoneNumber" = ? AND "poolId" = ? LIMIT 1`;
+            const val = identifierType === "email" ? value.toLowerCase() : value;
+            const res = await options.db
+              .prepare(sql)
+              .bind(val, bundle.site.poolId)
+              .all<{ id: string; email?: string; phoneNumber?: string }>()
+              .catch(() => ({ results: [] }));
+            user = res.results?.[0] ?? null;
+          } else {
+            user =
+              identifierType === "email"
+                ? await adapter.findOne<{ id: string; email: string }>({
+                    model: "user",
+                    where: [{ field: "email", value: value.toLowerCase() }],
+                  })
+                : await adapter.findOne<{ id: string; phoneNumber?: string }>({
+                    model: "user",
+                    where: [{ field: "phoneNumber", value }],
+                  }).catch(() => null);
+          }
 
           let result: BlindMatchResult = { matched: false };
 
@@ -313,7 +355,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
             });
             const consent =
               !grant || grant.status !== "active" || grant.revokedAt
-                ? await adapter.findOne<{ createdAt: Date | string }>({
+                ? await poolAdapter.findOne<{ createdAt: Date | string }>({
                     model: "oauthConsent",
                     where: [
                       { field: "clientId", value: bundle.site.clientId },
@@ -333,6 +375,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
               const { sub } = await computeSubForSite({
                 userId: user.id,
                 tenantSlug: bundle.tenant.slug,
+                poolSlug: bundle.pool?.slug ?? null,
                 redirectUris: safeParseJsonArray(bundle.client.redirectUris),
                 subStrategy: bundle.site.subStrategy,
                 subScope: bundle.effectivePolicy.subScope,
@@ -384,7 +427,8 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
           const siteId = readParam(ctx, "siteId");
           const { actor } = await requireSessionAndActor(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
+          assertSiteInPoolContext(bundle.site, options);
 
           if (
             !canAccessSite(
@@ -400,6 +444,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
             throw new AppError("forbidden", "无权查看该站点授权用户");
           }
 
+          const poolAdapter = resolveTargetPoolAdapter(options, adapter, bundle.site.poolId);
           const [grants, consents, allClaims] = await Promise.all([
             adapter.findMany<{
               userId: string;
@@ -411,7 +456,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
               where: [{ field: "siteId", value: bundle.site.id }],
               limit: 200,
             }),
-            adapter.findMany<{ userId?: string | null; createdAt: Date | string }>({
+            poolAdapter.findMany<{ userId?: string | null; createdAt: Date | string }>({
               model: "oauthConsent",
               where: [{ field: "clientId", value: bundle.site.clientId }],
               limit: 200,
@@ -455,6 +500,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
             const { sub } = await computeSubForSite({
               userId,
               tenantSlug: bundle.tenant.slug,
+              poolSlug: bundle.pool?.slug ?? null,
               redirectUris,
               subStrategy: bundle.site.subStrategy,
               subScope: bundle.effectivePolicy.subScope,
@@ -469,15 +515,42 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
                 claims: claimsByUser.get(userId) ?? {},
               });
             } else {
-              const userRow = await adapter.findOne<{
+              let userRow: {
                 id: string;
                 email: string;
                 name: string;
                 emailVerified?: boolean | number;
-              }>({
-                model: "user",
-                where: [{ field: "id", value: userId }],
-              });
+              } | null = null;
+              if (options.getPoolAdapter && bundle.site.poolId) {
+                userRow = await poolAdapter.findOne<{
+                  id: string;
+                  email: string;
+                  name: string;
+                  emailVerified?: boolean | number;
+                }>({
+                  model: "user",
+                  where: [{ field: "id", value: userId }],
+                });
+              } else if (options.db && bundle.site.poolId) {
+                const res = await options.db
+                  .prepare(
+                    `SELECT "id", "email", "name", "emailVerified" FROM "user" WHERE "id" = ? AND "poolId" = ? LIMIT 1`,
+                  )
+                  .bind(userId, bundle.site.poolId)
+                  .all<{ id: string; email: string; name: string; emailVerified?: boolean | number }>()
+                  .catch(() => ({ results: [] }));
+                userRow = res.results?.[0] ?? null;
+              } else {
+                userRow = await adapter.findOne<{
+                  id: string;
+                  email: string;
+                  name: string;
+                  emailVerified?: boolean | number;
+                }>({
+                  model: "user",
+                  where: [{ field: "id", value: userId }],
+                });
+              }
               users.push({
                 sub,
                 authorizedAt,
@@ -518,7 +591,8 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
+          assertSiteInPoolContext(bundle.site, options);
 
           const { actor } = await requireSessionAndActor(ctx);
           if (
@@ -546,6 +620,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
             const derived = await computeSubForSite({
               userId: body.userId.trim(),
               tenantSlug: bundle.tenant.slug,
+              poolSlug: bundle.pool?.slug ?? null,
               redirectUris,
               subStrategy: bundle.site.subStrategy,
               subScope,
@@ -591,6 +666,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
             }
             const list = [...candidateIds];
             const sector = resolveSectorIdentifier({
+              poolSlug: bundle.pool?.slug ?? null,
               tenantSlug: bundle.tenant.slug,
               redirectUri: redirectUris[0] ?? "https://localhost/callback",
               subScope,
@@ -600,6 +676,7 @@ export function buildSiteDirectoryEndpoints(options: GovernancePluginOptions = {
               const { sub } = await computeSubForSite({
                 userId: uid,
                 tenantSlug: bundle.tenant.slug,
+                poolSlug: bundle.pool?.slug ?? null,
                 redirectUris,
                 subStrategy: bundle.site.subStrategy,
                 subScope,

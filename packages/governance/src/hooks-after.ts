@@ -9,7 +9,6 @@ import { isSyntheticEmailAddress } from "./crypto.ts";
 import {
   activatePendingMemberships,
   enqueueUserSecurityEvents,
-  ensureTenantMembership,
   revokeUserAccessTokens,
   revokeUserSessionsInD1,
 } from "./lifecycle.ts";
@@ -26,50 +25,7 @@ export function buildGovernanceAfterHooks(
   options: GovernancePluginOptions,
 ): NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["after"]> {
   return [
-        // 1. 注册成功后写入租户 membership（未验证前为 pending，FR-B02 / FR-B51）
-        {
-          matcher: (ctx) => ctx.path === "/sign-up/email",
-          handler: createAuthMiddleware(async (ctx) => {
-            const returned = ctx.context.returned as { user?: { id?: string; emailVerified?: boolean } } | undefined;
-            const userId = returned?.user?.id;
-            if (!userId) return;
-
-            const adapter = ctx.context.adapter as unknown as GenericAdapter;
-            const site = await resolveSiteForRequest(
-              adapter,
-              ctx.request,
-              (ctx.body as Record<string, unknown> | undefined) ?? null,
-            );
-            let tenantId = site?.tenantId ?? "";
-            if (!tenantId) {
-              const url = ctx.request ? new URL(ctx.request.url) : null;
-              const body = (ctx.body ?? {}) as Record<string, unknown>;
-              const slug =
-                (typeof body.tenantSlug === "string" ? body.tenantSlug.trim() : "") ||
-                (typeof body.tenant === "string" ? body.tenant.trim() : "") ||
-                url?.searchParams.get("tenant")?.trim() ||
-                url?.searchParams.get("tenantSlug")?.trim() ||
-                "";
-              if (slug) {
-                const tenant = await adapter.findOne<{ id: string }>({
-                  model: "cidTenant",
-                  where: [{ field: "slug", value: slug }],
-                });
-                tenantId = tenant?.id ?? "";
-              }
-            }
-            if (tenantId) {
-              await ensureTenantMembership(adapter, {
-                tenantId,
-                userId,
-                emailVerified: Boolean(returned?.user?.emailVerified),
-                isSynthetic: false,
-              }).catch(() => {});
-            }
-          }),
-        },
-
-        // 2. 邮箱验证通过后自动将 pending 租户 membership 转为 active（FR-B02 / FR-B51）
+        // 1. 邮箱验证通过后自动将历史 pending 租户 membership 转为 active（兼容历史数据）
         {
           matcher: (ctx) => ctx.path === "/verify-email",
           handler: createAuthMiddleware(async (ctx) => {
@@ -167,6 +123,9 @@ export function buildGovernanceAfterHooks(
               userId: authCtx.user.id,
               eventType: "password_changed",
               pairwiseSecret: getPairwiseSecret(options),
+              poolId: options.poolContext?.poolId ?? null,
+              poolContext: options.poolContext,
+              getPoolAdapter: options.getPoolAdapter,
               reason: "password_changed",
             });
 
@@ -220,10 +179,16 @@ export function buildGovernanceAfterHooks(
               adapter,
               ctx.request,
               (ctx.body as Record<string, unknown> | undefined) ?? null,
+              options,
             );
             if (!site) return;
 
-            await upsertActiveSiteGrant(adapter, site.id, authCtx.user.id);
+            await upsertActiveSiteGrant(
+              adapter,
+              site.id,
+              authCtx.user.id,
+              site.poolId ?? options.poolContext?.poolId ?? null,
+            );
           }),
         },
 

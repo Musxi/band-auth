@@ -4,7 +4,7 @@ AppError
 } from "@idp/contracts";
 import { decodeAuditCursor,encodeAuditCursor,writeAuditLog } from "../audit.ts";
 import {
-getClientIp,safeParseJsonObject,
+canAccessTenant,getClientIp,safeParseJsonObject,
 toEpochMs,
 toIsoString,type GovernancePluginOptions
 } from "../security.ts";
@@ -14,7 +14,7 @@ guardWriteRequest,
 jsonResponse,readJsonBody,
 readParam,
 readQueryParam,
-requireSessionAndActor,type SiteRow,type TenantRow
+requireSessionAndActor,resolveTargetPoolAdapter,type PoolRow,type SiteRow,type TenantRow
 } from "./shared.ts";
 
 export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = {}) {
@@ -30,14 +30,31 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
           }
           const adapter = getAdapter(ctx);
           const [users, tenantAdmins, tenants, sites] = await Promise.all([
-            adapter.findMany<{
-              id: string;
-              email: string;
-              name: string;
-              role?: string | null;
-              twoFactorEnabled?: boolean | number | null;
-              createdAt: Date | string;
-            }>({ model: "user", limit: 500 }),
+            options.db
+              ? options.db
+                  .prepare(
+                    `SELECT "id", "email", "name", "role", "twoFactorEnabled", "createdAt", "poolId" FROM "user" ORDER BY "createdAt" DESC LIMIT 500`,
+                  )
+                  .bind()
+                  .all<{
+                    id: string;
+                    email: string;
+                    name: string;
+                    role?: string | null;
+                    twoFactorEnabled?: boolean | number | null;
+                    createdAt: Date | string;
+                    poolId?: string | null;
+                  }>()
+                  .then((r) => r.results ?? [])
+              : adapter.findMany<{
+                  id: string;
+                  email: string;
+                  name: string;
+                  role?: string | null;
+                  twoFactorEnabled?: boolean | number | null;
+                  createdAt: Date | string;
+                  poolId?: string | null;
+                }>({ model: "user", limit: 500 }),
             adapter.findMany<{
               id: string;
               tenantId: string;
@@ -120,17 +137,37 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
           const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
           const userIdInput = typeof body.userId === "string" ? body.userId.trim() : "";
 
-          const targetUser = userIdInput
-            ? await adapter.findOne<{ id: string; email: string; role?: string | null }>({
+          const poolIdInput = typeof body.poolId === "string" ? body.poolId.trim() : "";
+
+          type TargetUserRow = { id: string; email: string; role?: string | null; poolId?: string | null };
+          let targetUser: TargetUserRow | null = userIdInput
+            ? await adapter.findOne<TargetUserRow>({
                 model: "user",
                 where: [{ field: "id", value: userIdInput }],
               })
             : email
-              ? await adapter.findOne<{ id: string; email: string; role?: string | null }>({
+              ? await adapter.findOne<TargetUserRow>({
                   model: "user",
                   where: [{ field: "email", value: email }],
                 })
               : null;
+
+          if (!targetUser && options.db) {
+            if (userIdInput) {
+              const res = await options.db
+                .prepare(`SELECT "id", "email", "role", "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
+                .bind(userIdInput)
+                .all<TargetUserRow>();
+              targetUser = res.results?.[0] ?? null;
+            } else if (email) {
+              const sql = poolIdInput
+                ? `SELECT "id", "email", "role", "poolId" FROM "user" WHERE "email" = ? AND "poolId" = ? LIMIT 1`
+                : `SELECT "id", "email", "role", "poolId" FROM "user" WHERE "email" = ? LIMIT 1`;
+              const stmt = options.db.prepare(sql);
+              const res = await (poolIdInput ? stmt.bind(email, poolIdInput) : stmt.bind(email)).all<TargetUserRow>();
+              targetUser = res.results?.[0] ?? null;
+            }
+          }
 
           if (!targetUser) {
             throw new AppError("not_found", "未找到目标用户，请先确保该用户已注册");
@@ -155,11 +192,25 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               }
             }
 
-            await adapter.update({
-              model: "user",
-              where: [{ field: "id", value: targetUser.id }],
-              update: { role, updatedAt: now },
-            });
+            const roleAdapter = resolveTargetPoolAdapter(options, adapter, targetUser.poolId);
+            if (
+              !options.getPoolAdapter &&
+              options.db &&
+              targetUser.poolId &&
+              options.poolContext &&
+              targetUser.poolId !== options.poolContext.poolId
+            ) {
+              await options.db
+                .prepare(`UPDATE "user" SET "role" = ?, "updatedAt" = ? WHERE "id" = ?`)
+                .bind(role, now.toISOString(), targetUser.id)
+                .run?.();
+            } else {
+              await roleAdapter.update({
+                model: "user",
+                where: [{ field: "id", value: targetUser.id }],
+                update: { role, updatedAt: now },
+              });
+            }
 
             await writeAuditLog(adapter, {
               actorId: actor.userId,
@@ -411,6 +462,7 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
           const actionFilter = readQueryParam(ctx, "action")?.trim() || null;
           const resultFilter = readQueryParam(ctx, "result")?.trim() || null;
           const tenantFilter = readQueryParam(ctx, "tenantId")?.trim() || null;
+          const poolFilter = readQueryParam(ctx, "poolId")?.trim() || null;
           const siteFilter = readQueryParam(ctx, "siteId")?.trim() || null;
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
 
@@ -429,12 +481,58 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
             ),
           ];
 
+          if (!actor.isPlatformAdmin) {
+            if (tenantFilter && !canAccessTenant(actor, tenantFilter, "read")) {
+              throw new AppError("forbidden", "禁止跨租户查看审计日志");
+            }
+            if (siteFilter) {
+              const targetSite = await adapter.findOne<SiteRow>({
+                model: "cidTenantSite",
+                where: [{ field: "id", value: siteFilter }],
+              });
+              if (
+                !targetSite ||
+                (!allowedTenantIds.includes(targetSite.tenantId) &&
+                  !allowedSiteIds.includes(targetSite.id))
+              ) {
+                throw new AppError("forbidden", "无权查看该站点的审计日志");
+              }
+            }
+            if (poolFilter) {
+              const targetPool = await adapter.findOne<PoolRow>({
+                model: "cidUserPool",
+                where: [{ field: "id", value: poolFilter }],
+              });
+              if (!targetPool || !canAccessTenant(actor, targetPool.tenantId, "read")) {
+                throw new AppError("forbidden", "禁止跨租户或越权查看该用户池审计日志");
+              }
+            }
+          }
+
+          const effectivePoolFilter =
+            options.poolContext && options.poolContext.mode !== "platform"
+              ? options.poolContext.poolId
+              : poolFilter;
+          const effectiveTenantFilter =
+            options.poolContext && options.poolContext.mode !== "platform"
+              ? options.poolContext.tenantId
+              : tenantFilter;
+          if (
+            options.poolContext &&
+            options.poolContext.mode !== "platform" &&
+            !actor.isPlatformAdmin &&
+            !canAccessTenant(actor, options.poolContext.tenantId, "read")
+          ) {
+            throw new AppError("forbidden", "无权查看当前租户审计日志");
+          }
+
           type AuditRow = {
             id: string;
             actorId?: string | null;
             actorRole?: string | null;
             action: string;
             tenantId?: string | null;
+            poolId?: string | null;
             siteId?: string | null;
             targetType: string;
             targetId?: string | null;
@@ -476,9 +574,13 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               whereClauses.push(`"result" = ?`);
               bindings.push(resultFilter);
             }
-            if (tenantFilter) {
+            if (effectiveTenantFilter) {
               whereClauses.push(`"tenantId" = ?`);
-              bindings.push(tenantFilter);
+              bindings.push(effectiveTenantFilter);
+            }
+            if (effectivePoolFilter) {
+              whereClauses.push(`"poolId" = ?`);
+              bindings.push(effectivePoolFilter);
             }
             if (siteFilter) {
               whereClauses.push(`"siteId" = ?`);
@@ -505,7 +607,7 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
             }
 
             const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
-            const sql = `SELECT "id", "actorId", "actorRole", "action", "tenantId", "siteId", "targetType", "targetId", "result", "reason", "targetSnapshotJson", "createdAt" FROM "cidAuditLog" ${whereSql} ORDER BY "createdAt" DESC, "id" DESC LIMIT ?`;
+            const sql = `SELECT "id", "actorId", "actorRole", "action", "tenantId", "poolId", "siteId", "targetType", "targetId", "result", "reason", "targetSnapshotJson", "createdAt" FROM "cidAuditLog" ${whereSql} ORDER BY "createdAt" DESC, "id" DESC LIMIT ?`;
             bindings.push(limit + 1);
 
             const queryResult = await options.db.prepare(sql).bind(...bindings).all<AuditRow>();
@@ -536,7 +638,8 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               }
               if (actionFilter && row.action !== actionFilter) return false;
               if (resultFilter && row.result !== resultFilter) return false;
-              if (tenantFilter && row.tenantId !== tenantFilter) return false;
+              if (effectiveTenantFilter && row.tenantId !== effectiveTenantFilter) return false;
+              if (effectivePoolFilter && row.poolId !== effectivePoolFilter) return false;
               if (siteFilter && row.siteId !== siteFilter) return false;
               if (q) {
                 const hay = [
@@ -581,6 +684,7 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               actorRole: r.actorRole ?? null,
               action: r.action,
               tenantId: r.tenantId ?? null,
+              poolId: r.poolId ?? null,
               siteId: r.siteId ?? null,
               targetType: r.targetType,
               targetId: r.targetId ?? null,

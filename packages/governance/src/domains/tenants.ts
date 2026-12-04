@@ -1,6 +1,6 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
-AppError,type SilentSso,
+AppError,normalizeSubScope,type SilentSso,
 type SubScope
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
@@ -10,8 +10,9 @@ isSubScope,resolveEffectivePolicy
 } from "../policy.ts";
 import {
 canAccessSite,
-canAccessTenant,getClientIp,toIsoString,type GovernancePluginOptions
+canAccessTenant,getClientIp,resolveActorAccess,resolveAuthenticatedSession,toIsoString,validateWriteOrigin,type GovernancePluginOptions
 } from "../security.ts";
+import { ensureTenantDefaultPool, formatPoolSummary } from "./pools.ts";
 import {
 errorResponse,
 formatSiteSummary,
@@ -23,7 +24,8 @@ mapTenantPolicyRow,
 readJsonBody,
 readParam,
 readQueryParam,
-requireSessionAndActor,type OAuthClientRow,
+requireSessionAndActor,resolveTargetPoolAdapter,type OAuthClientRow,
+type PoolRow,
 type SitePolicyRow,
 type SiteRow,
 type TenantPolicyRow,
@@ -121,11 +123,11 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
           const subScope: SubScope =
             body.subScope !== undefined
               ? isSubScope(body.subScope)
-                ? body.subScope
+                ? normalizeSubScope(body.subScope)
                 : (() => {
-                    throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
+                    throw new AppError("invalid_request", "subScope 仅允许 pool / app（兼容 tenant / site）");
                   })()
-              : platformPolicy.subScope;
+              : normalizeSubScope(platformPolicy.subScope);
           const silentSso: SilentSso =
             body.silentSso !== undefined
               ? isSilentSso(body.silentSso)
@@ -162,6 +164,12 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
               updatedBy: actor.userId,
               updatedAt: now,
             },
+          });
+
+          // ADR-004：创建租户时自动建立默认主池 main（默认关闭自主注册）
+          const defaultPool = await ensureTenantDefaultPool(adapter, tenantId, {
+            subScope,
+            signupEnabled: false,
           });
 
           // 可选：指定初始 tenant_admin
@@ -215,6 +223,146 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
                 requireRealEmail: platformPolicy.requireRealEmail,
                 loginMethods: null,
               },
+              defaultPool: formatPoolSummary(defaultPool),
+            },
+            201,
+          );
+        } catch (err) {
+          return errorResponse(err);
+        }
+      },
+    ),
+
+    selfSignupTenant: createAuthEndpoint(
+      "/platform/tenants/self-signup",
+      { method: "POST", metadata: { noStore: true } },
+      async (ctx) => {
+        try {
+          const adapter = getAdapter(ctx);
+          const headers = getRequestHeaders(ctx);
+          const ipAddress = getClientIp(headers);
+          const originCheck = validateWriteOrigin(headers, options, ctx.request?.url);
+          if (!originCheck.ok) {
+            throw new AppError("invalid_origin", "写请求来源校验失败（Origin / Sec-Fetch-Site 不被信任）");
+          }
+
+          const authCtx = await resolveAuthenticatedSession(ctx);
+          if (!authCtx) {
+            throw new AppError("unauthorized", "请先登录后再申请自助开通租户");
+          }
+          const actor = await resolveActorAccess(adapter, authCtx.user);
+
+          if (!actor.isPlatformAdmin) {
+            const settings = await adapter.findOne<{ tenantSelfSignup?: boolean | number | null }>({
+              model: "cidPlatformSettings",
+              where: [{ field: "key", value: "default" }],
+            });
+            if (!Boolean(settings?.tenantSelfSignup)) {
+              await writeAuditLog(adapter, {
+                actorId: actor.userId,
+                actorRole: actor.effectiveRole,
+                action: "tenant.self_signup",
+                poolId: options.poolContext?.poolId ?? null,
+                targetType: "platform_settings",
+                targetId: "default",
+                result: "denied",
+                reason: "tenant_self_signup_disabled",
+                ipAddress,
+              });
+              throw new AppError("tenant_self_signup_disabled", "平台未开放租户自助开户");
+            }
+          }
+
+          const body = await readJsonBody(ctx);
+          const name = typeof body.name === "string" ? body.name.trim() : "";
+          const slug = typeof body.slug === "string" ? body.slug.trim().toLowerCase() : "";
+          if (name.length < 2 || name.length > 80) {
+            throw new AppError("invalid_request", "租户名称长度需在 2~80 个字符之间");
+          }
+          if (!/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(slug)) {
+            throw new AppError("invalid_request", "租户 slug 仅允许小写字母、数字与连字符（3~50 字符）");
+          }
+
+          const dup = await adapter.findOne<TenantRow>({
+            model: "cidTenant",
+            where: [{ field: "slug", value: slug }],
+          });
+          if (dup) {
+            throw new AppError("conflict", `租户 slug "${slug}" 已存在`);
+          }
+
+          const platformPolicy = await loadPlatformPolicy(adapter);
+          const now = new Date();
+          const createdTenant = await adapter.create<{ id: string }>({
+            model: "cidTenant",
+            data: {
+              name,
+              slug,
+              status: "active",
+              createdBy: actor.userId,
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+          const tenantId = createdTenant.id;
+
+          await adapter.create({
+            model: "cidTenantPolicy",
+            data: {
+              tenantId,
+              loginMethodsJson: null,
+              requireRealEmail: platformPolicy.requireRealEmail,
+              sessionTtl: null,
+              claimPolicyJson: null,
+              silentSso: platformPolicy.silentSso,
+              subScope: platformPolicy.subScope,
+              updatedBy: actor.userId,
+              updatedAt: now,
+            },
+          });
+
+          const defaultPool = await ensureTenantDefaultPool(adapter, tenantId, {
+            subScope: platformPolicy.subScope,
+            signupEnabled: false,
+          });
+
+          await adapter.create({
+            model: "cidTenantAdmin",
+            data: {
+              tenantId,
+              siteId: null,
+              userId: actor.userId,
+              role: "tenant_admin",
+              grantedBy: actor.userId,
+              revokedAt: null,
+              createdAt: now,
+            },
+          });
+
+          await writeAuditLog(adapter, {
+            actorId: actor.userId,
+            actorRole: actor.effectiveRole,
+            action: "tenant.self_signup",
+            tenantId,
+            poolId: options.poolContext?.poolId ?? null,
+            targetType: "tenant",
+            targetId: tenantId,
+            result: "success",
+            snapshot: { name, slug },
+            ipAddress,
+          });
+
+          return jsonResponse(
+            {
+              tenant: {
+                id: tenantId,
+                name,
+                slug,
+                status: "active",
+                createdAt: now.toISOString(),
+                updatedAt: now.toISOString(),
+              },
+              defaultPool: formatPoolSummary(defaultPool),
             },
             201,
           );
@@ -242,7 +390,7 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
           });
           if (!tenant) throw new AppError("not_found", "租户不存在");
 
-          const [platformPolicy, tenantPolicyRow, sites] = await Promise.all([
+          const [platformPolicy, tenantPolicyRow, sites, pools] = await Promise.all([
             loadPlatformPolicy(adapter),
             adapter.findOne<TenantPolicyRow>({
               model: "cidTenantPolicy",
@@ -250,6 +398,11 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
             }),
             adapter.findMany<SiteRow>({
               model: "cidTenantSite",
+              where: [{ field: "tenantId", value: tenantId }],
+              limit: 200,
+            }),
+            adapter.findMany<PoolRow>({
+              model: "cidUserPool",
               where: [{ field: "tenantId", value: tenantId }],
               limit: 200,
             }),
@@ -267,8 +420,9 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
 
           const siteDetails = await Promise.all(
             visibleSites.map(async (s) => {
+              const poolAdapter = resolveTargetPoolAdapter(options, adapter, s.poolId);
               const [client, sitePolicyRow] = await Promise.all([
-                adapter.findOne<OAuthClientRow>({
+                poolAdapter.findOne<OAuthClientRow>({
                   model: "oauthClient",
                   where: [{ field: "clientId", value: s.clientId }],
                 }),
@@ -303,6 +457,7 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
             },
             policy: tenantPolicy,
             effectivePolicy,
+            pools: pools.map((p) => formatPoolSummary(p)),
             sites: siteDetails,
           });
         } catch (err) {
@@ -372,6 +527,7 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
             });
 
             for (const s of tenantSites) {
+              const poolAdapter = resolveTargetPoolAdapter(options, adapter, s.poolId);
               if (nextStatus === "suspended" || nextStatus === "deleted") {
                 await adapter.update({
                   model: "cidTenantSite",
@@ -382,12 +538,12 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
                     updatedAt: now,
                   },
                 });
-                await adapter.update({
+                await poolAdapter.update({
                   model: "oauthClient",
                   where: [{ field: "clientId", value: s.clientId }],
                   update: { disabled: true, updatedAt: now },
                 });
-                await adapter.updateMany({
+                await poolAdapter.updateMany({
                   model: "oauthAccessToken",
                   where: [{ field: "clientId", value: s.clientId }],
                   update: { revoked: now },
@@ -397,6 +553,7 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
                   data: {
                     eventType: nextStatus === "deleted" ? "tenant_deleted" : "tenant_suspended",
                     clientId: s.clientId,
+                    poolId: s.poolId ?? null,
                     payloadJson: JSON.stringify({ tenantId, siteId: s.id, status: nextStatus }),
                     attempts: 0,
                     nextAttemptAt: now,
@@ -410,7 +567,7 @@ export function buildTenantEndpoints(options: GovernancePluginOptions = {}) {
                   where: [{ field: "id", value: s.id }],
                   update: { status: "active", updatedAt: now },
                 });
-                await adapter.update({
+                await poolAdapter.update({
                   model: "oauthClient",
                   where: [{ field: "clientId", value: s.clientId }],
                   update: { disabled: false, updatedAt: now },

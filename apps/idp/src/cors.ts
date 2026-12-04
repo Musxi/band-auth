@@ -1,19 +1,24 @@
 /**
  * 严格白名单跨域策略（CORS）模块：
- * - 仅当请求 Origin 精确命中受信任白名单（BETTER_AUTH_URL / AUTH_UI_ORIGIN / ADMIN_UI_ORIGIN / TRUSTED_ORIGINS）时，
+ * - 仅当请求 Origin 精确命中受信任白名单（环境变量受信任来源 + 当前用户池/应用登记的 allowedCorsOriginsJson）时，
  *   回显该精确 Origin 并附带 Access-Control-Allow-Credentials: true 与 Vary: Origin。
  * - 绝不使用通配符 `*`。
  */
-import { resolveTrustedOriginsList, type DeploymentEnvLike } from "@idp/contracts";
+import {
+  normalizeTrustedOrigin,
+  resolveTrustedOriginsList,
+  type DeploymentEnvLike,
+} from "@idp/contracts";
 
 const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 const ALLOWED_HEADERS =
-  "Content-Type, Authorization, X-Requested-With, X-Step-Up-Code, X-Turnstile-Token";
+  "Accept, Content-Type, Authorization, X-Requested-With, X-Idp-Client-Id, X-Step-Up-Code, X-Turnstile-Token, X-Captcha-Response";
 
 export function matchAllowedCorsOrigin(
   request: Request,
   env: DeploymentEnvLike,
   requestOrigin: string,
+  extraAllowedOrigins?: readonly string[],
 ): string | null {
   const originHeader = request.headers.get("origin")?.trim();
   if (!originHeader) return null;
@@ -24,7 +29,12 @@ export function matchAllowedCorsOrigin(
     return null;
   }
   if (normalized === requestOrigin) return null;
+  const environment = env.ENVIRONMENT ?? "prod";
   const trusted = new Set(resolveTrustedOriginsList(env));
+  for (const extra of extraAllowedOrigins ?? []) {
+    const valid = normalizeTrustedOrigin(extra, environment);
+    if (valid) trusted.add(valid);
+  }
   return trusted.has(normalized) ? normalized : null;
 }
 
@@ -55,9 +65,15 @@ export function handleCorsPreflight(
   request: Request,
   env: DeploymentEnvLike,
   requestOrigin: string,
+  extraAllowedOrigins?: readonly string[],
 ): Response | null {
   if (request.method !== "OPTIONS") return null;
-  const allowedOrigin = matchAllowedCorsOrigin(request, env, requestOrigin);
+  const allowedOrigin = matchAllowedCorsOrigin(
+    request,
+    env,
+    requestOrigin,
+    extraAllowedOrigins,
+  );
   if (!allowedOrigin) {
     return new Response(null, { status: 403 });
   }

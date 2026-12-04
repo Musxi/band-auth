@@ -108,7 +108,23 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
       admin.jar,
     );
     expect(tenRes.status).toBe(201);
-    const { tenant } = (await tenRes.json()) as { tenant: { id: string } };
+    const { tenant, defaultPool } = (await tenRes.json()) as {
+      tenant: { id: string; slug: string };
+      defaultPool: { id: string };
+    };
+    const enablePoolRes = await workerFetch(
+      env,
+      `/platform/pools/${defaultPool.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signupEnabled: true }),
+      },
+      admin.jar,
+    );
+    expect(enablePoolRes.status).toBe(200);
+    const poolPath = `/t/${tenant.slug}`;
+    const poolIssuer = `${IDP_ORIGIN}${poolPath}`;
 
     const redirectUri = "https://rp-conformance.example.com/callback";
     const siteRes = await workerFetch(
@@ -163,15 +179,20 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
     );
     expect(verifyTicketRes.status).toBe(200);
 
-    // 注册终端用户登录
-    const endUser = await registerVerifyAndSignIn(env, {
-      email: "p6-oidc-user@example.com",
-      password: "OidcEndUserPass#2026!",
-      name: "OIDC User",
-    });
+    // 注册终端用户登录（在租户用户池入口）
+    const endUser = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "p6-oidc-user@example.com",
+        password: "OidcEndUserPass#2026!",
+        name: "OIDC User",
+      },
+      undefined,
+      poolPath,
+    );
 
     // 无 PKCE 必须被拒绝
-    const noPkceUrl = new URL(`${IDP_ORIGIN}/oauth2/authorize`);
+    const noPkceUrl = new URL(`${poolIssuer}/oauth2/authorize`);
     noPkceUrl.searchParams.set("client_id", site.clientId);
     noPkceUrl.searchParams.set("redirect_uri", redirectUri);
     noPkceUrl.searchParams.set("response_type", "code");
@@ -187,7 +208,7 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
     const pkce = await generatePkce();
     const state = "st_conformance_001";
     const nonce = "nonce_conformance_abc123";
-    const authUrl = new URL(`${IDP_ORIGIN}/oauth2/authorize`);
+    const authUrl = new URL(`${poolIssuer}/oauth2/authorize`);
     authUrl.searchParams.set("client_id", site.clientId);
     authUrl.searchParams.set("redirect_uri", redirectUri);
     authUrl.searchParams.set("response_type", "code");
@@ -206,7 +227,7 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
 
     // Token 交换
     const basic = btoa(`${site.clientId}:${clientSecret}`);
-    const tokenRes = await workerFetch(env, "/oauth2/token", {
+    const tokenRes = await workerFetch(env, `${poolPath}/oauth2/token`, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -234,14 +255,14 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
     const hdr = decodeJwtPart(hdrSeg);
     const claims = decodeJwtPart(paySeg);
     expect(hdr.alg).toBeTruthy();
-    expect(claims.iss).toBe(IDP_ORIGIN);
+    expect(claims.iss).toBe(poolIssuer);
     expect(claims.aud).toBe(site.clientId);
     expect(claims.nonce).toBe(nonce);
     expect(claims.sub).not.toBe(endUser.userId);
     expect(claims.user_id).toBeUndefined();
 
     // UserInfo 一致性校验
-    const uiRes = await workerFetch(env, "/oauth2/userinfo", {
+    const uiRes = await workerFetch(env, `${poolPath}/oauth2/userinfo`, {
       method: "GET",
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
     });
@@ -252,7 +273,7 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
     expect(userInfo.user_id).toBeUndefined();
 
     // Authorization code 重放必须失败
-    const replayRes = await workerFetch(env, "/oauth2/token", {
+    const replayRes = await workerFetch(env, `${poolPath}/oauth2/token`, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -315,7 +336,22 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
       },
       admin.jar,
     );
-    const { tenant } = (await tenRes.json()) as { tenant: { id: string } };
+    const { tenant, defaultPool } = (await tenRes.json()) as {
+      tenant: { id: string; slug: string };
+      defaultPool: { id: string };
+    };
+    const enablePoolRes = await workerFetch(
+      env,
+      `/platform/pools/${defaultPool.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signupEnabled: true }),
+      },
+      admin.jar,
+    );
+    expect(enablePoolRes.status).toBe(200);
+    const poolPath = `/t/${tenant.slug}`;
 
     const redirectUri = "https://rp-logout.example.com/cb";
     const postLogoutUri = "https://rp-logout.example.com/logged-out";
@@ -342,16 +378,21 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
     };
     const clientSecret = credentials.clientSecret;
 
-    const user = await registerVerifyAndSignIn(env, {
-      email: "p6-logout-user@example.com",
-      password: "LogoutUserPass#2026!",
-      name: "Logout User",
-    });
+    const user = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "p6-logout-user@example.com",
+        password: "LogoutUserPass#2026!",
+        name: "Logout User",
+      },
+      undefined,
+      poolPath,
+    );
 
     const pkce = await generatePkce();
     const authRes = await workerFetch(
       env,
-      `${IDP_ORIGIN}/oauth2/authorize?client_id=${site.clientId}&redirect_uri=${encodeURIComponent(
+      `${IDP_ORIGIN}${poolPath}/oauth2/authorize?client_id=${site.clientId}&redirect_uri=${encodeURIComponent(
         redirectUri,
       )}&response_type=code&scope=openid&state=st_l1&code_challenge=${pkce.challenge}&code_challenge_method=S256`,
       { method: "GET" },
@@ -360,7 +401,7 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
     expect(authRes.status).toBe(302);
     const code = new URL(authRes.headers.get("location")!).searchParams.get("code")!;
 
-    const tokRes = await workerFetch(env, "/oauth2/token", {
+    const tokRes = await workerFetch(env, `${poolPath}/oauth2/token`, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -378,7 +419,7 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
 
     const endRes = await workerFetch(
       env,
-      `/oauth2/end-session?id_token_hint=${encodeURIComponent(
+      `${poolPath}/oauth2/end-session?id_token_hint=${encodeURIComponent(
         id_token,
       )}&post_logout_redirect_uri=${encodeURIComponent(postLogoutUri)}&state=st_logout_99`,
       { method: "GET" },
@@ -387,7 +428,7 @@ describe("P6 OpenID Conformance Suite（Basic / Config / Dynamic / Logout）", (
     expect(endRes.status).toBe(302);
     expect(endRes.headers.get("location") || "").toContain(postLogoutUri);
 
-    const afterSession = await workerFetch(env, "/get-session", { method: "GET" }, user.jar);
+    const afterSession = await workerFetch(env, `${poolPath}/get-session`, { method: "GET" }, user.jar);
     const afterBody = (await afterSession.json().catch(() => null)) as { user?: unknown } | null;
     expect(afterBody?.user ?? null).toBeNull();
   });

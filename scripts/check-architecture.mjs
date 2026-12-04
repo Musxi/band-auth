@@ -6,6 +6,7 @@
 // 5. 开源去品牌硬编码：源码与 SDK 禁止出现 @band-auth、band_auth_、band-auth- 内部标识符。
 // 6. 单文件行数上限：UI 文件 <= 600 行，后端领域文件 <= 800 行。
 // 7. 内部文档隔离：.gitignore 必须忽略 docs/internal/ 且 docs/internal/ 不得被 Git 跟踪。
+// 8. 模型隔离覆盖率：packages/auth/src/pool-scope.ts 的 MODEL_SCOPE 必须全量覆盖基线迁移表清单。
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -247,6 +248,70 @@ ok(
     : trackedInternalDocs.length
       ? `tracked: ${trackedInternalDocs.join(", ")}`
       : "gitignored & untracked",
+);
+
+// ---------- 8. Better Auth 模型隔离登记覆盖率校验（MODEL_SCOPE 全覆盖 0001_init.sql） ----------
+const VALID_MODEL_SCOPES = new Set(["pool", "global", "key_prefixed"]);
+const poolScopePath = join(repoRoot, "packages/auth/src/pool-scope.ts");
+const initSqlPath = join(repoRoot, "apps/idp/migrations/0001_init.sql");
+
+const modelScopeMap = new Map();
+const invalidScopeEntries = [];
+if (existsSync(poolScopePath)) {
+  const poolScopeText = readFileSync(poolScopePath, "utf8");
+  const scopeBlockMatch = /export\s+const\s+MODEL_SCOPE\b[^=]*=\s*\{([\s\S]*?)\n\};/.exec(
+    poolScopeText,
+  );
+  if (scopeBlockMatch) {
+    const cleanedBlock = scopeBlockMatch[1]
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    const entryRe = /(?:["']([A-Za-z0-9_]+)["']|([A-Za-z0-9_]+))\s*:\s*["']([^"']+)["']/g;
+    for (const match of cleanedBlock.matchAll(entryRe)) {
+      const modelName = match[1] || match[2];
+      const scopeValue = match[3];
+      if (!VALID_MODEL_SCOPES.has(scopeValue)) {
+        invalidScopeEntries.push(`${modelName}=${scopeValue}`);
+      } else {
+        modelScopeMap.set(modelName, scopeValue);
+      }
+    }
+  }
+}
+
+const sqlTables = [];
+if (existsSync(initSqlPath)) {
+  const initSqlText = readFileSync(initSqlPath, "utf8");
+  const createTableRe = /create\s+table\s+(?:if\s+not\s+exists\s+)?["`]?([A-Za-z0-9_]+)["`]?/gi;
+  const seen = new Set();
+  for (const match of initSqlText.matchAll(createTableRe)) {
+    const tableName = match[1];
+    if (!seen.has(tableName)) {
+      seen.add(tableName);
+      sqlTables.push(tableName);
+    }
+  }
+}
+
+const missingModelScopes = sqlTables.filter((tableName) => !modelScopeMap.has(tableName));
+const modelCoverageOk =
+  modelScopeMap.size > 0 &&
+  sqlTables.length > 0 &&
+  invalidScopeEntries.length === 0 &&
+  missingModelScopes.length === 0;
+
+ok(
+  "Better Auth 模型隔离登记覆盖率校验（MODEL_SCOPE 全覆盖 0001_init.sql）",
+  modelCoverageOk,
+  modelScopeMap.size === 0
+    ? "packages/auth/src/pool-scope.ts 缺少有效 MODEL_SCOPE 登记"
+    : sqlTables.length === 0
+      ? "apps/idp/migrations/0001_init.sql 未解析到建表语句"
+      : invalidScopeEntries.length
+        ? `非法作用域值: ${invalidScopeEntries.join(", ")}`
+        : missingModelScopes.length
+          ? `未在 MODEL_SCOPE 登记: ${missingModelScopes.join(", ")}`
+          : `${sqlTables.length}/${sqlTables.length} tables covered (${modelScopeMap.size} registered)`,
 );
 
 if (failures.length) {

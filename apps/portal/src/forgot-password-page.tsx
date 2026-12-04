@@ -3,7 +3,7 @@ import { Button, Card, CardContent, CardHeader, Input, Label } from "@idp/ui";
 import { MailCheck } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { requestPasswordReset } from "@/lib/auth-api";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 export default function ForgotPasswordPage() {
@@ -24,7 +24,7 @@ export default function ForgotPasswordPage() {
 
     setError("");
     setSubmitting(true);
-    const redirectTo = `${window.location.origin}${PORTAL_ROUTES.resetPassword}`;
+    const redirectTo = `${window.location.origin}${withPortalPrefix(PORTAL_ROUTES.resetPassword)}`;
     const result = await requestPasswordReset(trimmed, redirectTo);
     setSubmitting(false);
 
@@ -35,12 +35,14 @@ export default function ForgotPasswordPage() {
     setSubmitted(true);
   }
 
+  const loginUrl = `${withPortalPrefix(PORTAL_ROUTES.login)}${window.location.search}`;
+
   return (
     <AuthShell
       title="找回密码"
       footer={
         <a
-          href={`${PORTAL_ROUTES.login}${window.location.search}`}
+          href={loginUrl}
           className="underline-offset-4 hover:text-foreground hover:underline"
         >
           返回登录页
@@ -69,7 +71,7 @@ export default function ForgotPasswordPage() {
               </div>
               <Button
                 className="w-full"
-                onClick={() => safeNavigate(`${PORTAL_ROUTES.login}${window.location.search}`)}
+                onClick={() => safeNavigate(loginUrl)}
               >
                 返回登录
               </Button>

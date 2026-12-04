@@ -32,8 +32,8 @@ import {
   type ApiResult,
   type PublicLoginMethodsConfig,
 } from "@/lib/auth-api";
-import { APP_NAME } from "@/lib/app-config";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { useBranding } from "@/lib/branding";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 const ALL_PRIMARY_TABS: ActiveLoginTab[] = [
@@ -49,6 +49,7 @@ const ALL_PRIMARY_TABS: ActiveLoginTab[] = [
  * 页面归属交互层；租户仅跳转与回调，不承载登录 UI。
  */
 export default function LoginPage() {
+  const branding = useBranding();
   const [config, setConfig] = useState<PublicLoginMethodsConfig | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveLoginTab>("email_password");
   const [lastMethod, setLastMethod] = useState<string | null>(() => getStoredLastLoginMethod());
@@ -275,27 +276,64 @@ export default function LoginPage() {
     setResendNote(res.ok ? "已重新发送验证邮件，请查收邮箱。" : res.message);
   }
 
-  const brandName = config?.appName || APP_NAME;
+  const brandName =
+    branding.data?.branding.brandName?.trim() ||
+    (branding.hidePlatformBrand
+      ? branding.brandName
+      : config?.appName || branding.brandName);
+  const resolvedTitle = branding.copy.loginTitle?.trim() || `登录 ${brandName}`;
+  const resolvedSubtitle = config?.siteName
+    ? `正在前往：${config.siteName}`
+    : branding.copy.loginSubtitle?.trim() || undefined;
+  const termsUrl = branding.legalLinks.termsUrl;
+  const privacyUrl = branding.legalLinks.privacyUrl;
 
   return (
     <AuthShell
-      title={`登录 ${brandName}`}
+      title={resolvedTitle}
       pageTitle="登录"
-      subtitle={config?.siteName ? `正在前往：${config.siteName}` : undefined}
+      subtitle={resolvedSubtitle}
       footer={
         <div className="space-y-2">
+          {branding.copy.footerText && (
+            <p className="text-xs text-muted-foreground">{branding.copy.footerText}</p>
+          )}
           <p>
             继续登录即代表你知晓并同意{" "}
-            <button
-              type="button"
-              aria-expanded={showTerms}
-              onClick={() => setShowTerms((v) => !v)}
-              className="underline underline-offset-4 hover:text-foreground"
-            >
-              服务说明与隐私原则
-            </button>
+            {termsUrl ? (
+              <a
+                href={termsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-4 hover:text-foreground"
+              >
+                服务条款
+              </a>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={showTerms}
+                onClick={() => setShowTerms((v) => !v)}
+                className="underline underline-offset-4 hover:text-foreground"
+              >
+                服务说明与隐私原则
+              </button>
+            )}
+            {privacyUrl && (
+              <>
+                {" · "}
+                <a
+                  href={privacyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 hover:text-foreground"
+                >
+                  隐私政策
+                </a>
+              </>
+            )}
           </p>
-          {showTerms && (
+          {showTerms && !termsUrl && (
             <div className="rounded-md border border-border bg-background p-3 text-left text-[11px] leading-relaxed text-muted-foreground">
               {brandName} 仅提供账号认证服务，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
             </div>
@@ -410,15 +448,17 @@ export default function LoginPage() {
                 onAnonymousSignIn={() => void handleAnonymousSignIn()}
               />
 
-              <div className="text-center text-xs text-muted-foreground">
-                还没有账号？{" "}
-                <a
-                  href={`${PORTAL_ROUTES.signUp}${window.location.search}`}
-                  className="font-medium text-foreground underline underline-offset-4"
-                >
-                  立即注册
-                </a>
-              </div>
+              {branding.signupEnabled && (
+                <div className="text-center text-xs text-muted-foreground">
+                  还没有账号？{" "}
+                  <a
+                    href={`${withPortalPrefix(PORTAL_ROUTES.signUp)}${window.location.search}`}
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    立即注册
+                  </a>
+                </div>
+              )}
             </CardContent>
           </>
         )}

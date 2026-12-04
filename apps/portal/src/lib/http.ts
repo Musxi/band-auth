@@ -1,19 +1,37 @@
 import { resolvePortalOriginInput, sanitizePostLoginReturnTarget } from "@idp/contracts";
-import { PORTAL_ROUTES } from "./routes.ts";
+import { getPortalBasePath, PORTAL_ROUTES, withPortalPrefix } from "./routes.ts";
 
 /**
  * 浏览器侧认证 HTTP 基础传输与错误映射层。
- * 优先读取 VITE_AUTH_API_ORIGIN（独立子域部署），兼容 VITE_AUTH_BASE_URL 与同源默认。
+ * 优先读取 VITE_AUTH_API_ORIGIN（独立子域部署），兼容 VITE_AUTH_BASE_URL 与同源默认；
+ * 若处于同源 `/t/{tenant}[/{pool}]` 兜底路径下，自动拼接对应用户池路径前缀。
  */
-export const AUTH_BASE_URL = (
-  import.meta.env?.VITE_AUTH_API_ORIGIN ||
-  import.meta.env?.VITE_AUTH_BASE_URL ||
-  (typeof window !== "undefined" ? window.location.origin : "")
-).replace(/\/$/, "");
+function computeAuthBaseUrl(): string {
+  const configured = (
+    import.meta.env?.VITE_AUTH_API_ORIGIN ||
+    import.meta.env?.VITE_AUTH_BASE_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/$/, "");
+  const browserOrigin =
+    typeof window !== "undefined" ? window.location.origin.replace(/\/$/, "") : "";
+  const prefix = getPortalBasePath();
+
+  if (configured) {
+    if (prefix && browserOrigin && configured === browserOrigin) {
+      return `${configured}${prefix}`;
+    }
+    return configured;
+  }
+  return `${browserOrigin}${prefix}`;
+}
+
+export const AUTH_BASE_URL = computeAuthBaseUrl();
 
 export const PORTAL_BASE_URL = (
   resolvePortalOriginInput((import.meta.env ?? {}) as Record<string, string | undefined>) ||
-  (typeof window !== "undefined" ? window.location.origin : AUTH_BASE_URL)
+  (typeof window !== "undefined" ? `${window.location.origin}${getPortalBasePath()}` : AUTH_BASE_URL)
 ).replace(/\/$/, "");
 
 export const SYNTHETIC_EMAIL_DOMAIN = "@no-reply.idp.internal";
@@ -74,6 +92,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   MISSING_RESPONSE: "请先完成人机验证",
   PASSKEY_NOT_FOUND: "Passkey 凭证不存在",
   AUTHENTICATION_FAILED: "Passkey 验证失败，请重试",
+  SIGNUP_DISABLED: "当前用户池未开放自主注册",
+  POOL_MISMATCH: "该应用不属于当前认证域名或用户池",
 };
 
 export function isReservedSyntheticEmail(email: string): boolean {
@@ -220,8 +240,8 @@ export function resolvePostLoginUrl(
   return sanitizePostLoginReturnTarget(returnTo, {
     currentOrigin: origin || undefined,
     trustedOrigins,
-    loginPath: PORTAL_ROUTES.login,
-    fallback: "/",
+    loginPath: withPortalPrefix(PORTAL_ROUTES.login),
+    fallback: withPortalPrefix("/"),
   });
 }
 

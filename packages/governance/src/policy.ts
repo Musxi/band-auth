@@ -38,14 +38,14 @@ export const ALL_LOGIN_METHODS: readonly LoginMethod[] = [
 
 const LOGIN_METHOD_SET = new Set<string>(ALL_LOGIN_METHODS);
 const SILENT_SSO_SET = new Set<string>(["off", "on", "ask"]);
-const SUB_SCOPE_SET = new Set<string>(["tenant", "site"]);
+const SUB_SCOPE_SET = new Set<string>(["pool", "app", "tenant", "site"]);
 
 export const DEFAULT_PLATFORM_POLICY: PlatformPolicy = {
   loginMethods: ["email_password"],
   requireRealEmail: false,
   sessionTtl: 900,
   silentSso: "off",
-  subScope: "tenant",
+  subScope: "pool",
 };
 
 export function isLoginMethod(value: unknown): value is LoginMethod {

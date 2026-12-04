@@ -18,8 +18,10 @@ import { TopBar } from "@/components/layout/top-bar";
 import {
   MODULE_SET,
   NAV_ITEMS,
+  getWorkspaceViewMeta,
   readInitialModule,
   resolveBasePath,
+  resolveVisibleNavItems,
   type ModuleKey,
 } from "@/components/layout/nav-config";
 import {
@@ -118,9 +120,7 @@ export default function App() {
 
   const visibleNavItems = useMemo(() => {
     if (authState.status !== "authenticated") return NAV_ITEMS;
-    const allowed = new Set(authState.me.access.visibleModules);
-    if (allowed.size === 0) return [];
-    return NAV_ITEMS.filter((item) => allowed.has(item.id));
+    return resolveVisibleNavItems(authState.me.access);
   }, [authState]);
 
   const effectiveModule: ModuleKey = useMemo(() => {
@@ -129,10 +129,14 @@ export default function App() {
   }, [activeModule, visibleNavItems]);
 
   const currentNav = NAV_ITEMS.find((item) => item.id === effectiveModule) ?? NAV_ITEMS[0];
+  const workspaceLabel =
+    authState.status === "authenticated"
+      ? getWorkspaceViewMeta(authState.me.access).workspaceLabel
+      : "管理平台";
 
   useEffect(() => {
-    document.title = `${currentNav.label} · ${APP_NAME} 管理平台`;
-  }, [currentNav.label]);
+    document.title = `${currentNav.label} · ${APP_NAME} ${workspaceLabel}`;
+  }, [currentNav.label, workspaceLabel]);
 
   function navigate(next: ModuleKey) {
     setActiveModule(next);

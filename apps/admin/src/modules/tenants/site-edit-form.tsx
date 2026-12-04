@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
-import { Power, Save } from "lucide-react";
+import { Lock, Power, Save } from "lucide-react";
 import { Badge, Button, Input, Label, StatusText } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
 import { Switch } from "@/components/ui/switch";
-import { adminApi, type SiteItem } from "@/lib/admin-auth";
+import {
+  adminApi,
+  type LoginUiMode,
+  type SiteItem,
+  type TenantDomainItem,
+  type UserPoolItem,
+} from "@/lib/admin-auth";
 
 export interface SiteEditFormProps {
   site: SiteItem;
@@ -55,6 +61,16 @@ export function SiteEditForm({
     site.introspectionMode === "enabled" ? "enabled" : "off",
   );
   const [verified, setVerified] = useState(site.verified);
+  const [poolId, setPoolId] = useState(site.poolId ?? "");
+  const [authDomainId, setAuthDomainId] = useState(site.authDomainId ?? "");
+  const [loginUiMode, setLoginUiMode] = useState<LoginUiMode>(site.loginUiMode ?? "hosted");
+  const [customLoginUrl, setCustomLoginUrl] = useState(site.customLoginUrl ?? "");
+  const [customAccountUrl, setCustomAccountUrl] = useState(site.customAccountUrl ?? "");
+  const [allowedCorsOriginsText, setAllowedCorsOriginsText] = useState(
+    (site.allowedCorsOrigins ?? []).join("\n"),
+  );
+  const [pools, setPools] = useState<UserPoolItem[]>([]);
+  const [domains, setDomains] = useState<TenantDomainItem[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -72,8 +88,29 @@ export function SiteEditForm({
     setAllowedDomainsText(site.allowedEmailDomains.join("\n"));
     setIntrospectionMode(site.introspectionMode === "enabled" ? "enabled" : "off");
     setVerified(site.verified);
+    setPoolId(site.poolId ?? "");
+    setAuthDomainId(site.authDomainId ?? "");
+    setLoginUiMode(site.loginUiMode ?? "hosted");
+    setCustomLoginUrl(site.customLoginUrl ?? "");
+    setCustomAccountUrl(site.customAccountUrl ?? "");
+    setAllowedCorsOriginsText((site.allowedCorsOrigins ?? []).join("\n"));
     setError("");
   }, [site]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      adminApi.listTenantPools(site.tenantId).catch(() => ({ pools: [] as UserPoolItem[] })),
+      adminApi.listTenantDomains(site.tenantId).catch(() => ({ domains: [] as TenantDomainItem[] })),
+    ]).then(([poolRes, domainRes]) => {
+      if (!active) return;
+      setPools(poolRes.pools);
+      setDomains(domainRes.domains);
+    });
+    return () => {
+      active = false;
+    };
+  }, [site.tenantId]);
 
   const nextStatus: "active" | "disabled" = site.status === "active" ? "disabled" : "active";
 
@@ -86,6 +123,10 @@ export function SiteEditForm({
     const redirectUris = parseDelimitedList(redirectUrisText);
     if (redirectUris.length === 0) {
       setError("至少需要配置一个合法的回调地址（redirectUris）");
+      return;
+    }
+    if (loginUiMode === "custom" && !customLoginUrl.trim()) {
+      setError("自建登录页模式（custom）必须填写 customLoginUrl");
       return;
     }
 
@@ -103,6 +144,12 @@ export function SiteEditForm({
         requireRealEmail,
         allowedEmailDomains: parseDelimitedList(allowedDomainsText).map((d) => d.toLowerCase()),
         introspectionMode,
+        ...(!site.poolLocked && poolId ? { poolId } : {}),
+        authDomainId: authDomainId || null,
+        loginUiMode,
+        customLoginUrl: customLoginUrl.trim() || null,
+        customAccountUrl: customAccountUrl.trim() || null,
+        allowedCorsOrigins: parseDelimitedList(allowedCorsOriginsText),
       };
       if (isSuperAdmin) {
         payload.verified = verified;
@@ -281,6 +328,131 @@ export function SiteEditForm({
             placeholder="example.edu&#10;alumni.example.edu"
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
           />
+        </div>
+
+        <div className="space-y-2.5 rounded-md border border-border bg-muted/20 p-2.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="site-edit-pool" className="text-xs">
+                  所属用户池（poolId）
+                </Label>
+                {site.poolLocked && (
+                  <Badge variant="secondary" className="gap-1 text-[10px]">
+                    <Lock className="size-3" />
+                    已锁定
+                  </Badge>
+                )}
+              </div>
+              <select
+                id="site-edit-pool"
+                disabled={!canWriteSites || Boolean(site.poolLocked)}
+                value={poolId}
+                onChange={(e) => {
+                  setPoolId(e.target.value);
+                  setAuthDomainId("");
+                }}
+                className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs disabled:opacity-60"
+              >
+                {pools.length === 0 ? (
+                  <option value={poolId}>{poolId || "默认主池"}</option>
+                ) : (
+                  pools.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.slug}){p.isDefault ? " · 默认" : ""}
+                    </option>
+                  ))
+                )}
+              </select>
+              {site.poolLocked && (
+                <p className="text-[10px] text-amber-700 dark:text-amber-400">
+                  该应用已有用户授权/登录记录，禁止跨池迁移。
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="site-edit-auth-domain" className="text-xs">
+                绑定认证域名（authDomainId）
+              </Label>
+              <select
+                id="site-edit-auth-domain"
+                disabled={!canWriteSites}
+                value={authDomainId}
+                onChange={(e) => setAuthDomainId(e.target.value)}
+                className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs disabled:opacity-60"
+              >
+                <option value="">平台兜底路径（/t/{site.tenantSlug}/）</option>
+                {domains
+                  .filter((d) => !poolId || d.poolId === poolId)
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      https://{d.hostname}（{d.status}）
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <Label htmlFor="site-edit-ui-mode" className="text-xs">
+                登录界面模式（loginUiMode）
+              </Label>
+              <select
+                id="site-edit-ui-mode"
+                disabled={!canWriteSites}
+                value={loginUiMode}
+                onChange={(e) => setLoginUiMode(e.target.value as LoginUiMode)}
+                className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+              >
+                <option value="hosted">hosted（托管页）</option>
+                <option value="embedded">embedded（组件嵌入）</option>
+                <option value="custom">custom（完全自建）</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="site-edit-custom-login" className="text-xs">
+                自建登录页 URL（customLoginUrl）
+              </Label>
+              <Input
+                id="site-edit-custom-login"
+                disabled={!canWriteSites}
+                value={customLoginUrl}
+                onChange={(e) => setCustomLoginUrl(e.target.value)}
+                placeholder="https://app.example.com/auth/login"
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="site-edit-custom-account" className="text-xs">
+                自建账号页 URL（customAccountUrl）
+              </Label>
+              <Input
+                id="site-edit-custom-account"
+                disabled={!canWriteSites}
+                value={customAccountUrl}
+                onChange={(e) => setCustomAccountUrl(e.target.value)}
+                placeholder="https://app.example.com/account"
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="site-edit-cors" className="text-xs">
+              允许跨域浏览器 Origin（allowedCorsOrigins，每行或逗号分隔，禁止 *）
+            </Label>
+            <textarea
+              id="site-edit-cors"
+              disabled={!canWriteSites}
+              rows={2}
+              value={allowedCorsOriginsText}
+              onChange={(e) => setAllowedCorsOriginsText(e.target.value)}
+              placeholder="https://app.example.com"
+              className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

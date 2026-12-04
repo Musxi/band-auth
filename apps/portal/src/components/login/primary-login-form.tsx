@@ -1,7 +1,7 @@
 import type { FormEvent } from "react";
 import { Button, Input, Label } from "@idp/ui";
 import { Eye, EyeOff, Smartphone, UserRound } from "lucide-react";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 
 export type ActiveLoginTab =
   | "email_password"
@@ -136,7 +136,7 @@ export function PrimaryLoginForm({
             <Label htmlFor="password">密码</Label>
             {activeTab === "email_password" && (
               <a
-                href={`${PORTAL_ROUTES.forgotPassword}${window.location.search}`}
+                href={`${withPortalPrefix(PORTAL_ROUTES.forgotPassword)}${window.location.search}`}
                 className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
                 忘记密码

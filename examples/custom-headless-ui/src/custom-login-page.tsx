@@ -1,0 +1,159 @@
+/**
+ * 档位 ③（完全自建登录 UI）参考页面：
+ * 1. 使用 @idp/js 的 createIdpClient 读取用户池品牌与生效登录方式；
+ * 2. 处理邮箱密码登录与 2FA TOTP 二次验证；
+ * 3. 当 URL 携带 OIDC 跳转下发的 `oauth_query` 时，登录完成后调用
+ *    client.continueOAuthAuthorization(oauthQuery) 完成授权码签发与回调跳转。
+ */
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  IdpError,
+  createIdpClient,
+  type BrandingResponse,
+  type PublicLoginMethodsResponse,
+} from "@idp/js";
+
+// 若通过 src/auth-proxy.ts 同域反代，可设为 `${window.location.origin}/api/auth`
+const IDP_BASE_URL =
+  import.meta.env.VITE_IDP_BASE_URL || "https://auth.example.com";
+const IDP_CLIENT_ID = import.meta.env.VITE_IDP_CLIENT_ID || "cs_live_app_demo";
+
+export default function CustomLoginPage() {
+  const client = useMemo(
+    () => createIdpClient({ baseUrl: IDP_BASE_URL, clientId: IDP_CLIENT_ID }),
+    [],
+  );
+  const oauthQuery = useMemo(
+    () =>
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("oauth_query") ?? ""
+        : "",
+    [],
+  );
+
+  const [branding, setBranding] = useState<BrandingResponse | null>(null);
+  const [policy, setPolicy] = useState<PublicLoginMethodsResponse | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void Promise.all([
+      client.getBranding().catch(() => null),
+      client.getLoginMethods().catch(() => null),
+    ]).then(([b, p]) => {
+      if (b) setBranding(b);
+      if (p) setPolicy(p);
+    });
+  }, [client]);
+
+  async function finishLoginAndContinueOAuth() {
+    if (oauthQuery) {
+      const next = await client.continueOAuthAuthorization(oauthQuery);
+      const targetUrl = next.url ?? next.uri;
+      if (targetUrl) {
+        window.location.assign(targetUrl);
+        return;
+      }
+    }
+    window.location.assign("/");
+  }
+
+  async function handlePasswordLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      const result = await client.signInWithEmail({
+        email: email.trim(),
+        password,
+      });
+      if (result.twoFactorRedirect) {
+        setNeedsTwoFactor(true);
+        return;
+      }
+      await finishLoginAndContinueOAuth();
+    } catch (err) {
+      setError(err instanceof IdpError ? err.message : "登录失败，请稍后重试");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleTwoFactorSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      await client.verifyTotp({ code: totpCode.trim() });
+      await finishLoginAndContinueOAuth();
+    } catch (err) {
+      setError(err instanceof IdpError ? err.message : "验证码校验失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const displayName =
+    branding?.branding.brandName || policy?.siteName || "应用登录";
+
+  return (
+    <main style={{ maxWidth: 380, margin: "64px auto", padding: 24 }}>
+      <h1 style={{ fontSize: 20, marginBottom: 8 }}>{displayName}</h1>
+      {branding?.branding.copy?.loginSubtitle && (
+        <p style={{ fontSize: 13, opacity: 0.75, marginBottom: 16 }}>
+          {branding.branding.copy.loginSubtitle}
+        </p>
+      )}
+
+      {needsTwoFactor ? (
+        <form onSubmit={handleTwoFactorSubmit} style={{ display: "grid", gap: 12 }}>
+          <label htmlFor="totp-code">请输入 6 位双因素动态码</label>
+          <input
+            id="totp-code"
+            inputMode="numeric"
+            maxLength={6}
+            required
+            value={totpCode}
+            onChange={(e) => setTotpCode(e.target.value)}
+          />
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" disabled={busy}>
+            {busy ? "验证中…" : "验证并继续"}
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={handlePasswordLogin} style={{ display: "grid", gap: 12 }}>
+          <label htmlFor="login-email">邮箱</label>
+          <input
+            id="login-email"
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+
+          <label htmlFor="login-password">密码</label>
+          <input
+            id="login-password"
+            type="password"
+            required
+            minLength={12}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" disabled={busy}>
+            {busy ? "登录中…" : "登录"}
+          </button>
+        </form>
+      )}
+    </main>
+  );
+}

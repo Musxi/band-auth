@@ -3,7 +3,7 @@ import { Button, Card, CardContent, CardHeader } from "@idp/ui";
 import { Users } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { getAuthBaseUrl } from "@/lib/auth-api";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 interface DeviceSession {
@@ -153,7 +153,7 @@ export default function SelectAccountPage() {
           <Button
             variant="outline"
             className="w-full"
-            onClick={() => safeNavigate(`${PORTAL_ROUTES.login}${window.location.search}`)}
+            onClick={() => safeNavigate(`${withPortalPrefix(PORTAL_ROUTES.login)}${window.location.search}`)}
           >
             使用其他账号
           </Button>

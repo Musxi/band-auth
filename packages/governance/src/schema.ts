@@ -11,8 +11,7 @@ const now = () => new Date();
  */
 export const governanceSchema = {
   /**
-   * 机构层（ADR-001 / FR-C10）：全局用户池 + 租户成员关系。
-   * 约束：复合唯一键在数据库层保证，不能只靠应用层过滤。
+   * 机构层（ADR-004 / FR-C10）：租户 → 用户池 → 应用三层隔离架构。
    */
   cidTenant: {
     fields: {
@@ -24,6 +23,59 @@ export const governanceSchema = {
       updatedAt: { type: "date", required: true, defaultValue: now },
     },
   },
+  /** 用户池表（ADR-004）：同一租户可建多个独立用户池，新建池默认关闭自主注册 */
+  cidUserPool: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      slug: { type: "string", required: true },
+      name: { type: "string", required: true },
+      isDefault: { type: "boolean", required: true, defaultValue: false },
+      signupEnabled: { type: "boolean", required: true, defaultValue: false },
+      subScope: { type: "string", required: true, defaultValue: "pool" },
+      loginMethodsJson: { type: "string", required: false },
+      brandingJson: { type: "string", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["tenantId", "slug"], unique: true }, { fields: ["tenantId"] }],
+  },
+  /** 租户认证域名表（ADR-004）：自定义域名或平台子域名与唯一用户池绑定 */
+  cidTenantDomain: {
+    fields: {
+      hostname: { type: "string", unique: true, required: true },
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      poolId: {
+        type: "string",
+        required: true,
+        references: { model: "cidUserPool", field: "id" },
+      },
+      kind: { type: "string", required: true, defaultValue: "custom" },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      cfHostnameId: { type: "string", required: false },
+      sslStatus: { type: "string", required: false },
+      verificationJson: { type: "string", required: false },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+    indexes: [{ fields: ["tenantId"] }, { fields: ["poolId"] }, { fields: ["status"] }],
+  },
+  /** 平台全局开关配置表（如是否开放租户自助开户） */
+  cidPlatformSettings: {
+    fields: {
+      key: { type: "string", unique: true, required: true },
+      tenantSelfSignup: { type: "boolean", required: true, defaultValue: false },
+      updatedBy: { type: "string", required: false },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+    },
+  },
   cidTenantSite: {
     fields: {
       tenantId: {
@@ -31,6 +83,8 @@ export const governanceSchema = {
         required: true,
         references: { model: "cidTenant", field: "id" },
       },
+      poolId: { type: "string", required: false },
+      authDomainId: { type: "string", required: false },
       clientId: {
         type: "string",
         unique: true,
@@ -46,6 +100,10 @@ export const governanceSchema = {
       domain: { type: "string", required: false },
       logoUrl: { type: "string", required: false },
       contactEmail: { type: "string", required: false },
+      loginUiMode: { type: "string", required: false, defaultValue: "hosted" },
+      customLoginUrl: { type: "string", required: false },
+      customAccountUrl: { type: "string", required: false },
+      allowedCorsOriginsJson: { type: "string", required: false },
       verified: { type: "boolean", required: true, defaultValue: false },
       requireRealEmail: { type: "boolean", required: true, defaultValue: false },
       allowedEmailDomainsJson: { type: "string", required: false },
@@ -55,8 +113,11 @@ export const governanceSchema = {
       createdAt: { type: "date", required: true, defaultValue: now },
       updatedAt: { type: "date", required: true, defaultValue: now },
     },
-    indexes: [{ fields: ["tenantId"] }],
+    indexes: [{ fields: ["tenantId"] }, { fields: ["poolId"] }],
   },
+  /**
+   * @deprecated 仅保留作 ADR-001 历史兼容只读视图；ADR-004 下不再自动跨租户补建成员关系。
+   */
   cidTenantMembership: {
     fields: {
       tenantId: {
@@ -86,6 +147,7 @@ export const governanceSchema = {
         required: true,
         references: { model: "cidTenantSite", field: "id" },
       },
+      poolId: { type: "string", required: false },
       userId: {
         type: "string",
         required: true,
@@ -96,7 +158,7 @@ export const governanceSchema = {
       revokedAt: { type: "date", required: false },
     },
     // 降为 oauthConsent 的只读投影：不放 roles/claims（ADR-001）
-    indexes: [{ fields: ["siteId", "userId"], unique: true }],
+    indexes: [{ fields: ["siteId", "userId"], unique: true }, { fields: ["poolId"] }],
   },
   cidPlatformPolicy: {
     fields: {
@@ -298,6 +360,7 @@ export const governanceSchema = {
         required: true,
         references: { model: "session", field: "id" },
       },
+      poolId: { type: "string", required: false },
       userId: {
         type: "string",
         required: true,
@@ -306,7 +369,7 @@ export const governanceSchema = {
       verifiedAt: { type: "date", required: true, defaultValue: now },
       expiresAt: { type: "date", required: true },
     },
-    indexes: [{ fields: ["userId"] }],
+    indexes: [{ fields: ["userId"] }, { fields: ["poolId"] }],
   },
   cidBlindMatchQuota: {
     fields: {
@@ -330,6 +393,7 @@ export const governanceSchema = {
       actorRole: { type: "string", required: false },
       action: { type: "string", required: true },
       tenantId: { type: "string", required: false },
+      poolId: { type: "string", required: false },
       siteId: { type: "string", required: false },
       targetType: { type: "string", required: true },
       targetId: { type: "string", required: false },
@@ -342,6 +406,7 @@ export const governanceSchema = {
     indexes: [
       { fields: ["createdAt"] },
       { fields: ["tenantId", "createdAt"] },
+      { fields: ["poolId", "createdAt"] },
       { fields: ["siteId", "createdAt"] },
       { fields: ["actorId", "createdAt"] },
     ],
@@ -354,13 +419,14 @@ export const governanceSchema = {
     fields: {
       eventType: { type: "string", required: true },
       clientId: { type: "string", required: true },
+      poolId: { type: "string", required: false },
       payloadJson: { type: "string", required: true },
       attempts: { type: "number", required: true, defaultValue: 0 },
       nextAttemptAt: { type: "date", required: true, defaultValue: now },
       status: { type: "string", required: true, defaultValue: "pending" },
       createdAt: { type: "date", required: true, defaultValue: now },
     },
-    indexes: [{ fields: ["status", "nextAttemptAt"] }],
+    indexes: [{ fields: ["status", "nextAttemptAt"] }, { fields: ["poolId"] }],
   },
   cidEventReceipt: {
     fields: {
@@ -378,11 +444,13 @@ export const governanceSchema = {
   },
   cidDeletedIdentityTombstone: {
     fields: {
+      poolId: { type: "string", required: false },
       identifierType: { type: "string", required: true },
-      identifierHmac: { type: "string", unique: true, required: true },
+      identifierHmac: { type: "string", required: true },
       createdAt: { type: "date", required: true, defaultValue: now },
       expiresAt: { type: "date", required: true },
     },
+    indexes: [{ fields: ["identifierHmac"] }, { fields: ["poolId"] }],
   },
   /** 账号注销冷静期申请表（FR-B09）：默认 7 天冷静期，期内可撤销，到期由 Cron 删除并写墓碑 */
   cidAccountDeletionRequest: {
@@ -393,6 +461,7 @@ export const governanceSchema = {
         required: true,
         references: { model: "user", field: "id" },
       },
+      poolId: { type: "string", required: false },
       status: { type: "string", required: true, defaultValue: "cooling_down" },
       reason: { type: "string", required: false },
       requestedAt: { type: "date", required: true, defaultValue: now },
@@ -400,7 +469,7 @@ export const governanceSchema = {
       cancelledAt: { type: "date", required: false },
       completedAt: { type: "date", required: false },
     },
-    indexes: [{ fields: ["status", "scheduledDeleteAt"] }],
+    indexes: [{ fields: ["status", "scheduledDeleteAt"] }, { fields: ["poolId"] }],
   },
   /** 更改邮箱确认与撞库合并申请表（FR-B37a / FR-B62）：撞库不静默覆盖，必须本人确认 */
   cidEmailChangeRequest: {
@@ -410,6 +479,7 @@ export const governanceSchema = {
         required: true,
         references: { model: "user", field: "id" },
       },
+      poolId: { type: "string", required: false },
       currentEmail: { type: "string", required: true },
       newEmail: { type: "string", required: true },
       conflictUserId: { type: "string", required: false },
@@ -419,18 +489,19 @@ export const governanceSchema = {
       createdAt: { type: "date", required: true, defaultValue: now },
       confirmedAt: { type: "date", required: false },
     },
-    indexes: [{ fields: ["userId"] }],
+    indexes: [{ fields: ["userId"] }, { fields: ["poolId"] }],
   },
   /** 短信 OTP 发送冷却与单日配额表（P4 / TC-P4-08） */
   cidSmsQuota: {
     fields: {
+      poolId: { type: "string", required: false },
       phoneHash: { type: "string", required: true },
       dayKey: { type: "string", required: true },
       count: { type: "number", required: true, defaultValue: 0 },
       lastSentAt: { type: "date", required: true, defaultValue: now },
       updatedAt: { type: "date", required: true, defaultValue: now },
     },
-    indexes: [{ fields: ["phoneHash", "dayKey"], unique: true }],
+    indexes: [{ fields: ["phoneHash", "dayKey"] }, { fields: ["poolId"] }],
   },
   /** 跨 Provider 同邮箱防隐式合并认领记录表（P4 / TC-P4-04） */
   cidAccountClaim: {
@@ -440,6 +511,7 @@ export const governanceSchema = {
         required: true,
         references: { model: "user", field: "id" },
       },
+      poolId: { type: "string", required: false },
       providerId: { type: "string", required: true },
       email: { type: "string", required: true },
       status: { type: "string", required: true, defaultValue: "pending" },
@@ -447,7 +519,7 @@ export const governanceSchema = {
       createdAt: { type: "date", required: true, defaultValue: now },
       resolvedAt: { type: "date", required: false },
     },
-    indexes: [{ fields: ["userId"] }],
+    indexes: [{ fields: ["userId"] }, { fields: ["poolId"] }],
   },
   /** 企业 SSO 租户授权绑定表（P5 / TC-P5-05） */
   cidSsoTenantBinding: {
@@ -457,13 +529,14 @@ export const governanceSchema = {
         required: true,
         references: { model: "cidTenant", field: "id" },
       },
+      poolId: { type: "string", required: false },
       providerId: { type: "string", required: true, unique: true },
       organizationId: { type: "string", required: false },
       enabled: { type: "boolean", required: true, defaultValue: true },
       createdBy: { type: "string", required: true },
       createdAt: { type: "date", required: true, defaultValue: now },
     },
-    indexes: [{ fields: ["tenantId"] }],
+    indexes: [{ fields: ["tenantId"] }, { fields: ["poolId"] }],
   },
   /** 企业 SCIM 2.0 租户级 Bearer 令牌与连接绑定表（P5 / TC-P5-06） */
   cidScimTenantToken: {
@@ -473,6 +546,7 @@ export const governanceSchema = {
         required: true,
         references: { model: "cidTenant", field: "id" },
       },
+      poolId: { type: "string", required: false },
       connectionId: { type: "string", required: true },
       tokenHash: { type: "string", required: true, unique: true },
       tokenPrefix: { type: "string", required: true },
@@ -482,7 +556,7 @@ export const governanceSchema = {
       createdAt: { type: "date", required: true, defaultValue: now },
       revokedAt: { type: "date", required: false },
     },
-    indexes: [{ fields: ["tenantId", "connectionId"] }],
+    indexes: [{ fields: ["tenantId", "connectionId"] }, { fields: ["poolId"] }],
   },
   /** P6 管理后台一键升级与自动校验任务台账表 */
   cidUpgradeRun: {

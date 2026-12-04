@@ -3,6 +3,7 @@ import { Plus, RefreshCw, Sparkles } from "lucide-react";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StatusText } from "@idp/ui";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
+import { type SubScope } from "@idp/contracts";
 import {
   adminApi,
   type AdminMeResponse,
@@ -11,12 +12,16 @@ import {
   type SiteItem,
   type TenantListItem,
 } from "@/lib/admin-auth";
+
+function toLegacySelectSubScope(raw: SubScope | string | null | undefined): "tenant" | "site" {
+  return raw === "app" || raw === "site" ? "site" : "tenant";
+}
 import { CreateTenantDialog } from "@/modules/tenants/create-tenant-dialog";
 import { SiteDetailSheet } from "@/modules/tenants/site-detail-sheet";
 import { SourceBadge } from "@/modules/tenants/site-policy-tab";
 import { TenantActionDialogs, type TenantStatusTarget } from "@/modules/tenants/tenant-action-dialogs";
 import { TenantDirectoryCard } from "@/modules/tenants/tenant-directory-card";
-import { TenantEnterprisePanel } from "@/modules/tenants/tenant-enterprise-panel";
+import { TenantExtensionTabs } from "@/modules/tenants/tenant-extension-tabs";
 
 export function TenantsModule({
   me,
@@ -151,7 +156,7 @@ export function TenantsModule({
 
   useEffect(() => {
     if (!selectedTenant) return;
-    setTenantPolicySubScope(selectedTenant.effectivePolicy.subScope);
+    setTenantPolicySubScope(toLegacySelectSubScope(selectedTenant.effectivePolicy.subScope));
     setTenantPolicySilentSso(selectedTenant.effectivePolicy.silentSso);
     setTenantPolicyRequireRealEmail(selectedTenant.effectivePolicy.requireRealEmail);
   }, [selectedTenant]);
@@ -187,7 +192,7 @@ export function TenantsModule({
       if (seq !== drawerReqSeqRef.current) return;
       setSiteDetail(detail);
       setSitePolicySilentSso((detail.sitePolicy?.silentSso as "" | "off" | "on" | "ask") ?? "");
-      setSitePolicySubScope((detail.sitePolicy?.subScope as "" | "tenant" | "site") ?? "");
+      setSitePolicySubScope(detail.sitePolicy?.subScope ? toLegacySelectSubScope(detail.sitePolicy.subScope) : "");
       setSitePolicyMethods([...detail.site.effectivePolicy.loginMethods]);
       setSiteUsers({ masked: usersRes.masked, users: usersRes.users });
     } catch (err) {
@@ -460,10 +465,12 @@ export function TenantsModule({
       />
 
       {selectedTenant && (
-        <TenantEnterprisePanel
+        <TenantExtensionTabs
           tenant={selectedTenant}
-          capabilities={capabilities}
-          canManageTenant={canManageSelectedTenant}
+          sites={sites.filter((s) => s.tenantId === selectedTenant.id)}
+          capabilities={capabilities} canManageTenant={canManageSelectedTenant}
+          stepUpActive={me.security.stepUpActive} onSecurityRefresh={onSecurityRefresh}
+          onNotice={setNotice} onReloadSites={() => void loadAll(selectedTenant.id)}
         />
       )}
 

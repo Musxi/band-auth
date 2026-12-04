@@ -18,6 +18,7 @@ import {
   type AuthEnv,
 } from "@idp/auth";
 import { applyCorsHeaders, handleCorsPreflight, matchAllowedCorsOrigin } from "./cors.ts";
+import { resolvePoolRoute } from "./tenant-resolver.ts";
 import { handleUiHostingRequest, isAdminPath } from "./ui-hosting.ts";
 
 export interface Env extends AuthEnv {
@@ -25,7 +26,7 @@ export interface Env extends AuthEnv {
   ASSETS?: Fetcher;
 }
 
-export { isAdminPath };
+export { isAdminPath, resolvePoolRoute };
 
 export function validateEnv(env: Env): boolean {
   if (typeof env.BETTER_AUTH_SECRET !== "string" || env.BETTER_AUTH_SECRET.length < 32) {
@@ -88,14 +89,9 @@ function withSecurityHeaders(
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const corsOrigin = matchAllowedCorsOrigin(request, env, url.origin);
-
-    if (request.method === "OPTIONS") {
-      const preflight = handleCorsPreflight(request, env, url.origin);
-      if (preflight) return withSecurityHeaders(preflight, false, null);
-    }
 
     if (url.pathname === "/health") {
+      const corsOrigin = matchAllowedCorsOrigin(request, env, url.origin);
       return withSecurityHeaders(
         Response.json({ ok: true, service: "idp" }),
         false,
@@ -103,8 +99,32 @@ export default {
       );
     }
 
-    // 0. 最高优先级拦截全部用户端 / 内置 OAuth Client 管理端点及其编码/大小写/重复斜杠变体（FR-B55 / A-2）
-    if (isForbiddenClientManagementPath(url.pathname)) {
+    // 0. 基于 Host 与路径解析唯一用户池上下文（ADR-004）
+    const resolved = await resolvePoolRoute(request, url, env);
+    if (resolved.kind === "not_found") {
+      if (request.method === "OPTIONS") {
+        return withSecurityHeaders(new Response(null, { status: 403 }), false, null);
+      }
+      return withSecurityHeaders(
+        Response.json(
+          { error: "not_found", errorDescription: "域名或租户入口不存在" },
+          { status: 404 },
+        ),
+        false,
+        null,
+      );
+    }
+
+    const { poolContext, effectivePathname, allowedCorsOrigins } = resolved;
+    const corsOrigin = matchAllowedCorsOrigin(request, env, url.origin, allowedCorsOrigins);
+
+    if (request.method === "OPTIONS") {
+      const preflight = handleCorsPreflight(request, env, url.origin, allowedCorsOrigins);
+      if (preflight) return withSecurityHeaders(preflight, false, null);
+    }
+
+    // 1. 最高优先级拦截全部用户端 / 内置 OAuth Client 管理端点及其编码/大小写/重复斜杠变体（FR-B55 / A-2）
+    if (isForbiddenClientManagementPath(effectivePathname)) {
       return withSecurityHeaders(
         Response.json(
           { error: "forbidden", errorDescription: "客户端管理端点已禁用" },
@@ -115,15 +135,38 @@ export default {
       );
     }
 
-    // 1. 可插拔交互层静态托管 / 外部独立子域重定向
-    const uiHandled = await handleUiHostingRequest(request, url, env);
+    const effectiveUrl =
+      effectivePathname === url.pathname
+        ? url
+        : (() => {
+            const next = new URL(url.toString());
+            next.pathname = effectivePathname;
+            return next;
+          })();
+    const assetRequest =
+      effectivePathname === url.pathname
+        ? request
+        : new Request(effectiveUrl.toString(), request);
+
+    // 2. 可插拔交互层静态托管 / 外部独立子域重定向（已剥离 /t/{tenant}[/{pool}] 前缀）
+    const uiHandled = await handleUiHostingRequest(request, effectiveUrl, env, {
+      allowAdmin: poolContext.mode === "platform",
+      assetRequest,
+    });
     if (uiHandled) {
       return withSecurityHeaders(uiHandled.response, uiHandled.isHtml, null);
     }
 
-    // 2. 危险端点 allowlist（FR-B46）与能力开关约束
-    const capabilities = resolveCapabilities(env);
-    const guard = evaluateEndpointGuard(request.method, url.pathname, capabilities);
+    // 3. 危险端点 allowlist（FR-B46）与能力开关约束（兜底路径模式自动关闭 Passkey）
+    //    同时将公开 GET /api/platform/branding（含 /t/{tenant}[/{pool}]/api/platform/branding）内部路由到 /platform/branding
+    const isBrandingAlias = request.method === "GET" && effectivePathname === "/api/platform/branding";
+    const guardPathname = isBrandingAlias ? "/platform/branding" : effectivePathname;
+
+    const rawCapabilities = resolveCapabilities(env);
+    const capabilities = poolContext.passkeyEnabled
+      ? rawCapabilities
+      : { ...rawCapabilities, passkey: false };
+    const guard = evaluateEndpointGuard(request.method, guardPathname, capabilities);
     if (!guard.allowed) {
       const description =
         guard.reason === "client_management_disabled"
@@ -150,9 +193,27 @@ export default {
       );
     }
 
-    // 3. OpenAPI 文档与 Schema 严格限平台管理员访问，且过滤内部 /platform/* 与 /admin/* 治理路由
-    const auth = createAuth(env, { capabilities });
-    if (url.pathname === "/reference" || url.pathname === "/open-api/generate-schema") {
+    const authRequest = isBrandingAlias
+      ? (() => {
+          const rewritten = new URL(url.toString());
+          rewritten.pathname = `${resolved.strippedPrefix}/platform/branding`;
+          return new Request(rewritten.toString(), request);
+        })()
+      : request;
+
+    // 4. OpenAPI 文档与 Schema 严格限平台入口管理员访问，且过滤内部 /platform/* 与 /admin/* 治理路由
+    const auth = createAuth(env, { capabilities, poolContext, allowedCorsOrigins });
+    if (effectivePathname === "/reference" || effectivePathname === "/open-api/generate-schema") {
+      if (poolContext.mode !== "platform") {
+        return withSecurityHeaders(
+          Response.json(
+            { error: "forbidden", errorDescription: "仅平台管理员可访问 OpenAPI 接口文档" },
+            { status: 403 },
+          ),
+          false,
+          corsOrigin,
+        );
+      }
       const sess = await auth.api.getSession({ headers: request.headers }).catch(() => null);
       const roleTokens = String((sess?.user as { role?: string } | undefined)?.role ?? "")
         .split(",")
@@ -173,7 +234,7 @@ export default {
 
       const rawResponse = await auth.handler(request);
       if (
-        url.pathname === "/open-api/generate-schema" &&
+        effectivePathname === "/open-api/generate-schema" &&
         rawResponse.status === 200 &&
         (rawResponse.headers.get("content-type") ?? "").toLowerCase().includes("application/json")
       ) {
@@ -207,9 +268,9 @@ export default {
       return withSecurityHeaders(rawResponse, false, corsOrigin);
     }
 
-    // 4. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
+    // 5. Better Auth 统一分发已通过 allowlist 校验的认证端点、/oauth2/* 与 discovery
     try {
-      const response = await auth.handler(request);
+      const response = await auth.handler(authRequest);
       return withSecurityHeaders(response, false, corsOrigin);
     } catch (err) {
       if (err && typeof err === "object") {

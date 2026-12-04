@@ -37,6 +37,7 @@ import {
 function testEnv(overrides: Partial<Env> = {}): Env {
   return {
     ...(baseEnv as unknown as Env),
+    PLATFORM_SIGNUP_ENABLED: "true",
     ...overrides,
   };
 }
@@ -75,6 +76,62 @@ async function createSuperAdminWith2FA(env: Env, email: string) {
   return { ...admin, totpSecret: secret };
 }
 
+async function createSiteInTenant(
+  env: Env,
+  adminJar: CookieJar,
+  params: {
+    tenantId: string;
+    tenantSlug: string;
+    poolId: string;
+    siteName: string;
+    redirectUri: string;
+    backchannelLogoutUri?: string;
+    allowedEmailDomains?: string[];
+    requireRealEmail?: boolean;
+  },
+) {
+  const sRes = await workerFetch(
+    env,
+    "/platform/sites",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tenantId: params.tenantId,
+        poolId: params.poolId,
+        displayName: params.siteName,
+        redirectUris: [params.redirectUri],
+        ...(params.backchannelLogoutUri
+          ? { backchannelLogoutUri: params.backchannelLogoutUri }
+          : {}),
+        ...(params.allowedEmailDomains
+          ? { allowedEmailDomains: params.allowedEmailDomains }
+          : {}),
+        ...(params.requireRealEmail !== undefined
+          ? { requireRealEmail: params.requireRealEmail }
+          : {}),
+      }),
+    },
+    adminJar,
+  );
+  expect(sRes.status).toBe(201);
+  const sBody = (await sRes.json()) as {
+    site: { id: string; clientId: string };
+    credentials: { clientId: string; clientSecret: string };
+  };
+
+  return {
+    tenantId: params.tenantId,
+    tenantSlug: params.tenantSlug,
+    poolId: params.poolId,
+    poolPath: `/t/${params.tenantSlug}`,
+    siteId: sBody.site.id,
+    clientId: sBody.credentials.clientId,
+    clientSecret: sBody.credentials.clientSecret,
+    redirectUri: params.redirectUri,
+  };
+}
+
 async function createTenantAndSite(
   env: Env,
   adminJar: CookieJar,
@@ -99,55 +156,44 @@ async function createTenantAndSite(
     adminJar,
   );
   expect(tRes.status).toBe(201);
-  const tBody = (await tRes.json()) as { tenant: { id: string; slug: string } };
+  const tBody = (await tRes.json()) as {
+    tenant: { id: string; slug: string };
+    defaultPool: { id: string };
+  };
 
-  const sRes = await workerFetch(
+  const enablePoolRes = await workerFetch(
     env,
-    "/platform/sites",
+    `/platform/pools/${tBody.defaultPool.id}`,
     {
-      method: "POST",
+      method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        tenantId: tBody.tenant.id,
-        displayName: params.siteName,
-        redirectUris: [params.redirectUri],
-        ...(params.backchannelLogoutUri
-          ? { backchannelLogoutUri: params.backchannelLogoutUri }
-          : {}),
-        ...(params.allowedEmailDomains
-          ? { allowedEmailDomains: params.allowedEmailDomains }
-          : {}),
-        ...(params.requireRealEmail !== undefined
-          ? { requireRealEmail: params.requireRealEmail }
-          : {}),
-      }),
+      body: JSON.stringify({ signupEnabled: true }),
     },
     adminJar,
   );
-  expect(sRes.status).toBe(201);
-  const sBody = (await sRes.json()) as {
-    site: { id: string; clientId: string };
-    credentials: { clientId: string; clientSecret: string };
-  };
+  expect(enablePoolRes.status).toBe(200);
 
-  return {
+  return createSiteInTenant(env, adminJar, {
     tenantId: tBody.tenant.id,
     tenantSlug: tBody.tenant.slug,
-    siteId: sBody.site.id,
-    clientId: sBody.credentials.clientId,
-    clientSecret: sBody.credentials.clientSecret,
+    poolId: tBody.defaultPool.id,
+    siteName: params.siteName,
     redirectUri: params.redirectUri,
-  };
+    backchannelLogoutUri: params.backchannelLogoutUri,
+    allowedEmailDomains: params.allowedEmailDomains,
+    requireRealEmail: params.requireRealEmail,
+  });
 }
 
 async function authorizeAndExchange(
   env: Env,
   userJar: CookieJar,
-  site: { clientId: string; clientSecret: string; redirectUri: string },
+  site: { clientId: string; clientSecret: string; redirectUri: string; poolPath?: string },
 ) {
   const pkce = await generatePkce();
   const state = `st_${crypto.randomUUID().slice(0, 8)}`;
   const nonce = `nc_${crypto.randomUUID().slice(0, 8)}`;
+  const prefix = site.poolPath ? site.poolPath.replace(/\/+$/, "") : "";
   const qs = new URLSearchParams({
     response_type: "code",
     client_id: site.clientId,
@@ -158,7 +204,7 @@ async function authorizeAndExchange(
     code_challenge: pkce.challenge,
     code_challenge_method: "S256",
   });
-  const authRes = await workerFetch(env, `/oauth2/authorize?${qs.toString()}`, { method: "GET" }, userJar);
+  const authRes = await workerFetch(env, `${prefix}/oauth2/authorize?${qs.toString()}`, { method: "GET" }, userJar);
   if (authRes.status !== 302) {
     return { authRes, tokenData: null, userInfo: null };
   }
@@ -169,7 +215,7 @@ async function authorizeAndExchange(
   }
 
   const basic = btoa(`${site.clientId}:${site.clientSecret}`);
-  const tokenRes = await workerFetch(env, "/oauth2/token", {
+  const tokenRes = await workerFetch(env, `${prefix}/oauth2/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -188,7 +234,7 @@ async function authorizeAndExchange(
     id_token: string;
   };
 
-  const uiRes = await workerFetch(env, "/oauth2/userinfo", {
+  const uiRes = await workerFetch(env, `${prefix}/oauth2/userinfo`, {
     method: "GET",
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
   });
@@ -210,11 +256,12 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       redirectUri: "https://alpha.example.edu/cb",
       allowedEmailDomains: ["example.edu"],
     });
-    const siteB = await createTenantAndSite(env, admin.jar, {
-      tenantName: "Beta 社区",
-      tenantSlug: "beta-org",
-      siteName: "Beta Portal",
-      redirectUri: "https://beta.example.org/cb",
+    const siteA2 = await createSiteInTenant(env, admin.jar, {
+      tenantId: siteA.tenantId,
+      tenantSlug: siteA.tenantSlug,
+      poolId: siteA.poolId,
+      siteName: "Alpha Forum",
+      redirectUri: "https://forum.example.edu/cb",
     });
 
     // TC-P3-01: 禁止注册保留域（含大小写与空白变体）
@@ -222,7 +269,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       "attacker@no-reply.idp.internal",
       "  ATTACKER@NO-REPLY.IDP.INTERNAL ",
     ]) {
-      const res = await workerFetch(env, "/sign-up/email", {
+      const res = await workerFetch(env, `${siteA.poolPath}/sign-up/email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.21" },
         body: JSON.stringify({
@@ -239,7 +286,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // TC-P3-04: 站点邮箱域白名单拒绝非白名单域名
     const deniedDomainRes = await workerFetch(
       env,
-      `/sign-up/email?client_id=${encodeURIComponent(siteA.clientId)}`,
+      `${siteA.poolPath}/sign-up/email?client_id=${encodeURIComponent(siteA.clientId)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.22" },
@@ -253,11 +300,11 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(deniedDomainRes.status).toBe(403);
     expect(((await deniedDomainRes.json()) as { code?: string }).code).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
 
-    // TC-P3-02 & TC-P3-03: 真实白名单邮箱注册 -> 未验证前 membership 为 pending -> 禁止登录 -> 重发验证邮件 -> 验证后转 active
+    // TC-P3-02 & TC-P3-03: 真实白名单邮箱注册 -> 未验证前禁止登录 -> 重发验证邮件 -> 验证后正常登录并授权同池两站点
     const userEmail = "student@example.edu";
     const signUpRes = await workerFetch(
       env,
-      `/sign-up/email?client_id=${encodeURIComponent(siteA.clientId)}`,
+      `${siteA.poolPath}/sign-up/email?client_id=${encodeURIComponent(siteA.clientId)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.23" },
@@ -271,15 +318,8 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(signUpRes.status).toBe(200);
     const createdUser = ((await signUpRes.json()) as { user: { id: string } }).user;
 
-    const pendingMembership = await env.DB.prepare(
-      `SELECT "status" FROM "cidTenantMembership" WHERE "tenantId" = ? AND "userId" = ?`,
-    )
-      .bind(siteA.tenantId, createdUser.id)
-      .first<{ status: string }>();
-    expect(pendingMembership?.status).toBe("pending");
-
     // 未验证前不能登录
-    const unverifiedSignIn = await workerFetch(env, "/sign-in/email", {
+    const unverifiedSignIn = await workerFetch(env, `${siteA.poolPath}/sign-in/email`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.23" },
       body: JSON.stringify({ email: userEmail, password: "StudentPassword#2026!" }),
@@ -288,7 +328,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     // 重发验证邮件
     const initialMailCount = sink.sent.filter((m) => m.to === userEmail).length;
-    const resendRes = await workerFetch(env, "/send-verification-email", {
+    const resendRes = await workerFetch(env, `${siteA.poolPath}/send-verification-email`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.23" },
       body: JSON.stringify({ email: userEmail }),
@@ -302,19 +342,11 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     const verifyRes = await workerFetch(env, String(verifyUrl), { method: "GET" });
     expect(verifyRes.status).toBeLessThan(400);
 
-    // 验证后 membership 自动升级为 active
-    const activeMembership = await env.DB.prepare(
-      `SELECT "status" FROM "cidTenantMembership" WHERE "tenantId" = ? AND "userId" = ?`,
-    )
-      .bind(siteA.tenantId, createdUser.id)
-      .first<{ status: string }>();
-    expect(activeMembership?.status).toBe("active");
-
-    // 登录后授权第二个租户站点 B：复用同一个全局 user，写入第二个租户的 active membership
+    // 登录后授权同池两个站点：复用同一个池用户并各自写入 active cidSiteGrant
     const userJar = new CookieJar();
     const loginRes = await workerFetch(
       env,
-      "/sign-in/email",
+      `${siteA.poolPath}/sign-in/email`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.24" },
@@ -324,16 +356,20 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     );
     expect(loginRes.status).toBe(200);
 
-    const exchB = await authorizeAndExchange(env, userJar, siteB);
-    expect(exchB.authRes.status).toBe(302);
-    expect(exchB.userInfo?.email).toBe(userEmail);
+    const exchA = await authorizeAndExchange(env, userJar, siteA);
+    expect(exchA.authRes.status).toBe(302);
+    expect(exchA.userInfo?.email).toBe(userEmail);
 
-    const membershipB = await env.DB.prepare(
-      `SELECT "status" FROM "cidTenantMembership" WHERE "tenantId" = ? AND "userId" = ?`,
+    const exchA2 = await authorizeAndExchange(env, userJar, siteA2);
+    expect(exchA2.authRes.status).toBe(302);
+    expect(exchA2.userInfo?.email).toBe(userEmail);
+
+    const grantA2 = await env.DB.prepare(
+      `SELECT "status" FROM "cidSiteGrant" WHERE "siteId" = ? AND "userId" = ?`,
     )
-      .bind(siteB.tenantId, createdUser.id)
+      .bind(siteA2.siteId, createdUser.id)
       .first<{ status: string }>();
-    expect(membershipB?.status).toBe("active");
+    expect(grantA2?.status).toBe("active");
   });
 
   it("TC-P3-05: 合成邮箱全链路隔离（ID token/UserInfo 严格省略 email 非 null、不可找回且零发信、requireRealEmail 拦截）", async () => {
@@ -348,20 +384,26 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       redirectUri: "https://open.example.com/cb",
       requireRealEmail: false,
     });
-    const strictSite = await createTenantAndSite(env, admin.jar, {
-      tenantName: "Strict Tenant",
-      tenantSlug: "strict-ten",
+    const strictSite = await createSiteInTenant(env, admin.jar, {
+      tenantId: openSite.tenantId,
+      tenantSlug: openSite.tenantSlug,
+      poolId: openSite.poolId,
       siteName: "Strict Site",
       redirectUri: "https://strict.example.com/cb",
       requireRealEmail: true,
     });
 
-    // 先正常注册再在 D1 模拟由第三方微信/手机签发的合成邮箱账号（含活跃会话）
-    const synUser = await registerVerifyAndSignIn(env, {
-      email: "temp-to-syn@example.com",
-      password: "SyntheticTemp#2026!",
-      name: "WeChat User",
-    });
+    // 先在池内正常注册再在 D1 模拟由第三方微信/手机签发的合成邮箱账号（含活跃会话）
+    const synUser = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "temp-to-syn@example.com",
+        password: "SyntheticTemp#2026!",
+        name: "WeChat User",
+      },
+      undefined,
+      openSite.poolPath,
+    );
     const syntheticEmail = "wx_union_8899@no-reply.idp.internal";
     await env.DB.prepare(`UPDATE "user" SET "email" = ?, "emailVerified" = 0 WHERE "id" = ?`)
       .bind(syntheticEmail, synUser.userId)
@@ -369,7 +411,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     sink.clear();
 
     // 1. 合成邮箱请求找回密码：直接拒绝且零发信
-    const resetRes = await workerFetch(env, "/request-password-reset", {
+    const resetRes = await workerFetch(env, `${openSite.poolPath}/request-password-reset`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.30" },
       body: JSON.stringify({ email: syntheticEmail, redirectTo: `${IDP_ORIGIN}/reset-password` }),
@@ -409,18 +451,23 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       backchannelLogoutUri: "https://acct.example.com/backchannel-logout",
     });
 
-    const user = await registerVerifyAndSignIn(env, {
-      email: "primary@example.com",
-      password: "PrimaryPass#2026!",
-      name: "Primary User",
-    });
+    const user = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "primary@example.com",
+        password: "PrimaryPass#2026!",
+        name: "Primary User",
+      },
+      undefined,
+      site.poolPath,
+    );
     await authorizeAndExchange(env, user.jar, site);
 
     // 模拟第二台设备登录
     const device2Jar = new CookieJar();
     const login2 = await workerFetch(
       env,
-      "/sign-in/email",
+      `${site.poolPath}/sign-in/email`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.41" },
@@ -434,7 +481,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     // TC-P3-06: 改密 -> 设备 2 会话立即失效、设备 1 仍有效、写 password_changed outbox（省略 sid）、发通知邮件
     const chgRes = await workerFetch(
       env,
-      "/platform/account/change-password",
+      `${site.poolPath}/platform/account/change-password`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -451,9 +498,9 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(chgBody.outboxEventsEnqueued).toBe(1);
 
     // 设备 2 立即 401，设备 1 仍 200
-    const dev2Profile = await workerFetch(env, "/platform/account/profile", { method: "GET" }, device2Jar);
+    const dev2Profile = await workerFetch(env, `${site.poolPath}/platform/account/profile`, { method: "GET" }, device2Jar);
     expect(dev2Profile.status).toBe(401);
-    const dev1Profile = await workerFetch(env, "/platform/account/profile", { method: "GET" }, user.jar);
+    const dev1Profile = await workerFetch(env, `${site.poolPath}/platform/account/profile`, { method: "GET" }, user.jar);
     expect(dev1Profile.status).toBe(200);
 
     // 核对 outbox 中 password_changed 事件 payload 省略 sid
@@ -469,7 +516,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(profJson.methods.length).toBe(1);
     const unlinkDenied = await workerFetch(
       env,
-      "/platform/account/methods/unlink",
+      `${site.poolPath}/platform/account/methods/unlink`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -482,14 +529,14 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     // 绑定第二个登录方式（例如 github）后允许解绑其中一个
     await env.DB.prepare(
-      `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt")
-       VALUES ('acc_gh_p3', 'gh_user_1', 'github', ?, ?, ?)`,
+      `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "poolId", "createdAt", "updatedAt")
+       VALUES ('acc_gh_p3', 'gh_user_1', 'github', ?, ?, ?, ?)`,
     )
-      .bind(user.userId, new Date().toISOString(), new Date().toISOString())
+      .bind(user.userId, site.poolId, new Date().toISOString(), new Date().toISOString())
       .run();
     const unlinkOk = await workerFetch(
       env,
-      "/platform/account/methods/unlink",
+      `${site.poolPath}/platform/account/methods/unlink`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -503,7 +550,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     sink.clear();
     const reqChange = await workerFetch(
       env,
-      "/platform/account/email/request-change",
+      `${site.poolPath}/platform/account/email/request-change`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -519,7 +566,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const confirmChange = await workerFetch(
       env,
-      "/platform/account/email/confirm-change",
+      `${site.poolPath}/platform/account/email/confirm-change`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -531,22 +578,27 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(sink.sent.some((m) => m.template === "email_changed_notice" && m.to === "primary@example.com")).toBe(true);
 
     // TC-P3-08: 改邮箱撞库保护（不静默覆盖 -> 409 email_conflict_requires_confirmation -> 本人确认合并）
-    const otherUser = await registerVerifyAndSignIn(env, {
-      email: "existing-target@example.com",
-      password: "OtherUserPass#2026!",
-      name: "Secondary Account",
-    });
+    const otherUser = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "existing-target@example.com",
+        password: "OtherUserPass#2026!",
+        name: "Secondary Account",
+      },
+      undefined,
+      site.poolPath,
+    );
     await env.DB.prepare(
-      `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt")
-       VALUES ('acc_google_merge', 'google_sub_99', 'google', ?, ?, ?)`,
+      `INSERT INTO "account" ("id", "accountId", "providerId", "userId", "poolId", "createdAt", "updatedAt")
+       VALUES ('acc_google_merge', 'google_sub_99', 'google', ?, ?, ?, ?)`,
     )
-      .bind(otherUser.userId, new Date().toISOString(), new Date().toISOString())
+      .bind(otherUser.userId, site.poolId, new Date().toISOString(), new Date().toISOString())
       .run();
 
     sink.clear();
     const conflictReq = await workerFetch(
       env,
-      "/platform/account/email/request-change",
+      `${site.poolPath}/platform/account/email/request-change`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -572,7 +624,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeMissingCheck = await workerFetch(
       env,
-      "/platform/account/email/confirm-merge",
+      `${site.poolPath}/platform/account/email/confirm-merge`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -584,7 +636,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeOk = await workerFetch(
       env,
-      "/platform/account/email/confirm-merge",
+      `${site.poolPath}/platform/account/email/confirm-merge`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -752,6 +804,14 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       redirectUri: "https://one.example.com/cb",
       backchannelLogoutUri: "https://one.example.com/bcl",
     });
+    const siteA2 = await createSiteInTenant(env, admin.jar, {
+      tenantId: siteA.tenantId,
+      tenantSlug: siteA.tenantSlug,
+      poolId: siteA.poolId,
+      siteName: "Site One Extra",
+      redirectUri: "https://one-extra.example.com/cb",
+      backchannelLogoutUri: "https://one-extra.example.com/bcl",
+    });
     const siteB = await createTenantAndSite(env, admin.jar, {
       tenantName: "Tenant Two",
       tenantSlug: "ten-two",
@@ -760,20 +820,36 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       backchannelLogoutUri: "https://two.example.com/bcl",
     });
 
-    const endUser = await registerVerifyAndSignIn(env, {
-      email: "member-multi@example.com",
-      password: "MemberPass#2026!",
-      name: "Multi Tenant User",
-    });
+    const endUser = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "member-multi@example.com",
+        password: "MemberPass#2026!",
+        name: "Multi Tenant User",
+      },
+      undefined,
+      siteA.poolPath,
+    );
+    const endUserB = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "member-multi@example.com",
+        password: "MemberPass#2026!",
+        name: "Multi Tenant User B",
+      },
+      undefined,
+      siteB.poolPath,
+    );
 
-    // 用户同时授权 Site A 与 Site B
+    // 用户授权本池两站点，另一租户池同名用户授权 Site B
     expect((await authorizeAndExchange(env, endUser.jar, siteA)).authRes.status).toBe(302);
-    expect((await authorizeAndExchange(env, endUser.jar, siteB)).authRes.status).toBe(302);
+    expect((await authorizeAndExchange(env, endUser.jar, siteA2)).authRes.status).toBe(302);
+    expect((await authorizeAndExchange(env, endUserB.jar, siteB)).authRes.status).toBe(302);
 
-    // TC-P3-15: 自助中心资料更新 + 撤销已授权站点 Site B
+    // TC-P3-15: 自助中心资料更新 + 撤销已授权站点 Site A2
     const patchProf = await workerFetch(
       env,
-      "/platform/account/profile",
+      `${siteA.poolPath}/platform/account/profile`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -785,14 +861,14 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const revokeGrant = await workerFetch(
       env,
-      `/platform/account/grants/${encodeURIComponent(siteB.siteId)}/revoke`,
+      `${siteA.poolPath}/platform/account/grants/${encodeURIComponent(siteA2.siteId)}/revoke`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
       endUser.jar,
     );
     expect(revokeGrant.status).toBe(200);
     expect(((await revokeGrant.json()) as { outboxEventsEnqueued: number }).outboxEventsEnqueued).toBe(1);
 
-    // TC-P3-13a: 租户级阻断 Tenant One -> 仅阻断 Site A，不影响 Site B！
+    // TC-P3-13a: 租户级阻断 Tenant One -> 仅阻断 Site A，不影响 Tenant Two 的 Site B！
     const totp = await generateTotpCode(admin.totpSecret);
     const blockRes = await workerFetch(
       env,
@@ -807,13 +883,13 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(blockRes.status).toBe(200);
 
     expect((await authorizeAndExchange(env, endUser.jar, siteA)).authRes.status).toBe(403);
-    expect((await authorizeAndExchange(env, endUser.jar, siteB)).authRes.status).toBe(302);
+    expect((await authorizeAndExchange(env, endUserB.jar, siteB)).authRes.status).toBe(302);
 
     // TC-P3-14: 后台强制下线单会话（带 sid）
     const extraJar = new CookieJar();
     await workerFetch(
       env,
-      "/sign-in/email",
+      `${siteA.poolPath}/sign-in/email`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.61" },
@@ -860,7 +936,12 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     );
     expect(banRes.status).toBe(200);
 
-    const afterBanProfile = await workerFetch(env, "/platform/account/profile", { method: "GET" }, endUser.jar);
+    const afterBanProfile = await workerFetch(
+      env,
+      `${siteA.poolPath}/platform/account/profile`,
+      { method: "GET" },
+      endUser.jar,
+    );
     expect(afterBanProfile.status).toBe(401);
 
     const banOutbox = await env.DB.prepare(
@@ -883,11 +964,16 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       backchannelLogoutUri: "https://rp-outbox.example.com/backchannel-logout",
     });
 
-    const user = await registerVerifyAndSignIn(env, {
-      email: "outbox-user@example.com",
-      password: "OutboxUser#2026!",
-      name: "Outbox User",
-    });
+    const user = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "outbox-user@example.com",
+        password: "OutboxUser#2026!",
+        name: "Outbox User",
+      },
+      undefined,
+      site.poolPath,
+    );
     const exch = await authorizeAndExchange(env, user.jar, site);
     const expectedSub = String(exch.userInfo!.sub);
 
@@ -912,7 +998,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       admin.jar,
     );
 
-    // TC-P3-16 & TC-P3-17: 捕获 Cron 投递的 logout_token 并用 /jwks 公钥真验签
+    // TC-P3-16 & TC-P3-17: 捕获 Cron 投递的 logout_token 并用池 /jwks 公钥真验签
     const receivedTokens: string[] = [];
     const cronOk = await runScheduledMaintenance(env, {
       fetchImpl: async (_url, init) => {
@@ -925,7 +1011,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(cronOk.deliveredEvents).toBeGreaterThanOrEqual(2);
     expect(receivedTokens.length).toBeGreaterThanOrEqual(2);
 
-    const jwksRes = await workerFetch(env, "/jwks", { method: "GET" });
+    const jwksRes = await workerFetch(env, `${site.poolPath}/jwks`, { method: "GET" });
     const jwks = (await jwksRes.json()) as Parameters<typeof createLocalJWKSet>[0];
     const keySet = createLocalJWKSet(jwks);
 
@@ -935,7 +1021,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       const header = decodeProtectedHeader(token);
       expect(header.typ).toBe(LOGOUT_TOKEN_TYP);
       const { payload } = await jwtVerify(token, keySet, {
-        issuer: IDP_ORIGIN,
+        issuer: `${IDP_ORIGIN}${site.poolPath}`,
         audience: site.clientId,
       });
       expect(payload.sub).toBe(expectedSub);
@@ -1142,11 +1228,16 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     });
 
     // 1. /oauth2/token 换票竞态防护：签发 code 后在换票前被 tenant-block，换票必须被拒并销毁 code
-    const student = await registerVerifyAndSignIn(env, {
-      email: "race-student@example.edu",
-      password: "StudentRace#2026!",
-      name: "Race Student",
-    });
+    const student = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "race-student@example.edu",
+        password: "StudentRace#2026!",
+        name: "Race Student",
+      },
+      undefined,
+      restrictedSite.poolPath,
+    );
     const pkce1 = await generatePkce();
     const qs1 = new URLSearchParams({
       response_type: "code",
@@ -1158,7 +1249,12 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       code_challenge: pkce1.challenge,
       code_challenge_method: "S256",
     });
-    const authRes1 = await workerFetch(env, `/oauth2/authorize?${qs1}`, { method: "GET" }, student.jar);
+    const authRes1 = await workerFetch(
+      env,
+      `${restrictedSite.poolPath}/oauth2/authorize?${qs1}`,
+      { method: "GET" },
+      student.jar,
+    );
     expect(authRes1.status).toBe(302);
     const issuedCode = new URL(authRes1.headers.get("location")!).searchParams.get("code")!;
     expect(issuedCode).toBeTruthy();
@@ -1180,7 +1276,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(blkRes.status).toBe(200);
 
     const basic = btoa(`${restrictedSite.clientId}:${restrictedSite.clientSecret}`);
-    const tokenAfterBlock = await workerFetch(env, "/oauth2/token", {
+    const tokenAfterBlock = await workerFetch(env, `${restrictedSite.poolPath}/oauth2/token`, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -1197,11 +1293,16 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(((await tokenAfterBlock.json()) as { code?: string }).code).toBe("TENANT_BLOCKED");
 
     // 2. /sign-in/email + oauth_query 禁止绕过站点 allowedEmailDomains 白名单签发 code
-    const outsider = await registerVerifyAndSignIn(env, {
-      email: "outsider-oauth@gmail.com",
-      password: "OutsiderPass#2026!",
-      name: "Outsider",
-    });
+    const outsider = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "outsider-oauth@gmail.com",
+        password: "OutsiderPass#2026!",
+        name: "Outsider",
+      },
+      undefined,
+      restrictedSite.poolPath,
+    );
     const anonJar = new CookieJar();
     const pkce2 = await generatePkce();
     const qs2 = new URLSearchParams({
@@ -1214,13 +1315,18 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
       code_challenge: pkce2.challenge,
       code_challenge_method: "S256",
     });
-    const loginRedirect = await workerFetch(env, `/oauth2/authorize?${qs2}`, { method: "GET" }, anonJar);
+    const loginRedirect = await workerFetch(
+      env,
+      `${restrictedSite.poolPath}/oauth2/authorize?${qs2}`,
+      { method: "GET" },
+      anonJar,
+    );
     expect(loginRedirect.status).toBe(302);
     const oauthQuery = new URL(loginRedirect.headers.get("location")!).search.slice(1);
 
     const bypassAttempt = await workerFetch(
       env,
-      "/sign-in/email",
+      `${restrictedSite.poolPath}/sign-in/email`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.91" },
@@ -1238,11 +1344,16 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     expect(String(bypassBody.url ?? "")).not.toContain("code=");
 
     // 3. 改邮箱撞库严禁合并全局封禁账号与租户管理员账号（防洗白封禁与破坏管理员）
-    const bannedVictim = await registerVerifyAndSignIn(env, {
-      email: "banned-merge-target@example.com",
-      password: "BannedTarget#2026!",
-      name: "Banned Target",
-    });
+    const bannedVictim = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "banned-merge-target@example.com",
+        password: "BannedTarget#2026!",
+        name: "Banned Target",
+      },
+      undefined,
+      restrictedSite.poolPath,
+    );
     const banVictimRes = await workerFetch(
       env,
       `/platform/users/${encodeURIComponent(bannedVictim.userId)}/ban`,
@@ -1257,7 +1368,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeIntoBanned = await workerFetch(
       env,
-      "/platform/account/email/request-change",
+      `${restrictedSite.poolPath}/platform/account/email/request-change`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1267,11 +1378,16 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
     );
     expect(mergeIntoBanned.status).toBe(403);
 
-    const tenantAdminUser = await registerVerifyAndSignIn(env, {
-      email: "tadmin-merge-target@example.com",
-      password: "TenantAdmin#2026!",
-      name: "Tenant Admin Target",
-    });
+    const tenantAdminUser = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "tadmin-merge-target@example.com",
+        password: "TenantAdmin#2026!",
+        name: "Tenant Admin Target",
+      },
+      undefined,
+      restrictedSite.poolPath,
+    );
     await env.DB.prepare(
       `INSERT INTO "cidTenantAdmin" ("id", "tenantId", "siteId", "userId", "role", "grantedBy", "revokedAt", "createdAt")
        VALUES ('ta_merge_guard', ?, NULL, ?, 'tenant_admin', ?, NULL, ?)`,
@@ -1281,7 +1397,7 @@ describe("P3 账号生命周期、合成邮箱隔离与 Cron Outbox（TC-P3-01 ~
 
     const mergeIntoTenantAdmin = await workerFetch(
       env,
-      "/platform/account/email/request-change",
+      `${restrictedSite.poolPath}/platform/account/email/request-change`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },

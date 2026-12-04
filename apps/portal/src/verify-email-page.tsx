@@ -8,7 +8,7 @@ import {
   translateAuthErrorCode,
   verifyEmailToken,
 } from "@/lib/auth-api";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 type VerifyState = "loading" | "success" | "error" | "idle";
@@ -154,7 +154,7 @@ export default function VerifyEmailPage() {
             </form>
           )}
 
-          <Button className="w-full" onClick={() => safeNavigate(PORTAL_ROUTES.login)}>
+          <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.login))}>
             前往登录
           </Button>
         </CardContent>

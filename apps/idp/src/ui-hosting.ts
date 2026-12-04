@@ -66,7 +66,8 @@ function isAdminStaticAssetPath(pathname: string, env: UiHostingEnv): boolean {
 function isUserStaticAssetPath(pathname: string): boolean {
   const canonical = canonicalizeSecurityPathname(pathname);
   if (canonical === null) return false;
-  return canonical.startsWith("/assets/");
+  if (canonical.startsWith("/assets/")) return true;
+  return canonical.startsWith("/") && STATIC_ROOT_ASSET_FILE_RE.test(canonical.slice(1));
 }
 
 function resolveExternalRedirectOrigin(
@@ -138,13 +139,23 @@ export interface UiHostingResult {
   isHtml: boolean;
 }
 
+export interface UiHostingOptions {
+  /** 是否允许托管管理台 /admin 路由（仅 platform 模式开启，默认 true 保持向后兼容） */
+  allowAdmin?: boolean;
+  /** 当外层已剥离 /t/{tenant}[/{pool}] 前缀时传入的静态资源请求对象 */
+  assetRequest?: Request;
+}
+
 export async function handleUiHostingRequest(
   request: Request,
   url: URL,
   env: UiHostingEnv,
+  options?: UiHostingOptions,
 ): Promise<UiHostingResult | null> {
   const mode = resolveUiHostingMode(env);
   const routes = resolveUiRoutes(env);
+  const allowAdmin = options?.allowAdmin ?? true;
+  const assetFetchRequest = options?.assetRequest ?? request;
 
   // 1. 用户端 portal 页面路由
   if (isUiPageRequest(request, url, env)) {
@@ -169,7 +180,7 @@ export async function handleUiHostingRequest(
       };
     }
     if (env.ASSETS) {
-      return { response: await env.ASSETS.fetch(request), isHtml: true };
+      return { response: await env.ASSETS.fetch(assetFetchRequest), isHtml: true };
     }
     return {
       response: Response.json(
@@ -180,8 +191,8 @@ export async function handleUiHostingRequest(
     };
   }
 
-  // 2. 管理台 /admin 与 /admin/*（排除 /admin/oauth2/*）
-  if ((request.method === "GET" || request.method === "HEAD") && isAdminPath(url.pathname, env)) {
+  // 2. 管理台 /admin 与 /admin/*（仅平台入口允许，且排除 /admin/oauth2/*）
+  if (allowAdmin && (request.method === "GET" || request.method === "HEAD") && isAdminPath(url.pathname, env)) {
     const externalOrigin = resolveExternalRedirectOrigin(env, env.ADMIN_UI_ORIGIN, url.origin);
     if (externalOrigin) {
       return {
@@ -209,12 +220,12 @@ export async function handleUiHostingRequest(
     }
     if (isAdminStaticAssetPath(url.pathname, env)) {
       return {
-        response: await fetchStrictStaticAsset(env.ASSETS, request, url.pathname),
+        response: await fetchStrictStaticAsset(env.ASSETS, assetFetchRequest, url.pathname),
         isHtml: false,
       };
     }
     return {
-      response: await fetchAdminHtml(env.ASSETS, request, url, routes.adminBase),
+      response: await fetchAdminHtml(env.ASSETS, assetFetchRequest, url, routes.adminBase),
       isHtml: true,
     };
   }
@@ -223,7 +234,7 @@ export async function handleUiHostingRequest(
   if ((request.method === "GET" || request.method === "HEAD") && isUserStaticAssetPath(url.pathname)) {
     if (mode !== "external" && env.ASSETS) {
       return {
-        response: await fetchStrictStaticAsset(env.ASSETS, request, url.pathname),
+        response: await fetchStrictStaticAsset(env.ASSETS, assetFetchRequest, url.pathname),
         isHtml: false,
       };
     }

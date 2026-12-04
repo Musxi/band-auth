@@ -217,7 +217,22 @@ describe("P6 威胁模型全量安全回归（B-2 ~ B-12 / A-1 / A-2）", () => 
       },
       admin.jar,
     );
-    const { tenant } = (await tenRes.json()) as { tenant: { id: string } };
+    const { tenant, defaultPool } = (await tenRes.json()) as {
+      tenant: { id: string; slug: string };
+      defaultPool: { id: string };
+    };
+    const enablePoolRes = await workerFetch(
+      env,
+      `/platform/pools/${defaultPool.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signupEnabled: true }),
+      },
+      admin.jar,
+    );
+    expect(enablePoolRes.status).toBe(200);
+    const poolPath = `/t/${tenant.slug}`;
 
     const createSite = async (name: string, cb: string, allowedDomains?: string[]) => {
       const sRes = await workerFetch(
@@ -247,17 +262,22 @@ describe("P6 威胁模型全量安全回归（B-2 ~ B-12 / A-1 / A-2）", () => 
     );
     const normalSite = await createSite("公开门户", "https://open.example.com/cb");
 
-    const externalUser = await registerVerifyAndSignIn(env, {
-      email: "outsider@gmail.com",
-      password: "OutsiderUser#2026!",
-      name: "Outsider",
-    });
+    const externalUser = await registerVerifyAndSignIn(
+      env,
+      {
+        email: "outsider@gmail.com",
+        password: "OutsiderUser#2026!",
+        name: "Outsider",
+      },
+      undefined,
+      poolPath,
+    );
 
     // 非白名单域名访问校园站 authorize 被阻断
     const pkce = await generatePkce();
     const deniedAuth = await workerFetch(
       env,
-      `${IDP_ORIGIN}/oauth2/authorize?client_id=${restrictedSite.clientId}&redirect_uri=${encodeURIComponent(
+      `${IDP_ORIGIN}${poolPath}/oauth2/authorize?client_id=${restrictedSite.clientId}&redirect_uri=${encodeURIComponent(
         "https://alumni.example.com/cb",
       )}&response_type=code&scope=openid&state=s1&code_challenge=${pkce.challenge}&code_challenge_method=S256`,
       { method: "GET" },
@@ -271,7 +291,7 @@ describe("P6 威胁模型全量安全回归（B-2 ~ B-12 / A-1 / A-2）", () => 
     // 同一用户在正常站点可成功授权
     const okAuth = await workerFetch(
       env,
-      `${IDP_ORIGIN}/oauth2/authorize?client_id=${normalSite.clientId}&redirect_uri=${encodeURIComponent(
+      `${IDP_ORIGIN}${poolPath}/oauth2/authorize?client_id=${normalSite.clientId}&redirect_uri=${encodeURIComponent(
         "https://open.example.com/cb",
       )}&response_type=code&scope=openid&state=s2&code_challenge=${pkce.challenge}&code_challenge_method=S256`,
       { method: "GET" },

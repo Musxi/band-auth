@@ -2,14 +2,14 @@ import { useState, type FormEvent } from "react";
 import { Button, Card, CardContent, CardHeader, Input, Label } from "@idp/ui";
 import { CheckCircle2, Eye, EyeOff, Mail, UserPlus } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
-import { APP_NAME } from "@/lib/app-config";
+import { useBranding } from "@/lib/branding";
 import {
   SYNTHETIC_EMAIL_DOMAIN,
   isReservedSyntheticEmail,
   resendVerificationEmail,
   signUpWithEmail,
 } from "@/lib/auth-api";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 /**
@@ -18,6 +18,7 @@ import { safeNavigate } from "@/lib/safe-navigate";
  * 注册完成后引导邮箱验证并提供重发验证邮件入口。
  */
 export default function SignUpPage() {
+  const branding = useBranding();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -86,16 +87,25 @@ export default function SignUpPage() {
     setResendMessage("验证邮件已重新发送，请查收邮箱（含垃圾箱）。");
   }
 
+  const loginTarget = `${withPortalPrefix(PORTAL_ROUTES.login)}${window.location.search}`;
+  const signUpTitle = branding.copy.signUpTitle?.trim() || `注册 ${branding.brandName} 账号`;
+  const signUpSubtitle =
+    branding.copy.signUpSubtitle?.trim() ||
+    (branding.hidePlatformBrand
+      ? `创建 ${branding.brandName} 账号以继续访问服务`
+      : `一个 ${branding.brandName} 账号可安全访问当前用户池内的全部应用`);
+  const signupClosed = branding.loaded && !branding.signupEnabled;
+
   return (
     <AuthShell
-      title={`注册 ${APP_NAME} 账号`}
+      title={signUpTitle}
       pageTitle="注册账号"
       icon={<UserPlus className="size-5" aria-hidden="true" />}
       footer={
         <p>
           已有账号？{" "}
           <a
-            href={`${PORTAL_ROUTES.login}${window.location.search}`}
+            href={loginTarget}
             className="underline underline-offset-4 hover:text-foreground"
           >
             立即登录
@@ -104,7 +114,25 @@ export default function SignUpPage() {
       }
     >
       <Card>
-        {registeredEmail ? (
+        {signupClosed ? (
+          <>
+            <CardHeader className="pb-2">
+              <div className="text-sm font-medium">暂未开放自主注册</div>
+              <p className="text-xs text-muted-foreground">
+                当前入口仅限受邀或已有账号登录，如需开户请联系管理员。
+              </p>
+            </CardHeader>
+            <CardContent>
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => safeNavigate(loginTarget)}
+              >
+                返回登录
+              </Button>
+            </CardContent>
+          </>
+        ) : registeredEmail ? (
           <>
             <CardHeader className="pb-2">
               <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -157,7 +185,7 @@ export default function SignUpPage() {
                 <Button
                   type="button"
                   className="w-full"
-                  onClick={() => safeNavigate(`${PORTAL_ROUTES.login}${window.location.search}`)}
+                  onClick={() => safeNavigate(loginTarget)}
                 >
                   前往登录
                 </Button>
@@ -169,7 +197,7 @@ export default function SignUpPage() {
             <CardHeader className="pb-2">
               <div className="text-sm font-medium">创建真实邮箱账号</div>
               <p className="text-xs text-muted-foreground">
-                一个 {APP_NAME} 账号可安全访问全部已接入的机构与站点
+                {signUpSubtitle}
               </p>
             </CardHeader>
             <CardContent>

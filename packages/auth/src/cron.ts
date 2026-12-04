@@ -11,6 +11,11 @@
  */
 import { signJWT } from "better-auth/plugins";
 import {
+  buildDefaultPlatformPoolContext,
+  normalizeSubScope,
+  type PoolContext,
+} from "@idp/contracts";
+import {
   buildLogoutTokenPayload,
   computeRetryTransition,
   deliverBackchannelLogout,
@@ -25,6 +30,7 @@ import {
   getTombstoneSecret,
   type GovernancePluginOptions,
 } from "@idp/governance";
+import { pollPendingCustomDomains } from "./custom-domains-cron.ts";
 import { createAuth, resolveMailer, type AuthEnv } from "./index.ts";
 
 interface GenericAdapter {
@@ -99,6 +105,8 @@ export interface OutboxDeliveryRunOptions extends BackchannelDeliveryOptions {
   force?: boolean;
   /** 覆盖当前时间戳（毫秒），便于确定性单测退避窗口与到期清理 */
   nowMs?: number;
+  /** 可选注入 Cloudflare for SaaS fetch 实现（便于测试自定义域名轮询） */
+  cfSaasFetch?: typeof fetch;
 }
 
 export interface SingleDeliveryOutcome {
@@ -112,6 +120,141 @@ export interface SingleDeliveryOutcome {
 
 function hasD1Database(env: AuthEnv): boolean {
   return Boolean(env.DB && typeof env.DB.prepare === "function");
+}
+
+function buildProtocolOrigin(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return "https://localhost";
+  }
+}
+
+function buildProtocolScheme(baseUrl: string): "http" | "https" {
+  return baseUrl.trim().startsWith("http://") ? "http" : "https";
+}
+
+async function resolvePoolContextByIds(
+  env: AuthEnv,
+  poolId: string,
+  hintTenantId?: string | null,
+  hintDomainId?: string | null,
+): Promise<PoolContext> {
+  const baseCtx = buildDefaultPlatformPoolContext(env.BETTER_AUTH_URL);
+  const normalizedPoolId = poolId.trim() || "platform";
+  if (normalizedPoolId === "platform" || !hasD1Database(env)) {
+    return baseCtx;
+  }
+
+  const origin = buildProtocolOrigin(env.BETTER_AUTH_URL);
+  const scheme = buildProtocolScheme(env.BETTER_AUTH_URL);
+
+  try {
+    const poolRow = await env.DB.prepare(
+      `SELECT "id", "tenantId", "slug", "name", "isDefault", "signupEnabled", "subScope"
+       FROM "cidUserPool" WHERE "id" = ? LIMIT 1`,
+    )
+      .bind(normalizedPoolId)
+      .first<{
+        id: string;
+        tenantId: string;
+        slug: string;
+        name: string;
+        isDefault: number | boolean;
+        signupEnabled: number | boolean;
+        subScope?: string | null;
+      }>();
+
+    const tenantId = poolRow?.tenantId || hintTenantId?.trim() || "platform";
+    const tenantRow =
+      tenantId !== "platform"
+        ? await env.DB.prepare(`SELECT "slug", "name" FROM "cidTenant" WHERE "id" = ? LIMIT 1`)
+            .bind(tenantId)
+            .first<{ slug: string; name: string }>()
+        : null;
+
+    const domainRow = hintDomainId
+      ? await env.DB.prepare(
+          `SELECT "hostname" FROM "cidTenantDomain" WHERE "id" = ? AND "status" = 'active' LIMIT 1`,
+        )
+          .bind(hintDomainId)
+          .first<{ hostname: string }>()
+      : await env.DB.prepare(
+          `SELECT "hostname" FROM "cidTenantDomain" WHERE "poolId" = ? AND "status" = 'active' LIMIT 1`,
+        )
+          .bind(normalizedPoolId)
+          .first<{ hostname: string }>();
+
+    const tenantSlug = tenantRow?.slug || tenantId;
+    const poolSlug = poolRow?.slug || normalizedPoolId;
+    const subScope = normalizeSubScope(poolRow?.subScope, "pool");
+    const signupEnabled = Boolean(poolRow?.signupEnabled);
+    const brandName = poolRow?.name || tenantRow?.name;
+
+    if (domainRow?.hostname) {
+      const domainBaseUrl = `${scheme}://${domainRow.hostname}`;
+      return {
+        mode: "custom_domain",
+        tenantId,
+        tenantSlug,
+        poolId: normalizedPoolId,
+        poolSlug,
+        hostname: domainRow.hostname.split(":")[0] || domainRow.hostname,
+        baseURL: domainBaseUrl,
+        basePath: "/",
+        issuer: domainBaseUrl,
+        cookiePrefix: `idp_${normalizedPoolId.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+        passkeyEnabled: true,
+        signupEnabled,
+        subScope,
+        ...(brandName ? { brandName } : {}),
+      };
+    }
+
+    const isDefault = Boolean(poolRow?.isDefault) || poolSlug === "main";
+    const basePath = isDefault ? `/t/${tenantSlug}` : `/t/${tenantSlug}/${poolSlug}`;
+    const fullIssuer = `${origin}${basePath}`;
+    return {
+      mode: "path_fallback",
+      tenantId,
+      tenantSlug,
+      poolId: normalizedPoolId,
+      poolSlug,
+      hostname: baseCtx.hostname,
+      baseURL: fullIssuer,
+      basePath,
+      issuer: fullIssuer,
+      cookiePrefix: `idp_${normalizedPoolId.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+      passkeyEnabled: false,
+      signupEnabled,
+      subScope,
+      ...(brandName ? { brandName } : {}),
+    };
+  } catch {
+    return { ...baseCtx, poolId: normalizedPoolId };
+  }
+}
+
+async function resolvePoolContextForClient(env: AuthEnv, clientId: string): Promise<PoolContext> {
+  const baseCtx = buildDefaultPlatformPoolContext(env.BETTER_AUTH_URL);
+  if (!hasD1Database(env)) return baseCtx;
+  try {
+    const site = await env.DB.prepare(
+      `SELECT "tenantId", "poolId", "authDomainId" FROM "cidTenantSite" WHERE "clientId" = ? LIMIT 1`,
+    )
+      .bind(clientId)
+      .first<{ tenantId?: string | null; poolId?: string | null; authDomainId?: string | null }>();
+    const client = await env.DB.prepare(
+      `SELECT "poolId" FROM "oauthClient" WHERE "clientId" = ? LIMIT 1`,
+    )
+      .bind(clientId)
+      .first<{ poolId?: string | null }>();
+    const poolId = site?.poolId?.trim() || client?.poolId?.trim() || baseCtx.poolId;
+    if (poolId === "platform") return baseCtx;
+    return resolvePoolContextByIds(env, poolId, site?.tenantId, site?.authDomainId);
+  } catch {
+    return baseCtx;
+  }
 }
 
 async function claimOutboxRowAtomically(
@@ -175,7 +318,13 @@ export async function deliverSingleOutboxEvent(
   }
 
   try {
-    const client = await adapter.findOne<{
+    const poolContext = await resolvePoolContextForClient(env, row.clientId);
+    const poolAuth =
+      poolContext.poolId === "platform" ? auth : createAuth(env, { poolContext });
+    const poolAuthCtx = poolContext.poolId === "platform" ? authCtx : await poolAuth.$context;
+    const poolAdapter = poolAuthCtx.adapter as unknown as GenericAdapter;
+
+    const client = await poolAdapter.findOne<{
       clientId: string;
       backchannelLogoutUri?: string | null;
     }>({
@@ -216,10 +365,11 @@ export async function deliverSingleOutboxEvent(
 
     let subject = typeof payloadData.sub === "string" ? payloadData.sub.trim() : "";
     if (!subject && typeof payloadData.userId === "string" && payloadData.userId.trim()) {
-      subject = await computeSubjectForClient(adapter, {
+      subject = await computeSubjectForClient(poolAdapter, {
         userId: payloadData.userId.trim(),
         clientId: row.clientId,
         pairwiseSecret: env.PAIRWISE_SECRET,
+        poolContext,
       });
     }
     if (!subject) {
@@ -232,7 +382,7 @@ export async function deliverSingleOutboxEvent(
 
     const sid = typeof payloadData.sid === "string" && payloadData.sid.trim() ? payloadData.sid.trim() : null;
     const logoutPayload = buildLogoutTokenPayload({
-      issuer: env.BETTER_AUTH_URL,
+      issuer: poolContext.issuer,
       audience: row.clientId,
       subject,
       eventType,
@@ -240,9 +390,9 @@ export async function deliverSingleOutboxEvent(
       nowSec: Math.floor(nowMs / 1000),
     });
 
-    // 使用 Better Auth 官方 signJWT（与 /jwks 同一密钥对），头部显式声明 typ="logout+jwt"
+    // 使用 Better Auth 官方 signJWT（与所属池 /jwks 同一密钥对），头部显式声明 typ="logout+jwt"
     const signedLogoutToken = await signJWT(
-      { context: authCtx } as never,
+      { context: poolAuthCtx } as never,
       {
         options: {},
         header: { typ: LOGOUT_TOKEN_TYP },
@@ -327,6 +477,9 @@ export interface ScheduledMaintenanceResult {
   deadLetteredEvents: number;
   purgedTombstones: number;
   purgedAuditLogs: number;
+  checkedDomains: number;
+  activatedDomains: number;
+  failedDomains: number;
 }
 
 /**
@@ -356,6 +509,7 @@ export async function runScheduledMaintenance(
   let dueDeletions: Array<{
     id: string;
     userId: string;
+    poolId?: string | null;
     status: string;
     reason?: string | null;
     scheduledDeleteAt: Date | string;
@@ -363,18 +517,20 @@ export async function runScheduledMaintenance(
 
   if (useSql) {
     const q = await env.DB.prepare(
-      `SELECT "id", "userId", "status", "reason", "scheduledDeleteAt"
-       FROM "cidAccountDeletionRequest"
-       WHERE "status" = 'cooling_down'
-         AND ((typeof("scheduledDeleteAt") = 'text' AND "scheduledDeleteAt" <= ?)
-           OR (typeof("scheduledDeleteAt") IN ('integer', 'real') AND "scheduledDeleteAt" <= ?))
-       ORDER BY "scheduledDeleteAt" ASC
+      `SELECT r."id", r."userId", u."poolId" AS "poolId", r."status", r."reason", r."scheduledDeleteAt"
+       FROM "cidAccountDeletionRequest" r
+       LEFT JOIN "user" u ON u."id" = r."userId"
+       WHERE r."status" = 'cooling_down'
+         AND ((typeof(r."scheduledDeleteAt") = 'text' AND r."scheduledDeleteAt" <= ?)
+           OR (typeof(r."scheduledDeleteAt") IN ('integer', 'real') AND r."scheduledDeleteAt" <= ?))
+       ORDER BY r."scheduledDeleteAt" ASC
        LIMIT 100`,
     )
       .bind(nowIso, nowMs)
       .all<{
         id: string;
         userId: string;
+        poolId?: string | null;
         status: string;
         reason?: string | null;
         scheduledDeleteAt: string;
@@ -395,15 +551,69 @@ export async function runScheduledMaintenance(
     dueDeletions = coolingRequests.filter((req) => toEpochMs(req.scheduledDeleteAt) <= nowMs);
   }
 
+  const poolAdapterCache = new Map<
+    string,
+    { adapter: GenericAdapter; poolContext: PoolContext }
+  >([["platform", { adapter, poolContext: buildDefaultPlatformPoolContext(env.BETTER_AUTH_URL) }]]);
   for (const req of dueDeletions) {
-    const outcome = await executePermanentUserDeletion(adapter, {
+    const targetPoolId = req.poolId?.trim() || "platform";
+    let targetEntry = poolAdapterCache.get(targetPoolId);
+    if (!targetEntry) {
+      const poolContext = await resolvePoolContextByIds(env, targetPoolId);
+      const poolAuth = createAuth(env, { poolContext });
+      const targetAdapter = (await poolAuth.$context).adapter as unknown as GenericAdapter;
+      targetEntry = { adapter: targetAdapter, poolContext };
+      poolAdapterCache.set(targetPoolId, targetEntry);
+    }
+    // 兼容直接 SQL 插入且未指定 poolId 的历史/测试 account 行（poolId IS NULL），确保 unionid/phone 墓碑不遗漏
+    const extraIdentifiers: Array<{ type: "email" | "phone" | "unionid"; value: string }> = [];
+    if (useSql && targetPoolId === "platform") {
+      try {
+        const legacyAccounts = await env.DB.prepare(
+          `SELECT "providerId", "accountId" FROM "account" WHERE "userId" = ? AND "poolId" IS NULL LIMIT 50`,
+        )
+          .bind(req.userId)
+          .all<{ providerId: string; accountId: string }>();
+        for (const acc of legacyAccounts.results ?? []) {
+          const provider = String(acc.providerId || "").toLowerCase();
+          const accountId = String(acc.accountId || "").trim();
+          if (!accountId) continue;
+          if (provider === "wechat" || provider === "weixin") {
+            extraIdentifiers.push({ type: "unionid", value: accountId });
+          } else if (provider === "phone" || provider === "phone-number") {
+            extraIdentifiers.push({ type: "phone", value: accountId });
+          }
+        }
+      } catch {
+        // ignore if schema/mock db lacks column
+      }
+    }
+
+    const poolMailer =
+      targetEntry.poolContext.mode === "platform"
+        ? mailer
+        : resolveMailer(env, {
+            tenantId: targetEntry.poolContext.tenantId,
+            appName: targetEntry.poolContext.brandName?.trim() || undefined,
+            brandName: targetEntry.poolContext.brandName,
+            logoUrl: targetEntry.poolContext.logoUrl,
+            hidePlatformBrand: true,
+            poolMode: targetEntry.poolContext.mode,
+            poolHostname: targetEntry.poolContext.hostname,
+            baseUrl: targetEntry.poolContext.baseURL,
+          });
+
+    const outcome = await executePermanentUserDeletion(targetEntry.adapter, {
       userId: req.userId,
       tombstoneSecret,
       pairwiseSecret: env.PAIRWISE_SECRET,
+      poolId: targetPoolId,
+      poolContext: targetEntry.poolContext,
       reason: req.reason,
+      ...(extraIdentifiers.length > 0 ? { extraIdentifiers } : {}),
       mailer: {
         send: (msg) =>
-          mailer.send({
+          poolMailer.send({
             to: msg.to,
             template: msg.template as never,
             data: msg.data as never,
@@ -522,6 +732,15 @@ export async function runScheduledMaintenance(
     }
   }
 
+  // 5. 轮询 pending 的 Cloudflare for SaaS 自定义域名验证与 SSL 签发状态
+  const domainPoll = await pollPendingCustomDomains({
+    env,
+    adapter,
+    useSql,
+    nowMs,
+    fetchImpl: opts.cfSaasFetch,
+  });
+
   return {
     processedDeletions,
     deliveredEvents,
@@ -529,5 +748,8 @@ export async function runScheduledMaintenance(
     deadLetteredEvents,
     purgedTombstones,
     purgedAuditLogs,
+    checkedDomains: domainPoll.checkedDomains,
+    activatedDomains: domainPoll.activatedDomains,
+    failedDomains: domainPoll.failedDomains,
   };
 }

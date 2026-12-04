@@ -12,7 +12,7 @@ import { createTestMailSink, workerFetch } from "./helpers";
 describe("TC-P1-21: workerd scrypt single hash benchmark", () => {
   it("measures sign-up hash and sign-in verify within Workers Paid budget", async () => {
     const sink = createTestMailSink();
-    const benchEnv = { ...env, MAILER: sink.mailer };
+    const benchEnv = { ...env, MAILER: sink.mailer, PLATFORM_SIGNUP_ENABLED: "true" };
     const email = "scrypt-bench@example.com";
     const password = "BenchmarkStrongPassword#2026!";
 

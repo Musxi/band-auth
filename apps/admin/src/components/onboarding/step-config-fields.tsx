@@ -2,8 +2,11 @@ import { Badge, Button, Input, Label } from "@idp/ui";
 import { Switch } from "@/components/ui/switch";
 import {
   LOGIN_METHOD_LABELS,
+  type LoginUiMode,
   type PlatformPolicyData,
+  type TenantDomainItem,
   type TenantListItem,
+  type UserPoolItem,
 } from "@/lib/admin-auth";
 
 export interface StepConfigFieldsProps {
@@ -15,6 +18,18 @@ export interface StepConfigFieldsProps {
   selectedTenantId: string;
   newTenantName: string;
   newTenantSlug: string;
+  pools: UserPoolItem[];
+  domains: TenantDomainItem[];
+  poolMode: "existing" | "new";
+  selectedPoolId: string;
+  newPoolName: string;
+  newPoolSlug: string;
+  newPoolSignupEnabled: boolean;
+  authDomainId: string;
+  loginUiMode: LoginUiMode;
+  customLoginUrl: string;
+  customAccountUrl: string;
+  allowedCorsOriginsText: string;
   displayName: string;
   domain: string;
   contactEmail: string;
@@ -28,6 +43,16 @@ export interface StepConfigFieldsProps {
   onSelectedTenantIdChange: (v: string) => void;
   onNewTenantNameChange: (v: string) => void;
   onNewTenantSlugChange: (v: string) => void;
+  onPoolModeChange: (v: "existing" | "new") => void;
+  onSelectedPoolIdChange: (v: string) => void;
+  onNewPoolNameChange: (v: string) => void;
+  onNewPoolSlugChange: (v: string) => void;
+  onNewPoolSignupEnabledChange: (v: boolean) => void;
+  onAuthDomainIdChange: (v: string) => void;
+  onLoginUiModeChange: (v: LoginUiMode) => void;
+  onCustomLoginUrlChange: (v: string) => void;
+  onCustomAccountUrlChange: (v: string) => void;
+  onAllowedCorsOriginsTextChange: (v: string) => void;
   onDisplayNameChange: (v: string) => void;
   onDomainChange: (v: string) => void;
   onContactEmailChange: (v: string) => void;
@@ -40,9 +65,17 @@ export interface StepConfigFieldsProps {
 }
 
 export function StepConfigFields(p: StepConfigFieldsProps) {
+  const activeTenantSlug = p.createNewTenant
+    ? p.newTenantSlug.trim().toLowerCase() || "tenant"
+    : p.tenants.find((t) => t.id === p.selectedTenantId)?.slug ?? "tenant";
+
+  const candidateDomains = p.domains.filter(
+    (d) => p.poolMode === "existing" && (!p.selectedPoolId || d.poolId === p.selectedPoolId),
+  );
+
   if (p.step === 0) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         {p.canCreateTenant && (
           <div className="flex items-center gap-2">
             <Button
@@ -103,6 +136,96 @@ export function StepConfigFields(p: StepConfigFieldsProps) {
             </div>
           </div>
         )}
+
+        <div className="space-y-2.5 rounded-md border border-border bg-muted/20 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-medium text-foreground">用户池隔离归属（User Pool）</div>
+              <p className="text-[11px] text-muted-foreground">
+                同池应用共享账号与会话；独立用户池账号与密码完全隔离。
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={p.poolMode === "existing" ? "default" : "outline"}
+                onClick={() => p.onPoolModeChange("existing")}
+              >
+                使用已有用户池
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={p.poolMode === "new" ? "default" : "outline"}
+                onClick={() => p.onPoolModeChange("new")}
+              >
+                新建独立用户池
+              </Button>
+            </div>
+          </div>
+
+          {p.poolMode === "existing" ? (
+            <div className="space-y-1">
+              <Label htmlFor="wiz-pool-select" className="text-xs">
+                目标用户池
+              </Label>
+              <select
+                id="wiz-pool-select"
+                value={p.selectedPoolId}
+                onChange={(e) => p.onSelectedPoolIdChange(e.target.value)}
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs"
+              >
+                {p.pools.length === 0 ? (
+                  <option value="">默认主池（main）</option>
+                ) : (
+                  p.pools.map((pool) => (
+                    <option key={pool.id} value={pool.id}>
+                      {pool.name} ({pool.slug}){pool.isDefault ? " · 默认主池" : ""}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="wiz-new-pool-name" className="text-xs">
+                    新用户池名称
+                  </Label>
+                  <Input
+                    id="wiz-new-pool-name"
+                    placeholder="例如：外部客户池"
+                    value={p.newPoolName}
+                    onChange={(e) => p.onNewPoolNameChange(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="wiz-new-pool-slug" className="text-xs">
+                    用户池 Slug
+                  </Label>
+                  <Input
+                    id="wiz-new-pool-slug"
+                    placeholder="例如：customers"
+                    value={p.newPoolSlug}
+                    onChange={(e) => p.onNewPoolSlugChange(e.target.value)}
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between rounded border border-border bg-background px-2.5 py-1.5">
+                <span className="text-xs text-muted-foreground">开放新池端用户自主注册</span>
+                <Switch
+                  checked={p.newPoolSignupEnabled}
+                  aria-label="开放新池端用户自主注册"
+                  onCheckedChange={p.onNewPoolSignupEnabledChange}
+                />
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -139,6 +262,24 @@ export function StepConfigFields(p: StepConfigFieldsProps) {
               onChange={(e) => p.onContactEmailChange(e.target.value)}
             />
           </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="wiz-auth-domain">认证入口地址（Issuer）</Label>
+          <select
+            id="wiz-auth-domain"
+            value={p.authDomainId}
+            onChange={(e) => p.onAuthDomainIdChange(e.target.value)}
+            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs"
+          >
+            <option value="">
+              平台兜底路径：/t/{activeTenantSlug}/（免配 DNS，自动关闭 Passkey）
+            </option>
+            {candidateDomains.map((d) => (
+              <option key={d.id} value={d.id}>
+                自定义域名：https://{d.hostname}（{d.status}）
+              </option>
+            ))}
+          </select>
         </div>
       </div>
     );
@@ -240,9 +381,9 @@ export function StepConfigFields(p: StepConfigFieldsProps) {
               onChange={(e) => p.onSubScopeChange(e.target.value as "" | "tenant" | "site")}
               className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
             >
-              <option value="">继承租户默认</option>
-              <option value="tenant">tenant（同租户各站一致）</option>
-              <option value="site">site（每站点独立）</option>
+              <option value="">继承用户池/租户默认</option>
+              <option value="tenant">pool/tenant（同池各应用一致）</option>
+              <option value="site">app/site（每应用独立）</option>
             </select>
           </div>
           <div className="space-y-1.5">
@@ -259,6 +400,68 @@ export function StepConfigFields(p: StepConfigFieldsProps) {
               <option value="ask">ask（提示确认）</option>
             </select>
           </div>
+        </div>
+
+        <div className="space-y-2.5 rounded-md border border-border p-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="wiz-login-ui-mode" className="text-xs">
+              登录界面承载模式（三档可选）
+            </Label>
+            <select
+              id="wiz-login-ui-mode"
+              value={p.loginUiMode}
+              onChange={(e) => p.onLoginUiModeChange(e.target.value as LoginUiMode)}
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs"
+            >
+              <option value="hosted">hosted · 托管白标登录页（默认，零开发）</option>
+              <option value="embedded">embedded · React 组件嵌入（@idp/react）</option>
+              <option value="custom">custom · 完全自建登录页（@idp/js + /oauth2/continue）</option>
+            </select>
+          </div>
+
+          {p.loginUiMode === "custom" && (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="wiz-custom-login-url" className="text-xs">
+                  自建登录页 URL（必填）
+                </Label>
+                <Input
+                  id="wiz-custom-login-url"
+                  placeholder="https://app.example.com/auth/login"
+                  value={p.customLoginUrl}
+                  onChange={(e) => p.onCustomLoginUrlChange(e.target.value)}
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="wiz-custom-account-url" className="text-xs">
+                  自建账号页 URL（可选）
+                </Label>
+                <Input
+                  id="wiz-custom-account-url"
+                  placeholder="https://app.example.com/account"
+                  value={p.customAccountUrl}
+                  onChange={(e) => p.onCustomAccountUrlChange(e.target.value)}
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
+            </div>
+          )}
+
+          {p.loginUiMode !== "hosted" && (
+            <div className="space-y-1">
+              <Label htmlFor="wiz-cors-origins" className="text-xs">
+                允许跨域调用 Origin（allowedCorsOrigins，逗号或换行分隔，禁止 *）
+              </Label>
+              <Input
+                id="wiz-cors-origins"
+                placeholder="https://app.example.com"
+                value={p.allowedCorsOriginsText}
+                onChange={(e) => p.onAllowedCorsOriginsTextChange(e.target.value)}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+          )}
         </div>
       </div>
     );

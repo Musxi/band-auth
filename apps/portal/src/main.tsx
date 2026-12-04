@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { StatePanel } from "@idp/ui";
 import "./index.css";
 import { ImpersonationBanner } from "./components/impersonation-banner";
+import { BrandingProvider } from "./lib/branding";
 import { resolveActivePortalRoute } from "./lib/routes";
 
 const HomePage = lazy(() => import("./home-page"));
@@ -40,7 +41,7 @@ const page =
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <>
+    <BrandingProvider>
       <ImpersonationBanner />
       <Suspense
         fallback={
@@ -51,6 +52,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       >
         {page}
       </Suspense>
-    </>
+    </BrandingProvider>
   </React.StrictMode>,
 );

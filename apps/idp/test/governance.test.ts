@@ -16,13 +16,32 @@ interface AdminActor extends RegisteredUser {
   totpSecret: string;
 }
 
-async function createUser(prefix: string): Promise<RegisteredUser> {
+async function createUser(prefix: string, pathPrefix = ""): Promise<RegisteredUser> {
   userSeq += 1;
-  return registerVerifyAndSignIn(env, {
-    email: `${prefix}-${userSeq}-${Date.now()}@example.com`,
-    password: "StrongAdminPassword#2026!",
-    name: `Test ${prefix} ${userSeq}`,
-  });
+  return registerVerifyAndSignIn(
+    env,
+    {
+      email: `${prefix}-${userSeq}-${Date.now()}@example.com`,
+      password: "StrongAdminPassword#2026!",
+      name: `Test ${prefix} ${userSeq}`,
+    },
+    undefined,
+    pathPrefix,
+  );
+}
+
+async function enablePoolSignup(poolId: string, adminJar: CookieJar): Promise<void> {
+  const res = await workerFetch(
+    env,
+    `/platform/pools/${poolId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ signupEnabled: true }),
+    },
+    adminJar,
+  );
+  expect(res.status, `enable pool signup failed: ${res.status}`).toBe(200);
 }
 
 async function promoteAndEnable2fa(
@@ -73,10 +92,12 @@ async function issueAccessTokenViaAuthCode(params: {
   clientSecret: string;
   redirectUri: string;
   userJar: CookieJar;
+  pathPrefix?: string;
 }): Promise<{ status: number; body: Record<string, unknown> }> {
   const pkce = await generatePkce();
   const state = `st_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-  const authUrl = new URL(`${IDP_ORIGIN}/oauth2/authorize`);
+  const prefix = params.pathPrefix ? params.pathPrefix.replace(/\/+$/, "") : "";
+  const authUrl = new URL(`${IDP_ORIGIN}${prefix}/oauth2/authorize`);
   authUrl.searchParams.set("client_id", params.clientId);
   authUrl.searchParams.set("redirect_uri", params.redirectUri);
   authUrl.searchParams.set("response_type", "code");
@@ -112,7 +133,7 @@ async function issueAccessTokenViaAuthCode(params: {
     code_verifier: pkce.verifier,
   });
   const basic = btoa(`${params.clientId}:${params.clientSecret}`);
-  const tokenRes = await workerFetch(env, "/oauth2/token", {
+  const tokenRes = await workerFetch(env, `${prefix}/oauth2/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -146,7 +167,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       policy: { subScope: string; silentSso: string };
     };
     expect(createdTenant.tenant.status).toBe("active");
-    expect(createdTenant.policy.subScope).toBe("tenant");
+    expect(createdTenant.policy.subScope).toBe("pool");
     expect(createdTenant.policy.silentSso).toBe("off");
 
     const dupTenantRes = await workerFetch(
@@ -293,7 +314,6 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
 
   it("TC-P2-02: tenant suspend disables OAuth client, rejects new tokens & makes introspection inactive; resume restores without re-registering", async () => {
     const superAdmin = await promoteAndEnable2fa(await createUser("super-life"), "super_admin");
-    const endUser = await createUser("enduser-life");
 
     const tRes = await workerFetch(
       env,
@@ -305,7 +325,13 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       },
       superAdmin.jar,
     );
-    const { tenant } = (await tRes.json()) as { tenant: { id: string } };
+    const { tenant, defaultPool } = (await tRes.json()) as {
+      tenant: { id: string; slug: string };
+      defaultPool: { id: string };
+    };
+    await enablePoolSignup(defaultPool.id, superAdmin.jar);
+    const poolPath = `/t/${tenant.slug}`;
+    const endUser = await createUser("enduser-life", poolPath);
 
     const redirectUri = "https://life.example.com/callback";
     const sRes = await workerFetch(
@@ -318,6 +344,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
           tenantId: tenant.id,
           displayName: "Life Site",
           redirectUris: [redirectUri],
+          introspectionMode: "enabled",
         }),
       },
       superAdmin.jar,
@@ -332,6 +359,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       clientSecret: credentials.clientSecret,
       redirectUri,
       userJar: endUser.jar,
+      pathPrefix: poolPath,
     });
     expect(firstToken.status).toBe(200);
     const accessToken = String(firstToken.body.access_token ?? "");
@@ -352,7 +380,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
 
     // 1. 停用后已有 access_token 经 introspection 变为 inactive (或 client disabled 拒绝)
     const basic = btoa(`${credentials.clientId}:${credentials.clientSecret}`);
-    const introRes = await workerFetch(env, "/oauth2/introspect", {
+    const introRes = await workerFetch(env, `${poolPath}/oauth2/introspect`, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -373,6 +401,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       clientSecret: credentials.clientSecret,
       redirectUri,
       userJar: endUser.jar,
+      pathPrefix: poolPath,
     });
     expect(blockedToken.status).not.toBe(200);
 
@@ -403,6 +432,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       clientSecret: credentials.clientSecret,
       redirectUri,
       userJar: endUser.jar,
+      pathPrefix: poolPath,
     });
     expect(resumedToken.status).toBe(200);
   });
@@ -410,7 +440,6 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
   it("TC-P2-07/08: non-destructive client_secret rotation overlap window, expiry enforcement & step-up/RBAC guard", async () => {
     const superAdmin = await promoteAndEnable2fa(await createUser("super-rot"), "super_admin");
     const operator = await promoteAndEnable2fa(await createUser("op-rot"), "operator");
-    const endUser = await createUser("enduser-rot");
 
     const tRes = await workerFetch(
       env,
@@ -422,7 +451,13 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       },
       superAdmin.jar,
     );
-    const { tenant } = (await tRes.json()) as { tenant: { id: string } };
+    const { tenant, defaultPool } = (await tRes.json()) as {
+      tenant: { id: string; slug: string };
+      defaultPool: { id: string };
+    };
+    await enablePoolSignup(defaultPool.id, superAdmin.jar);
+    const poolPath = `/t/${tenant.slug}`;
+    const endUser = await createUser("enduser-rot", poolPath);
 
     const redirectUri = "https://rotate.example.com/callback";
     const sRes = await workerFetch(
@@ -502,6 +537,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       clientSecret: oldSecret,
       redirectUri,
       userJar: endUser.jar,
+      pathPrefix: poolPath,
     });
     expect(oldStillWorks.status).toBe(200);
 
@@ -511,6 +547,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       clientSecret: newSecret,
       redirectUri,
       userJar: endUser.jar,
+      pathPrefix: poolPath,
     });
     expect(newWorks.status).toBe(200);
 
@@ -528,6 +565,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       clientSecret: oldSecret,
       redirectUri,
       userJar: endUser.jar,
+      pathPrefix: poolPath,
     });
     expect(oldExpired.status).toBe(401);
 
@@ -536,6 +574,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       clientSecret: newSecret,
       redirectUri,
       userJar: endUser.jar,
+      pathPrefix: poolPath,
     });
     expect(newAfterExpiry.status).toBe(200);
   });
@@ -618,7 +657,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
     };
     expect(p1.effectivePolicy.silentSso).toBe("on");
     expect(p1.effectivePolicy.sources.silentSso).toBe("tenant");
-    expect(p1.effectivePolicy.subScope).toBe("site");
+    expect(p1.effectivePolicy.subScope).toBe("app");
     expect(p1.effectivePolicy.sources.subScope).toBe("tenant");
     expect(p1.effectivePolicy.sources.loginMethods).toBe("platform");
 
@@ -797,7 +836,6 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
   it("TC-P2-13/14/15/16/17: blind match & daily quota, pairwise user masking, subScope derivation/reverse lookup, & FR-B44 claim Basic Auth API", async () => {
     const superAdmin = await promoteAndEnable2fa(await createUser("super-bm"), "super_admin");
     const siteAdminUser = await createUser("siteadmin-bm");
-    const endUser = await createUser("enduser-bm");
 
     // 创建两个租户（Tenant A 下两个站点，Tenant B 下一个站点）
     const tARes = await workerFetch(
@@ -810,7 +848,12 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       },
       superAdmin.jar,
     );
-    const { tenant: tenantA } = (await tARes.json()) as { tenant: { id: string } };
+    const { tenant: tenantA, defaultPool: poolA } = (await tARes.json()) as {
+      tenant: { id: string; slug: string };
+      defaultPool: { id: string };
+    };
+    await enablePoolSignup(poolA.id, superAdmin.jar);
+    const endUser = await createUser("enduser-bm", `/t/${tenantA.slug}`);
 
     const tBRes = await workerFetch(
       env,
@@ -942,7 +985,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
         superAdmin.jar,
       )
     ).json()) as { sub: string };
-    expect(subA1.subScope).toBe("tenant");
+    expect(subA1.subScope).toBe("pool");
     expect(subA1.sub).toBe(subA2.sub);
     expect(subA1.sub).not.toBe(subB1.sub);
     expect(subA1.sub).not.toBe(endUser.userId);
@@ -970,7 +1013,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
         superAdmin.jar,
       )
     ).json()) as { sub: string; subScope: string };
-    expect(subA2SiteScope.subScope).toBe("site");
+    expect(subA2SiteScope.subScope).toBe("app");
     expect(subA2SiteScope.sub).not.toBe(subA1.sub);
 
     // P0-1 候选集反查 actorSub
@@ -1652,7 +1695,11 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       reloginJar1,
     );
     expect(tRes.status).toBe(201);
-    const { tenant } = (await tRes.json()) as { tenant: { id: string } };
+    const { tenant, defaultPool: hardPool } = (await tRes.json()) as {
+      tenant: { id: string; slug: string };
+      defaultPool: { id: string };
+    };
+    await enablePoolSignup(hardPool.id, reloginJar1);
 
     for (const ssrfPayload of [
       {
@@ -1749,7 +1796,7 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
     );
     expect(defRes.status).toBe(201);
 
-    const endUser = await createUser("m2m-user");
+    const endUser = await createUser("m2m-user", `/t/${tenant.slug}`);
     const taUser = await createUser("m2m-ta");
     await workerFetch(
       env,
@@ -1762,9 +1809,9 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       reloginJar1,
     );
     await env.DB.prepare(
-      `INSERT INTO "cidSiteGrant" ("id", "siteId", "userId", "status", "grantedAt") VALUES (?, ?, ?, 'active', ?)`,
+      `INSERT INTO "cidSiteGrant" ("id", "siteId", "poolId", "userId", "status", "grantedAt") VALUES (?, ?, ?, ?, 'active', ?)`,
     )
-      .bind(`sg_m2m_${Date.now()}`, okSite.site.id, endUser.userId, new Date().toISOString())
+      .bind(`sg_m2m_${Date.now()}`, okSite.site.id, hardPool.id, endUser.userId, new Date().toISOString())
       .run();
 
     const endUserSub = (

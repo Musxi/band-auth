@@ -1,4 +1,5 @@
 import { apiFetch } from "./http-client.ts";
+import { adminTenantApi } from "./admin-tenant-api.ts";
 import type {
   ActiveSessionItem,
   AdminMeResponse,
@@ -307,10 +308,12 @@ export const adminApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch<AuditLogsResponse>(`/platform/audit-logs${suffix}`);
   },
-  listUsers: (params?: { q?: string; status?: string }) => {
+  listUsers: (params?: { q?: string; status?: string; poolId?: string; tenantId?: string }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set("q", params.q);
     if (params?.status) qs.set("status", params.status);
+    if (params?.poolId) qs.set("poolId", params.poolId);
+    if (params?.tenantId) qs.set("tenantId", params.tenantId);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch<{ users: PlatformUserItem[]; total: number }>(`/platform/users${suffix}`);
   },
@@ -433,4 +436,5 @@ export const adminApi = {
       method: "POST",
       body,
     }),
+  ...adminTenantApi,
 };

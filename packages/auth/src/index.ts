@@ -25,7 +25,12 @@ import type { BetterAuthOptions } from "better-auth";
 import type { BetterAuthPlugin } from "@better-auth/core";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
-import { AppError } from "@idp/contracts";
+import {
+  AppError,
+  buildDefaultPlatformPoolContext,
+  normalizeTrustedOrigin,
+  type PoolContext,
+} from "@idp/contracts";
 import { isSyntheticEmail } from "@idp/mailer";
 import {
   isReservedUsername,
@@ -58,9 +63,55 @@ import {
 } from "./enterprise-plugins.ts";
 import { buildGovernanceBridgePlugin } from "./governance-bridge.ts";
 import {
+  buildCustomUiRedirectPlugin,
+  buildOAuthQueryPreprocessPlugin,
+  resolvePoolDynamicOrigins,
+} from "./custom-ui-redirect.ts";
+import {
+  buildPoolSubjectScopePlugin,
+  createPoolAdapterGetter,
+  createScopedDatabaseFactory,
+  poolScopePlugin,
+  type RawAdapterMethods,
+} from "./pool-scope.ts";
+import {
   buildWechatGenericOAuthPlugin,
   collectSocialProviders,
 } from "./social-providers.ts";
+
+function collectActiveSchemaMetadata(
+  plugins: readonly BetterAuthPlugin[],
+  userAdditionalFieldNames: readonly string[],
+): {
+  activeModels: string[];
+  activeModelFields: Map<string, Set<string>>;
+} {
+  const fieldsByModel = new Map<string, Set<string>>([
+    ["user", new Set(["id", "name", "email", "emailVerified", "image", "createdAt", "updatedAt", ...userAdditionalFieldNames])],
+    ["session", new Set(["id", "expiresAt", "token", "createdAt", "updatedAt", "ipAddress", "userAgent", "userId"])],
+    ["account", new Set(["id", "accountId", "providerId", "userId", "accessToken", "refreshToken", "idToken", "accessTokenExpiresAt", "refreshTokenExpiresAt", "scope", "password", "createdAt", "updatedAt"])],
+    ["verification", new Set(["id", "identifier", "value", "expiresAt", "createdAt", "updatedAt"])],
+  ]);
+
+  for (const plugin of plugins) {
+    if (!plugin.schema) continue;
+    for (const [model, tableDef] of Object.entries(plugin.schema)) {
+      let set = fieldsByModel.get(model);
+      if (!set) {
+        set = new Set<string>(["id"]);
+        fieldsByModel.set(model, set);
+      }
+      for (const fieldName of Object.keys(tableDef.fields ?? {})) {
+        set.add(fieldName);
+      }
+    }
+  }
+
+  return {
+    activeModels: Array.from(fieldsByModel.keys()),
+    activeModelFields: fieldsByModel,
+  };
+}
 
 /**
  * 构建 Better Auth 选项（唯一装配点）。
@@ -70,11 +121,72 @@ export function buildAuthOptions(
   config?: BuildAuthOptionsConfig,
 ): BetterAuthOptions {
   const deployment = resolveDeploymentContext(env);
+  const poolContext: PoolContext = config?.poolContext ?? {
+    ...buildDefaultPlatformPoolContext(env.BETTER_AUTH_URL),
+    ...(env.PLATFORM_SIGNUP_ENABLED?.trim().toLowerCase() === "true"
+      ? { signupEnabled: true }
+      : {}),
+  };
+  const poolOrigin = (() => {
+    try {
+      return new URL(poolContext.baseURL).origin;
+    } catch {
+      return poolContext.baseURL.replace(/\/$/, "");
+    }
+  })();
+  const poolPathPrefix =
+    poolContext.basePath === "/" ? "" : poolContext.basePath.replace(/\/$/, "");
+  const poolBaseUrlWithPath = `${poolOrigin}${poolPathPrefix}`;
+
   const ui = deployment.uiOrigin;
   const routes = deployment.uiRoutes;
-  const appName = resolveAppName(env);
+  const effectiveUi =
+    poolContext.mode === "platform" && deployment.hostingMode === "external"
+      ? ui
+      : poolBaseUrlWithPath;
+  const isPlatformMode = poolContext.mode === "platform";
+  const appName = poolContext.brandName?.trim() || resolveAppName(env);
+  const poolMailMeta = poolContext as PoolContext & {
+    mailFromName?: string;
+    mailFromEmail?: string;
+  };
   const capabilities = resolveCapabilities(env, config?.capabilities);
-  const mailer = resolveMailer(env);
+  const mailer = resolveMailer(env, {
+    tenantId: isPlatformMode ? null : poolContext.tenantId,
+    appName: isPlatformMode ? appName : poolContext.brandName?.trim() || undefined,
+    brandName: poolContext.brandName,
+    logoUrl: poolContext.logoUrl,
+    hidePlatformBrand: !isPlatformMode,
+    mailFromName: poolMailMeta.mailFromName,
+    mailFromEmail: poolMailMeta.mailFromEmail,
+    poolMode: poolContext.mode,
+    poolHostname: poolContext.hostname,
+    baseUrl: poolBaseUrlWithPath,
+  });
+  const environment = env.ENVIRONMENT ?? "prod";
+  const effectiveTrustedOrigins = Array.from(
+    new Set([
+      ...(poolContext.mode === "platform" ? deployment.trustedOrigins : []),
+      poolOrigin,
+      ...(config?.allowedCorsOrigins ?? [])
+        .map((origin) => normalizeTrustedOrigin(origin, environment))
+        .filter((origin): origin is string => Boolean(origin)),
+    ]),
+  );
+  const hasQueryableDb = Boolean(env.DB && typeof env.DB.prepare === "function");
+  let cachedDynamicOriginsPromise: Promise<string[]> | null = null;
+  const resolveDynamicTrustedOrigins = (): Promise<string[]> => {
+    if (!cachedDynamicOriginsPromise) {
+      cachedDynamicOriginsPromise = resolvePoolDynamicOrigins({
+        db: env.DB,
+        poolContext,
+        environment,
+        baseOrigins: effectiveTrustedOrigins,
+        extraCorsOrigins: config?.allowedCorsOrigins,
+      });
+    }
+    return cachedDynamicOriginsPromise;
+  };
   const { socialProviders, configuredIds } = collectSocialProviders(
     env,
     capabilities.socialProviders,
@@ -89,17 +201,24 @@ export function buildAuthOptions(
     plugins.push(multiSession());
   }
 
+  const jwtPluginOptions = {
+    jwt: {
+      issuer: poolContext.issuer,
+      audience: poolContext.issuer,
+    },
+  };
   if (capabilities.jwt) {
-    plugins.push(jwt());
+    plugins.push(jwt(jwtPluginOptions));
   }
 
   if (capabilities.oauthProvider) {
+    plugins.push(buildOAuthQueryPreprocessPlugin());
     plugins.push(
       oauthProvider({
-        loginPage: `${ui}${routes.login}`,
-        consentPage: `${ui}${routes.consent}`,
+        loginPage: `${effectiveUi}${routes.login}`,
+        consentPage: `${effectiveUi}${routes.consent}`,
         selectAccount: {
-          page: `${ui}${routes.selectAccount}`,
+          page: `${effectiveUi}${routes.selectAccount}`,
           shouldRedirect: async () => false,
         },
         scopes: [...OAUTH_SCOPES],
@@ -112,6 +231,15 @@ export function buildAuthOptions(
         allowDynamicClientRegistration: false,
       }),
     );
+    if (env.PAIRWISE_SECRET?.trim()) {
+      plugins.push(
+        buildPoolSubjectScopePlugin({
+          poolContext,
+          pairwiseSecret: env.PAIRWISE_SECRET,
+          jwtOptions: jwtPluginOptions,
+        }),
+      );
+    }
   }
 
   if (capabilities.admin) {
@@ -138,11 +266,18 @@ export function buildAuthOptions(
   }
 
   if (capabilities.oAuthProxy) {
-    plugins.push(oAuthProxy({ productionURL: env.BETTER_AUTH_URL }));
+    plugins.push(oAuthProxy({ productionURL: poolBaseUrlWithPath }));
   }
 
   if (capabilities.wechatQr) {
-    plugins.push(buildWechatGenericOAuthPlugin(env, wechatAppId, wechatAppSecret));
+    plugins.push(
+      buildWechatGenericOAuthPlugin(
+        env,
+        wechatAppId,
+        wechatAppSecret,
+        poolContext.mode === "platform" ? null : poolContext.tenantId,
+      ),
+    );
   }
 
   if (capabilities.username) {
@@ -205,7 +340,7 @@ export function buildAuthOptions(
           let normalizedUrl = url;
           try {
             const parsedRaw = new URL(url);
-            const fixed = new URL("/magic-link/verify", env.BETTER_AUTH_URL);
+            const fixed = new URL(`${poolPathPrefix}/magic-link/verify`, poolOrigin);
             parsedRaw.searchParams.forEach((v, k) => fixed.searchParams.set(k, v));
             if (!fixed.searchParams.has("token") && token) {
               fixed.searchParams.set("token", token);
@@ -224,19 +359,18 @@ export function buildAuthOptions(
     );
   }
 
-  if (capabilities.passkey) {
-    let defaultRpId = "localhost";
-    try {
-      defaultRpId = new URL(env.BETTER_AUTH_URL).hostname;
-    } catch {
-      defaultRpId = "localhost";
-    }
-    const rpId = env.PASSKEY_RP_ID?.trim() || defaultRpId;
+  if (capabilities.passkey && poolContext.passkeyEnabled) {
+    const rpId =
+      poolContext.mode === "platform"
+        ? env.PASSKEY_RP_ID?.trim() || poolContext.hostname
+        : poolContext.hostname;
+    const rpName =
+      (poolContext.mode === "platform" ? env.PASSKEY_RP_NAME?.trim() : "") || appName;
     plugins.push(
       passkey({
         rpID: rpId,
-        rpName: env.PASSKEY_RP_NAME?.trim() || appName,
-        origin: ui,
+        rpName,
+        origin: poolOrigin,
       }),
     );
   }
@@ -277,17 +411,32 @@ export function buildAuthOptions(
   // 企业管理、组织、联邦与扩展插件
   plugins.push(...buildEnterprisePreGovernancePlugins(env, capabilities, config));
 
+  let baseAdapterPromise: Promise<RawAdapterMethods> | null = null;
+  const getPoolAdapter =
+    poolContext.mode === "platform"
+      ? createPoolAdapterGetter(async () => {
+          if (!baseAdapterPromise) {
+            throw new Error("[idp/auth] Database adapter has not been initialized yet");
+          }
+          return baseAdapterPromise;
+        })
+      : undefined;
+
   if (capabilities.governance) {
     plugins.push(
       buildGovernanceBridgePlugin({
         env,
         appName,
+        baseUrl: poolBaseUrlWithPath,
+        poolContext,
+        ...(getPoolAdapter ? { getPoolAdapter } : {}),
         capabilities,
+        resolveDynamicOrigins: resolveDynamicTrustedOrigins,
         mailer,
         configuredIds,
         wechatConfigured,
-        trustedOrigins: deployment.trustedOrigins,
-        cookieDomain: deployment.cookieDomain,
+        trustedOrigins: effectiveTrustedOrigins,
+        cookieDomain: poolContext.mode === "platform" ? deployment.cookieDomain : null,
       }),
     );
   }
@@ -296,15 +445,31 @@ export function buildAuthOptions(
     plugins.push(buildScimPostGovernancePlugin(env));
   }
 
-  const isHttpsCore = env.BETTER_AUTH_URL.startsWith("https://");
+  const schemaMeta = collectActiveSchemaMetadata(plugins, ["locale", "department"]);
+  plugins.push(poolScopePlugin(schemaMeta.activeModels, schemaMeta.activeModelFields));
+  plugins.push(
+    buildCustomUiRedirectPlugin({
+      poolContext,
+      defaultLoginPage: `${effectiveUi}${routes.login}`,
+      defaultAccountPage: `${effectiveUi}${routes.account}`,
+      poolBaseUrlWithPath,
+      allowHttpLocalhost: environment === "dev",
+    }),
+  );
+
+  const isHttpsCore = poolContext.baseURL.startsWith("https://");
 
   return {
     appName,
-    baseURL: env.BETTER_AUTH_URL,
-    basePath: "/",
+    baseURL: poolContext.baseURL,
+    basePath: poolContext.basePath,
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: deployment.trustedOrigins,
-    database: env.DB,
+    trustedOrigins: hasQueryableDb ? resolveDynamicTrustedOrigins : effectiveTrustedOrigins,
+    database: createScopedDatabaseFactory(env.DB, poolContext.poolId, {
+      onBaseAdapter: (promise) => {
+        baseAdapterPromise = promise;
+      },
+    }),
 
     // D1 是会话唯一真相源
     session: { storeSessionInDatabase: true, cookieCache: { enabled: false } },
@@ -361,7 +526,7 @@ export function buildAuthOptions(
           to: user.email,
           template: "verify_email",
           data: {
-            url: ensureVerifyCallbackUrl(url, ui, routes.verifyEmail),
+            url: ensureVerifyCallbackUrl(url, effectiveUi, routes.verifyEmail),
             userName: user.name,
           },
         });
@@ -385,19 +550,25 @@ export function buildAuthOptions(
 
     advanced: {
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-      ...(deployment.cookieDomain
+      cookiePrefix: poolContext.cookiePrefix,
+      defaultCookieAttributes: {
+        httpOnly: true,
+        secure: isHttpsCore,
+        sameSite: "lax" as const,
+        path: poolContext.basePath === "/" ? "/" : poolContext.basePath,
+      },
+      ...(poolContext.mode === "platform" && deployment.cookieDomain
         ? {
             crossSubDomainCookies: {
               enabled: true,
               domain: deployment.cookieDomain,
             },
-            defaultCookieAttributes: {
-              httpOnly: true,
-              secure: isHttpsCore,
-              sameSite: "lax" as const,
-            },
           }
         : {}),
+      database: {
+        joins: true,
+        validateSchema: false,
+      },
     },
 
     plugins,
@@ -467,3 +638,22 @@ export {
   type ScheduledMaintenanceResult,
   type SingleDeliveryOutcome,
 } from "./cron.ts";
+export {
+  MODEL_SCOPE,
+  buildPoolSubjectScopePlugin,
+  createPoolAdapterGetter,
+  createScopedDatabaseFactory,
+  poolScopePlugin,
+  scopeAdapterToPool,
+  type ModelScopeType,
+  type RawAdapterMethods,
+} from "./pool-scope.ts";
+export {
+  buildCustomUiRedirectPlugin,
+  buildCustomUiRedirectUrl,
+  buildOAuthQueryPreprocessPlugin,
+  extractSafeUiOrigin,
+  normalizeIncomingOAuthQuery,
+  resolvePoolDynamicOrigins,
+  resolveSafeSiteCustomUi,
+} from "./custom-ui-redirect.ts";

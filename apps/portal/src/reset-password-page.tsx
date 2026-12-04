@@ -3,7 +3,7 @@ import { Button, Card, CardContent, CardHeader, Input, Label } from "@idp/ui";
 import { CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { submitPasswordReset, translateAuthErrorCode } from "@/lib/auth-api";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 export default function ResetPasswordPage() {
@@ -45,11 +45,14 @@ export default function ResetPasswordPage() {
     setDone(true);
   }
 
+  const loginPath = withPortalPrefix(PORTAL_ROUTES.login);
+  const forgotPasswordPath = withPortalPrefix(PORTAL_ROUTES.forgotPassword);
+
   return (
     <AuthShell
       title="设置新密码"
       footer={
-        <a href={PORTAL_ROUTES.login} className="underline-offset-4 hover:text-foreground hover:underline">
+        <a href={loginPath} className="underline-offset-4 hover:text-foreground hover:underline">
           返回登录页
         </a>
       }
@@ -70,7 +73,7 @@ export default function ResetPasswordPage() {
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                 <span>密码修改成功，请使用新密码登录。</span>
               </div>
-              <Button className="w-full" onClick={() => safeNavigate(PORTAL_ROUTES.login)}>
+              <Button className="w-full" onClick={() => safeNavigate(loginPath)}>
                 前往登录
               </Button>
             </div>
@@ -82,7 +85,7 @@ export default function ResetPasswordPage() {
               >
                 {translateAuthErrorCode(urlError, "重置链接缺少令牌或已失效，请重新申请。")}
               </div>
-              <Button className="w-full" onClick={() => safeNavigate(PORTAL_ROUTES.forgotPassword)}>
+              <Button className="w-full" onClick={() => safeNavigate(forgotPasswordPath)}>
                 重新申请重置链接
               </Button>
             </div>

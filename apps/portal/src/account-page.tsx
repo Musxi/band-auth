@@ -11,7 +11,6 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { APP_HOST, APP_NAME } from "@/lib/app-config";
 import {
   AccountApiError,
   accountApi,
@@ -20,7 +19,8 @@ import {
   type AccountProfileResponse,
   type UserPasskeyItem,
 } from "@/lib/auth-api";
-import { PORTAL_ROUTES } from "@/lib/routes";
+import { useBranding } from "@/lib/branding";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 import { DeletionPanel } from "@/components/account/deletion-panel";
 import { DevicesAndGrantsPanel, MethodsPanel } from "@/components/account/methods-and-devices-panel";
@@ -37,6 +37,7 @@ const ACCOUNT_TABS: Array<{ id: AccountTab; label: string; icon: typeof User }> 
 ];
 
 export default function AccountPage() {
+  const branding = useBranding();
   const [profile, setProfile] = useState<AccountProfileResponse | null>(null);
   const [passkeys, setPasskeys] = useState<UserPasskeyItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,15 +47,18 @@ export default function AccountPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
-    document.title = `账号自助中心 · ${APP_NAME}`;
+    document.title = `账号自助中心 · ${branding.brandName}`;
     if (window.location.hash === "#deletion") {
       setActiveTab("deletion");
     }
-  }, []);
+  }, [branding.brandName]);
 
   async function loadProfile() {
     setLoading(true);
     setLoadError("");
+    const loginReturnTarget = `${withPortalPrefix(PORTAL_ROUTES.login)}?return_to=${encodeURIComponent(
+      withPortalPrefix(PORTAL_ROUTES.account),
+    )}`;
     try {
       const sessRes = await fetch(`${getAuthBaseUrl()}/get-session`, {
         method: "GET",
@@ -63,7 +67,7 @@ export default function AccountPage() {
       });
       const sessPayload = (await sessRes.json().catch(() => null)) as { user?: { id?: string } } | null;
       if (!sessPayload?.user?.id) {
-        safeNavigate(`${PORTAL_ROUTES.login}?return_to=${encodeURIComponent(PORTAL_ROUTES.account)}`);
+        safeNavigate(loginReturnTarget);
         return;
       }
 
@@ -75,7 +79,7 @@ export default function AccountPage() {
       setPasskeys(pkList);
     } catch (err) {
       if (err instanceof AccountApiError && err.status === 401) {
-        safeNavigate(`${PORTAL_ROUTES.login}?return_to=${encodeURIComponent(PORTAL_ROUTES.account)}`);
+        safeNavigate(loginReturnTarget);
         return;
       }
       setLoadError(err instanceof Error ? err.message : "加载账号信息失败");
@@ -109,29 +113,39 @@ export default function AccountPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    safeNavigate(PORTAL_ROUTES.login);
+    safeNavigate(withPortalPrefix(PORTAL_ROUTES.login));
   }
+
+  const secondaryText = profile?.user.isSyntheticEmail
+    ? "合成占位邮箱（零发信）"
+    : profile?.user.email || branding.subtitleHost || "";
 
   return (
     <main className="min-h-screen bg-muted/30 px-4 py-6 sm:py-8">
       <div className="mx-auto w-full max-w-3xl space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <ShieldCheck className="size-5" aria-hidden="true" />
-            </div>
+            {branding.logoUrl ? (
+              <img
+                src={branding.logoUrl}
+                alt={branding.brandName}
+                className="h-9 max-w-[120px] shrink-0 object-contain"
+              />
+            ) : (
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                <ShieldCheck className="size-5" aria-hidden="true" />
+              </div>
+            )}
             <div className="min-w-0">
               <h1 className="truncate text-base font-semibold tracking-tight">账号自助中心</h1>
               <p className="truncate text-xs text-muted-foreground">
-                {profile?.user.name || `${APP_NAME} 账号`} ·{" "}
-                {profile?.user.isSyntheticEmail
-                  ? "合成占位邮箱（零发信）"
-                  : profile?.user.email || APP_HOST}
+                {profile?.user.name || `${branding.brandName} 账号`}
+                {secondaryText ? ` · ${secondaryText}` : ""}
               </p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => safeNavigate("/")}>
+            <Button variant="outline" size="sm" onClick={() => safeNavigate(withPortalPrefix("/"))}>
               返回首页
             </Button>
             <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>

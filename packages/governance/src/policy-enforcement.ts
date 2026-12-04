@@ -12,13 +12,17 @@ import { createAuthEndpoint, NO_STORE_HEADERS } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
 import {
   AppError,
+  PLATFORM_POOL_ID,
   normalizeAppName,
+  normalizeSubScope,
   type LoginMethod,
   type PlatformPolicy,
   type PublicLoginMethodsResponse,
+  type SiteUiConfigInfo,
   type SocialProviderStatusItem,
 } from "@idp/contracts";
 import { writeAuditLog } from "./audit.ts";
+import { resolveSafeSiteUiInfo } from "./domains/site-ui-config.ts";
 import { isSyntheticEmailAddress, sha256Base64Url } from "./crypto.ts";
 import { DEFAULT_PLATFORM_POLICY, isSilentSso, isSubScope, ALL_LOGIN_METHODS, resolveEffectivePolicy } from "./policy.ts";
 import {
@@ -196,7 +200,7 @@ export async function loadPlatformPolicyDetails(
     requireRealEmail: Boolean(row.requireRealEmail),
     sessionTtl: typeof row.sessionTtl === "number" && row.sessionTtl > 0 ? row.sessionTtl : 900,
     silentSso: isSilentSso(row.silentSso) ? row.silentSso : "off",
-    subScope: isSubScope(row.subScope) ? row.subScope : "tenant",
+    subScope: isSubScope(row.subScope) ? normalizeSubScope(row.subScope) : "pool",
     wechatAllowOpenidFallback: Boolean(row.wechatAllowOpenidFallback),
     anonymousEnabled: Boolean(row.anonymousEnabled),
   };
@@ -296,7 +300,7 @@ export async function isMethodAllowedByRuntimeConfig(
               sessionTtl: typeof tenantRow.sessionTtl === "number" ? tenantRow.sessionTtl : undefined,
               claimPolicy: safeParseJsonObject(tenantRow.claimPolicyJson) ?? undefined,
               silentSso: isSilentSso(tenantRow.silentSso) ? tenantRow.silentSso : undefined,
-              subScope: isSubScope(tenantRow.subScope) ? tenantRow.subScope : undefined,
+              subScope: isSubScope(tenantRow.subScope) ? normalizeSubScope(tenantRow.subScope) : undefined,
             }
           : null,
         site: siteRow
@@ -307,7 +311,7 @@ export async function isMethodAllowedByRuntimeConfig(
               sessionTtl: typeof siteRow.sessionTtl === "number" ? siteRow.sessionTtl : undefined,
               claimPolicy: safeParseJsonObject(siteRow.claimPolicyJson) ?? undefined,
               silentSso: isSilentSso(siteRow.silentSso) ? siteRow.silentSso : undefined,
-              subScope: isSubScope(siteRow.subScope) ? siteRow.subScope : undefined,
+              subScope: isSubScope(siteRow.subScope) ? normalizeSubScope(siteRow.subScope) : undefined,
             }
           : null,
       });
@@ -466,18 +470,32 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
 
           let effectiveMethods: readonly LoginMethod[] = platformPolicy.loginMethods;
           let siteName: string | null = null;
+          let siteUi: SiteUiConfigInfo | null = null;
 
           if (clientId) {
             const site = await adapter.findOne<{
               id: string;
               tenantId: string;
+              poolId?: string | null;
               displayName: string;
+              deletedAt?: Date | string | null;
+              loginUiMode?: string | null;
+              customLoginUrl?: string | null;
+              customAccountUrl?: string | null;
             }>({
               model: "cidTenantSite",
               where: [{ field: "clientId", value: clientId }],
             });
             if (site) {
               siteName = site.displayName;
+              const isAllowedPoolSite =
+                !site.deletedAt &&
+                (!options.poolContext ||
+                  (options.poolContext.mode === "platform" && !site.poolId) ||
+                  (site.poolId || PLATFORM_POOL_ID) === options.poolContext.poolId);
+              if (isAllowedPoolSite) {
+                siteUi = resolveSafeSiteUiInfo(site, (options.environment ?? "prod") === "dev");
+              }
               const [tenantRow, siteRow] = await Promise.all([
                 adapter.findOne<{
                   loginMethodsJson?: string | null;
@@ -519,7 +537,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
                       sessionTtl:
                         typeof tenantRow.sessionTtl === "number" ? tenantRow.sessionTtl : undefined,
                       silentSso: isSilentSso(tenantRow.silentSso) ? tenantRow.silentSso : undefined,
-                      subScope: isSubScope(tenantRow.subScope) ? tenantRow.subScope : undefined,
+                      subScope: isSubScope(tenantRow.subScope) ? normalizeSubScope(tenantRow.subScope) : undefined,
                     }
                   : null,
                 site: siteRow
@@ -532,7 +550,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
                       sessionTtl:
                         typeof siteRow.sessionTtl === "number" ? siteRow.sessionTtl : undefined,
                       silentSso: isSilentSso(siteRow.silentSso) ? siteRow.silentSso : undefined,
-                      subScope: isSubScope(siteRow.subScope) ? siteRow.subScope : undefined,
+                      subScope: isSubScope(siteRow.subScope) ? normalizeSubScope(siteRow.subScope) : undefined,
                     }
                   : null,
               });
@@ -599,6 +617,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
               enabled: capabilities.captcha !== false && Boolean(options.turnstileSiteKey),
               siteKey: options.turnstileSiteKey ?? null,
             },
+            ...(siteUi ? { ui: siteUi } : {}),
           };
 
           return new Response(JSON.stringify(payload), {

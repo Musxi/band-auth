@@ -3,14 +3,13 @@
  */
 import { APIError } from "@better-auth/core/error";
 import {
-  ensureTenantMembership,
   isEmailAllowedByDomains,
   isUserBlockedForSite,
   parseSiteAllowedEmailDomains,
   resolveSiteRequireRealEmail,
 } from "./lifecycle.ts";
 import { isSyntheticEmailAddress } from "./crypto.ts";
-import type { GenericAdapter } from "./security.ts";
+import type { GenericAdapter, GovernancePluginOptions } from "./security.ts";
 
 export const M2M_BASIC_PATHS_RE = /^\/platform\/sites\/[^/]+\/(?:claims|blind-match)\/?$/;
 export const UPGRADE_OIDC_SYNC_PATH_RE = /^\/platform\/upgrades\/[^/]+\/sync\/?$/;
@@ -18,6 +17,9 @@ export const UPGRADE_OIDC_SYNC_PATH_RE = /^\/platform\/upgrades\/[^/]+\/sync\/?$
 export interface ResolvedSiteInfo {
   id: string;
   tenantId: string;
+  poolId?: string | null;
+  authDomainId?: string | null;
+  loginUiMode?: string | null;
   clientId: string;
   allowedEmailDomainsJson?: string | null;
   requireRealEmail?: boolean | number | null;
@@ -33,10 +35,17 @@ export function parseOAuthQueryParams(raw: unknown): URLSearchParams | null {
   }
 }
 
+/**
+ * 解析当前请求对应的 OIDC 应用站点，并强制校验用户池边界：
+ * - 彻底移除对请求头 x-idp-tenant、body tenant/tenantSlug、query tenant 的信任；
+ * - 仅从请求参数或 oauth_query 读取 client_id 并查 cidTenantSite；
+ * - 若 poolContext.mode !== "platform" 或站点已绑定 poolId，强制校验 site.poolId === poolContext.poolId。
+ */
 export async function resolveSiteForRequest(
   adapter: GenericAdapter,
   req: Request | undefined,
   body?: Record<string, unknown> | null,
+  options?: GovernancePluginOptions,
 ): Promise<ResolvedSiteInfo | null> {
   const url = req ? new URL(req.url) : null;
   const oauthParams = parseOAuthQueryParams(body?.oauth_query);
@@ -49,45 +58,36 @@ export async function resolveSiteForRequest(
     req?.headers.get("x-idp-client-id")?.trim() ||
     "";
 
-  if (clientId) {
-    return adapter.findOne<ResolvedSiteInfo>({
-      model: "cidTenantSite",
-      where: [{ field: "clientId", value: clientId }],
-    });
+  if (!clientId) {
+    return null;
   }
 
-  const tenantSlug =
-    (typeof body?.tenantSlug === "string" ? body.tenantSlug.trim() : "") ||
-    (typeof body?.tenant === "string" ? body.tenant.trim() : "") ||
-    oauthParams?.get("tenant")?.trim() ||
-    oauthParams?.get("tenantSlug")?.trim() ||
-    url?.searchParams.get("tenant")?.trim() ||
-    url?.searchParams.get("tenantSlug")?.trim() ||
-    req?.headers.get("x-idp-tenant")?.trim() ||
-    "";
+  const site = await adapter.findOne<ResolvedSiteInfo>({
+    model: "cidTenantSite",
+    where: [{ field: "clientId", value: clientId }],
+  });
+  if (!site) return null;
 
-  if (tenantSlug) {
-    const tenant = await adapter.findOne<{ id: string }>({
-      model: "cidTenant",
-      where: [{ field: "slug", value: tenantSlug }],
-    });
-    if (tenant) {
-      return adapter.findOne<ResolvedSiteInfo>({
-        model: "cidTenantSite",
-        where: [{ field: "tenantId", value: tenant.id }],
+  const poolContext = options?.poolContext;
+  if (poolContext && (poolContext.mode !== "platform" || Boolean(site.poolId))) {
+    if (!site.poolId || site.poolId !== poolContext.poolId) {
+      throw APIError.fromStatus("FORBIDDEN", {
+        code: "POOL_MISMATCH",
+        message: "该应用不属于当前认证域名或用户池，禁止跨池访问",
       });
     }
   }
 
-  return null;
+  return site;
 }
 
 export async function upsertActiveSiteGrant(
   adapter: GenericAdapter,
   siteId: string,
   userId: string,
+  poolId?: string | null,
 ): Promise<void> {
-  const existing = await adapter.findOne<{ id: string; status: string }>({
+  const existing = await adapter.findOne<{ id: string; status: string; poolId?: string | null }>({
     model: "cidSiteGrant",
     where: [
       { field: "siteId", value: siteId },
@@ -96,11 +96,16 @@ export async function upsertActiveSiteGrant(
   });
   const nowDate = new Date();
   if (existing) {
-    if (existing.status !== "active") {
+    if (existing.status !== "active" || (poolId && !existing.poolId)) {
       await adapter.update({
         model: "cidSiteGrant",
         where: [{ field: "id", value: existing.id }],
-        update: { status: "active", grantedAt: nowDate, revokedAt: null },
+        update: {
+          status: "active",
+          grantedAt: nowDate,
+          revokedAt: null,
+          ...(poolId ? { poolId } : {}),
+        },
       });
     }
   } else {
@@ -108,6 +113,7 @@ export async function upsertActiveSiteGrant(
       model: "cidSiteGrant",
       data: {
         siteId,
+        poolId: poolId ?? null,
         userId,
         status: "active",
         grantedAt: nowDate,
@@ -120,12 +126,13 @@ export async function upsertActiveSiteGrant(
 /**
  * 统一站点 OIDC 访问控制守卫（覆写 /oauth2/authorize、/oauth2/continue、/oauth2/consent、
  * 带 oauth_query 的 /sign-in/email 及 /oauth2/token 换票全链路，彻底防绕过）。
+ * ADR-004：已移除自动跨租户补建 cidTenantMembership 逻辑，池隔离由适配器与 poolId 校验保证。
  */
 export async function enforceSiteAccessForUser(
   adapter: GenericAdapter,
   user: { id: string; email: string; emailVerified?: boolean | number | null; banned?: boolean | number | null },
   site: ResolvedSiteInfo,
-  opts: { ensureMembership?: boolean } = {},
+  _opts: { ensureMembership?: boolean } = {},
 ): Promise<void> {
   if (Boolean(user.banned)) {
     throw APIError.fromStatus("FORBIDDEN", {
@@ -136,15 +143,6 @@ export async function enforceSiteAccessForUser(
 
   const synthetic = isSyntheticEmailAddress(user.email);
   const verified = Boolean(user.emailVerified);
-
-  if (opts.ensureMembership !== false) {
-    await ensureTenantMembership(adapter, {
-      tenantId: site.tenantId,
-      userId: user.id,
-      emailVerified: verified,
-      isSynthetic: synthetic,
-    });
-  }
 
   // 1. 租户级 / 站点级阻断拦截（FR-B47）
   const block = await isUserBlockedForSite(adapter, {

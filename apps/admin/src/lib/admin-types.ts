@@ -1,15 +1,33 @@
 import type {
+  BrandingResponseDto,
   EventReceiptItem,
   JwksKeySummary,
+  LoginUiMode,
   OverviewMetrics,
   PolicySource,
   SilentSso,
   SubScope,
+  TenantBrandingConfig,
+  TenantBrandingPatch,
+  TenantDomainDto,
+  TenantDomainKind,
+  TenantDomainStatus,
+  TenantDomainVerificationRecord,
   TenantRole,
   TombstoneRecord,
 } from "@idp/contracts";
 
-export type { PolicySource };
+export type {
+  BrandingResponseDto,
+  LoginUiMode,
+  PolicySource,
+  SubScope,
+  TenantBrandingConfig,
+  TenantBrandingPatch,
+  TenantDomainKind,
+  TenantDomainStatus,
+  TenantDomainVerificationRecord,
+};
 
 export interface AdminUser {
   id: string;
@@ -189,6 +207,9 @@ export interface TenantListItem {
 export interface SiteItem {
   id: string;
   tenantId: string;
+  poolId?: string | null;
+  poolLocked?: boolean;
+  authDomainId?: string | null;
   tenantName: string;
   tenantSlug: string;
   clientId: string;
@@ -198,6 +219,10 @@ export interface SiteItem {
   domain: string | null;
   logoUrl: string | null;
   contactEmail: string | null;
+  loginUiMode?: LoginUiMode;
+  customLoginUrl?: string | null;
+  customAccountUrl?: string | null;
+  allowedCorsOrigins?: string[];
   verified: boolean;
   requireRealEmail: boolean;
   allowedEmailDomains: string[];
@@ -460,6 +485,56 @@ export interface UpgradesStatusResponse {
     maxRecoveryMinutes: number;
     steps: string[];
   };
+}
+
+export interface UserPoolItem {
+  id: string;
+  tenantId: string;
+  slug: string;
+  name: string;
+  isDefault: boolean;
+  signupEnabled: boolean;
+  subScope: "pool" | "app";
+  loginMethods: string[] | null;
+  branding: TenantBrandingPatch | null;
+  siteCount?: number;
+  domainCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PoolDetailResponse {
+  pool: UserPoolItem;
+  sites: Array<{
+    id: string;
+    clientId: string;
+    displayName: string;
+    status: string;
+    loginUiMode: LoginUiMode;
+  }>;
+  domains: Array<{
+    id: string;
+    hostname: string;
+    kind: TenantDomainKind;
+    status: TenantDomainStatus;
+    sslStatus: string | null;
+    createdAt: string;
+  }>;
+}
+
+export type TenantDomainItem = TenantDomainDto;
+
+export interface TenantDomainsListResponse {
+  domains: TenantDomainItem[];
+  fallbackOrigin: string | null;
+  cfSaasConfigured: boolean;
+}
+
+export interface PlatformSettingsData {
+  key: string;
+  tenantSelfSignup: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
 }
 
 export type SessionCheckResult =

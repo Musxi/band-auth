@@ -3,15 +3,16 @@
  *
  * 覆盖 FR-B01, FR-B02, FR-B05, FR-B09, FR-B37a, FR-B42, FR-B43, FR-B47, FR-B51, FR-B57。
  */
-import type { LoginMethod, PlatformPolicy, TombstoneIdentifierType } from "@idp/contracts";
+import type {
+  PoolContext,
+  TombstoneIdentifierType,
+} from "@idp/contracts";
 import { writeAuditLog } from "./audit.ts";
 import {
   computeTombstoneHmac,
-  derivePairwiseSub,
   isSyntheticEmailAddress,
-  resolveSectorIdentifier,
 } from "./crypto.ts";
-import { ALL_LOGIN_METHODS, DEFAULT_PLATFORM_POLICY, isSilentSso, isSubScope, resolveEffectivePolicy } from "./policy.ts";
+import { resolveEffectivePolicy } from "./policy.ts";
 import {
   safeParseJsonArray,
   safeParseJsonObject,
@@ -19,6 +20,14 @@ import {
   type GenericAdapter,
   type GovernancePluginOptions,
 } from "./security.ts";
+import {
+  computeSubjectForClient,
+  loadPlatformPolicyQuick,
+  resolveClientSubject,
+  type ResolvedClientSubject,
+} from "./subject.ts";
+
+export { computeSubjectForClient, resolveClientSubject, type ResolvedClientSubject };
 
 export const TOMBSTONE_RETENTION_DAYS = 365;
 export const DEFAULT_DELETION_COOLING_OFF_DAYS = 7;
@@ -53,35 +62,43 @@ export function isEmailAllowedByDomains(email: string, allowedDomains: readonly 
   });
 }
 
-/** 检查指定标识符是否命中未过期的墓碑记录（FR-B09） */
+/** 检查指定标识符是否命中未过期的墓碑记录（FR-B09，按 poolId 隔离并兼容无 poolId 历史记录） */
 export async function isIdentifierTombstoned(
   adapter: GenericAdapter,
   params: {
     identifierType: TombstoneIdentifierType;
     rawValue: string;
     secret: string;
+    poolId?: string | null;
     nowMs?: number;
   },
 ): Promise<{ tombstoned: boolean; hmac: string; expiresAt?: string }> {
   const hmac = await computeTombstoneHmac(params.identifierType, params.rawValue, params.secret);
-  const row = await adapter.findOne<{
+  const rows = await adapter.findMany<{
     id: string;
+    poolId?: string | null;
     identifierType: string;
     identifierHmac: string;
     expiresAt: Date | string;
   }>({
     model: "cidDeletedIdentityTombstone",
     where: [{ field: "identifierHmac", value: hmac }],
+    limit: 20,
   });
-  if (!row) return { tombstoned: false, hmac };
+  if (!rows.length) return { tombstoned: false, hmac };
   const nowMs = params.nowMs ?? Date.now();
-  const expMs = toEpochMs(row.expiresAt);
-  if (expMs > nowMs) {
-    return {
-      tombstoned: true,
-      hmac,
-      expiresAt: new Date(expMs).toISOString(),
-    };
+  for (const row of rows) {
+    if (params.poolId && row.poolId && row.poolId !== params.poolId) {
+      continue;
+    }
+    const expMs = toEpochMs(row.expiresAt);
+    if (expMs > nowMs) {
+      return {
+        tombstoned: true,
+        hmac,
+        expiresAt: new Date(expMs).toISOString(),
+      };
+    }
   }
   return { tombstoned: false, hmac };
 }
@@ -93,6 +110,7 @@ export async function upsertTombstone(
     identifierType: TombstoneIdentifierType;
     rawValue: string;
     secret: string;
+    poolId?: string | null;
     nowMs?: number;
     retentionDays?: number;
   },
@@ -109,10 +127,14 @@ export async function upsertTombstone(
   const now = new Date(nowMs);
   const expiresAt = new Date(nowMs + days * 24 * 60 * 60 * 1000);
 
-  const existing = await adapter.findOne<{ id: string }>({
+  const candidates = await adapter.findMany<{ id: string; poolId?: string | null }>({
     model: "cidDeletedIdentityTombstone",
     where: [{ field: "identifierHmac", value: hmac }],
+    limit: 20,
   });
+  const existing = candidates.find((row) =>
+    params.poolId ? row.poolId === params.poolId : !row.poolId,
+  );
 
   if (existing) {
     await adapter.update({
@@ -126,6 +148,7 @@ export async function upsertTombstone(
   await adapter.create({
     model: "cidDeletedIdentityTombstone",
     data: {
+      poolId: params.poolId ?? null,
       identifierType: params.identifierType,
       identifierHmac: hmac,
       createdAt: now,
@@ -255,78 +278,6 @@ export async function isUserBlockedForSite(
   return { blocked: false };
 }
 
-async function loadPlatformPolicyQuick(adapter: GenericAdapter): Promise<PlatformPolicy> {
-  const row = await adapter.findOne<{
-    loginMethodsJson: string;
-    requireRealEmail: boolean | number;
-    sessionTtl: number;
-    silentSso: string;
-    subScope: string;
-  }>({
-    model: "cidPlatformPolicy",
-    where: [{ field: "policyKey", value: "default" }],
-  });
-  if (!row) return { ...DEFAULT_PLATFORM_POLICY };
-  const methods = safeParseJsonArray(row.loginMethodsJson).filter((m): m is LoginMethod =>
-    (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-  );
-  return {
-    loginMethods: methods.length > 0 ? methods : DEFAULT_PLATFORM_POLICY.loginMethods,
-    requireRealEmail: Boolean(row.requireRealEmail),
-    sessionTtl: typeof row.sessionTtl === "number" && row.sessionTtl > 0 ? row.sessionTtl : 900,
-    silentSso: isSilentSso(row.silentSso) ? row.silentSso : "off",
-    subScope: isSubScope(row.subScope) ? row.subScope : "tenant",
-  };
-}
-
-/**
- * 计算指定用户在指定 clientId 下的 OIDC 协议出口 subject（供 back-channel logout_token 使用）。
- * 必须与 @better-auth/oauth-provider 1.7.29 原生 getSectorIdentifier(client) 字节一致：
- *   sector = new URL(client.redirectUris[0]).host
- *   sub = HMAC-SHA256(pairwiseSecret, `${sector}.${userId}`)
- * 以确保 RP 收到的 logout_token.sub 与 ID token / UserInfo.sub 100% 匹配。
- */
-export async function computeSubjectForClient(
-  adapter: GenericAdapter,
-  params: {
-    userId: string;
-    clientId: string;
-    pairwiseSecret: string;
-  },
-): Promise<string> {
-  const client = await adapter.findOne<{
-    clientId: string;
-    subjectType?: string | null;
-    redirectUris: string[] | string;
-  }>({
-    model: "oauthClient",
-    where: [{ field: "clientId", value: params.clientId }],
-  });
-
-  const site = await adapter.findOne<{
-    id: string;
-    tenantId: string;
-    subStrategy: string;
-  }>({
-    model: "cidTenantSite",
-    where: [{ field: "clientId", value: params.clientId }],
-  });
-
-  const subStrategy = client?.subjectType ?? site?.subStrategy ?? "pairwise";
-  if (subStrategy === "global" || !params.pairwiseSecret) {
-    return params.userId;
-  }
-
-  const redirectUris = client ? safeParseJsonArray(client.redirectUris) : [];
-  const firstUri = redirectUris[0] ?? "https://localhost/callback";
-  const sector = resolveSectorIdentifier({
-    tenantSlug: "site",
-    redirectUri: firstUri,
-    subScope: "site",
-  });
-  return derivePairwiseSub(params.userId, sector, params.pairwiseSecret);
-}
-
 /** 收集用户关联的所有 OAuth Client ID（可按租户或指定 clientId 过滤） */
 export async function collectUserClientIds(
   adapter: GenericAdapter,
@@ -405,10 +356,15 @@ export async function enqueueUserSecurityEvents(
     sid?: string | null;
     reason?: string;
     tenantId?: string;
+    poolId?: string | null;
     clientId?: string;
+    poolContext?: PoolContext;
+    getPoolAdapter?: (poolId: string) => GenericAdapter;
   },
 ): Promise<string[]> {
-  const clientIds = await collectUserClientIds(adapter, params.userId, {
+  const clientAdapter =
+    params.poolId && params.getPoolAdapter ? params.getPoolAdapter(params.poolId) : adapter;
+  const clientIds = await collectUserClientIds(clientAdapter, params.userId, {
     tenantId: params.tenantId,
     clientId: params.clientId,
   });
@@ -418,14 +374,16 @@ export async function enqueueUserSecurityEvents(
   const includeSid = params.eventType === "session_revoked" && Boolean(params.sid?.trim());
 
   for (const clientId of clientIds) {
-    const sub = await computeSubjectForClient(adapter, {
+    const resolved = await resolveClientSubject(adapter, {
       userId: params.userId,
       clientId,
       pairwiseSecret: params.pairwiseSecret,
+      poolContext: params.poolContext,
+      getPoolAdapter: params.getPoolAdapter,
     });
     const payload: Record<string, unknown> = {
       userId: params.userId,
-      sub,
+      sub: resolved.sub,
       eventType: params.eventType,
       reason: params.reason ?? params.eventType,
     };
@@ -441,6 +399,7 @@ export async function enqueueUserSecurityEvents(
       data: {
         eventType: params.eventType,
         clientId,
+        poolId: params.poolId ?? resolved.poolId ?? params.poolContext?.poolId ?? null,
         payloadJson: JSON.stringify(payload),
         attempts: 0,
         nextAttemptAt: now,
@@ -507,6 +466,9 @@ export async function executePermanentUserDeletion(
     userId: string;
     tombstoneSecret: string;
     pairwiseSecret: string;
+    poolId?: string | null;
+    poolContext?: PoolContext;
+    getPoolAdapter?: (poolId: string) => GenericAdapter;
     reason?: string | null;
     mailer?: GovernancePluginOptions["mailer"];
     extraIdentifiers?: Array<{ type: TombstoneIdentifierType; value: string }>;
@@ -514,8 +476,11 @@ export async function executePermanentUserDeletion(
   },
 ): Promise<{ deleted: boolean; tombstoneTypes: TombstoneIdentifierType[]; outboxCount: number }> {
   const nowMs = params.nowMs ?? Date.now();
-  const user = await adapter.findOne<{
+  const initialAdapter =
+    params.poolId && params.getPoolAdapter ? params.getPoolAdapter(params.poolId) : adapter;
+  const user = await initialAdapter.findOne<{
     id: string;
+    poolId?: string | null;
     email: string;
     name: string;
     phoneNumber?: string | null;
@@ -528,6 +493,9 @@ export async function executePermanentUserDeletion(
     return { deleted: false, tombstoneTypes: [], outboxCount: 0 };
   }
 
+  const effectivePoolId = params.poolId ?? user.poolId ?? params.poolContext?.poolId ?? null;
+  const poolAdapter =
+    effectivePoolId && params.getPoolAdapter ? params.getPoolAdapter(effectivePoolId) : adapter;
   const tombstoneTypes: TombstoneIdentifierType[] = [];
 
   // 1. 写入多标识符 365 天 HMAC 墓碑（email / phone / unionid）
@@ -536,6 +504,7 @@ export async function executePermanentUserDeletion(
       identifierType: "email",
       rawValue: user.email,
       secret: params.tombstoneSecret,
+      poolId: effectivePoolId,
       nowMs,
     });
     if (written) tombstoneTypes.push("email");
@@ -546,12 +515,13 @@ export async function executePermanentUserDeletion(
       identifierType: "phone",
       rawValue: user.phoneNumber,
       secret: params.tombstoneSecret,
+      poolId: effectivePoolId,
       nowMs,
     });
     if (written) tombstoneTypes.push("phone");
   }
 
-  const accounts = await adapter.findMany<{
+  const accounts = await poolAdapter.findMany<{
     providerId: string;
     accountId: string;
     idToken?: string | null;
@@ -568,6 +538,7 @@ export async function executePermanentUserDeletion(
         identifierType: "unionid",
         rawValue: acc.accountId,
         secret: params.tombstoneSecret,
+        poolId: effectivePoolId,
         nowMs,
       });
       if (written && !tombstoneTypes.includes("unionid")) tombstoneTypes.push("unionid");
@@ -577,6 +548,7 @@ export async function executePermanentUserDeletion(
         identifierType: "phone",
         rawValue: acc.accountId,
         secret: params.tombstoneSecret,
+        poolId: effectivePoolId,
         nowMs,
       });
       if (written && !tombstoneTypes.includes("phone")) tombstoneTypes.push("phone");
@@ -589,6 +561,7 @@ export async function executePermanentUserDeletion(
       identifierType: extra.type,
       rawValue: extra.value,
       secret: params.tombstoneSecret,
+      poolId: effectivePoolId,
       nowMs,
     });
     if (written && !tombstoneTypes.includes(extra.type)) tombstoneTypes.push(extra.type);
@@ -599,15 +572,18 @@ export async function executePermanentUserDeletion(
     userId: user.id,
     eventType: "account_deleted",
     pairwiseSecret: params.pairwiseSecret,
+    poolId: effectivePoolId,
+    poolContext: params.poolContext,
+    getPoolAdapter: params.getPoolAdapter,
     reason: params.reason || "cooling_off_expired",
   });
 
   // 3. 撤销全部会话与访问令牌
-  await revokeUserSessionsInD1(adapter, user.id);
-  await revokeUserAccessTokens(adapter, user.id);
+  await revokeUserSessionsInD1(poolAdapter, user.id);
+  await revokeUserAccessTokens(poolAdapter, user.id);
 
   // 4. 删除用户（外键级联清理关联数据，cidAuditLog 与 cidEventOutbox 独立留存）
-  await adapter.delete({
+  await poolAdapter.delete({
     model: "user",
     where: [{ field: "id", value: user.id }],
   });

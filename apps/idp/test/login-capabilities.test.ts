@@ -20,6 +20,7 @@ function p4Env(overrides: Partial<Env> = {}): Env {
   return {
     ...(baseEnv as unknown as Env),
     ENVIRONMENT: "dev",
+    PLATFORM_SIGNUP_ENABLED: "true",
     PLATFORM_CAPABILITIES: JSON.stringify({
       socialProviders: true,
       oneTap: true,

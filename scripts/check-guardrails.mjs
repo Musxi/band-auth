@@ -121,7 +121,7 @@ const enterprisePluginsSource = await read("packages/auth/src/enterprise-plugins
 const combinedAuthSource = `${authSource}\n${enterprisePluginsSource}`;
 ok(
   "oauthProvider 配置 selectAccount.page",
-  /selectAccount:\s*\{[\s\S]*?page:\s*`\$\{ui\}(?:\/select-account|\$\{routes\.selectAccount\})`/.test(authSource),
+  /selectAccount:\s*\{[\s\S]*?page:\s*`\$\{(?:ui|effectiveUi)\}(?:\/select-account|\$\{routes\.selectAccount\})`/.test(authSource),
 );
 ok("selectAccount 提供 shouldRedirect", /shouldRedirect:\s*async/.test(authSource));
 ok("启用 multiSession 插件", /multiSession\(\)/.test(combinedAuthSource));

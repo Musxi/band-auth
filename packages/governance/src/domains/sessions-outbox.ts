@@ -8,6 +8,7 @@ enqueueUserSecurityEvents,revokeUserAccessTokens,
 revokeUserSessionsInD1
 } from "../lifecycle.ts";
 import {
+canAccessTenant,
 getClientIp,resolveActorAccess,
 resolveAuthenticatedSession,
 toEpochMs,
@@ -18,7 +19,9 @@ errorResponse,
 getAdapter,getPairwiseSecret,getRequestHeaders,jsonResponse,readJsonBody,
 readParam,
 readQueryParam,
-requireAdminWrite
+requireAdminWrite,
+resolveTargetPoolAdapter,
+type PoolRow,
 } from "./shared.ts";
 
 export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions = {}) {
@@ -32,37 +35,121 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
           if (!authCtx) throw new AppError("unauthorized", "请先登录");
           const adapter = getAdapter(ctx);
           const actor = await resolveActorAccess(adapter, authCtx.user);
-          if (!actor.isPlatformAdmin) {
-            throw new AppError("forbidden", "仅平台级管理员可查看全局活跃会话");
-          }
 
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
           const userIdFilter = (readQueryParam(ctx, "userId") ?? "").trim();
+          const poolIdParam = (readQueryParam(ctx, "poolId") ?? "").trim();
+          const tenantIdParam = (readQueryParam(ctx, "tenantId") ?? "").trim();
+
+          let scopedTenantId: string | null = tenantIdParam || null;
+          if (!actor.isPlatformAdmin) {
+            if (options.poolContext && options.poolContext.mode !== "platform") {
+              if (
+                (tenantIdParam && tenantIdParam !== options.poolContext.tenantId) ||
+                (poolIdParam && poolIdParam !== options.poolContext.poolId)
+              ) {
+                throw new AppError("forbidden", "禁止跨租户或跨用户池查看会话");
+              }
+              scopedTenantId = options.poolContext.tenantId;
+            }
+            if (poolIdParam) {
+              const targetPool = await adapter.findOne<PoolRow>({
+                model: "cidUserPool",
+                where: [{ field: "id", value: poolIdParam }],
+              });
+              if (!targetPool || !canAccessTenant(actor, targetPool.tenantId, "read")) {
+                throw new AppError("forbidden", "无权查看该用户池活跃会话");
+              }
+              scopedTenantId = targetPool.tenantId;
+            } else if (scopedTenantId) {
+              if (!canAccessTenant(actor, scopedTenantId, "read")) {
+                throw new AppError("forbidden", "禁止跨租户查看活跃会话");
+              }
+            } else {
+              throw new AppError("forbidden", "仅平台级管理员可查看全局活跃会话");
+            }
+          }
+
+          let allowedPoolIds: string[] | null = null;
+          if (poolIdParam) {
+            allowedPoolIds = [poolIdParam];
+          } else if (scopedTenantId) {
+            const tenantPools = await adapter.findMany<PoolRow>({
+              model: "cidUserPool",
+              where: [{ field: "tenantId", value: scopedTenantId }],
+              limit: 200,
+            });
+            allowedPoolIds = tenantPools.map((p) => p.id);
+            if (allowedPoolIds.length === 0) {
+              return jsonResponse({ sessions: [], total: 0 });
+            }
+          } else if (options.poolContext && options.poolContext.mode !== "platform") {
+            allowedPoolIds = [options.poolContext.poolId];
+          }
+
+          type SessionQueryRow = {
+            id: string;
+            poolId?: string | null;
+            userId: string;
+            ipAddress?: string | null;
+            userAgent?: string | null;
+            createdAt: Date | string;
+            expiresAt: Date | string;
+          };
+          type UserQueryRow = {
+            id: string;
+            poolId?: string | null;
+            email: string;
+            name: string;
+          };
 
           const [sessions, users] = await Promise.all([
-            adapter.findMany<{
-              id: string;
-              userId: string;
-              ipAddress?: string | null;
-              userAgent?: string | null;
-              createdAt: Date | string;
-              expiresAt: Date | string;
-            }>({ model: "session", limit: 500 }),
-            adapter.findMany<{ id: string; email: string; name: string }>({
-              model: "user",
-              limit: 500,
-            }),
+            options.db
+              ? (() => {
+                  const whereSql =
+                    allowedPoolIds && allowedPoolIds.length > 0
+                      ? `WHERE "poolId" IN (${allowedPoolIds.map(() => "?").join(", ")})`
+                      : "";
+                  const sql = `SELECT "id", "poolId", "userId", "ipAddress", "userAgent", "createdAt", "expiresAt" FROM "session" ${whereSql} ORDER BY "createdAt" DESC LIMIT 500`;
+                  const stmt = options.db.prepare(sql);
+                  return (allowedPoolIds && allowedPoolIds.length > 0
+                    ? stmt.bind(...allowedPoolIds)
+                    : stmt.bind()
+                  )
+                    .all<SessionQueryRow>()
+                    .then((r) => r.results ?? []);
+                })()
+              : adapter.findMany<SessionQueryRow>({ model: "session", limit: 500 }),
+            options.db
+              ? (() => {
+                  const whereSql =
+                    allowedPoolIds && allowedPoolIds.length > 0
+                      ? `WHERE "poolId" IN (${allowedPoolIds.map(() => "?").join(", ")})`
+                      : "";
+                  const sql = `SELECT "id", "poolId", "email", "name" FROM "user" ${whereSql} LIMIT 500`;
+                  const stmt = options.db.prepare(sql);
+                  return (allowedPoolIds && allowedPoolIds.length > 0
+                    ? stmt.bind(...allowedPoolIds)
+                    : stmt.bind()
+                  )
+                    .all<UserQueryRow>()
+                    .then((r) => r.results ?? []);
+                })()
+              : adapter.findMany<UserQueryRow>({ model: "user", limit: 500 }),
           ]);
 
           const userMap = new Map(users.map((u) => [u.id, u]));
+          const allowedPoolSet = allowedPoolIds ? new Set(allowedPoolIds) : null;
           const nowMs = Date.now();
           let items = sessions
+            .filter((s) => !allowedPoolSet || (s.poolId && allowedPoolSet.has(s.poolId)))
             .filter((s) => toEpochMs(s.expiresAt) > nowMs)
             .sort((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt))
             .map((s) => {
               const u = userMap.get(s.userId);
               return {
                 id: s.id,
+                poolId: s.poolId ?? u?.poolId ?? null,
                 userId: s.userId,
                 userEmail: u?.email ?? "",
                 userName: u?.name ?? "",
@@ -116,13 +203,34 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
           });
 
           const adapter = getAdapter(ctx);
-          const session = await adapter.findOne<{ id: string; userId: string }>({
+          let session = await adapter.findOne<{ id: string; userId: string; poolId?: string | null }>({
             model: "session",
             where: [{ field: "id", value: sessionId }],
           });
+          if (!session && options.db) {
+            const res = await options.db
+              .prepare(`SELECT "id", "userId", "poolId" FROM "session" WHERE "id" = ? LIMIT 1`)
+              .bind(sessionId)
+              .all<{ id: string; userId: string; poolId?: string | null }>();
+            session = res.results?.[0] ?? null;
+          }
           if (!session) throw new AppError("not_found", "会话不存在或已失效");
 
-          await adapter.delete({ model: "session", where: [{ field: "id", value: sessionId }] });
+          const sessionPoolAdapter = resolveTargetPoolAdapter(options, adapter, session.poolId);
+          if (
+            !options.getPoolAdapter &&
+            options.db &&
+            session.poolId &&
+            options.poolContext &&
+            session.poolId !== options.poolContext.poolId
+          ) {
+            await options.db.prepare(`DELETE FROM "session" WHERE "id" = ?`).bind(sessionId).run?.();
+          } else {
+            await sessionPoolAdapter.delete({
+              model: "session",
+              where: [{ field: "id", value: sessionId }],
+            });
+          }
 
           // 单会话撤销：带 sid（FR-B42）
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
@@ -130,6 +238,9 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
             eventType: "session_revoked",
             pairwiseSecret: getPairwiseSecret(options),
             sid: sessionId,
+            poolId: session.poolId ?? options.poolContext?.poolId ?? null,
+            poolContext: options.poolContext,
+            getPoolAdapter: options.getPoolAdapter,
             reason,
           });
 
@@ -137,6 +248,7 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
             actorId: actor.userId,
             actorRole: actor.effectiveRole,
             action: "session.force_revoke",
+            poolId: session.poolId ?? options.poolContext?.poolId ?? null,
             targetType: "session",
             targetId: sessionId,
             result: "success",
@@ -178,14 +290,46 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
           });
 
           const adapter = getAdapter(ctx);
-          const revokedCount = await revokeUserSessionsInD1(adapter, userId);
-          await revokeUserAccessTokens(adapter, userId);
+          let targetPoolId: string | null = options.poolContext?.poolId ?? null;
+          let revokedCount = 0;
+          if (options.db) {
+            const uRes = await options.db
+              .prepare(`SELECT "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
+              .bind(userId)
+              .all<{ poolId?: string | null }>()
+              .catch(() => ({ results: [] }));
+            targetPoolId = uRes.results?.[0]?.poolId ?? targetPoolId;
+          }
+          const targetPoolAdapter = resolveTargetPoolAdapter(options, adapter, targetPoolId);
+          if (
+            !options.getPoolAdapter &&
+            options.db &&
+            targetPoolId &&
+            options.poolContext &&
+            targetPoolId !== options.poolContext.poolId
+          ) {
+            const delRes = await options.db
+              .prepare(`DELETE FROM "session" WHERE "userId" = ?`)
+              .bind(userId)
+              .run?.();
+            revokedCount = delRes?.meta?.changes ?? 0;
+            await options.db
+              .prepare(`UPDATE "oauthAccessToken" SET "revoked" = ? WHERE "userId" = ?`)
+              .bind(new Date().toISOString(), userId)
+              .run?.();
+          } else {
+            revokedCount = await revokeUserSessionsInD1(targetPoolAdapter, userId);
+            await revokeUserAccessTokens(targetPoolAdapter, userId);
+          }
           // 全部会话撤销：不传 sid（省略 sid，踢全设备）
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId,
             eventType: "session_revoked",
             pairwiseSecret: getPairwiseSecret(options),
             sid: null,
+            poolId: targetPoolId,
+            poolContext: options.poolContext,
+            getPoolAdapter: options.getPoolAdapter,
             reason,
           });
 
@@ -193,6 +337,7 @@ export function buildSessionAndOutboxEndpoints(options: GovernancePluginOptions 
             actorId: actor.userId,
             actorRole: actor.effectiveRole,
             action: "user.sessions.revoke_all",
+            poolId: targetPoolId,
             targetType: "user",
             targetId: userId,
             result: "success",

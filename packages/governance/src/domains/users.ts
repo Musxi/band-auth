@@ -25,7 +25,9 @@ getAdapter,
 getAppSecret,getPairwiseSecret,getRequestHeaders,jsonResponse,readJsonBody,
 readParam,
 readQueryParam,
-requireAdminWrite
+requireAdminWrite,
+resolveTargetPoolAdapter,
+type PoolRow,
 } from "./shared.ts";
 
 export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = {}) {
@@ -39,25 +41,101 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           if (!authCtx) throw new AppError("unauthorized", "请先登录");
           const adapter = getAdapter(ctx);
           const actor = await resolveActorAccess(adapter, authCtx.user);
+
+          const poolIdParam = (readQueryParam(ctx, "poolId") ?? "").trim();
+          const tenantIdParam = (readQueryParam(ctx, "tenantId") ?? "").trim();
+
+          // 权限校验：非平台管理员严禁跨租户访问；仅平台管理员可检索全平台用户池
+          let scopedTenantId: string | null = tenantIdParam || null;
           if (!actor.isPlatformAdmin) {
-            throw new AppError("forbidden", "仅平台级管理员可检索全局用户池");
+            if (options.poolContext && options.poolContext.mode !== "platform") {
+              if (
+                (tenantIdParam && tenantIdParam !== options.poolContext.tenantId) ||
+                (poolIdParam && poolIdParam !== options.poolContext.poolId)
+              ) {
+                throw new AppError("forbidden", "禁止跨租户或跨用户池查询用户");
+              }
+              scopedTenantId = options.poolContext.tenantId;
+            }
+            if (poolIdParam) {
+              const targetPool = await adapter.findOne<PoolRow>({
+                model: "cidUserPool",
+                where: [{ field: "id", value: poolIdParam }],
+              });
+              if (!targetPool || !canAccessTenant(actor, targetPool.tenantId, "read")) {
+                throw new AppError("forbidden", "无权查看该用户池的用户列表");
+              }
+              scopedTenantId = targetPool.tenantId;
+            } else if (scopedTenantId) {
+              if (!canAccessTenant(actor, scopedTenantId, "read")) {
+                throw new AppError("forbidden", "禁止跨租户查看用户列表");
+              }
+            } else {
+              throw new AppError("forbidden", "仅平台级管理员可检索全局用户池");
+            }
+          }
+
+          let allowedPoolIds: string[] | null = null;
+          if (poolIdParam) {
+            allowedPoolIds = [poolIdParam];
+          } else if (scopedTenantId) {
+            const tenantPools = await adapter.findMany<PoolRow>({
+              model: "cidUserPool",
+              where: [{ field: "tenantId", value: scopedTenantId }],
+              limit: 200,
+            });
+            allowedPoolIds = tenantPools.map((p) => p.id);
+            if (allowedPoolIds.length === 0) {
+              return jsonResponse({ users: [], total: 0 });
+            }
+          } else if (options.poolContext && options.poolContext.mode !== "platform") {
+            allowedPoolIds = [options.poolContext.poolId];
           }
 
           const q = (readQueryParam(ctx, "q") ?? "").trim().toLowerCase();
           const statusFilter = (readQueryParam(ctx, "status") ?? "").trim().toLowerCase();
 
-          const [users, memberships, tenants, deletions, sessions] = await Promise.all([
-            adapter.findMany<{
-              id: string;
-              name: string;
-              email: string;
-              emailVerified?: boolean | number;
-              role?: string | null;
-              banned?: boolean | number | null;
-              banReason?: string | null;
-              twoFactorEnabled?: boolean | number | null;
-              createdAt: Date | string;
-            }>({ model: "user", limit: 500 }),
+          type UserListRow = {
+            id: string;
+            poolId?: string | null;
+            name: string;
+            email: string;
+            emailVerified?: boolean | number;
+            role?: string | null;
+            banned?: boolean | number | null;
+            banReason?: string | null;
+            twoFactorEnabled?: boolean | number | null;
+            createdAt: Date | string;
+          };
+          type DeletionListRow = {
+            id: string;
+            userId: string;
+            status: string;
+            scheduledDeleteAt: Date | string;
+          };
+          type SessionListRow = {
+            id: string;
+            userId: string;
+            expiresAt: Date | string;
+          };
+
+          const [users, memberships, tenants, pools, deletions, sessions] = await Promise.all([
+            options.db
+              ? (() => {
+                  const whereSql =
+                    allowedPoolIds && allowedPoolIds.length > 0
+                      ? `WHERE "poolId" IN (${allowedPoolIds.map(() => "?").join(", ")})`
+                      : "";
+                  const sql = `SELECT "id", "poolId", "name", "email", "emailVerified", "role", "banned", "banReason", "twoFactorEnabled", "createdAt" FROM "user" ${whereSql} ORDER BY "createdAt" DESC LIMIT 500`;
+                  const stmt = options.db.prepare(sql);
+                  return (allowedPoolIds && allowedPoolIds.length > 0
+                    ? stmt.bind(...allowedPoolIds)
+                    : stmt.bind()
+                  )
+                    .all<UserListRow>()
+                    .then((r) => r.results ?? []);
+                })()
+              : adapter.findMany<UserListRow>({ model: "user", limit: 500 }),
             adapter.findMany<{
               id: string;
               tenantId: string;
@@ -69,19 +147,27 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
               model: "cidTenant",
               limit: 200,
             }),
-            adapter.findMany<{
-              id: string;
-              userId: string;
-              status: string;
-              scheduledDeleteAt: Date | string;
-            }>({ model: "cidAccountDeletionRequest", limit: 500 }),
-            adapter.findMany<{ id: string; userId: string; expiresAt: Date | string }>({
-              model: "session",
-              limit: 1000,
-            }),
+            adapter.findMany<PoolRow>({ model: "cidUserPool", limit: 500 }),
+            options.db
+              ? options.db
+                  .prepare(
+                    `SELECT "id", "userId", "status", "scheduledDeleteAt" FROM "cidAccountDeletionRequest" LIMIT 500`,
+                  )
+                  .bind()
+                  .all<DeletionListRow>()
+                  .then((r) => r.results ?? [])
+              : adapter.findMany<DeletionListRow>({ model: "cidAccountDeletionRequest", limit: 500 }),
+            options.db
+              ? options.db
+                  .prepare(`SELECT "id", "userId", "expiresAt" FROM "session" LIMIT 1000`)
+                  .bind()
+                  .all<SessionListRow>()
+                  .then((r) => r.results ?? [])
+              : adapter.findMany<SessionListRow>({ model: "session", limit: 1000 }),
           ]);
 
           const tenantMap = new Map(tenants.map((t) => [t.id, t]));
+          const poolMap = new Map(pools.map((p) => [p.id, p]));
           const nowMs = Date.now();
           const activeSessionCount = new Map<string, number>();
           for (const s of sessions) {
@@ -108,14 +194,20 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
             membershipsByUser.set(m.userId, list);
           }
 
+          const allowedPoolSet = allowedPoolIds ? new Set(allowedPoolIds) : null;
           let items = users
+            .filter((u) => !allowedPoolSet || (u.poolId && allowedPoolSet.has(u.poolId)))
             .sort((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt))
             .map((u) => {
               const del = deletionByUser.get(u.id);
               const banned = Boolean(u.banned);
               const lifecycleStatus = banned ? "banned" : del ? "deleting" : "active";
+              const pool = u.poolId ? poolMap.get(u.poolId) : undefined;
               return {
                 id: u.id,
+                poolId: u.poolId ?? null,
+                poolSlug: pool?.slug ?? null,
+                tenantId: pool?.tenantId ?? null,
                 name: u.name,
                 email: u.email,
                 isSyntheticEmail: isSyntheticEmailAddress(u.email),
@@ -180,10 +272,21 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           }
 
           const adapter = getAdapter(ctx);
-          const targetUser = await adapter.findOne<{ id: string; role?: string | null }>({
+          let targetUser = await adapter.findOne<{
+            id: string;
+            role?: string | null;
+            poolId?: string | null;
+          }>({
             model: "user",
             where: [{ field: "id", value: userId }],
           });
+          if (!targetUser && options.db) {
+            const res = await options.db
+              .prepare(`SELECT "id", "role", "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
+              .bind(userId)
+              .all<{ id: string; role?: string | null; poolId?: string | null }>();
+            targetUser = res.results?.[0] ?? null;
+          }
           if (!targetUser) {
             throw new AppError("not_found", "目标用户不存在");
           }
@@ -195,18 +298,50 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
             throw new AppError("forbidden", "Operator 无权封禁平台管理员账号");
           }
 
-          await adapter.update({
-            model: "user",
-            where: [{ field: "id", value: userId }],
-            update: { banned: true, banReason: reason, updatedAt: new Date() },
-          });
+          const now = new Date();
+          const poolAdapter = resolveTargetPoolAdapter(options, adapter, targetUser.poolId);
+          const crossPoolNoFactory = Boolean(
+            !options.getPoolAdapter &&
+              options.db &&
+              targetUser.poolId &&
+              options.poolContext &&
+              targetUser.poolId !== options.poolContext.poolId,
+          );
+          if (crossPoolNoFactory && options.db) {
+            await options.db
+              .prepare(`UPDATE "user" SET "banned" = 1, "banReason" = ?, "updatedAt" = ? WHERE "id" = ?`)
+              .bind(reason, now.toISOString(), userId)
+              .run?.();
+          } else {
+            await poolAdapter.update({
+              model: "user",
+              where: [{ field: "id", value: userId }],
+              update: { banned: true, banReason: reason, updatedAt: now },
+            });
+          }
 
-          const revokedSessions = await revokeUserSessionsInD1(adapter, userId);
-          await revokeUserAccessTokens(adapter, userId);
+          let revokedSessions = 0;
+          if (crossPoolNoFactory && options.db) {
+            const delRes = await options.db
+              .prepare(`DELETE FROM "session" WHERE "userId" = ?`)
+              .bind(userId)
+              .run?.();
+            revokedSessions = delRes?.meta?.changes ?? 0;
+            await options.db
+              .prepare(`UPDATE "oauthAccessToken" SET "revoked" = ? WHERE "userId" = ?`)
+              .bind(now.toISOString(), userId)
+              .run?.();
+          } else {
+            revokedSessions = await revokeUserSessionsInD1(poolAdapter, userId);
+            await revokeUserAccessTokens(poolAdapter, userId);
+          }
           const outboxIds = await enqueueUserSecurityEvents(adapter, {
             userId,
             eventType: "account_banned",
             pairwiseSecret: getPairwiseSecret(options),
+            poolId: targetUser.poolId ?? options.poolContext?.poolId ?? null,
+            poolContext: options.poolContext,
+            getPoolAdapter: options.getPoolAdapter,
             reason,
           });
 
@@ -214,6 +349,7 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
             actorId: actor.userId,
             actorRole: actor.effectiveRole,
             action: "user.global.ban",
+            poolId: targetUser.poolId ?? options.poolContext?.poolId ?? null,
             targetType: "user",
             targetId: userId,
             result: "success",
@@ -264,22 +400,47 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           }
 
           const adapter = getAdapter(ctx);
-          const targetUser = await adapter.findOne<{ id: string }>({
+          let targetUser = await adapter.findOne<{ id: string; poolId?: string | null }>({
             model: "user",
             where: [{ field: "id", value: userId }],
           });
+          if (!targetUser && options.db) {
+            const res = await options.db
+              .prepare(`SELECT "id", "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
+              .bind(userId)
+              .all<{ id: string; poolId?: string | null }>();
+            targetUser = res.results?.[0] ?? null;
+          }
           if (!targetUser) throw new AppError("not_found", "目标用户不存在");
 
-          await adapter.update({
-            model: "user",
-            where: [{ field: "id", value: userId }],
-            update: { banned: false, banReason: null, banExpires: null, updatedAt: new Date() },
-          });
+          const now = new Date();
+          const poolAdapter = resolveTargetPoolAdapter(options, adapter, targetUser.poolId);
+          if (
+            !options.getPoolAdapter &&
+            options.db &&
+            targetUser.poolId &&
+            options.poolContext &&
+            targetUser.poolId !== options.poolContext.poolId
+          ) {
+            await options.db
+              .prepare(
+                `UPDATE "user" SET "banned" = 0, "banReason" = NULL, "banExpires" = NULL, "updatedAt" = ? WHERE "id" = ?`,
+              )
+              .bind(now.toISOString(), userId)
+              .run?.();
+          } else {
+            await poolAdapter.update({
+              model: "user",
+              where: [{ field: "id", value: userId }],
+              update: { banned: false, banReason: null, banExpires: null, updatedAt: now },
+            });
+          }
 
           await writeAuditLog(adapter, {
             actorId: actor.userId,
             actorRole: actor.effectiveRole,
             action: "user.global.unban",
+            poolId: targetUser.poolId ?? options.poolContext?.poolId ?? null,
             targetType: "user",
             targetId: userId,
             result: "success",
@@ -311,6 +472,13 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           if (!reason) {
             throw new AppError("invalid_request", "租户级阻断必须填写操作原因");
           }
+          if (
+            options.poolContext &&
+            options.poolContext.mode !== "platform" &&
+            options.poolContext.tenantId !== tenantId
+          ) {
+            throw new AppError("tenant_mismatch", "禁止在当前租户域内阻断其他租户的用户");
+          }
 
           const { actor } = await requireAdminWrite({
             ctx,
@@ -328,13 +496,24 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           });
 
           const adapter = getAdapter(ctx);
-          const [targetUser, tenant] = await Promise.all([
-            adapter.findOne<{ id: string }>({ model: "user", where: [{ field: "id", value: userId }] }),
+          const [adapterUser, tenant] = await Promise.all([
+            adapter.findOne<{ id: string; poolId?: string | null }>({
+              model: "user",
+              where: [{ field: "id", value: userId }],
+            }),
             adapter.findOne<{ id: string; name: string }>({
               model: "cidTenant",
               where: [{ field: "id", value: tenantId }],
             }),
           ]);
+          let targetUser = adapterUser;
+          if (!targetUser && options.db && actor.isPlatformAdmin) {
+            const res = await options.db
+              .prepare(`SELECT "id", "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
+              .bind(userId)
+              .all<{ id: string; poolId?: string | null }>();
+            targetUser = res.results?.[0] ?? null;
+          }
           if (!targetUser) throw new AppError("not_found", "目标用户不存在");
           if (!tenant) throw new AppError("not_found", "目标租户不存在");
 
@@ -367,7 +546,7 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           }
 
           // 2. 仅对该租户下所有站点写入 cidClientUserBlock 并撤销 access token
-          const tenantSites = await adapter.findMany<{ id: string; clientId: string }>({
+          const tenantSites = await adapter.findMany<{ id: string; clientId: string; poolId?: string | null }>({
             model: "cidTenantSite",
             where: [{ field: "tenantId", value: tenantId }],
             limit: 200,
@@ -399,7 +578,12 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
                 },
               });
             }
-            await revokeUserAccessTokens(adapter, userId, site.clientId);
+            const sitePoolAdapter = resolveTargetPoolAdapter(
+              options,
+              adapter,
+              site.poolId ?? targetUser.poolId,
+            );
+            await revokeUserAccessTokens(sitePoolAdapter, userId, site.clientId);
           }
 
           // 3. 仅向目标租户下站点入队 tenant_blocked outbox（省略 sid，不影响其他租户！）
@@ -408,6 +592,9 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
             eventType: "tenant_blocked",
             pairwiseSecret: getPairwiseSecret(options),
             tenantId,
+            poolId: targetUser.poolId ?? options.poolContext?.poolId ?? null,
+            poolContext: options.poolContext,
+            getPoolAdapter: options.getPoolAdapter,
             reason,
           });
 
@@ -453,6 +640,13 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
 
           if (!tenantId) throw new AppError("invalid_request", "缺少 tenantId");
           if (!reason) throw new AppError("invalid_request", "解除租户阻断必须填写操作原因");
+          if (
+            options.poolContext &&
+            options.poolContext.mode !== "platform" &&
+            options.poolContext.tenantId !== tenantId
+          ) {
+            throw new AppError("tenant_mismatch", "禁止在当前租户域内解除其他租户的用户阻断");
+          }
 
           const { actor } = await requireAdminWrite({
             ctx,

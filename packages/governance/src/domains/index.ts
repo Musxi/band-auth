@@ -8,13 +8,17 @@ import { buildAccountProfileEndpoints } from "./account-profile.ts";
 import { buildAccountSecurityEndpoints } from "./account-security.ts";
 import { buildAdminAuthEndpoints } from "./admin-auth.ts";
 import { buildAdminsAndAuditEndpoints } from "./admins-audit.ts";
+import { buildBrandingEndpoints } from "./branding.ts";
 import { buildEnterpriseEndpoints } from "./enterprise.ts";
 import { buildPolicyEndpoints } from "./policies.ts";
+import { buildPlatformSettingsEndpoints } from "./platform-settings.ts";
+import { buildPoolEndpoints } from "./pools.ts";
 import { buildSessionAndOutboxEndpoints } from "./sessions-outbox.ts";
 import { buildSiteClaimsEndpoints } from "./site-claims.ts";
 import { buildSiteDirectoryEndpoints } from "./site-directory.ts";
 import { buildSiteSecretsAndPreviewEndpoints } from "./site-secrets-preview.ts";
 import { buildSiteEndpoints } from "./sites.ts";
+import { buildTenantDomainEndpoints } from "./tenant-domains.ts";
 import { buildTenantEndpoints } from "./tenants.ts";
 import { buildUpgradeLifecycleEndpoints } from "./upgrades-lifecycle.ts";
 import { buildUpgradeTriggerEndpoints } from "./upgrades-trigger.ts";
@@ -23,8 +27,12 @@ import { buildUserGovernanceEndpoints } from "./users.ts";
 export function buildAllGovernanceEndpoints(options: GovernancePluginOptions = {}) {
   return {
     ...buildAdminAuthEndpoints(options),
+    ...buildPlatformSettingsEndpoints(options),
     ...buildPolicyEndpoints(options),
     ...buildTenantEndpoints(options),
+    ...buildTenantDomainEndpoints(options),
+    ...buildBrandingEndpoints(options),
+    ...buildPoolEndpoints(options),
     ...buildSiteEndpoints(options),
     ...buildSiteSecretsAndPreviewEndpoints(options),
     ...buildSiteDirectoryEndpoints(options),

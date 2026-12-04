@@ -1,24 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Ban,
-  CheckCircle2,
-  LogOut,
-  RefreshCw,
-  Search,
-  ShieldOff,
-  Unlock,
-  UserCheck,
-} from "lucide-react";
+import { Ban, CheckCircle2, LogOut, RefreshCw, Search, ShieldOff, Unlock, UserCheck } from "lucide-react";
 import { Button, Card, CardContent, MetadataRow, StatusText } from "@idp/ui";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import {
-  adminApi,
-  resolvePortalAccountUrl,
-  type AdminMeResponse,
-  type PlatformUserItem,
-  type TenantListItem,
-  type TombstoneItem,
+  adminApi, adminTenantApi, resolvePortalAccountUrl,
+  type AdminMeResponse, type PlatformUserItem, type TenantListItem, type TombstoneItem, type UserPoolItem,
 } from "@/lib/admin-auth";
 import { TombstonesPanel } from "@/modules/users/tombstones-panel";
 import { UserActionsDialog, type UserActionDialogState } from "@/modules/users/user-actions-dialog";
@@ -38,10 +25,15 @@ export function UsersModule({
 
   const [users, setUsers] = useState<PlatformUserItem[]>([]);
   const [tenants, setTenants] = useState<TenantListItem[]>([]);
+  const [pools, setPools] = useState<Array<UserPoolItem & { tenantName?: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [serverQuery, setServerQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [tenantFilter, setTenantFilter] = useState(
+    me.access.isPlatformAdmin ? "" : (me.access.tenantGrants[0]?.tenantId ?? ""),
+  );
+  const [poolFilter, setPoolFilter] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -67,10 +59,17 @@ export function UsersModule({
   selectedTenantIdRef.current = selectedTenantId;
 
   const loadUsers = useCallback(
-    async (qOverride?: string, statusOverride?: string) => {
+    async (
+      qOverride?: string,
+      statusOverride?: string,
+      poolOverride?: string,
+      tenantOverride?: string,
+    ) => {
       const reqSeq = ++usersRequestSeqRef.current;
       const effectiveQ = (qOverride ?? serverQuery).trim();
       const effectiveStatus = statusOverride ?? statusFilter;
+      const effectivePool = poolOverride ?? poolFilter;
+      const effectiveTenant = tenantOverride ?? tenantFilter;
       setLoading(true);
       setError("");
       try {
@@ -78,6 +77,8 @@ export function UsersModule({
           adminApi.listUsers({
             q: effectiveQ || undefined,
             status: effectiveStatus || undefined,
+            poolId: effectivePool || undefined,
+            tenantId: effectiveTenant || undefined,
           }),
           adminApi.listTenants(),
           adminApi.overview().catch(() => null),
@@ -98,7 +99,7 @@ export function UsersModule({
         }
       }
     },
-    [serverQuery, statusFilter],
+    [serverQuery, statusFilter, poolFilter, tenantFilter],
   );
 
   async function loadTombstones(params?: { identifierType?: string; value?: string }) {
@@ -134,8 +135,35 @@ export function UsersModule({
   }, [query, serverQuery]);
 
   useEffect(() => {
-    void loadUsers(serverQuery, statusFilter);
-  }, [loadUsers, serverQuery, statusFilter]);
+    void loadUsers(serverQuery, statusFilter, poolFilter, tenantFilter);
+  }, [loadUsers, serverQuery, statusFilter, poolFilter, tenantFilter]);
+
+  useEffect(() => {
+    const targetTenants = tenantFilter
+      ? tenants.filter((t) => t.id === tenantFilter)
+      : tenants.slice(0, 15);
+    if (targetTenants.length === 0) {
+      setPools([]);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(
+      targetTenants.map((t) =>
+        adminTenantApi
+          .listTenantPools(t.id)
+          .then((res) => res.pools.map((p) => ({ ...p, tenantName: t.name })))
+          .catch(() => []),
+      ),
+    ).then((batches) => {
+      if (cancelled) return;
+      const flat = batches.flat();
+      setPools(flat);
+      setPoolFilter((prev) => (prev && !flat.some((p) => p.id === prev) ? "" : prev));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tenants, tenantFilter]);
 
   useEffect(() => {
     void loadTombstones({ identifierType: tombTypeFilter || undefined });
@@ -286,30 +314,19 @@ export function UsersModule({
     {
       key: "status",
       header: "账号状态",
-      cell: (row) => (
-        <div className="space-y-0.5">
-          <StatusText
-            tone={
-              row.banned ? "danger" : row.lifecycleStatus === "deleting" ? "warning" : "nominal"
-            }
-            label={
-              row.banned
-                ? "全局封禁"
-                : row.lifecycleStatus === "deleting"
-                  ? "注销冷静期"
-                  : "正常"
-            }
-          />
-          {row.banReason && (
-            <div className="max-w-[160px] truncate text-[11px] text-destructive">
-              原因：{row.banReason}
-            </div>
-          )}
-          <div className="text-[11px] text-muted-foreground tabular-nums">
-            活跃会话：{row.activeSessions}
+      cell: (row) => {
+        const tone = row.banned ? "danger" : row.lifecycleStatus === "deleting" ? "warning" : "nominal";
+        const label = row.banned ? "全局封禁" : row.lifecycleStatus === "deleting" ? "注销冷静期" : "正常";
+        return (
+          <div className="space-y-0.5">
+            <StatusText tone={tone} label={label} />
+            {row.banReason && (
+              <div className="max-w-[160px] truncate text-[11px] text-destructive">原因：{row.banReason}</div>
+            )}
+            <div className="text-[11px] text-muted-foreground tabular-nums">活跃会话：{row.activeSessions}</div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: "actions",
@@ -460,16 +477,33 @@ export function UsersModule({
                 searchPlaceholder="按邮箱、显示名或用户 ID 服务端检索（回车立即查询）..."
                 toolbarExtra={
                   <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={loading}
-                      onClick={handleImmediateSearch}
-                    >
-                      <Search className="mr-1 size-3.5" aria-hidden="true" />
-                      查询
+                    <Button type="button" size="sm" variant="outline" disabled={loading} onClick={handleImmediateSearch}>
+                      <Search className="mr-1 size-3.5" aria-hidden="true" />查询
                     </Button>
+                    {tenants.length > 0 && (
+                      <select
+                        aria-label="按租户筛选"
+                        className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+                        value={tenantFilter}
+                        onChange={(e) => { setTenantFilter(e.target.value); setPoolFilter(""); }}
+                      >
+                        {me.access.isPlatformAdmin && <option value="">全部租户</option>}
+                        {tenants.map((t) => <option key={t.id} value={t.id}>租户：{t.name}</option>)}
+                      </select>
+                    )}
+                    <select
+                      aria-label="按用户池筛选"
+                      className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+                      value={poolFilter}
+                      onChange={(e) => setPoolFilter(e.target.value)}
+                    >
+                      <option value="">全部用户池</option>
+                      {pools.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.tenantName ? `${p.tenantName} / ` : ""}{p.name} ({p.slug})
+                        </option>
+                      ))}
+                    </select>
                     <select
                       aria-label="按账号状态筛选"
                       className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"

@@ -13,17 +13,20 @@ import { StepConfigFields } from "@/components/onboarding/step-config-fields";
 import { StepCredentialsAndPreview } from "@/components/onboarding/step-credentials-and-preview";
 import {
   adminApi,
+  type LoginUiMode,
   type PlatformPolicyData,
   type SiteItem,
+  type TenantDomainItem,
   type TenantListItem,
+  type UserPoolItem,
 } from "@/lib/admin-auth";
 
 const STEPS = [
-  "1. 选择租户",
-  "2. 站点信息",
+  "1. 选择租户与池",
+  "2. 站点与入口",
   "3. 回调地址",
   "4. 登录方式",
-  "5. 策略配置",
+  "5. 策略与 UI",
   "6. 创建与预演",
 ] as const;
 
@@ -37,8 +40,8 @@ export interface OnboardingWizardProps {
 }
 
 /**
- * 6 步接入向导（FR-C11）：
- * 租户选择/新建 → 站点信息 → 回调地址 → 登录方式 → 策略配置 → 创建并一次性展示 secret + 预演连接测试。
+ * 6 步接入向导（FR-C11 / ADR-004）：
+ * 租户与用户池 → 站点与认证入口 → 回调地址 → 登录方式 → 策略与 UI 模式 → 创建与预演。
  */
 export function OnboardingWizard({
   open,
@@ -57,9 +60,18 @@ export function OnboardingWizard({
   const [newTenantName, setNewTenantName] = useState("");
   const [newTenantSlug, setNewTenantSlug] = useState("");
 
+  const [pools, setPools] = useState<UserPoolItem[]>([]);
+  const [domains, setDomains] = useState<TenantDomainItem[]>([]);
+  const [poolMode, setPoolMode] = useState<"existing" | "new">("existing");
+  const [selectedPoolId, setSelectedPoolId] = useState("");
+  const [newPoolName, setNewPoolName] = useState("");
+  const [newPoolSlug, setNewPoolSlug] = useState("");
+  const [newPoolSignupEnabled, setNewPoolSignupEnabled] = useState(false);
+
   const [displayName, setDisplayName] = useState("");
   const [domain, setDomain] = useState("");
   const [contactEmail, setContactEmail] = useState("");
+  const [authDomainId, setAuthDomainId] = useState("");
 
   const [redirectUri, setRedirectUri] = useState("");
   const [postLogoutUri, setPostLogoutUri] = useState("");
@@ -71,6 +83,10 @@ export function OnboardingWizard({
 
   const [subScope, setSubScope] = useState<"" | "tenant" | "site">("");
   const [silentSso, setSilentSso] = useState<"" | "off" | "on" | "ask">("");
+  const [loginUiMode, setLoginUiMode] = useState<LoginUiMode>("hosted");
+  const [customLoginUrl, setCustomLoginUrl] = useState("");
+  const [customAccountUrl, setCustomAccountUrl] = useState("");
+  const [allowedCorsOriginsText, setAllowedCorsOriginsText] = useState("");
 
   const [createdResult, setCreatedResult] = useState<{
     site: SiteItem;
@@ -91,9 +107,15 @@ export function OnboardingWizard({
     setSelectedTenantId(tenants[0]?.id ?? "");
     setNewTenantName("");
     setNewTenantSlug("");
+    setPoolMode("existing");
+    setSelectedPoolId("");
+    setNewPoolName("");
+    setNewPoolSlug("");
+    setNewPoolSignupEnabled(false);
     setDisplayName("");
     setDomain("");
     setContactEmail("");
+    setAuthDomainId("");
     setRedirectUri("");
     setPostLogoutUri("");
     setBackchannelUri("");
@@ -102,6 +124,10 @@ export function OnboardingWizard({
     );
     setSubScope("");
     setSilentSso("");
+    setLoginUiMode("hosted");
+    setCustomLoginUrl("");
+    setCustomAccountUrl("");
+    setAllowedCorsOriginsText("");
     setCreatedResult(null);
     setCopiedSecret(false);
     setPreviewChecks(null);
@@ -113,6 +139,31 @@ export function OnboardingWizard({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    if (!open || createNewTenant || !selectedTenantId) {
+      setPools([]);
+      setDomains([]);
+      setSelectedPoolId("");
+      setAuthDomainId("");
+      return;
+    }
+    let active = true;
+    void Promise.all([
+      adminApi.listTenantPools(selectedTenantId).catch(() => ({ pools: [] as UserPoolItem[] })),
+      adminApi.listTenantDomains(selectedTenantId).catch(() => ({ domains: [] as TenantDomainItem[] })),
+    ]).then(([poolRes, domainRes]) => {
+      if (!active) return;
+      setPools(poolRes.pools);
+      setDomains(domainRes.domains);
+      const defaultPool = poolRes.pools.find((p) => p.isDefault) ?? poolRes.pools[0];
+      setSelectedPoolId(defaultPool?.id ?? "");
+      setAuthDomainId("");
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, createNewTenant, selectedTenantId]);
 
   function handleOpenChange(next: boolean) {
     if (!next) {
@@ -148,6 +199,16 @@ export function OnboardingWizard({
         setError("请选择一个目标租户");
         return;
       }
+      if (poolMode === "new") {
+        if (newPoolName.trim().length < 2) {
+          setError("请填写至少 2 个字符的新用户池名称");
+          return;
+        }
+        if (!/^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$/.test(newPoolSlug.trim().toLowerCase())) {
+          setError("用户池 slug 需为 2~50 位小写字母、数字或连字符");
+          return;
+        }
+      }
     } else if (step === 1) {
       if (displayName.trim().length < 2) {
         setError("请填写至少 2 个字符的站点名称");
@@ -166,6 +227,9 @@ export function OnboardingWizard({
       }
     } else if (step === 3 && selectedMethods.length === 0) {
       setError("请至少启用一种登录方式");
+      return;
+    } else if (step === 4 && loginUiMode === "custom" && !customLoginUrl.trim()) {
+      setError("选择自建登录页模式（custom）时必须填写 customLoginUrl");
       return;
     }
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
@@ -186,20 +250,36 @@ export function OnboardingWizard({
         setCreateNewTenant(false);
       }
 
-      const redirectUris = redirectUri
-        .split(/[\n,]/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const postLogoutRedirectUris = postLogoutUri
-        .split(/[\n,]/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const splitList = (raw: string) =>
+        raw
+          .split(/[\n,]/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+      const redirectUris = splitList(redirectUri);
+      const postLogoutRedirectUris = splitList(postLogoutUri);
+      const allowedCorsOrigins = splitList(allowedCorsOriginsText);
 
       const created = await adminApi.createSite({
         tenantId: targetTenantId,
         displayName: displayName.trim(),
         domain: domain.trim() || undefined,
         contactEmail: contactEmail.trim() || undefined,
+        ...(poolMode === "existing" && selectedPoolId ? { poolId: selectedPoolId } : {}),
+        ...(poolMode === "new"
+          ? {
+              newPool: {
+                name: newPoolName.trim(),
+                slug: newPoolSlug.trim().toLowerCase(),
+                signupEnabled: newPoolSignupEnabled,
+              },
+            }
+          : {}),
+        ...(poolMode === "existing" && authDomainId ? { authDomainId } : {}),
+        loginUiMode,
+        ...(customLoginUrl.trim() ? { customLoginUrl: customLoginUrl.trim() } : {}),
+        ...(customAccountUrl.trim() ? { customAccountUrl: customAccountUrl.trim() } : {}),
+        ...(allowedCorsOrigins.length > 0 ? { allowedCorsOrigins } : {}),
         redirectUris,
         postLogoutRedirectUris,
         backchannelLogoutUri: backchannelUri.trim() || undefined,
@@ -264,7 +344,7 @@ export function OnboardingWizard({
             6 步站点接入向导
           </DialogTitle>
           <DialogDescription>
-            全流程自动写入 pairwise / PKCE S256 / End-Session 安全基线并生成一次性客户端密钥
+            全流程自动绑定用户池、pairwise / PKCE S256 / End-Session 基线并生成一次性密钥
           </DialogDescription>
         </DialogHeader>
 
@@ -285,7 +365,7 @@ export function OnboardingWizard({
           ))}
         </div>
 
-        <div className="space-y-4 py-2">
+        <div className="max-h-[60vh] space-y-4 overflow-y-auto py-2">
           {step < 5 ? (
             <StepConfigFields
               step={step}
@@ -296,6 +376,18 @@ export function OnboardingWizard({
               selectedTenantId={selectedTenantId}
               newTenantName={newTenantName}
               newTenantSlug={newTenantSlug}
+              pools={pools}
+              domains={domains}
+              poolMode={poolMode}
+              selectedPoolId={selectedPoolId}
+              newPoolName={newPoolName}
+              newPoolSlug={newPoolSlug}
+              newPoolSignupEnabled={newPoolSignupEnabled}
+              authDomainId={authDomainId}
+              loginUiMode={loginUiMode}
+              customLoginUrl={customLoginUrl}
+              customAccountUrl={customAccountUrl}
+              allowedCorsOriginsText={allowedCorsOriginsText}
               displayName={displayName}
               domain={domain}
               contactEmail={contactEmail}
@@ -309,6 +401,16 @@ export function OnboardingWizard({
               onSelectedTenantIdChange={setSelectedTenantId}
               onNewTenantNameChange={setNewTenantName}
               onNewTenantSlugChange={setNewTenantSlug}
+              onPoolModeChange={setPoolMode}
+              onSelectedPoolIdChange={setSelectedPoolId}
+              onNewPoolNameChange={setNewPoolName}
+              onNewPoolSlugChange={setNewPoolSlug}
+              onNewPoolSignupEnabledChange={setNewPoolSignupEnabled}
+              onAuthDomainIdChange={setAuthDomainId}
+              onLoginUiModeChange={setLoginUiMode}
+              onCustomLoginUrlChange={setCustomLoginUrl}
+              onCustomAccountUrlChange={setCustomAccountUrl}
+              onAllowedCorsOriginsTextChange={setAllowedCorsOriginsText}
               onDisplayNameChange={setDisplayName}
               onDomainChange={setDomain}
               onContactEmailChange={setContactEmail}
@@ -361,7 +463,7 @@ export function OnboardingWizard({
               >
                 上一步
               </Button>
-              {step < STEPS.length - 1 && (
+              {step < 5 && (
                 <Button type="button" onClick={handleNext}>
                   下一步
                 </Button>
@@ -369,7 +471,7 @@ export function OnboardingWizard({
             </>
           ) : (
             <Button type="button" onClick={() => handleOpenChange(false)}>
-              完成并返回站点列表
+              完成并关闭
             </Button>
           )}
         </DialogFooter>

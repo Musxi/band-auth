@@ -9,6 +9,7 @@ import {
   AppError,
   isTrustedSameSiteSubdomain,
   type PlatformRole,
+  type PoolContext,
   type TenantRole,
 } from "@idp/contracts";
 import {
@@ -54,6 +55,8 @@ export interface GovernancePluginOptions {
   appName?: string;
   /** IdP issuer / baseURL，如 https://auth.example.com */
   baseUrl?: string;
+  /** 当前请求的用户池运行时上下文（ADR-004） */
+  poolContext?: PoolContext;
   /** 运行环境：dev 允许 localhost HTTP 回调与同站调试 */
   environment?: "dev" | "staging" | "prod";
   /** OIDC pairwise HMAC 密钥 */
@@ -66,8 +69,22 @@ export interface GovernancePluginOptions {
   twoFactorCrypto?: TwoFactorCryptoProvider;
   /** 可选 D1 实例，用于真 SQL 游标分页、原子配额自增与高效过滤下推 */
   db?: D1DatabaseLike;
+  /** 按目标 poolId 获取绑定该池作用域的适配器（供平台治理跨池操作目标池内数据） */
+  getPoolAdapter?: (poolId: string) => GenericAdapter;
+  /** P2/ADR-004: Cloudflare for SaaS 自定义域名签发与状态轮询配置 */
+  cfSaas?: {
+    zoneId?: string;
+    apiToken?: string;
+    fallbackOrigin?: string;
+    /** 可选 Cloudflare API 基地址覆盖（测试 Mock 注入） */
+    apiBaseUrl?: string;
+    /** 可选出站 fetch 覆盖（测试 Mock 注入） */
+    fetch?: typeof fetch;
+  };
   /** 允许的浏览器 Origin 白名单 */
   trustedOrigins?: readonly string[];
+  /** 用户自助端（/platform/account/*）可选动态 Origin 解析器（如当前池活跃站点的白名单源） */
+  resolveAccountTrustedOrigins?: (request?: Request) => Promise<readonly string[]> | readonly string[];
   /** 可选跨子域共享 Cookie 父域（如 .example.com），用于在生产放行受信任同站子域写请求 */
   cookieDomain?: string | null;
   /** 当前平台能力开关快照 */
@@ -292,7 +309,12 @@ export function getClientIp(headers: Headers | undefined): string | null {
 
 export function resolveAllowedOrigins(options: GovernancePluginOptions, requestUrl?: string): Set<string> {
   const allowed = new Set<string>();
-  const candidates = [options.baseUrl, ...(options.trustedOrigins ?? [])];
+  const candidates = [
+    options.poolContext?.baseURL,
+    options.poolContext?.issuer,
+    options.baseUrl,
+    ...(options.trustedOrigins ?? []),
+  ];
   for (const raw of candidates) {
     if (!raw?.trim()) continue;
     try {
@@ -350,7 +372,7 @@ export function validateWriteOrigin(
         options.environment === "dev" ||
         isTrustedSameSiteSubdomain(
           normalizedOrigin,
-          options.baseUrl ?? requestUrl,
+          options.poolContext?.baseURL ?? options.baseUrl ?? requestUrl,
           options.cookieDomain,
         );
       if (sameSiteAllowed) {
@@ -361,6 +383,29 @@ export function validateWriteOrigin(
   }
 
   return { ok: true };
+}
+
+/** 仅用于用户自助端（/platform/account/*）：合并静态 trustedOrigins 与当前池动态信任源 */
+export async function validateAccountWriteOrigin(
+  headers: Headers,
+  options: GovernancePluginOptions,
+  requestUrl?: string,
+  request?: Request,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!options.resolveAccountTrustedOrigins) {
+    return validateWriteOrigin(headers, options, requestUrl);
+  }
+  const extraOrigins = await Promise.resolve(options.resolveAccountTrustedOrigins(request)).catch(
+    () => [],
+  );
+  if (!extraOrigins || extraOrigins.length === 0) {
+    return validateWriteOrigin(headers, options, requestUrl);
+  }
+  const mergedOptions: GovernancePluginOptions = {
+    ...options,
+    trustedOrigins: [...(options.trustedOrigins ?? []), ...extraOrigins],
+  };
+  return validateWriteOrigin(headers, mergedOptions, requestUrl);
 }
 
 /**

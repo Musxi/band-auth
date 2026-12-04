@@ -8,6 +8,8 @@
  * - TOTP 遵循 RFC 6238（HMAC-SHA1，6 位，30 秒步长）。
  */
 
+import { normalizeSubScope, type SubScope } from "@idp/contracts";
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -140,14 +142,25 @@ export async function derivePairwiseSub(
   return toBase64(new Uint8Array(sig));
 }
 
-/** 根据 subStrategy 与 subScope 计算站点用于 pairwise 派生的 sector */
+/**
+ * 根据 subScope 计算站点用于 pairwise 派生的 sector：
+ * - subScope 为 "pool" / "tenant" 时，组合租户与池标识（`pool:${tenantSlug}:${poolSlug}`），
+ *   确保同用户池内多应用共享同一 sub，同时防止不同租户同名默认池（如 main）发生跨租户碰撞；
+ * - subScope 为 "app" / "site" 时，使用第一个 redirectUri 的 host（每应用独立 sub）。
+ */
 export function resolveSectorIdentifier(params: {
-  tenantSlug: string;
+  poolSlug?: string | null;
+  tenantSlug?: string | null;
   redirectUri: string;
-  subScope: "tenant" | "site";
+  subScope: SubScope;
 }): string {
-  if (params.subScope === "tenant") {
-    return `tenant:${params.tenantSlug}`;
+  if (normalizeSubScope(params.subScope) === "pool") {
+    const tenantSlug = params.tenantSlug?.trim();
+    const poolSlug = params.poolSlug?.trim();
+    if (tenantSlug && poolSlug) {
+      return `pool:${tenantSlug}:${poolSlug}`;
+    }
+    return `pool:${poolSlug || tenantSlug || "main"}`;
   }
   return new URL(params.redirectUri).host;
 }

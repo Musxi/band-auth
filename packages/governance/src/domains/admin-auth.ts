@@ -390,10 +390,30 @@ export function buildAdminAuthEndpoints(options: GovernancePluginOptions = {}) {
                 ),
               );
 
-          const totalUsers = actor.isPlatformAdmin ? await adapter.count({ model: "user" }) : 0;
-          const allSessions = actor.isPlatformAdmin
-            ? await adapter.findMany<{ createdAt: Date | string }>({ model: "session", limit: 500 })
-            : [];
+          let totalUsers = 0;
+          let allSessions: Array<{ createdAt: Date | string }> = [];
+          if (actor.isPlatformAdmin) {
+            if (options.db) {
+              const [uCnt, sRows] = await Promise.all([
+                options.db
+                  .prepare(`SELECT COUNT(*) AS "cnt" FROM "user"`)
+                  .bind()
+                  .all<{ cnt: number }>(),
+                options.db
+                  .prepare(`SELECT "createdAt" FROM "session" ORDER BY "createdAt" DESC LIMIT 500`)
+                  .bind()
+                  .all<{ createdAt: Date | string }>(),
+              ]);
+              totalUsers = Number(uCnt.results?.[0]?.cnt ?? 0);
+              allSessions = sRows.results ?? [];
+            } else {
+              totalUsers = await adapter.count({ model: "user" });
+              allSessions = await adapter.findMany<{ createdAt: Date | string }>({
+                model: "session",
+                limit: 500,
+              });
+            }
+          }
           const startOfToday = new Date();
           startOfToday.setUTCHours(0, 0, 0, 0);
           const todaySessions = allSessions.filter(

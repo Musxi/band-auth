@@ -6,6 +6,7 @@
 import { NO_STORE_HEADERS } from "@better-auth/core/api";
 import {
 isAppError,
+normalizeSubScope,
 AppError,
 type AppErrorCode,
 type LoginMethod,
@@ -29,6 +30,7 @@ resolveAuthenticatedSession,
 safeParseJsonArray,
 safeParseJsonObject,
 toIsoString,
+validateAccountWriteOrigin,
 validateWriteOrigin,
 type ActorAccess,
 type AuthenticatedContext,
@@ -53,7 +55,10 @@ export const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   invalid_origin: 403,
   client_management_forbidden: 403,
   tenant_mismatch: 403,
+  pool_mismatch: 403,
   site_mismatch: 403,
+  signup_disabled: 403,
+  tenant_self_signup_disabled: 403,
   email_domain_not_allowed: 403,
   identity_tombstoned: 403,
   tenant_blocked: 403,
@@ -71,6 +76,7 @@ export const ERROR_STATUS_MAP: Record<AppErrorCode, number> = {
   sms_cooldown: 429,
   sms_daily_limit: 429,
   rate_limited: 429,
+  cf_saas_not_configured: 503,
   internal_error: 500,
 };
 
@@ -119,6 +125,18 @@ export function errorResponse(err: unknown, fallbackMessage = "平台治理接�
 
 export function getAdapter(ctx: AnyEndpointCtx): GenericAdapter {
   return ctx.context.adapter as GenericAdapter;
+}
+
+/** 按目标 poolId 解析对应的池级适配器（未配置 getPoolAdapter 或无 poolId 时回落原适配器） */
+export function resolveTargetPoolAdapter(
+  options: GovernancePluginOptions,
+  fallbackAdapter: GenericAdapter,
+  poolId?: string | null,
+): GenericAdapter {
+  if (poolId && options.getPoolAdapter) {
+    return options.getPoolAdapter(poolId);
+  }
+  return fallbackAdapter;
 }
 
 export function getAppSecret(ctx: AnyEndpointCtx, options: GovernancePluginOptions): string {
@@ -195,9 +213,25 @@ export interface TenantRow {
   updatedAt: Date | string;
 }
 
+export interface PoolRow {
+  id: string;
+  tenantId: string;
+  slug: string;
+  name: string;
+  isDefault: boolean | number;
+  signupEnabled: boolean | number;
+  subScope: string;
+  loginMethodsJson?: string | null;
+  brandingJson?: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+}
+
 export interface SiteRow {
   id: string;
   tenantId: string;
+  poolId?: string | null;
+  authDomainId?: string | null;
   clientId: string;
   displayName: string;
   status: string;
@@ -206,6 +240,10 @@ export interface SiteRow {
   domain?: string | null;
   logoUrl?: string | null;
   contactEmail?: string | null;
+  loginUiMode?: string | null;
+  customLoginUrl?: string | null;
+  customAccountUrl?: string | null;
+  allowedCorsOriginsJson?: string | null;
   verified?: boolean | number | null;
   requireRealEmail?: boolean | number | null;
   allowedEmailDomainsJson?: string | null;
@@ -293,7 +331,7 @@ export async function loadPlatformPolicy(adapter: GenericAdapter): Promise<Platf
     requireRealEmail: Boolean(row.requireRealEmail),
     sessionTtl: typeof row.sessionTtl === "number" && row.sessionTtl > 0 ? row.sessionTtl : 900,
     silentSso: isSilentSso(row.silentSso) ? row.silentSso : "off",
-    subScope: isSubScope(row.subScope) ? row.subScope : "tenant",
+    subScope: isSubScope(row.subScope) ? normalizeSubScope(row.subScope) : "pool",
   };
 }
 
@@ -313,7 +351,7 @@ export function mapTenantPolicyRow(row: TenantPolicyRow | null) {
     sessionTtl: typeof row.sessionTtl === "number" ? row.sessionTtl : undefined,
     claimPolicy: safeParseJsonObject(row.claimPolicyJson) ?? undefined,
     silentSso: isSilentSso(row.silentSso) ? row.silentSso : undefined,
-    subScope: isSubScope(row.subScope) ? row.subScope : undefined,
+    subScope: isSubScope(row.subScope) ? normalizeSubScope(row.subScope) : undefined,
   };
 }
 
@@ -333,12 +371,16 @@ export function mapSitePolicyRow(row: SitePolicyRow | null) {
     sessionTtl: typeof row.sessionTtl === "number" ? row.sessionTtl : undefined,
     claimPolicy: safeParseJsonObject(row.claimPolicyJson) ?? undefined,
     silentSso: isSilentSso(row.silentSso) ? row.silentSso : undefined,
-    subScope: isSubScope(row.subScope) ? row.subScope : undefined,
+    subScope: isSubScope(row.subScope) ? normalizeSubScope(row.subScope) : undefined,
     branding: safeParseJsonObject(row.brandingJson) ?? undefined,
   };
 }
 
-export async function loadSiteBundle(adapter: GenericAdapter, siteIdOrClientId: string) {
+export async function loadSiteBundle(
+  adapter: GenericAdapter,
+  siteIdOrClientId: string,
+  options?: GovernancePluginOptions,
+) {
   let site = await adapter.findOne<SiteRow>({
     model: "cidTenantSite",
     where: [{ field: "id", value: siteIdOrClientId }],
@@ -357,13 +399,16 @@ export async function loadSiteBundle(adapter: GenericAdapter, siteIdOrClientId: 
   });
   if (!tenant) throw new AppError("not_found", "站点所属租户不存在");
 
-  const client = await adapter.findOne<OAuthClientRow>({
+  const clientAdapter = options
+    ? resolveTargetPoolAdapter(options, adapter, site.poolId)
+    : adapter;
+  const client = await clientAdapter.findOne<OAuthClientRow>({
     model: "oauthClient",
     where: [{ field: "clientId", value: site.clientId }],
   });
   if (!client) throw new AppError("not_found", "站点关联的 OAuth Client 不存在");
 
-  const [platformPolicy, tenantPolicyRow, sitePolicyRow] = await Promise.all([
+  const [platformPolicy, tenantPolicyRow, sitePolicyRow, pool] = await Promise.all([
     loadPlatformPolicy(adapter),
     adapter.findOne<TenantPolicyRow>({
       model: "cidTenantPolicy",
@@ -373,17 +418,38 @@ export async function loadSiteBundle(adapter: GenericAdapter, siteIdOrClientId: 
       model: "cidSitePolicy",
       where: [{ field: "siteId", value: site.id }],
     }),
+    site.poolId
+      ? adapter.findOne<PoolRow>({
+          model: "cidUserPool",
+          where: [{ field: "id", value: site.poolId }],
+        })
+      : Promise.resolve(null),
   ]);
+
+  const mappedTenant = mapTenantPolicyRow(tenantPolicyRow);
+  const mappedSite = mapSitePolicyRow(sitePolicyRow);
+  const tenantSubScope =
+    pool && !Boolean(pool.isDefault) && isSubScope(pool.subScope)
+      ? normalizeSubScope(pool.subScope)
+      : mappedTenant?.subScope ??
+        (pool && isSubScope(pool.subScope) ? normalizeSubScope(pool.subScope) : undefined);
 
   const effectivePolicy = resolveEffectivePolicy({
     platform: platformPolicy,
-    tenant: mapTenantPolicyRow(tenantPolicyRow),
-    site: mapSitePolicyRow(sitePolicyRow),
+    tenant:
+      mappedTenant || tenantSubScope
+        ? {
+            ...(mappedTenant ?? {}),
+            ...(tenantSubScope ? { subScope: tenantSubScope } : {}),
+          }
+        : null,
+    site: mappedSite,
   });
 
   return {
     site,
     tenant,
+    pool,
     client,
     platformPolicy,
     tenantPolicyRow,
@@ -405,6 +471,8 @@ export function formatSiteSummary(
   return {
     id: site.id,
     tenantId: site.tenantId,
+    poolId: site.poolId ?? null,
+    authDomainId: site.authDomainId ?? null,
     tenantName: tenant.name,
     tenantSlug: tenant.slug,
     clientId: site.clientId,
@@ -414,6 +482,10 @@ export function formatSiteSummary(
     domain: site.domain ?? null,
     logoUrl: site.logoUrl ?? null,
     contactEmail: site.contactEmail ?? null,
+    loginUiMode: site.loginUiMode ?? "hosted",
+    customLoginUrl: site.customLoginUrl ?? null,
+    customAccountUrl: site.customAccountUrl ?? null,
+    allowedCorsOrigins: safeParseJsonArray(site.allowedCorsOriginsJson),
     verified: Boolean(site.verified),
     requireRealEmail: Boolean(site.requireRealEmail),
     allowedEmailDomains: safeParseJsonArray(site.allowedEmailDomainsJson),
@@ -484,16 +556,18 @@ export async function syncLoginMethodTable(
 export async function computeSubForSite(params: {
   userId: string;
   tenantSlug: string;
+  poolSlug?: string | null;
   redirectUris: readonly string[];
   subStrategy: string;
   subScope: SubScope;
   pairwiseSecret: string;
 }): Promise<{ sub: string; sector: string }> {
-  if (params.subStrategy === "global") {
+  if (params.subStrategy === "global" || params.subStrategy === "public") {
     return { sub: params.userId, sector: "global" };
   }
   const firstUri = params.redirectUris[0] ?? "https://localhost/callback";
   const sector = resolveSectorIdentifier({
+    poolSlug: params.poolSlug,
     tenantSlug: params.tenantSlug,
     redirectUri: firstUri,
     subScope: params.subScope,
@@ -520,7 +594,12 @@ export async function requireUserSession(
   requireOrigin = false,
 ): Promise<AuthenticatedContext> {
   if (requireOrigin) {
-    const check = validateWriteOrigin(getRequestHeaders(ctx), options, ctx.request?.url);
+    const check = await validateAccountWriteOrigin(
+      getRequestHeaders(ctx),
+      options,
+      ctx.request?.url,
+      ctx.request,
+    );
     if (!check.ok) {
       throw new AppError("invalid_origin", "写请求来源校验失败");
     }
@@ -554,6 +633,7 @@ export async function guardWriteRequest(params: {
     await writeAuditLog(adapter, {
       action: "security.origin_check",
       tenantId: params.tenantId ?? null,
+      poolId: options.poolContext?.poolId ?? null,
       siteId: params.siteId ?? null,
       targetType: params.targetType,
       targetId: params.targetId ?? null,
@@ -570,6 +650,7 @@ export async function guardWriteRequest(params: {
     await writeAuditLog(adapter, {
       action: params.action,
       tenantId: params.tenantId ?? null,
+      poolId: options.poolContext?.poolId ?? null,
       siteId: params.siteId ?? null,
       targetType: params.targetType,
       targetId: params.targetId ?? null,
@@ -588,6 +669,7 @@ export async function guardWriteRequest(params: {
       actorRole: actor.effectiveRole,
       action: params.action,
       tenantId: params.tenantId ?? null,
+      poolId: options.poolContext?.poolId ?? null,
       siteId: params.siteId ?? null,
       targetType: params.targetType,
       targetId: params.targetId ?? null,
@@ -613,6 +695,7 @@ export async function guardWriteRequest(params: {
       actorRole: actor.effectiveRole,
       action: params.action,
       tenantId: params.tenantId ?? null,
+      poolId: options.poolContext?.poolId ?? null,
       siteId: params.siteId ?? null,
       targetType: params.targetType,
       targetId: params.targetId ?? null,

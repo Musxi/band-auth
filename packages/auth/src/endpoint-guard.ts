@@ -206,6 +206,7 @@ export const AUTH_ENDPOINT_ALLOWLIST: readonly AllowlistRule[] = [
   { methods: ["POST"], pattern: "/electron/transfer-user", capability: "electron" },
 
   // ---------- 平台治理端点（P2+） ----------
+  { methods: ["GET"], pattern: "/platform/branding", capability: "governance" },
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], pattern: /^\/platform\/.+$/, capability: "governance" },
 ] as const;
 

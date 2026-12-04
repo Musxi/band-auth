@@ -47,6 +47,16 @@ export interface MailTemplateData {
   expiresMinutes?: number;
   locale?: MailLocale;
   appName?: string;
+  /** 租户/用户池白标品牌名称（优先于平台默认名） */
+  brandName?: string;
+  /** 租户/用户池白标 Logo URL（仅允许 http/https） */
+  logoUrl?: string | null;
+  /** 为 true 时隐藏平台默认品牌，无显式品牌名时退回中性安全标题 */
+  hidePlatformBrand?: boolean;
+  /** 自定义发件人显示名称 */
+  fromName?: string;
+  /** 自定义发件人邮箱（须由调用方确认域名已校验后传入） */
+  fromEmail?: string;
 }
 
 export interface MailMessage {
@@ -55,6 +65,8 @@ export interface MailMessage {
   data: MailTemplateData;
   locale?: MailLocale;
   idempotencyKey?: string;
+  fromName?: string;
+  fromEmail?: string;
 }
 
 export type MailSendResult =
@@ -93,21 +105,55 @@ function sanitizeActionUrl(raw?: string): string | null {
   }
 }
 
+const RFC5322_DISPLAY_SPECIALS_RE = /["<>(),.:;@[\]\\]/;
+const CLEAN_EMAIL_RE = /^[^\s<>@"'\\]+@[^\s<>@"'\\]+\.[^\s<>@"'\\]+$/;
+
+export function sanitizeHeaderText(value: string): string {
+  return value.replace(/[\r\n\x00-\x1f\x7f]+/g, " ").trim();
+}
+
+export function isValidSenderEmail(email: unknown): email is string {
+  if (typeof email !== "string") return false;
+  const cleaned = sanitizeHeaderText(email).toLowerCase();
+  return CLEAN_EMAIL_RE.test(cleaned);
+}
+
+export function formatMailFromHeader(displayName: string, emailAddress: string): string {
+  const safeEmail = isValidSenderEmail(emailAddress)
+    ? sanitizeHeaderText(emailAddress).toLowerCase()
+    : "no-reply@auth.example.com";
+  const cleanedDisplay = sanitizeOptionalAppName(displayName) ?? "Account Security";
+  const display = RFC5322_DISPLAY_SPECIALS_RE.test(cleanedDisplay)
+    ? `"${cleanedDisplay.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+    : cleanedDisplay;
+  return `${display} <${safeEmail}>`;
+}
+
 function resolveLocale(data: MailTemplateData, explicit?: MailLocale): MailLocale {
   const candidate = explicit ?? data.locale;
   return candidate === "en-US" ? "en-US" : "zh-CN";
 }
 
-function wrapHtml(title: string, bodyHtml: string, locale: MailLocale, appName: string): string {
+function wrapHtml(
+  title: string,
+  bodyHtml: string,
+  locale: MailLocale,
+  appName: string,
+  logoUrl?: string | null,
+): string {
   const footer =
     locale === "en-US"
       ? `Sent by ${appName}. If you did not initiate this request, you can safely ignore this message.`
       : `此邮件由 ${appName} 发送，如非本人操作请忽略或立即联系管理员。`;
+  const safeLogoUrl = sanitizeActionUrl(logoUrl ?? undefined);
+  const logoHtml = safeLogoUrl
+    ? `<div style="margin:0 0 16px;"><img src="${escapeHtml(safeLogoUrl)}" alt="${escapeHtml(appName)}" style="max-height:36px;max-width:180px;object-fit:contain;" /></div>\n    `
+    : "";
   return `<!doctype html>
 <html lang="${locale}">
 <body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#18181b;">
   <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:8px;padding:24px;">
-    <h2 style="margin:0 0 12px;font-size:18px;font-weight:600;">${escapeHtml(title)}</h2>
+    ${logoHtml}<h2 style="margin:0 0 12px;font-size:18px;font-weight:600;">${escapeHtml(title)}</h2>
     ${bodyHtml}
     <p style="margin:20px 0 0;font-size:12px;color:#71717a;">${escapeHtml(footer)}</p>
   </div>
@@ -126,7 +172,17 @@ export function renderMailTemplate(
   explicitLocale?: MailLocale,
 ): RenderedMail {
   const locale = resolveLocale(data, explicitLocale);
-  const appName = normalizeAppName(data.appName);
+  const explicitBrand = sanitizeOptionalAppName(data.brandName);
+  const explicitApp = sanitizeOptionalAppName(data.appName);
+  const appName =
+    explicitBrand ??
+    explicitApp ??
+    (data.hidePlatformBrand
+      ? locale === "en-US"
+        ? "Account Security"
+        : "账号安全中心"
+      : normalizeAppName(undefined));
+  const safeLogoUrl = data.logoUrl;
   const isEn = locale === "en-US";
   const cleanName = data.userName?.trim() || "";
   const greeting = isEn
@@ -160,6 +216,7 @@ export function renderMailTemplate(
          ${renderButtonHtml(safeUrl, isEn ? "Verify Email" : "验证邮箱")}`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -184,6 +241,7 @@ export function renderMailTemplate(
          ${renderButtonHtml(safeUrl, isEn ? "Reset Password" : "重置密码")}`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -209,6 +267,7 @@ export function renderMailTemplate(
          <div style="padding:12px 16px;background:#f4f4f5;border-radius:6px;font-size:22px;font-weight:700;letter-spacing:4px;text-align:center;">${escapeHtml(code)}</div>`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -235,6 +294,7 @@ export function renderMailTemplate(
          ${renderButtonHtml(safeUrl, isEn ? "Accept Invitation" : "接受邀请")}`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -291,6 +351,7 @@ export function renderMailTemplate(
          ${actionHtml}`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -308,6 +369,7 @@ export function renderMailTemplate(
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -324,6 +386,7 @@ export function renderMailTemplate(
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -344,6 +407,7 @@ export function renderMailTemplate(
          ${safeCancelUrl ? renderButtonHtml(safeCancelUrl, isEn ? "Cancel Deletion" : "前往撤销注销") : ""}`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -362,6 +426,7 @@ export function renderMailTemplate(
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -378,6 +443,7 @@ export function renderMailTemplate(
          <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(bodyText)}</p>`,
         locale,
         appName,
+        safeLogoUrl,
       );
       return { subject, text, html, locale };
     }
@@ -388,30 +454,64 @@ export interface ResendMailerOptions {
   apiKey: string;
   from: string;
   appName?: string;
+  brandName?: string;
+  logoUrl?: string | null;
+  hidePlatformBrand?: boolean;
   fetchImpl?: typeof fetch;
   apiUrl?: string;
 }
 
-function resolveMailDataWithAppName(
+interface MailBrandingDefaults {
+  defaultAppName?: string;
+  defaultBrandName?: string;
+  defaultLogoUrl?: string | null;
+  hidePlatformBrand?: boolean;
+}
+
+function resolveMailDataWithBranding(
   data: MailTemplateData,
-  defaultAppName?: string,
+  defaults: MailBrandingDefaults,
 ): MailTemplateData {
+  const explicitBrandName = sanitizeOptionalAppName(data.brandName);
   const explicitAppName = sanitizeOptionalAppName(data.appName);
-  const resolvedAppName = explicitAppName ?? defaultAppName;
+  const resolvedBrandName = explicitBrandName ?? defaults.defaultBrandName;
+  const resolvedAppName = explicitAppName ?? resolvedBrandName ?? defaults.defaultAppName;
+  const nextData: MailTemplateData = { ...data };
   if (resolvedAppName) {
-    return { ...data, appName: resolvedAppName };
+    nextData.appName = resolvedAppName;
+  } else {
+    delete nextData.appName;
   }
-  if (data.appName !== undefined) {
-    const { appName: _ignored, ...rest } = data;
-    return rest;
+  if (resolvedBrandName) {
+    nextData.brandName = resolvedBrandName;
+  } else if (data.brandName !== undefined) {
+    delete nextData.brandName;
   }
-  return data;
+  if (nextData.logoUrl === undefined && defaults.defaultLogoUrl !== undefined) {
+    nextData.logoUrl = defaults.defaultLogoUrl;
+  }
+  if (nextData.hidePlatformBrand === undefined && defaults.hidePlatformBrand !== undefined) {
+    nextData.hidePlatformBrand = defaults.hidePlatformBrand;
+  }
+  return nextData;
+}
+
+function extractEmailFromHeader(rawFrom: string): string | null {
+  const match = rawFrom.match(/<([^>]+)>/);
+  const candidate = match?.[1] ?? rawFrom;
+  return isValidSenderEmail(candidate) ? sanitizeHeaderText(candidate).toLowerCase() : null;
 }
 
 export function createResendMailer(options: ResendMailerOptions): Mailer {
   const fetchImpl = options.fetchImpl ?? fetch;
   const apiUrl = options.apiUrl ?? "https://api.resend.com/emails";
-  const defaultAppName = sanitizeOptionalAppName(options.appName);
+  const brandingDefaults: MailBrandingDefaults = {
+    defaultAppName: sanitizeOptionalAppName(options.appName),
+    defaultBrandName: sanitizeOptionalAppName(options.brandName),
+    defaultLogoUrl: options.logoUrl,
+    hidePlatformBrand: options.hidePlatformBrand,
+  };
+  const fallbackFromEmail = extractEmailFromHeader(options.from) ?? "no-reply@auth.example.com";
 
   return {
     async send(message: MailMessage): Promise<MailSendResult> {
@@ -423,12 +523,27 @@ export function createResendMailer(options: ResendMailerOptions): Mailer {
         throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
-      const effectiveData = resolveMailDataWithAppName(message.data, defaultAppName);
+      const effectiveData = resolveMailDataWithBranding(message.data, brandingDefaults);
       const rendered = renderMailTemplate(
         message.template,
         effectiveData,
         message.locale,
       );
+      const overrideFromName = sanitizeOptionalAppName(
+        message.fromName ?? effectiveData.fromName,
+      );
+      const overrideFromEmail = message.fromEmail ?? effectiveData.fromEmail;
+      const effectiveFrom =
+        overrideFromName || isValidSenderEmail(overrideFromEmail)
+          ? formatMailFromHeader(
+              overrideFromName ||
+                effectiveData.brandName ||
+                effectiveData.appName ||
+                "Account Security",
+              isValidSenderEmail(overrideFromEmail) ? overrideFromEmail : fallbackFromEmail,
+            )
+          : options.from;
+
       const headers: Record<string, string> = {
         Authorization: `Bearer ${options.apiKey}`,
         "Content-Type": "application/json",
@@ -443,7 +558,7 @@ export function createResendMailer(options: ResendMailerOptions): Mailer {
           method: "POST",
           headers,
           body: JSON.stringify({
-            from: options.from,
+            from: effectiveFrom,
             to: [to],
             subject: rendered.subject,
             text: rendered.text,
@@ -479,10 +594,24 @@ export interface OutboxMailEntry {
 export function createOutboxSinkMailer({
   now = () => Date.now(),
   appName,
-}: { now?: () => number; appName?: string } = {}) {
+  brandName,
+  logoUrl,
+  hidePlatformBrand,
+}: {
+  now?: () => number;
+  appName?: string;
+  brandName?: string;
+  logoUrl?: string | null;
+  hidePlatformBrand?: boolean;
+} = {}) {
   const messages: OutboxMailEntry[] = [];
   let calls = 0;
-  const defaultAppName = sanitizeOptionalAppName(appName);
+  const brandingDefaults: MailBrandingDefaults = {
+    defaultAppName: sanitizeOptionalAppName(appName),
+    defaultBrandName: sanitizeOptionalAppName(brandName),
+    defaultLogoUrl: logoUrl,
+    hidePlatformBrand,
+  };
 
   const sink = {
     async send(message: MailMessage): Promise<MailSendResult> {
@@ -494,7 +623,7 @@ export function createOutboxSinkMailer({
         throw new AppError("invalid_request", "收件人邮箱不能为空");
       }
 
-      const effectiveData = resolveMailDataWithAppName(message.data, defaultAppName);
+      const effectiveData = resolveMailDataWithBranding(message.data, brandingDefaults);
       const rendered = renderMailTemplate(
         message.template,
         effectiveData,

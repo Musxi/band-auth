@@ -1,6 +1,6 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
-AppError,type LoginMethod,type PlatformPolicy,type SilentSso,
+AppError,normalizeSubScope,type LoginMethod,type PlatformPolicy,type SilentSso,
 type SubScope
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
@@ -181,11 +181,11 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           const subScope: SubScope =
             body.subScope !== undefined
               ? isSubScope(body.subScope)
-                ? body.subScope
+                ? normalizeSubScope(body.subScope)
                 : (() => {
-                    throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
+                    throw new AppError("invalid_request", "subScope 仅允许 pool / app（兼容 tenant / site）");
                   })()
-              : current.subScope;
+              : normalizeSubScope(current.subScope);
 
           const wechatAllowOpenidFallback =
             typeof body.wechatAllowOpenidFallback === "boolean"
@@ -395,12 +395,12 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             silentSso = body.silentSso;
           }
 
-          let subScope = existing?.subScope ?? platformPolicy.subScope;
+          let subScope = normalizeSubScope(existing?.subScope ?? platformPolicy.subScope);
           if (body.subScope !== undefined) {
             if (!isSubScope(body.subScope)) {
-              throw new AppError("invalid_request", "subScope 仅允许 tenant / site");
+              throw new AppError("invalid_request", "subScope 仅允许 pool / app（兼容 tenant / site）");
             }
-            subScope = body.subScope;
+            subScope = normalizeSubScope(body.subScope);
           }
 
           const now = new Date();
@@ -431,6 +431,21 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             model: "cidTenantPolicy",
             where: [{ field: "tenantId", value: tenantId }],
           });
+          if (body.subScope !== undefined) {
+            const tenantPools = await adapter.findMany<{ id: string; isDefault?: boolean | number }>({
+              model: "cidUserPool",
+              where: [{ field: "tenantId", value: tenantId }],
+              limit: 20,
+            });
+            const defaultPool = tenantPools.find((p) => Boolean(p.isDefault));
+            if (defaultPool) {
+              await adapter.update({
+                model: "cidUserPool",
+                where: [{ field: "id", value: defaultPool.id }],
+                update: { subScope, updatedAt: now },
+              });
+            }
+          }
           const effectivePolicy = resolveEffectivePolicy({
             platform: platformPolicy,
             tenant: mapTenantPolicyRow(saved),
@@ -472,7 +487,7 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
         try {
           const siteId = readParam(ctx, "siteId");
           const { actor } = await requireSessionAndActor(ctx);
-          const bundle = await loadSiteBundle(getAdapter(ctx), siteId);
+          const bundle = await loadSiteBundle(getAdapter(ctx), siteId, options);
           if (
             !canAccessSite(
               actor,
@@ -508,7 +523,7 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           const { actor } = await guardWriteRequest({
             ctx,
@@ -592,14 +607,16 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             silentSso = body.silentSso;
           }
 
-          let subScope: string | null = existing?.subScope ?? null;
+          let subScope: string | null = existing?.subScope
+            ? normalizeSubScope(existing.subScope)
+            : null;
           if (body.subScope === null || body.subScope === "") {
             subScope = null;
           } else if (body.subScope !== undefined) {
             if (!isSubScope(body.subScope)) {
-              throw new AppError("invalid_request", "subScope 仅允许 tenant / site 或 null（继承租户）");
+              throw new AppError("invalid_request", "subScope 仅允许 pool / app（兼容 tenant / site）或 null（继承）");
             }
-            subScope = body.subScope;
+            subScope = normalizeSubScope(body.subScope);
           }
 
           const now = new Date();
@@ -626,7 +643,7 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             });
           }
 
-          const refreshed = await loadSiteBundle(adapter, bundle.site.id);
+          const refreshed = await loadSiteBundle(adapter, bundle.site.id, options);
           await syncLoginMethodTable(
             adapter,
             bundle.site.clientId,

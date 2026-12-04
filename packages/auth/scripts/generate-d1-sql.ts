@@ -49,6 +49,75 @@ const env: AuthEnv = {
   PAIRWISE_SECRET: "schema-generation-only-pairwise-secret-32chars",
 };
 
+const EXPECTED_COMPOSITE_UNIQUE_INDEXES = [
+  'create unique index "user_poolId_email_uidx" on "user" ("poolId", "email");',
+  'create unique index "user_poolId_username_uidx" on "user" ("poolId", "username");',
+  'create unique index "user_poolId_phoneNumber_uidx" on "user" ("poolId", "phoneNumber");',
+  'create unique index "account_poolId_providerId_accountId_uidx" on "account" ("poolId", "providerId", "accountId");',
+  'create unique index "organization_poolId_slug_uidx" on "organization" ("poolId", "slug");',
+  'create unique index "ssoProvider_poolId_providerId_uidx" on "ssoProvider" ("poolId", "providerId");',
+] as const;
+
+const INDEX_UPGRADE_MAP = new Map<string, string>([
+  [
+    'create index "user_poolId_email_idx" on "user" ("poolId", "email");',
+    'create unique index "user_poolId_email_uidx" on "user" ("poolId", "email");',
+  ],
+  [
+    'create index "user_poolId_username_idx" on "user" ("poolId", "username");',
+    'create unique index "user_poolId_username_uidx" on "user" ("poolId", "username");',
+  ],
+  [
+    'create index "user_poolId_phoneNumber_idx" on "user" ("poolId", "phoneNumber");',
+    'create unique index "user_poolId_phoneNumber_uidx" on "user" ("poolId", "phoneNumber");',
+  ],
+  [
+    'create index "account_poolId_providerId_accountId_idx" on "account" ("poolId", "providerId", "accountId");',
+    'create unique index "account_poolId_providerId_accountId_uidx" on "account" ("poolId", "providerId", "accountId");',
+  ],
+  [
+    'create index "organization_poolId_slug_idx" on "organization" ("poolId", "slug");',
+    'create unique index "organization_poolId_slug_uidx" on "organization" ("poolId", "slug");',
+  ],
+  [
+    'create index "ssoProvider_poolId_providerId_idx" on "ssoProvider" ("poolId", "providerId");',
+    'create unique index "ssoProvider_poolId_providerId_uidx" on "ssoProvider" ("poolId", "providerId");',
+  ],
+]);
+
+/**
+ * 确定性后处理：
+ * 移除池隔离表中原本全局唯一的列级 `unique` 约束，并将 `(poolId, ...)` 复合索引升级为
+ * `create unique index`，确保同邮箱/用户名/手机号/账号/组织 Slug/SSO 提供商可跨池独立存在。
+ */
+function postProcessPoolScopedSql(rawSql: string): string {
+  const transformed = rawSql
+    .split("\n")
+    .map((line) => {
+      if (line.startsWith('create table "user" ')) {
+        return line
+          .replace('"email" text not null unique', '"email" text not null')
+          .replace('"username" text unique', '"username" text')
+          .replace('"phoneNumber" text unique', '"phoneNumber" text');
+      }
+      if (line.startsWith('create table "organization" ')) {
+        return line.replace('"slug" text not null unique', '"slug" text not null');
+      }
+      if (line.startsWith('create table "ssoProvider" ')) {
+        return line.replace('"providerId" text not null unique', '"providerId" text not null');
+      }
+      return INDEX_UPGRADE_MAP.get(line) ?? line;
+    })
+    .join("\n");
+
+  for (const expectedIdx of EXPECTED_COMPOSITE_UNIQUE_INDEXES) {
+    if (!transformed.includes(expectedIdx)) {
+      throw new Error(`Post-processed SQL missing expected composite unique index: ${expectedIdx}`);
+    }
+  }
+  return transformed;
+}
+
 async function main() {
   // 始终以全开能力模式生成迁移 SQL，开启任意能力时无需临时改表（PLAN v1.6 §三）
   const options = buildAuthOptions(env, {
@@ -62,7 +131,16 @@ async function main() {
   const { getMigrations } = await import(pathToFileURL(migrationEntry).href);
 
   const migration = await getMigrations(options);
-  const sql = await migration.compileMigrations();
+  const rawSql = await migration.compileMigrations();
+  const sql = postProcessPoolScopedSql(rawSql);
+
+  // 内存 SQLite 校验生成的 DDL 可完整无错执行
+  const verifyDb = new DatabaseSync(":memory:");
+  try {
+    verifyDb.exec(sql);
+  } finally {
+    verifyDb.close();
+  }
 
   const header = `-- 由 packages/auth/scripts/generate-d1-sql.ts 生成，请勿手改。
 -- Better Auth schema 以 packages/auth 安装的版本为准（better-auth 1.7.29 + @better-auth/oauth-provider 1.7.29）。

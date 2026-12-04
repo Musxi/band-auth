@@ -40,6 +40,72 @@ export function buildGovernanceBeforeHooks(
   options: GovernancePluginOptions,
 ): NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["before"]> {
   return [
+        // 0. 用户池注册开关守卫（ADR-004：默认关闭公开注册，必须由池配置显式开启）
+        {
+          matcher: (ctx) =>
+            Boolean(
+              ctx.path && (ctx.path === "/sign-up/email" || ctx.path.startsWith("/sign-up/")),
+            ),
+          handler: createAuthMiddleware(async (ctx) => {
+            if (options.poolContext && !options.poolContext.signupEnabled) {
+              const adapter = ctx.context.adapter as unknown as GenericAdapter;
+              await writeAuditLog(adapter, {
+                action: "account.signup.blocked",
+                tenantId: options.poolContext.tenantId,
+                poolId: options.poolContext.poolId,
+                targetType: "pool",
+                targetId: options.poolContext.poolId,
+                result: "denied",
+                reason: "pool_signup_disabled",
+                ipAddress: getClientIp(ctx.headers ?? ctx.request?.headers),
+              }).catch(() => {});
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "SIGNUP_DISABLED",
+                message: "当前用户池未开放自主注册",
+              });
+            }
+          }),
+        },
+
+        // 0.5 租户自助开户开关守卫（默认 false；未开启且非平台管理员返回 403）
+        {
+          matcher: (ctx) => ctx.path === "/platform/tenants/self-signup",
+          handler: createAuthMiddleware(async (ctx) => {
+            const adapter = ctx.context.adapter as unknown as GenericAdapter;
+            const authCtx = await resolveAuthenticatedSession(ctx as never);
+            if (!authCtx) {
+              throw APIError.fromStatus("UNAUTHORIZED", {
+                code: "UNAUTHORIZED",
+                message: "请先登录后再申请开通租户",
+              });
+            }
+            const actor = await resolveActorAccess(adapter, authCtx.user);
+            if (actor.isPlatformAdmin) return;
+
+            const settings = await adapter.findOne<{ tenantSelfSignup?: boolean | number | null }>({
+              model: "cidPlatformSettings",
+              where: [{ field: "key", value: "default" }],
+            });
+            if (!Boolean(settings?.tenantSelfSignup)) {
+              await writeAuditLog(adapter, {
+                actorId: actor.userId,
+                actorRole: actor.effectiveRole,
+                action: "tenant.self_signup.blocked",
+                poolId: options.poolContext?.poolId ?? null,
+                targetType: "platform_settings",
+                targetId: "default",
+                result: "denied",
+                reason: "tenant_self_signup_disabled",
+                ipAddress: getClientIp(ctx.headers ?? ctx.request?.headers),
+              }).catch(() => {});
+              throw APIError.fromStatus("FORBIDDEN", {
+                code: "TENANT_SELF_SIGNUP_DISABLED",
+                message: "平台未开放租户自助开户，仅平台管理员可创建租户",
+              });
+            }
+          }),
+        },
+
         // 1. 注册前置守卫：禁注保留域、墓碑防复活、站点邮箱域白名单（FR-B01 / FR-B05 / FR-B09 / FR-B37a）
         {
           matcher: (ctx) => ctx.path === "/sign-up/email",
@@ -88,6 +154,7 @@ export function buildGovernanceBeforeHooks(
                 identifierType: "email",
                 rawValue: rawEmail,
                 secret,
+                poolId: options.poolContext?.poolId,
               });
               if (tomb.tombstoned) {
                 await writeAuditLog(adapter, {
@@ -137,7 +204,7 @@ export function buildGovernanceBeforeHooks(
 
             // 站点邮箱域白名单校验（FR-B05）
             if (rawEmail) {
-              const site = await resolveSiteForRequest(adapter, ctx.request, body);
+              const site = await resolveSiteForRequest(adapter, ctx.request, body, options);
               if (site) {
                 const allowedDomains = parseSiteAllowedEmailDomains(site.allowedEmailDomainsJson);
                 if (!isEmailAllowedByDomains(rawEmail, allowedDomains)) {
@@ -205,7 +272,7 @@ export function buildGovernanceBeforeHooks(
 
             // 登录时若携带 OIDC oauth_query，提前校验目标站点准入策略，防止绕过 /oauth2/authorize 守卫直接签发 code
             if (ctx.path === "/sign-in/email" && typeof body.oauth_query === "string" && rawEmail) {
-              const site = await resolveSiteForRequest(adapter, ctx.request, body);
+              const site = await resolveSiteForRequest(adapter, ctx.request, body, options);
               if (site) {
                 const candidate = await adapter.findOne<{
                   id: string;
@@ -241,11 +308,12 @@ export function buildGovernanceBeforeHooks(
               adapter,
               ctx.request,
               (ctx.body as Record<string, unknown> | undefined) ?? null,
+              options,
             );
             if (!site) return;
 
             await enforceSiteAccessForUser(adapter, authCtx.user, site, {
-              ensureMembership: true,
+              ensureMembership: false,
             });
           }),
         },
@@ -270,7 +338,7 @@ export function buildGovernanceBeforeHooks(
             const adapter = ctx.context.adapter as unknown as GenericAdapter;
             const headers = ctx.headers ?? ctx.request?.headers;
             const ipAddress = getClientIp(headers);
-            const site = await resolveSiteForRequest(adapter, ctx.request, body);
+            const site = await resolveSiteForRequest(adapter, ctx.request, body, options);
 
             // A. 三层登录策略与凭据就绪强制（关闭或未配置凭据直调 403 + 审计）
             const descriptor = resolveRequestedLoginDescriptor(ctx.path, body);
@@ -354,6 +422,7 @@ export function buildGovernanceBeforeHooks(
                   identifierType: "phone",
                   rawValue: phoneNumber,
                   secret,
+                  poolId: options.poolContext?.poolId,
                 });
                 if (tomb.tombstoned) {
                   throw APIError.fromStatus("FORBIDDEN", {
@@ -485,9 +554,30 @@ export function buildGovernanceBeforeHooks(
             }
 
             if (site) {
+              const poolCtx = options.poolContext;
+              if (
+                poolCtx &&
+                (poolCtx.mode !== "platform" || Boolean(site.poolId)) &&
+                site.poolId !== poolCtx.poolId
+              ) {
+                await adapter.delete({
+                  model: "verification",
+                  where: [{ field: "id", value: verification.id }],
+                }).catch(() => {});
+                throw APIError.fromStatus("FORBIDDEN", {
+                  error: "access_denied",
+                  code: "POOL_MISMATCH",
+                  message: "授权码所属应用与当前用户池不匹配，拒绝签发令牌",
+                });
+              }
               try {
-                await enforceSiteAccessForUser(adapter, user, site, { ensureMembership: true });
-                await upsertActiveSiteGrant(adapter, site.id, user.id).catch(() => {});
+                await enforceSiteAccessForUser(adapter, user, site, { ensureMembership: false });
+                await upsertActiveSiteGrant(
+                  adapter,
+                  site.id,
+                  user.id,
+                  site.poolId ?? poolCtx?.poolId ?? null,
+                ).catch(() => {});
               } catch (err) {
                 // 销毁已失效授权码防止重放
                 await adapter.delete({
@@ -595,12 +685,15 @@ export function buildGovernanceBeforeHooks(
               where: [{ field: "providerId", value: providerId }],
             });
 
-            const site = await resolveSiteForRequest(adapter, req, body);
+            const site = await resolveSiteForRequest(adapter, req, body, options);
             const requestedTenantId =
               (typeof body.tenantId === "string" ? body.tenantId.trim() : "") ||
               url?.searchParams.get("tenantId")?.trim() ||
               headers?.get("x-idp-tenant")?.trim() ||
               site?.tenantId ||
+              (options.poolContext && options.poolContext.mode !== "platform"
+                ? options.poolContext.tenantId
+                : "") ||
               "";
 
             if (

@@ -124,3 +124,17 @@ export interface GovernancePolicyDraftDto {
   silentSso?: SilentSso | null;
   subScope?: SubScope | null;
 }
+
+export type {
+  BrandingResponseDto,
+  SiteUiConfigInfo,
+  TenantBrandingConfig,
+  TenantBrandingCopy,
+  TenantBrandingDarkMode,
+  TenantBrandingLegalLinks,
+  TenantBrandingPatch,
+  TenantDomainDto,
+  TenantDomainKind,
+  TenantDomainStatus,
+  TenantDomainVerificationRecord,
+} from "./branding.ts";

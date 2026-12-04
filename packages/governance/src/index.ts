@@ -16,6 +16,7 @@ import { governanceSchema } from "./schema.ts";
 import {
   getClientIp,
   parseBasicCredentials,
+  validateAccountWriteOrigin,
   validateWriteOrigin,
   type GenericAdapter,
   type GovernancePluginOptions,
@@ -42,34 +43,46 @@ export function governancePlugin(options: GovernancePluginOptions = {}): BetterA
     endpoints: buildAllGovernanceEndpoints(options),
     async onRequest(request, ctx) {
       const url = new URL(request.url);
-      if (!url.pathname.startsWith("/platform/")) return;
+      const basePath =
+        options.poolContext?.basePath && options.poolContext.basePath !== "/"
+          ? options.poolContext.basePath.replace(/\/$/, "")
+          : "";
+      const effectivePath =
+        basePath && url.pathname.startsWith(`${basePath}/`)
+          ? url.pathname.slice(basePath.length)
+          : url.pathname;
+      if (!effectivePath.startsWith("/platform/")) return;
 
       const method = request.method.toUpperCase();
       if (method === "GET" || method === "HEAD") return;
 
       // 机对机 HTTP Basic 认证端点（claims / blind-match）豁免浏览器 Origin 头
-      if (M2M_BASIC_PATHS_RE.test(url.pathname) && parseBasicCredentials(request.headers)) {
+      if (M2M_BASIC_PATHS_RE.test(effectivePath) && parseBasicCredentials(request.headers)) {
         return;
       }
 
       // GitHub Actions OIDC JWT 状态回写端点豁免浏览器 Origin 头（由端点内验签 + jti 防重放守卫）
       const authHeader = request.headers.get("authorization")?.trim() || "";
       if (
-        UPGRADE_OIDC_SYNC_PATH_RE.test(url.pathname) &&
+        UPGRADE_OIDC_SYNC_PATH_RE.test(effectivePath) &&
         authHeader.toLowerCase().startsWith("bearer ") &&
         authHeader.length > 20
       ) {
         return;
       }
 
-      const originCheck = validateWriteOrigin(request.headers, options, request.url);
+      const originCheck = effectivePath.startsWith("/platform/account/")
+        ? await validateAccountWriteOrigin(request.headers, options, request.url, request)
+        : validateWriteOrigin(request.headers, options, request.url);
       if (!originCheck.ok) {
         const adapter = ctx?.adapter as unknown as GenericAdapter | undefined;
         if (adapter) {
           await writeAuditLog(adapter, {
             action: "security.origin_check",
+            tenantId: options.poolContext?.tenantId ?? null,
+            poolId: options.poolContext?.poolId ?? null,
             targetType: "http_request",
-            targetId: `${method} ${url.pathname}`,
+            targetId: `${method} ${effectivePath}`,
             result: "denied",
             reason: originCheck.reason,
             ipAddress: getClientIp(request.headers),
@@ -149,5 +162,21 @@ export {
   isEmailAllowedByDomains,
   isIdentifierTombstoned,
   isUserBlockedForSite,
+  resolveClientSubject,
   upsertTombstone,
+  type ResolvedClientSubject,
 } from "./lifecycle.ts";
+export {
+  MAX_CUSTOM_CSS_LENGTH,
+  resolveEffectiveBranding,
+  sanitizeBrandingPatch,
+  sanitizeCustomCss,
+} from "./domains/branding.ts";
+export {
+  normalizeCorsOrigins,
+  parseLoginUiMode,
+  resolveSafeSiteUiInfo,
+  validateAndNormalizeSiteUiConfig,
+  validateSiteUiUrl,
+} from "./domains/site-ui-config.ts";
+export type { TenantDomainRow } from "./domains/tenant-domains.ts";

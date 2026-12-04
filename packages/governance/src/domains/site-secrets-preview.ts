@@ -17,7 +17,8 @@ import {
 errorResponse,getAdapter,getBaseUrl,getRequestHeaders,
 guardWriteRequest,
 jsonResponse,loadSiteBundle,readJsonBody,
-readParam
+readParam,
+resolveTargetPoolAdapter,
 } from "./shared.ts";
 
 export function buildSiteSecretsAndPreviewEndpoints(options: GovernancePluginOptions = {}) {
@@ -31,7 +32,7 @@ export function buildSiteSecretsAndPreviewEndpoints(options: GovernancePluginOpt
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           const { actor } = await guardWriteRequest({
             ctx,
@@ -81,7 +82,8 @@ export function buildSiteSecretsAndPreviewEndpoints(options: GovernancePluginOpt
             storedValue = encodeDualSecret(newHash, oldPrimaryHash, overlapExpiresAt.getTime());
           }
 
-          await adapter.update({
+          const clientPoolAdapter = resolveTargetPoolAdapter(options, adapter, bundle.site.poolId);
+          await clientPoolAdapter.update({
             model: "oauthClient",
             where: [{ field: "clientId", value: bundle.site.clientId }],
             update: { clientSecret: storedValue, updatedAt: now },
@@ -137,7 +139,7 @@ export function buildSiteSecretsAndPreviewEndpoints(options: GovernancePluginOpt
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           const { actor } = await guardWriteRequest({
             ctx,
@@ -239,7 +241,7 @@ export function buildSiteSecretsAndPreviewEndpoints(options: GovernancePluginOpt
           const ticketId = readParam(ctx, "ticketId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           const { actor } = await guardWriteRequest({
             ctx,

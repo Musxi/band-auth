@@ -12,12 +12,15 @@ import {
   resolveUiRoutes,
   sanitizeOptionalAppName,
   type DeploymentEnvLike,
+  type PoolContext,
   type UiHostingMode,
   type UiRouteMap,
 } from "@idp/contracts";
 import {
   createFailClosedMailer,
   createResendMailer,
+  formatMailFromHeader,
+  isValidSenderEmail,
   withMailAudit,
   type Mailer,
 } from "@idp/mailer";
@@ -43,6 +46,18 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   TRUSTED_ORIGINS?: string;
   /** 可选跨子域共享会话 Cookie 父域（如 .api.band，仅 HTTPS 同父域生效） */
   COOKIE_DOMAIN?: string;
+  /** 平台主入口 Host（用于区分自定义域名与兜底路径 `/t/:tenantSlug`） */
+  PLATFORM_HOST?: string;
+  /** 平台主入口默认池是否开放自主注册（仅 dev/测试显式配置 "true"，生产默认 false） */
+  PLATFORM_SIGNUP_ENABLED?: string;
+  /** Cloudflare for SaaS 自定义域名自动化配置 */
+  CF_SAAS_ZONE_ID?: string;
+  CF_SAAS_API_TOKEN?: string;
+  CF_SAAS_FALLBACK_ORIGIN?: string;
+  /** 可选测试注入 Cloudflare for SaaS fetch 实现 */
+  CF_SAAS_FETCH?: typeof fetch;
+  /** 逗号分隔的额外允许租户自定义发件域名列表 */
+  MAIL_ALLOWED_FROM_DOMAINS?: string;
   /** OIDC pairwise subject 的 HMAC 密钥，换值会使所有 sub 失效 */
   PAIRWISE_SECRET: string;
   /** Resend API 密钥；未配置且未注入 MAILER 时触发 fail closed */
@@ -148,6 +163,8 @@ export const INTEGRATED_OFFICIAL_PACKAGES = [
 
 export interface BuildAuthOptionsConfig {
   capabilities?: Partial<PlatformCapabilities>;
+  poolContext?: PoolContext;
+  allowedCorsOrigins?: readonly string[];
 }
 
 /** OIDC 只开放这些 scope；禁用 offline_access，access token 保持 opaque（FR-B23 / FR-B41） */
@@ -156,16 +173,24 @@ export const OAUTH_SCOPES = ["openid", "profile", "email"] as const;
 /** 唯一开放的授权类型（FR-B41 / C03：禁用 refresh_token 与 client_credentials） */
 export const OAUTH_GRANT_TYPES = ["authorization_code"] as const;
 
-const RFC5322_DISPLAY_SPECIALS_RE = /["<>(),.:;@[\]\\]/;
-
 export function resolveAppName(env: Pick<AuthEnv, "APP_NAME">): string {
   return normalizeAppName(env.APP_NAME);
 }
 
-function formatDefaultMailFrom(appName: string, baseUrl?: string): string {
-  const display = RFC5322_DISPLAY_SPECIALS_RE.test(appName)
-    ? `"${appName.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
-    : appName;
+export interface ResolveMailerOptions {
+  tenantId?: string | null;
+  appName?: string;
+  brandName?: string;
+  logoUrl?: string | null;
+  hidePlatformBrand?: boolean;
+  mailFromName?: string;
+  mailFromEmail?: string;
+  poolMode?: string;
+  poolHostname?: string;
+  baseUrl?: string;
+}
+
+function resolveDefaultDomainEmail(baseUrl?: string): string {
   let mailDomain = "auth.example.com";
   if (baseUrl) {
     try {
@@ -177,16 +202,82 @@ function formatDefaultMailFrom(appName: string, baseUrl?: string): string {
       // fallback to neutral domain
     }
   }
-  return `${display} <no-reply@${mailDomain}>`;
+  return `no-reply@${mailDomain}`;
 }
 
-function withDefaultAppName(mailer: Mailer, appName: string): Mailer {
+function extractEmailAddress(rawFrom?: string): string | null {
+  if (!rawFrom?.trim()) return null;
+  const match = rawFrom.match(/<([^>]+)>/);
+  const candidate = (match?.[1] ?? rawFrom).trim().toLowerCase();
+  return isValidSenderEmail(candidate) ? candidate : null;
+}
+
+function isAllowedSenderEmail(
+  candidate: string | undefined,
+  env: AuthEnv,
+  baseFromEmail: string,
+  opts?: ResolveMailerOptions,
+): candidate is string {
+  if (!isValidSenderEmail(candidate)) return false;
+  const domain = candidate.split("@")[1]?.toLowerCase() ?? "";
+  if (!domain) return false;
+  const baseDomain = baseFromEmail.split("@")[1]?.toLowerCase() ?? "";
+  if (domain === baseDomain) return true;
+  if (
+    opts?.poolMode === "custom_domain" &&
+    opts.poolHostname &&
+    domain === opts.poolHostname.trim().toLowerCase()
+  ) {
+    return true;
+  }
+  const extraDomains = (env.MAIL_ALLOWED_FROM_DOMAINS ?? "")
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+  return extraDomains.includes(domain);
+}
+
+function withBrandContext(
+  mailer: Mailer,
+  branding: {
+    appName?: string;
+    brandName?: string;
+    logoUrl?: string | null;
+    hidePlatformBrand?: boolean;
+    fromName?: string;
+    fromEmail?: string;
+  },
+): Mailer {
+  const defaultAppName = sanitizeOptionalAppName(branding.appName);
+  const defaultBrandName = sanitizeOptionalAppName(branding.brandName);
+  const defaultFromName = sanitizeOptionalAppName(branding.fromName);
+
   return {
     send(message) {
-      const resolvedAppName = sanitizeOptionalAppName(message.data.appName) ?? appName;
+      const resolvedAppName = sanitizeOptionalAppName(message.data.appName) ?? defaultAppName;
+      const resolvedBrandName =
+        sanitizeOptionalAppName(message.data.brandName) ?? defaultBrandName;
+      const resolvedFromName =
+        sanitizeOptionalAppName(message.fromName ?? message.data.fromName) ?? defaultFromName;
+      const resolvedFromEmail =
+        message.fromEmail ?? message.data.fromEmail ?? branding.fromEmail;
+
       return mailer.send({
         ...message,
-        data: { ...message.data, appName: resolvedAppName },
+        ...(resolvedFromName ? { fromName: resolvedFromName } : {}),
+        ...(resolvedFromEmail ? { fromEmail: resolvedFromEmail } : {}),
+        data: {
+          ...message.data,
+          ...(resolvedAppName ? { appName: resolvedAppName } : {}),
+          ...(resolvedBrandName ? { brandName: resolvedBrandName } : {}),
+          ...(message.data.logoUrl === undefined && branding.logoUrl !== undefined
+            ? { logoUrl: branding.logoUrl }
+            : {}),
+          ...(message.data.hidePlatformBrand === undefined &&
+          branding.hidePlatformBrand !== undefined
+            ? { hidePlatformBrand: branding.hidePlatformBrand }
+            : {}),
+        },
       });
     },
   };
@@ -195,6 +286,7 @@ function withDefaultAppName(mailer: Mailer, appName: string): Mailer {
 async function recordMailFailureAudit(
   db: D1Database | undefined,
   info: { to: string; template: string; error: unknown },
+  tenantId?: string | null,
 ): Promise<void> {
   if (!db || typeof db.prepare !== "function") return;
   try {
@@ -204,23 +296,61 @@ async function recordMailFailureAudit(
       template: info.template,
       email: info.to,
     });
+    const normalizedTenantId = tenantId && tenantId !== "platform" ? tenantId : null;
     await db
       .prepare(
         `INSERT INTO "cidAuditLog" ("id", "actorId", "actorRole", "action", "tenantId", "siteId", "targetType", "targetId", "result", "reason", "targetSnapshotJson", "ipHash", "createdAt")
-         VALUES (?, 'system:mailer', 'system', 'mail.send', NULL, NULL, 'mail', ?, 'error', ?, ?, NULL, ?)`,
+         VALUES (?, 'system:mailer', 'system', 'mail.send', ?, NULL, 'mail', ?, 'error', ?, ?, NULL, ?)`,
       )
-      .bind(id, info.template, reason, snapshotJson, new Date().toISOString())
+      .bind(id, normalizedTenantId, info.template, reason, snapshotJson, new Date().toISOString())
       .run();
   } catch {
     // 审计失败不吞掉发信失败
   }
 }
 
-export function resolveMailer(env: AuthEnv): Mailer {
-  const appName = resolveAppName(env);
+export function resolveMailer(env: AuthEnv, opts?: ResolveMailerOptions): Mailer {
+  const hidePlatformBrand = Boolean(opts?.hidePlatformBrand);
+  const explicitBrand = sanitizeOptionalAppName(opts?.brandName);
+  const explicitApp = sanitizeOptionalAppName(opts?.appName);
+  const fallbackAppName = hidePlatformBrand ? undefined : resolveAppName(env);
+  const effectiveAppName = explicitBrand ?? explicitApp ?? fallbackAppName;
+  const baseUrl = opts?.baseUrl?.trim() || env.BETTER_AUTH_URL;
+  const baseFromEmail =
+    extractEmailAddress(env.MAIL_FROM) ?? resolveDefaultDomainEmail(baseUrl);
+  const allowedOverrideEmail = isAllowedSenderEmail(
+    opts?.mailFromEmail,
+    env,
+    baseFromEmail,
+    opts,
+  )
+    ? opts!.mailFromEmail!.trim().toLowerCase()
+    : undefined;
+  const effectiveFromEmail = allowedOverrideEmail ?? baseFromEmail;
+  const senderDisplayName =
+    sanitizeOptionalAppName(opts?.mailFromName) ??
+    effectiveAppName ??
+    (hidePlatformBrand ? "Account Security" : resolveAppName(env));
+  const useRawEnvMailFrom =
+    Boolean(env.MAIL_FROM?.trim()) &&
+    !opts?.mailFromName &&
+    !allowedOverrideEmail &&
+    !explicitBrand &&
+    !hidePlatformBrand;
+  const defaultFromHeader = useRawEnvMailFrom
+    ? env.MAIL_FROM!.trim()
+    : formatMailFromHeader(senderDisplayName, effectiveFromEmail);
+
   let baseMailer: Mailer;
   if (env.MAILER) {
-    baseMailer = withDefaultAppName(env.MAILER, appName);
+    baseMailer = withBrandContext(env.MAILER, {
+      appName: effectiveAppName,
+      brandName: explicitBrand,
+      logoUrl: opts?.logoUrl,
+      hidePlatformBrand,
+      fromName: opts?.mailFromName,
+      fromEmail: allowedOverrideEmail,
+    });
   } else {
     const apiKey = env.RESEND_API_KEY?.trim();
     if (apiKey) {
@@ -228,8 +358,11 @@ export function resolveMailer(env: AuthEnv): Mailer {
         env.ENVIRONMENT === "dev" && env.MAIL_API_URL?.trim() ? env.MAIL_API_URL.trim() : undefined;
       baseMailer = createResendMailer({
         apiKey,
-        from: env.MAIL_FROM?.trim() || formatDefaultMailFrom(appName, env.BETTER_AUTH_URL),
-        appName,
+        from: defaultFromHeader,
+        appName: effectiveAppName,
+        brandName: explicitBrand,
+        logoUrl: opts?.logoUrl,
+        hidePlatformBrand,
         ...(devApiUrl ? { apiUrl: devApiUrl } : {}),
       });
     } else {
@@ -238,7 +371,7 @@ export function resolveMailer(env: AuthEnv): Mailer {
   }
 
   return withMailAudit(baseMailer, {
-    onSendFailure: (info) => recordMailFailureAudit(env.DB, info),
+    onSendFailure: (info) => recordMailFailureAudit(env.DB, info, opts?.tenantId),
   });
 }
 

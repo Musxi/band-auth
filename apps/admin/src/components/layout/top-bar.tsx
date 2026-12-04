@@ -1,5 +1,5 @@
 import { ChevronRight, Command as CommandIcon, KeyRound, LogOut, Menu } from "lucide-react";
-import { Button } from "@idp/ui";
+import { Badge, Button } from "@idp/ui";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,7 +11,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { ROLE_LABELS, resolvePortalHomeUrl, type AdminMeResponse } from "@/lib/admin-auth";
-import { getInitials, type NavItem } from "./nav-config.ts";
+import { getInitials, getWorkspaceViewMeta, type NavItem } from "./nav-config.ts";
 
 export function TopBar({
   me,
@@ -28,6 +28,8 @@ export function TopBar({
   onOpenTwoFactor: () => void;
   onOpenSignOut: () => void;
 }) {
+  const workspace = getWorkspaceViewMeta(me.access);
+
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6">
       <div className="flex min-w-0 items-center gap-2 text-sm">
@@ -40,7 +42,12 @@ export function TopBar({
         >
           <Menu className="size-4" />
         </Button>
-        <span className="hidden text-muted-foreground sm:inline">管理平台</span>
+        <Badge
+          variant={workspace.isPlatformView ? "default" : "secondary"}
+          className="hidden shrink-0 sm:inline-flex"
+        >
+          {workspace.workspaceLabel}
+        </Badge>
         <ChevronRight className="hidden size-3.5 text-muted-foreground sm:inline" aria-hidden="true" />
         <span className="truncate font-medium text-foreground">{currentNav.label}</span>
         <span className="hidden text-xs text-muted-foreground sm:inline">

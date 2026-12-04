@@ -18,3 +18,9 @@ export {
   ROLE_LABELS,
   adminApi,
 } from "./admin-api.ts";
+export {
+  adminTenantApi,
+  type CreateTenantDomainInput,
+  type CreateTenantPoolInput,
+  type UpdatePoolInput,
+} from "./admin-tenant-api.ts";

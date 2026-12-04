@@ -200,17 +200,23 @@ export async function registerVerifyAndSignIn(
   baseEnv: Env,
   params: { email: string; password: string; name: string },
   existingJar?: CookieJar,
+  pathPrefix = "",
 ): Promise<RegisteredUser> {
   const sink = createTestMailSink();
-  const envWithMailer: Env = { ...baseEnv, MAILER: sink.mailer };
+  const envWithMailer: Env = {
+    ...baseEnv,
+    MAILER: sink.mailer,
+    PLATFORM_SIGNUP_ENABLED: baseEnv.PLATFORM_SIGNUP_ENABLED ?? "true",
+  };
   const jar = existingJar ?? new CookieJar();
+  const normalizedPrefix = pathPrefix ? pathPrefix.replace(/\/+$/, "") : "";
 
   const testIp = nextTestIp();
 
   // 1. 注册
   const signUpRes = await workerFetch(
     envWithMailer,
-    "/sign-up/email",
+    `${normalizedPrefix}/sign-up/email`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "cf-connecting-ip": testIp },
@@ -243,7 +249,7 @@ export async function registerVerifyAndSignIn(
   // 3. 登录（如果 multiSession 需要额外账号，复用现有 jar）
   const signInRes = await workerFetch(
     envWithMailer,
-    "/sign-in/email",
+    `${normalizedPrefix}/sign-in/email`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "cf-connecting-ip": testIp },

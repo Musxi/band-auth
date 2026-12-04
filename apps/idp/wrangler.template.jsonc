@@ -6,6 +6,11 @@
 //
 // Dashboard 负责：
 // - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（同域 embedded 模式无需配置 PORTAL_ORIGIN；无头 external 模式必填 PORTAL_ORIGIN）
+// - 多租户用户池路由（ADR-004）：
+//   * PLATFORM_HOST：平台主入口域名（例如 auth.example.com）；命中该 Host 时，标准路径走平台池，`/t/:tenantSlug/:poolSlug?/*` 走兜底路径池（禁用 Passkey）
+//   * PLATFORM_SIGNUP_ENABLED：平台主域名默认池注册开关（生产默认 false 防止路人注册；dev/测试按需设为 "true"）
+//   * CF_SAAS_FALLBACK_ORIGIN：Cloudflare for SaaS Custom Hostnames 回源主机名（租户自定义域名 CNAME 目标）
+//   * CF_SAAS_ZONE_ID / CF_SAAS_API_TOKEN（Secret）：Cloudflare Custom Hostnames 自动签发与 Cron 轮询凭据
 // - Secrets：BETTER_AUTH_SECRET / PAIRWISE_SECRET
 // - D1 绑定名：DB（与下方 binding 一致）
 // - 自定义域：由 DEPLOY_CUSTOM_DOMAIN 控制是否写入配置

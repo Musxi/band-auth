@@ -19,7 +19,8 @@ guardWriteRequest,
 jsonResponse,loadSiteBundle,readJsonBody,
 readParam,
 readQueryParam,
-requireSessionAndActor
+requireSessionAndActor,
+resolveTargetPoolAdapter,
 } from "./shared.ts";
 
 export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) {
@@ -32,7 +33,7 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
 
           const { actor } = await guardWriteRequest({
             ctx,
@@ -136,7 +137,7 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
         try {
           const siteId = readParam(ctx, "siteId");
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
           const headers = getRequestHeaders(ctx);
           const basic = parseBasicCredentials(headers);
 
@@ -201,7 +202,8 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
             where: [{ field: "siteId", value: bundle.site.id }],
             limit: 500,
           });
-          const consents = await adapter.findMany<{ userId?: string | null }>({
+          const poolAdapter = resolveTargetPoolAdapter(options, adapter, bundle.site.poolId);
+          const consents = await poolAdapter.findMany<{ userId?: string | null }>({
             model: "oauthConsent",
             where: [{ field: "clientId", value: bundle.site.clientId }],
             limit: 500,
@@ -218,6 +220,7 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
             const { sub } = await computeSubForSite({
               userId: uid,
               tenantSlug: bundle.tenant.slug,
+              poolSlug: bundle.pool?.slug ?? null,
               redirectUris,
               subStrategy: bundle.site.subStrategy,
               subScope: bundle.effectivePolicy.subScope,
@@ -273,7 +276,7 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
           const siteId = readParam(ctx, "siteId");
           const body = await readJsonBody(ctx);
           const adapter = getAdapter(ctx);
-          const bundle = await loadSiteBundle(adapter, siteId);
+          const bundle = await loadSiteBundle(adapter, siteId, options);
           const headers = getRequestHeaders(ctx);
           const basic = parseBasicCredentials(headers);
 
@@ -401,7 +404,8 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
             where: [{ field: "siteId", value: bundle.site.id }],
             limit: 500,
           });
-          const consents = await adapter.findMany<{ userId?: string | null }>({
+          const poolAdapter = resolveTargetPoolAdapter(options, adapter, bundle.site.poolId);
+          const consents = await poolAdapter.findMany<{ userId?: string | null }>({
             model: "oauthConsent",
             where: [{ field: "clientId", value: bundle.site.clientId }],
             limit: 500,
@@ -418,6 +422,7 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
             const { sub } = await computeSubForSite({
               userId: uid,
               tenantSlug: bundle.tenant.slug,
+              poolSlug: bundle.pool?.slug ?? null,
               redirectUris,
               subStrategy: bundle.site.subStrategy,
               subScope: bundle.effectivePolicy.subScope,

@@ -38,10 +38,24 @@ export type LoginMethod =
   | "social_paypal"
   | "social_vercel";
 
+import type { SiteUiConfigInfo } from "./branding.ts";
+import type { SubScope } from "./pool-context.ts";
+
 export type SubStrategy = "pairwise" | "global";
 
-/** pairwise `sub` 的作用域（FR-B54）：tenant = 同租户各站一致；site = 每 client 独立 */
-export type SubScope = "tenant" | "site";
+export type {
+  CanonicalSubScope,
+  LoginUiMode,
+  PoolContext,
+  PoolMode,
+  SubScope,
+} from "./pool-context.ts";
+export {
+  PLATFORM_POOL_ID,
+  PLATFORM_TENANT_ID,
+  buildDefaultPlatformPoolContext,
+  normalizeSubScope,
+} from "./pool-context.ts";
 
 /** 静默登录三档（FR-B52），默认 off */
 export type SilentSso = "off" | "on" | "ask";
@@ -389,6 +403,7 @@ export interface PublicLoginMethodsResponse {
     enabled: boolean;
     siteKey: string | null;
   };
+  ui?: SiteUiConfigInfo | null;
 }
 
 export interface JwksKeySummary {
@@ -422,7 +437,10 @@ export type AppErrorCode =
   | "preview_not_verified"
   | "client_management_forbidden"
   | "tenant_mismatch"
+  | "pool_mismatch"
   | "site_mismatch"
+  | "signup_disabled"
+  | "tenant_self_signup_disabled"
   | "reserved_email_domain"
   | "email_domain_not_allowed"
   | "identity_tombstoned"
@@ -441,6 +459,7 @@ export type AppErrorCode =
   | "sub_scope_not_allowed"
   | "two_factor_required"
   | "step_up_required"
+  | "cf_saas_not_configured"
   | "internal_error";
 
 export interface AppErrorBody {
@@ -537,4 +556,18 @@ export type {
   PublicSocialProviderDto,
   SessionUserSummaryDto,
 } from "./api-dto.ts";
+
+export type {
+  BrandingResponseDto,
+  SiteUiConfigInfo,
+  TenantBrandingConfig,
+  TenantBrandingCopy,
+  TenantBrandingDarkMode,
+  TenantBrandingLegalLinks,
+  TenantBrandingPatch,
+  TenantDomainDto,
+  TenantDomainKind,
+  TenantDomainStatus,
+  TenantDomainVerificationRecord,
+} from "./branding.ts";
 
