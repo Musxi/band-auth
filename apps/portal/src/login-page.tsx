@@ -107,6 +107,7 @@ export default function LoginPage() {
 
       <AuthView
         view="sign-in"
+        hideHeader
         oauthQuery={oauthQuery}
         callbackURL={resolvePostLoginUrl()}
         signUpUrl={signUpUrl}

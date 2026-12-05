@@ -41,6 +41,7 @@ export default function SignUpPage() {
     >
       <AuthView
         view="sign-up"
+        hideHeader
         callbackURL={verifyCallbackUrl}
         signInUrl={loginUrl}
         allowSignup={branding.loaded ? branding.signupEnabled : undefined}

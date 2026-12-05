@@ -45,6 +45,9 @@ export interface BandAuthLocalization {
     emailPlaceholder: string;
     usernameLabel: string;
     usernamePlaceholder: string;
+    identifierLabel: string;
+    identifierPlaceholder: string;
+    accountPasswordTab: string;
     phoneLabel: string;
     phonePlaceholder: string;
     passwordLabel: string;

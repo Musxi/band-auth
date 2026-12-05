@@ -22,6 +22,7 @@ export default function ForgotPasswordPage() {
     >
       <AuthView
         view="forgot-password"
+        hideHeader
         redirectTo={resetPasswordUrl}
         onViewChange={(nextView) => {
           if (nextView === "sign-in") safeNavigate(loginUrl);

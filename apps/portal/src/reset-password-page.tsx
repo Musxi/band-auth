@@ -43,6 +43,7 @@ export default function ResetPasswordPage() {
         <div className="space-y-3">
           <AuthView
             view="reset-password"
+            hideHeader
             token={token}
             onSuccess={() => setDone(true)}
             onViewChange={(nextView) => {

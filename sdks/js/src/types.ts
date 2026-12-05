@@ -300,6 +300,7 @@ export interface SignInWithUsernameInput {
   username: string;
   password: string;
   rememberMe?: boolean;
+  captchaToken?: string;
 }
 
 export interface SignUpWithEmailInput {

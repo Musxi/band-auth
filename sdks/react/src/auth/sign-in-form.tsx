@@ -55,6 +55,7 @@ export function SignInForm({
   onSignUpClick,
   initialTab,
   initialTwoFactorMode = null,
+  hideHeader = false,
   className,
   classNames,
 }: SignInFormProps): JSX.Element {
@@ -67,16 +68,31 @@ export function SignInForm({
   const effectiveMethods: readonly LoginMethod[] =
     loginMethods?.effectiveMethods?.length ? loginMethods.effectiveMethods : ["email_password"];
 
+  const hasEmailPassword = effectiveMethods.includes("email_password");
+  const hasUsernamePassword = effectiveMethods.includes("username_password");
+  const supportsCombinedPassword = hasEmailPassword && hasUsernamePassword;
+
   const visibleTabs = useMemo(
-    () => ALL_TABS.filter((tab) => effectiveMethods.includes(tab)),
-    [effectiveMethods],
+    () =>
+      ALL_TABS.filter((tab) => {
+        if (!effectiveMethods.includes(tab)) return false;
+        if (supportsCombinedPassword && tab === "username_password") return false;
+        return true;
+      }),
+    [effectiveMethods, supportsCombinedPassword],
   );
 
+  const normalizedInitialTab =
+    initialTab && supportsCombinedPassword && initialTab === "username_password"
+      ? "email_password"
+      : initialTab;
+
   const [activeTab, setActiveTab] = useState<SignInTab>(
-    () => initialTab ?? visibleTabs[0] ?? "email_password",
+    () => normalizedInitialTab ?? visibleTabs[0] ?? "email_password",
   );
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -95,14 +111,14 @@ export function SignInForm({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab);
+    if (normalizedInitialTab) {
+      setActiveTab(normalizedInitialTab);
       return;
     }
     if (visibleTabs.length > 0 && !visibleTabs.includes(activeTab)) {
       setActiveTab(visibleTabs[0]!);
     }
-  }, [initialTab, visibleTabs, activeTab]);
+  }, [normalizedInitialTab, visibleTabs, activeTab]);
 
   useEffect(() => {
     if (initialTwoFactorMode) {
@@ -158,6 +174,22 @@ export function SignInForm({
 
     try {
       if (activeTab === "email_password") {
+        if (supportsCombinedPassword) {
+          const trimmedIdentifier = identifier.trim();
+          const res = trimmedIdentifier.includes("@")
+            ? await client.signInWithEmail({
+                email: trimmedIdentifier,
+                password,
+                ...(captchaToken ? { captchaToken } : {}),
+              })
+            : await client.signInWithUsername({
+                username: trimmedIdentifier,
+                password,
+                ...(captchaToken ? { captchaToken } : {}),
+              });
+          await finalizeLogin(res);
+          return;
+        }
         const res = await client.signInWithEmail({
           email,
           password,
@@ -167,7 +199,11 @@ export function SignInForm({
         return;
       }
       if (activeTab === "username_password") {
-        const res = await client.signInWithUsername({ username, password });
+        const res = await client.signInWithUsername({
+          username,
+          password,
+          ...(captchaToken ? { captchaToken } : {}),
+        });
         await finalizeLogin(res);
         return;
       }
@@ -323,23 +359,25 @@ export function SignInForm({
         onSuccess={(res) => void finalizeLogin(res)}
         onError={(err) => handleFailure(err)}
       />
-      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-        {branding.logoUrl && (
-          <img
-            src={branding.logoUrl}
-            alt={branding.brandName}
-            style={{ height: "2rem", marginBottom: "0.5rem", objectFit: "contain" }}
-          />
-        )}
-        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-          {title}
-        </CardTitle>
-        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
-          {subtitle}
-        </CardDescription>
-      </CardHeader>
+      {!hideHeader && (
+        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+          {branding.logoUrl && (
+            <img
+              src={branding.logoUrl}
+              alt={branding.brandName}
+              style={{ height: "2rem", marginBottom: "0.5rem", objectFit: "contain" }}
+            />
+          )}
+          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+            {title}
+          </CardTitle>
+          <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+            {subtitle}
+          </CardDescription>
+        </CardHeader>
+      )}
 
-      <CardContent className={slot("content")}>
+      <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {visibleTabs.length > 1 && (
           <div
             role="tablist"
@@ -349,10 +387,18 @@ export function SignInForm({
           >
             {visibleTabs.map((tab) => {
               const active = tab === activeTab;
+              const tabAliases =
+                supportsCombinedPassword && tab === "email_password"
+                  ? [...TAB_LAST_LOGIN_ALIASES.email_password, ...TAB_LAST_LOGIN_ALIASES.username_password]
+                  : TAB_LAST_LOGIN_ALIASES[tab];
               const isLastUsed =
                 capabilities.lastLoginMethod &&
                 Boolean(lastLoginMethod) &&
-                TAB_LAST_LOGIN_ALIASES[tab].includes(lastLoginMethod!);
+                tabAliases.includes(lastLoginMethod!);
+              const tabLabel =
+                supportsCombinedPassword && tab === "email_password"
+                  ? t.accountPasswordTab
+                  : t.tabs[tab];
               return (
                 <button
                   key={tab}
@@ -380,7 +426,7 @@ export function SignInForm({
                     cursor: "pointer",
                   }}
                 >
-                  <span>{t.tabs[tab]}</span>
+                  <span>{tabLabel}</span>
                   {isLastUsed && (
                     <Badge variant="secondary" className={slot("badge", "ba:text-[10px]")}>
                       {t.lastUsedBadge}
@@ -393,7 +439,26 @@ export function SignInForm({
         )}
 
         <form onSubmit={handlePrimarySubmit} style={{ display: "grid", gap: "0.75rem" }}>
-          {(activeTab === "email_password" || activeTab === "email_otp" || activeTab === "magic_link") && (
+          {activeTab === "email_password" && supportsCombinedPassword && (
+            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
+              <span>{t.identifierLabel}</span>
+              <Input
+                type="text"
+                required
+                autoComplete="username"
+                placeholder={t.identifierPlaceholder}
+                value={identifier}
+                disabled={busy}
+                onChange={(e) => setIdentifier(e.target.value)}
+                className={slot("input")}
+                style={inputStyle}
+              />
+            </Label>
+          )}
+
+          {((activeTab === "email_password" && !supportsCombinedPassword) ||
+            activeTab === "email_otp" ||
+            activeTab === "magic_link") && (
             <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
               <span>{t.emailLabel}</span>
               <Input
@@ -496,7 +561,7 @@ export function SignInForm({
             </Label>
           )}
 
-          {activeTab === "email_password" && (
+          {(activeTab === "email_password" || activeTab === "username_password") && (
             <TurnstileSlot
               onToken={setCaptchaToken}
               onExpire={() => setCaptchaToken("")}
@@ -544,7 +609,14 @@ export function SignInForm({
             <PasskeyButton disabled={busy} onSuccess={(res) => finalizeLogin(res)} onError={handleFailure} classNames={classNames} />
             <ProviderButtons callbackURL={callbackURL} disabled={busy} onError={handleFailure} classNames={classNames} />
             <AnonymousSignInButton disabled={busy} onSuccess={(res) => finalizeLogin(res)} onError={handleFailure} classNames={classNames} />
-            <SsoDiscovery defaultEmail={email} callbackURL={callbackURL} onError={handleFailure} classNames={classNames} />
+            <SsoDiscovery
+              defaultEmail={
+                supportsCombinedPassword ? (identifier.includes("@") ? identifier : "") : email
+              }
+              callbackURL={callbackURL}
+              onError={handleFailure}
+              classNames={classNames}
+            />
           </div>
         )}
       </CardContent>

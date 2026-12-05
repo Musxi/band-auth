@@ -398,7 +398,7 @@ export function buildAuthOptions(
           ...(env.ENVIRONMENT === "dev" && env.TURNSTILE_VERIFY_URL?.trim()
             ? { siteVerifyURLOverride: env.TURNSTILE_VERIFY_URL.trim() }
             : {}),
-          endpoints: ["/sign-up/email", "/sign-in/email", "/request-password-reset"],
+          endpoints: ["/sign-up/email", "/sign-in/email", "/sign-in/username", "/request-password-reset"],
         }),
       );
     }

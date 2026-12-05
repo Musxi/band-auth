@@ -123,6 +123,7 @@ export function createExperienceApi(
           password: input.password,
           ...(input.rememberMe !== undefined ? { rememberMe: input.rememberMe } : {}),
         },
+        headers: input.captchaToken ? { "x-captcha-response": input.captchaToken } : undefined,
       });
     },
 

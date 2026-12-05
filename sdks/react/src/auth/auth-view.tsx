@@ -26,6 +26,7 @@ export function AuthView({
   signUpUrl,
   forgotPasswordUrl,
   allowSignup,
+  hideHeader,
   onSuccess,
   onError,
   className,
@@ -55,6 +56,7 @@ export function AuthView({
         callbackURL={callbackURL}
         signInUrl={signInUrl}
         onSignInClick={signInUrl ? undefined : () => switchView("sign-in")}
+        hideHeader={hideHeader}
         onSuccess={onSuccess}
         onError={onError}
         className={className}
@@ -67,6 +69,7 @@ export function AuthView({
     return (
       <ForgotPasswordForm
         redirectTo={redirectTo}
+        hideHeader={hideHeader}
         onBackToSignIn={() => switchView("sign-in")}
         onError={onError}
         className={className}
@@ -79,6 +82,7 @@ export function AuthView({
     return (
       <ResetPasswordForm
         token={token}
+        hideHeader={hideHeader}
         onSuccess={() => onSuccess?.({ verified: true })}
         onBackToSignIn={() => switchView("sign-in")}
         onError={onError}
@@ -93,6 +97,7 @@ export function AuthView({
       <EmailCallbackView
         token={token}
         callbackURL={callbackURL}
+        hideHeader={hideHeader}
         onSuccess={() => onSuccess?.({ verified: true })}
         onBackToSignIn={() => switchView("sign-in")}
         onError={onError}
@@ -124,6 +129,7 @@ export function AuthView({
       onForgotPasswordClick={forgotPasswordUrl ? undefined : () => switchView("forgot-password")}
       signUpUrl={signUpUrl}
       onSignUpClick={signUpUrl ? undefined : () => switchView("sign-up")}
+      hideHeader={hideHeader}
       onSuccess={onSuccess}
       onError={onError}
       className={className}

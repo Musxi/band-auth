@@ -55,6 +55,7 @@ export default function VerifyEmailPage() {
         <div className="space-y-3">
           <AuthView
             view="callback"
+            hideHeader
             token={token}
             onViewChange={(nextView) => {
               if (nextView === "sign-in") safeNavigate(loginUrl);

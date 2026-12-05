@@ -25,6 +25,7 @@ import { TurnstileSlot } from "./turnstile-slot.js";
 
 export interface ForgotPasswordFormProps {
   redirectTo?: string;
+  hideHeader?: boolean;
   onBackToSignIn?: () => void;
   onError?: (error: Error) => void;
   className?: string;
@@ -36,6 +37,7 @@ export interface ForgotPasswordFormProps {
  */
 export function ForgotPasswordForm({
   redirectTo,
+  hideHeader = false,
   onBackToSignIn,
   onError,
   className,
@@ -78,18 +80,20 @@ export function ForgotPasswordForm({
 
   return (
     <Card data-band-auth-forgot-password="" className={slot("card", className)} style={cardStyle}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-          {t.forgotPasswordTitle}
-        </CardTitle>
-        <CardDescription
-          className={slot("description")}
-          style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
-        >
-          {t.forgotPasswordSubtitle}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className={slot("content")}>
+      {!hideHeader && (
+        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+            {t.forgotPasswordTitle}
+          </CardTitle>
+          <CardDescription
+            className={slot("description")}
+            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
+          >
+            {t.forgotPasswordSubtitle}
+          </CardDescription>
+        </CardHeader>
+      )}
+      <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {sent ? (
           <div role="status" className={slot("notice")} style={alertInfoStyle}>
             {t.resetLinkSent}
@@ -147,6 +151,7 @@ export function ForgotPasswordForm({
 
 export interface ResetPasswordFormProps {
   token?: string;
+  hideHeader?: boolean;
   onSuccess?: () => void | Promise<void>;
   onBackToSignIn?: () => void;
   onError?: (error: Error) => void;
@@ -159,6 +164,7 @@ export interface ResetPasswordFormProps {
  */
 export function ResetPasswordForm({
   token: explicitToken,
+  hideHeader = false,
   onSuccess,
   onBackToSignIn,
   onError,
@@ -212,18 +218,20 @@ export function ResetPasswordForm({
 
   return (
     <Card data-band-auth-reset-password="" className={slot("card", className)} style={cardStyle}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-          {t.resetPasswordTitle}
-        </CardTitle>
-        <CardDescription
-          className={slot("description")}
-          style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
-        >
-          {t.resetPasswordSubtitle}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className={slot("content")}>
+      {!hideHeader && (
+        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+            {t.resetPasswordTitle}
+          </CardTitle>
+          <CardDescription
+            className={slot("description")}
+            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
+          >
+            {t.resetPasswordSubtitle}
+          </CardDescription>
+        </CardHeader>
+      )}
+      <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {done ? (
           <div role="status" className={slot("notice")} style={alertInfoStyle}>
             {t.resetPasswordSuccess}
@@ -292,6 +300,7 @@ export function ResetPasswordForm({
 export interface EmailCallbackViewProps {
   token?: string;
   callbackURL?: string;
+  hideHeader?: boolean;
   onSuccess?: () => void | Promise<void>;
   onBackToSignIn?: () => void;
   onError?: (error: Error) => void;
@@ -305,6 +314,7 @@ export interface EmailCallbackViewProps {
 export function EmailCallbackView({
   token: explicitToken,
   callbackURL,
+  hideHeader = false,
   onSuccess,
   onBackToSignIn,
   onError,
@@ -350,12 +360,14 @@ export function EmailCallbackView({
 
   return (
     <Card data-band-auth-callback="" className={slot("card", className)} style={cardStyle}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-          {t.callbackTitle}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className={slot("content")}>
+      {!hideHeader && (
+        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+            {t.callbackTitle}
+          </CardTitle>
+        </CardHeader>
+      )}
+      <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {state === "verifying" && (
           <div role="status" className={slot("notice")} style={alertInfoStyle}>
             {t.callbackVerifying}

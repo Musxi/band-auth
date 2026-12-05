@@ -176,6 +176,8 @@ export interface SignInProps {
   /** 注册页跳转地址或点击回调 */
   signUpUrl?: string;
   onSignUpClick?: () => void;
+  /** 隐藏卡片内置 Logo 与标题（外层页面壳层已展示标题时使用，避免重复） */
+  hideHeader?: boolean;
   className?: string;
   classNames?: BandAuthClassNames;
 }
@@ -193,6 +195,8 @@ export interface SignUpProps {
   callbackURL?: string;
   signInUrl?: string;
   onSignInClick?: () => void;
+  /** 隐藏卡片内置标题（外层页面壳层已展示标题时使用，避免重复） */
+  hideHeader?: boolean;
   className?: string;
   classNames?: BandAuthClassNames;
 }
@@ -223,6 +227,8 @@ export interface AuthViewProps {
   signUpUrl?: string;
   forgotPasswordUrl?: string;
   allowSignup?: boolean;
+  /** 隐藏内嵌表单卡片内置标题（外层页面壳层已展示标题时使用） */
+  hideHeader?: boolean;
   onSuccess?: (payload: SignInSuccessPayload | SignUpSuccessPayload | { verified?: boolean }) => void | Promise<void>;
   onError?: (error: Error) => void;
   className?: string;

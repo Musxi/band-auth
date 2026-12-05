@@ -37,6 +37,7 @@ export function SignUpForm({
   callbackURL,
   signInUrl,
   onSignInClick,
+  hideHeader = false,
   className,
   classNames,
 }: SignUpProps): JSX.Element {
@@ -176,16 +177,18 @@ export function SignUpForm({
 
   return (
     <Card data-idp-signup="" data-signup-enabled="true" className={slot("card", className)} style={cardStyle}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-          {title}
-        </CardTitle>
-        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
-          {subtitle}
-        </CardDescription>
-      </CardHeader>
+      {!hideHeader && (
+        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
+          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
+            {title}
+          </CardTitle>
+          <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+            {subtitle}
+          </CardDescription>
+        </CardHeader>
+      )}
 
-      <CardContent className={slot("content")}>
+      <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {registeredEmail ? (
           <div style={{ display: "grid", gap: "0.75rem" }}>
             <div role="status" className={slot("notice")} style={alertInfoStyle}>
