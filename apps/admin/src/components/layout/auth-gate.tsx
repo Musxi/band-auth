@@ -1,7 +1,6 @@
-import { KeyRound, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Loader2, ShieldAlert } from "lucide-react";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
-import { Skeleton } from "@/components/ui/skeleton";
-import { buildAdminLoginUrl, resolvePortalHomeUrl, type AdminMeResponse } from "@/lib/admin-auth";
+import { buildAdminLoginUrl, resolvePortalAccountUrl, type AdminMeResponse } from "@/lib/admin-auth";
 
 export type AuthState =
   | { status: "loading" }
@@ -24,43 +23,10 @@ export function AuthGate({
   onStopImpersonating: () => void;
   onSignOut: () => void;
 }) {
-  if (authState.status === "loading") {
+  if (authState.status === "loading" || authState.status === "redirecting") {
     return (
-      <div className="flex min-h-svh items-center justify-center bg-background p-6">
-        <Card className="w-full max-w-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-              正在验证平台会话与角色权限
-            </CardTitle>
-            <CardDescription>正在核验身份会话与 RBAC 授权，请稍候…</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-4 w-1/2" />
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  if (authState.status === "redirecting") {
-    return (
-      <div className="flex min-h-svh items-center justify-center bg-background p-6">
-        <Card className="w-full max-w-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <KeyRound className="size-4 text-primary" aria-hidden="true" />
-              需要登录管理平台
-            </CardTitle>
-            <CardDescription>检测到当前未登录，正在跳转至平台登录页…</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild className="w-full">
-              <a href={authState.loginUrl}>前往登录</a>
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="flex min-h-svh items-center justify-center bg-background">
+        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="正在加载" />
       </div>
     );
   }
@@ -116,7 +82,7 @@ export function AuthGate({
             </Button>
           )}
           <Button variant="outline" asChild className="flex-1">
-            <a href={resolvePortalHomeUrl()}>返回用户端首页</a>
+            <a href={resolvePortalAccountUrl()}>前往个人账号中心</a>
           </Button>
           <Button variant="destructive" onClick={onSignOut}>
             退出登录

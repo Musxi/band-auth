@@ -3,7 +3,7 @@ import { useBandAuth } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
 import { AuthShell } from "@/components/auth-shell";
 import { getAuthBaseUrl } from "@/lib/auth-api";
-import { withPortalPrefix } from "@/lib/routes";
+import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 
 interface ConsentResult {
@@ -58,8 +58,11 @@ export default function ConsentPage() {
     <AuthShell
       title="授权登录"
       footer={
-        <a href={withPortalPrefix("/")} className="underline-offset-4 hover:text-foreground hover:underline">
-          查看当前账号状态
+        <a
+          href={withPortalPrefix(PORTAL_ROUTES.account)}
+          className="underline-offset-4 hover:text-foreground hover:underline"
+        >
+          前往账号中心
         </a>
       }
     >
@@ -83,8 +86,8 @@ export default function ConsentPage() {
               >
                 授权请求参数不完整（缺少 client_id），请返回原应用重新发起登录。
               </div>
-              <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix("/"))}>
-                返回首页
+              <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.account))}>
+                前往账号中心
               </Button>
             </>
           ) : (

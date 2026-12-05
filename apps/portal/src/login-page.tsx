@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
-import { AuthView, useBandAuth } from "@band-auth/react";
+import { useEffect, useMemo, useState } from "react";
+import { AuthView, useBandAuth, useSession } from "@band-auth/react";
+import { Loader2 } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
+import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
 import { resolvePostLoginUrl } from "@/lib/auth-api";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -14,6 +16,7 @@ import { safeNavigate } from "@/lib/safe-navigate";
 export default function LoginPage() {
   const branding = useBranding();
   const { loginMethods } = useBandAuth();
+  const { loaded, isAuthenticated } = useSession();
   const [showTerms, setShowTerms] = useState(false);
 
   const searchParams = useMemo(
@@ -22,6 +25,51 @@ export default function LoginPage() {
   );
   const oauthQuery = searchParams?.get("oauth_query")?.trim() || undefined;
   const errParam = searchParams?.get("error");
+  const isOAuthFlow = Boolean(
+    oauthQuery || (searchParams?.has("client_id") && searchParams?.has("redirect_uri")),
+  );
+  const hasExplicitReturn = Boolean(
+    searchParams?.get("return_to") || searchParams?.get("redirect"),
+  );
+  const forceLogin =
+    searchParams?.get("prompt") === "login" ||
+    searchParams?.get("switch") === "1" ||
+    Boolean(errParam);
+  const shouldAutoRedirectAuthenticated = loaded && isAuthenticated && !isOAuthFlow && !forceLogin;
+
+  useEffect(() => {
+    if (!shouldAutoRedirectAuthenticated) return;
+    if (hasExplicitReturn) {
+      safeNavigate(resolvePostLoginUrl());
+      return;
+    }
+    if (!branding.loaded) return;
+
+    let cancelled = false;
+    void (async () => {
+      const landing = await resolveAuthenticatedLandingUrl(branding.hidePlatformBrand);
+      if (!cancelled) {
+        window.location.replace(landing);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    shouldAutoRedirectAuthenticated,
+    hasExplicitReturn,
+    branding.loaded,
+    branding.hidePlatformBrand,
+  ]);
+
+  if (shouldAutoRedirectAuthenticated) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="正在跳转" />
+      </main>
+    );
+  }
   const linkConflictMessage =
     errParam === "account_not_linked"
       ? "检测到该邮箱已注册账号，为保护账号安全平台已拒绝自动合并。请先使用原登录方式登录后，再前往账号中心关联绑定。"
@@ -119,7 +167,14 @@ export default function LoginPage() {
         onSuccess={(payload) => {
           const redirectUrl = "redirectUrl" in payload ? payload.redirectUrl : undefined;
           if (redirectUrl && safeNavigate(redirectUrl)) return;
-          safeNavigate(resolvePostLoginUrl());
+          if (isOAuthFlow || hasExplicitReturn) {
+            safeNavigate(resolvePostLoginUrl());
+            return;
+          }
+          void (async () => {
+            const landing = await resolveAuthenticatedLandingUrl(branding.hidePlatformBrand);
+            window.location.replace(landing);
+          })();
         }}
       />
     </AuthShell>

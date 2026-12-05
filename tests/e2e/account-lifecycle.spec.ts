@@ -120,8 +120,8 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await expect(page.getByText("邮箱验证完成")).toBeVisible();
     await page.getByRole("button", { name: "前往登录" }).click();
     await signIn(page, newEmail, "ValidSignupPass#2026!");
-    await page.waitForURL((u) => u.pathname === "/");
-    await expect(page.getByRole("button", { name: "进入账号自助中心" })).toBeVisible();
+    await page.waitForURL((u) => u.pathname === "/account");
+    await expect(page.getByRole("heading", { name: "账号自助中心" })).toBeVisible();
 
     // 移动端 375x812 检查零横向溢出
     await page.setViewportSize({ width: 375, height: 812 });

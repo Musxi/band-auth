@@ -27,7 +27,6 @@ export default function OrganizationPage() {
 
   const loginUrl = withPortalPrefix(PORTAL_ROUTES.login);
   const accountUrl = withPortalPrefix(PORTAL_ROUTES.account);
-  const homeUrl = withPortalPrefix("/");
 
   if (loaded && !isAuthenticated) {
     return (
@@ -66,9 +65,6 @@ export default function OrganizationPage() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => safeNavigate(homeUrl)}>
-              返回首页
-            </Button>
             <Button variant="outline" size="sm" onClick={() => safeNavigate(accountUrl)}>
               账号中心
             </Button>

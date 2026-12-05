@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   AccountView,
   RedirectToSignIn,
@@ -7,7 +7,12 @@ import {
   useSession,
 } from "@band-auth/react";
 import { Button, StatePanel } from "@idp/ui";
-import { Building2, LogOut, ShieldCheck } from "lucide-react";
+import { Building2, LayoutDashboard, Loader2, LogOut, ShieldCheck } from "lucide-react";
+import {
+  fetchHasAdminAccess,
+  isPlatformPortalEntry,
+  resolveAdminConsoleUrl,
+} from "@/lib/admin-access";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
@@ -19,21 +24,43 @@ export default function AccountPage() {
   const branding = useBranding();
   const { loaded, isAuthenticated, user, signOut } = useSession();
   const capabilities = useCapabilities();
+  const [hasAdminAccess, setHasAdminAccess] = useState(false);
 
   useEffect(() => {
     document.title = `账号自助中心 · ${branding.brandName}`;
   }, [branding.brandName]);
 
+  useEffect(() => {
+    if (!loaded || !isAuthenticated || !branding.loaded || !isPlatformPortalEntry(branding.hidePlatformBrand)) {
+      setHasAdminAccess(false);
+      return;
+    }
+    let cancelled = false;
+    void fetchHasAdminAccess().then((ok) => {
+      if (!cancelled) setHasAdminAccess(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loaded, isAuthenticated, branding.loaded, branding.hidePlatformBrand]);
+
   const loginUrl = withPortalPrefix(PORTAL_ROUTES.login);
   const accountUrl = withPortalPrefix(PORTAL_ROUTES.account);
   const organizationUrl = withPortalPrefix("/organization");
-  const homeUrl = withPortalPrefix("/");
   const defaultTab =
     typeof window !== "undefined" && window.location.hash === "#deletion"
       ? "danger"
       : "profile";
 
-  if (loaded && !isAuthenticated) {
+  if (!loaded) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="正在加载" />
+      </main>
+    );
+  }
+
+  if (!isAuthenticated) {
     return <RedirectToSignIn signInUrl={loginUrl} redirectTo={accountUrl} />;
   }
 
@@ -62,9 +89,12 @@ export default function AccountPage() {
             </div>
           </div>
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => safeNavigate(homeUrl)}>
-              返回首页
-            </Button>
+            {hasAdminAccess && (
+              <Button size="sm" onClick={() => safeNavigate(resolveAdminConsoleUrl())}>
+                <LayoutDashboard className="mr-1.5 size-3.5" aria-hidden="true" />
+                管理控制台
+              </Button>
+            )}
             {capabilities.organization && (
               <Button variant="outline" size="sm" onClick={() => safeNavigate(organizationUrl)}>
                 <Building2 className="mr-1.5 size-3.5" aria-hidden="true" />

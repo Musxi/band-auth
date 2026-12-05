@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { ThemeSwitch } from "@/components/theme-switch";
-import { ROLE_LABELS, resolvePortalHomeUrl, type AdminMeResponse } from "@/lib/admin-auth";
+import { ROLE_LABELS, resolvePortalAccountUrl, type AdminMeResponse } from "@/lib/admin-auth";
 import { getInitials, getWorkspaceViewMeta, type NavItem } from "./nav-config.ts";
 
 export function TopBar({
@@ -108,7 +108,7 @@ export function TopBar({
               </DropdownMenuItem>
             )}
             <DropdownMenuItem asChild>
-              <a href={resolvePortalHomeUrl()}>返回用户端首页</a>
+              <a href={resolvePortalAccountUrl()}>个人账号中心</a>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
