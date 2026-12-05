@@ -1,40 +1,41 @@
-import { ShieldCheck } from "lucide-react";
-import { Badge, MetadataRow } from "@idp/ui";
-import { APP_NAME } from "@/lib/app-config";
-import { ROLE_LABELS, type AdminMeResponse } from "@/lib/admin-auth";
-import { getWorkspaceViewMeta, type ModuleKey, type NavItem } from "./nav-config.ts";
+import { MetadataRow } from "@idp/ui";
+import { ROLE_LABELS, type AdminMeResponse, type TenantListItem } from "@/lib/admin-auth";
+import { type ModuleKey, type NavItem, type WorkspaceScope } from "./nav-config.ts";
+import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
 
 export function Sidebar({
   items,
   activeModule,
   me,
+  workspaceScope,
+  tenants,
+  tenantsLoading = false,
+  onSelectWorkspace,
+  onCreateTenant,
   onSelect,
 }: {
   items: readonly NavItem[];
   activeModule: ModuleKey;
   me: AdminMeResponse;
+  workspaceScope: WorkspaceScope;
+  tenants: readonly TenantListItem[];
+  tenantsLoading?: boolean;
+  onSelectWorkspace: (scope: WorkspaceScope) => void;
+  onCreateTenant: () => void;
   onSelect: (m: ModuleKey) => void;
 }) {
   const groups: readonly ("核心运维" | "安全与治理")[] = ["核心运维", "安全与治理"];
-  const workspace = getWorkspaceViewMeta(me.access);
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center gap-2 border-b border-sidebar-border px-4">
-        <ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-semibold tracking-tight">{APP_NAME}</span>
-            <Badge
-              variant={workspace.isPlatformView ? "default" : "secondary"}
-              className="shrink-0 px-1.5 py-0 text-[10px]"
-            >
-              {workspace.badgeLabel}
-            </Badge>
-          </div>
-          <div className="truncate text-[11px] text-muted-foreground">{workspace.workspaceLabel}</div>
-        </div>
-      </div>
+      <WorkspaceSwitcher
+        access={me.access}
+        workspaceScope={workspaceScope}
+        tenants={tenants}
+        tenantsLoading={tenantsLoading}
+        onSelectWorkspace={onSelectWorkspace}
+        onCreateTenant={onCreateTenant}
+      />
 
       <nav className="flex-1 space-y-5 overflow-y-auto p-3" aria-label="后台主导航">
         {groups.map((group) => {

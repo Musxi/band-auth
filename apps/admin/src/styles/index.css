@@ -3,6 +3,12 @@
 @source "../../../../packages/ui/src";
 
 @layer base {
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
   * {
     @apply border-border outline-ring/50;
     scrollbar-width: thin;
@@ -18,6 +24,14 @@
   /* Override Radix scroll locking for sticky headers */
   body[data-scroll-locked] {
     overflow: unset !important;
+  }
+
+  /* Isolate scroll chaining inside dialogs, sheets, and menus */
+  [data-slot='dialog-content'],
+  [data-slot='sheet-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='dropdown-menu-content'] {
+    overscroll-behavior: contain;
   }
 
   /* Cursor pointer for buttons */
@@ -81,5 +95,12 @@
   }
   to {
     height: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .CollapsibleContent[data-state='open'],
+  .CollapsibleContent[data-state='closed'] {
+    animation: none;
   }
 }

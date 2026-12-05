@@ -22,6 +22,24 @@ export interface UiHostingEnv extends DeploymentEnvLike {
 
 const STATIC_ROOT_ASSET_FILE_RE = /^[^/]+\.(?:ico|svg|png|jpe?g|webp|gif|woff2?|ttf|webmanifest|txt)$/i;
 const HTML_EXT_RE = /\.html?$/i;
+const SESSION_COOKIE_NAME_RE =
+  /^(?:__Secure-)?(?:idp-platform|idp_[a-zA-Z0-9_-]+|better-auth)[.-]session_token$/;
+
+function hasSessionCookie(request: Request): boolean {
+  const cookieHeader = request.headers.get("cookie");
+  if (!cookieHeader) return false;
+  for (const part of cookieHeader.split(";")) {
+    const eqIndex = part.indexOf("=");
+    if (eqIndex <= 0) continue;
+    const name = part.slice(0, eqIndex).trim();
+    const value = part.slice(eqIndex + 1).trim();
+    if (!name || !value || value === '""') continue;
+    if (SESSION_COOKIE_NAME_RE.test(name)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function buildUiPagePathSet(env: UiHostingEnv): Set<string> {
   const routes = resolveUiRoutes(env);
@@ -196,6 +214,24 @@ export async function handleUiHostingRequest(
       };
     }
     if (env.ASSETS) {
+      let rawPathname = url.pathname;
+      try {
+        rawPathname = new URL(request.url).pathname;
+      } catch {
+        // 忽略非法 URL，保留已规范化路径
+      }
+      // embedded 模式直接访问根路径 GET /（排除 /t/:tenant 前缀）且不含任何有效会话 Cookie 时，在边缘直接 302 至登录页
+      if (
+        request.method === "GET" &&
+        rawPathname === "/" &&
+        url.pathname === "/" &&
+        !hasSessionCookie(request)
+      ) {
+        return {
+          response: Response.redirect(`${url.origin}${routes.login}${url.search}`, 302),
+          isHtml: false,
+        };
+      }
       return { response: await env.ASSETS.fetch(assetFetchRequest), isHtml: true };
     }
     return {

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useSession } from "@band-auth/react";
-import { Loader2 } from "lucide-react";
+import { BrandPageLoader } from "@idp/ui";
 import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -36,8 +36,8 @@ export default function HomePage() {
   }, [loaded, isAuthenticated, branding.loaded, branding.hidePlatformBrand]);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background">
-      <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="正在加载" />
+    <main className="min-h-svh bg-background">
+      <BrandPageLoader logoUrl={branding.logoUrl} />
     </main>
   );
 }

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { Eye, ShieldAlert } from "lucide-react";
 import { Button, StatePanel } from "@idp/ui";
 import { APP_NAME } from "@/lib/app-config";
@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/sheet";
 import { CommandMenu } from "@/components/command-menu";
 import { AdminSecurityProvider } from "@/components/admin-security-context";
-import { TwoFactorDialog } from "@/components/two-factor-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AuthGate, type AuthState } from "@/components/layout/auth-gate";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -19,18 +18,25 @@ import { TopBar } from "@/components/layout/top-bar";
 import {
   MODULE_SET,
   NAV_ITEMS,
-  getWorkspaceViewMeta,
   readInitialModule,
+  readTenantQueryParam,
   resolveBasePath,
-  resolveVisibleNavItems,
+  resolveInitialWorkspaceScope,
+  resolveWorkspaceName,
+  resolveWorkspaceNavItems,
+  syncWorkspaceUrl,
+  writeSavedWorkspaceTenantId,
   type ModuleKey,
+  type WorkspaceScope,
 } from "@/components/layout/nav-config";
 import {
   adminApi,
   buildAdminLoginUrl,
   fetchAdminSession,
   fetchImpersonatedBy,
+  resolvePortalAccountUrl,
   signOutAdmin,
+  type TenantListItem,
 } from "@/lib/admin-auth";
 
 const OverviewModule = lazy(() =>
@@ -60,23 +66,50 @@ const UpgradesModule = lazy(() =>
 
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>({ status: "loading" });
+  const [tenants, setTenants] = useState<TenantListItem[]>([]);
+  const [tenantsLoading, setTenantsLoading] = useState(false);
+  const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScope>("platform");
+  const [createTenantSignal, setCreateTenantSignal] = useState(0);
   const [activeModule, setActiveModule] = useState<ModuleKey>(readInitialModule);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
-  const [twoFactorDialogOpen, setTwoFactorDialogOpen] = useState(false);
-  const [twoFactorGuideDismissed, setTwoFactorGuideDismissed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
   const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
   const [stoppingImpersonation, setStoppingImpersonation] = useState(false);
 
-  async function checkSession() {
+  const loadTenantsSafe = useCallback(async (): Promise<TenantListItem[]> => {
+    setTenantsLoading(true);
+    try {
+      const res = await adminApi.listTenants();
+      setTenants(res.tenants);
+      return res.tenants;
+    } catch {
+      return [];
+    } finally {
+      setTenantsLoading(false);
+    }
+  }, []);
+
+  const checkSession = useCallback(async () => {
     setAuthState({ status: "loading" });
     const result = await fetchAdminSession();
     if (result.status === "authenticated") {
-      const impBy = !result.me.access.isAnyAdmin ? await fetchImpersonatedBy() : null;
-      setImpersonatedBy(impBy);
+      if (!result.me.access.isAnyAdmin) {
+        const impBy = await fetchImpersonatedBy();
+        setImpersonatedBy(impBy);
+        setAuthState({ status: "authenticated", me: result.me });
+        return;
+      }
+      setImpersonatedBy(null);
+      const tenantList = await loadTenantsSafe();
+      const initialScope = resolveInitialWorkspaceScope(result.me.access, tenantList);
+      setWorkspaceScope(initialScope);
+      if (result.me.access.isPlatformAdmin) {
+        writeSavedWorkspaceTenantId(initialScope === "platform" ? null : initialScope.tenantId);
+      }
+      syncWorkspaceUrl(initialScope, true);
       setAuthState({ status: "authenticated", me: result.me });
       return;
     }
@@ -88,7 +121,7 @@ export default function App() {
       return;
     }
     setAuthState({ status: "error", message: result.message });
-  }
+  }, [loadTenantsSafe]);
 
   async function handleStopImpersonating() {
     if (stoppingImpersonation) return;
@@ -112,45 +145,122 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    void checkSession();
-  }, []);
+  const reloadTenants = useCallback(async () => {
+    const nextTenants = await loadTenantsSafe();
+    if (authState.status !== "authenticated") return;
+    const { me } = authState;
+    setWorkspaceScope((prev) => {
+      if (prev === "platform") return prev;
+      if (nextTenants.some((t) => t.id === prev.tenantId)) return prev;
+      const fallback: WorkspaceScope = me.access.isPlatformAdmin
+        ? "platform"
+        : { tenantId: nextTenants[0]?.id ?? me.access.tenantGrants[0]?.tenantId ?? "" };
+      if (me.access.isPlatformAdmin) {
+        writeSavedWorkspaceTenantId(fallback === "platform" ? null : fallback.tenantId);
+      }
+      syncWorkspaceUrl(fallback, true);
+      return fallback;
+    });
+  }, [authState, loadTenantsSafe]);
 
   useEffect(() => {
-    const onPopState = () => setActiveModule(readInitialModule());
+    void checkSession();
+  }, [checkSession]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveModule(readInitialModule());
+      if (authState.status !== "authenticated") return;
+      const { me } = authState;
+      const queryTenantId = readTenantQueryParam();
+      if (me.access.isPlatformAdmin) {
+        const nextScope: WorkspaceScope =
+          queryTenantId && tenants.some((t) => t.id === queryTenantId)
+            ? { tenantId: queryTenantId }
+            : "platform";
+        setWorkspaceScope(nextScope);
+        writeSavedWorkspaceTenantId(nextScope === "platform" ? null : nextScope.tenantId);
+      } else {
+        const fallbackId = tenants[0]?.id ?? me.access.tenantGrants[0]?.tenantId ?? "";
+        const nextId =
+          queryTenantId && tenants.some((t) => t.id === queryTenantId) ? queryTenantId : fallbackId;
+        setWorkspaceScope({ tenantId: nextId });
+      }
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [authState, tenants]);
 
   const visibleNavItems = useMemo(() => {
     if (authState.status !== "authenticated") return NAV_ITEMS;
-    return resolveVisibleNavItems(authState.me.access);
-  }, [authState]);
+    return resolveWorkspaceNavItems(authState.me.access, workspaceScope);
+  }, [authState, workspaceScope]);
 
   const effectiveModule: ModuleKey = useMemo(() => {
     if (visibleNavItems.some((i) => i.id === activeModule)) return activeModule;
     return visibleNavItems[0]?.id ?? "overview";
   }, [activeModule, visibleNavItems]);
 
-  const currentNav = NAV_ITEMS.find((item) => item.id === effectiveModule) ?? NAV_ITEMS[0];
-  const workspaceLabel =
-    authState.status === "authenticated"
-      ? getWorkspaceViewMeta(authState.me.access).workspaceLabel
-      : "管理平台";
+  const currentNav = visibleNavItems.find((item) => item.id === effectiveModule) ?? NAV_ITEMS[0];
+  const workspaceName = useMemo(
+    () => resolveWorkspaceName(workspaceScope, tenants),
+    [workspaceScope, tenants],
+  );
+
+  const activeScopedTenantId =
+    workspaceScope !== "platform" && workspaceScope.tenantId ? workspaceScope.tenantId : undefined;
+  const activeScopedTenant = useMemo(
+    () =>
+      activeScopedTenantId ? tenants.find((t) => t.id === activeScopedTenantId) ?? null : null,
+    [activeScopedTenantId, tenants],
+  );
 
   useEffect(() => {
-    document.title = `${currentNav.label} · ${APP_NAME} ${workspaceLabel}`;
-  }, [currentNav.label, workspaceLabel]);
+    document.title = `${currentNav.label} · ${workspaceName} · ${APP_NAME}`;
+  }, [currentNav.label, workspaceName]);
 
-  function navigate(next: ModuleKey) {
+  const navigate = useCallback((next: ModuleKey) => {
     setActiveModule(next);
     setMobileDrawerOpen(false);
     const base = resolveBasePath();
     const targetPath = next === "overview" ? base : `${base}${next}`;
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState({}, "", targetPath);
+    const targetUrl = `${targetPath}${window.location.search}`;
+    if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
+      window.history.pushState({}, "", targetUrl);
     }
-  }
+  }, []);
+
+  const handleSelectWorkspace = useCallback(
+    (nextScope: WorkspaceScope) => {
+      if (authState.status === "authenticated" && !authState.me.access.isPlatformAdmin && nextScope === "platform") {
+        return;
+      }
+      setWorkspaceScope(nextScope);
+      setMobileDrawerOpen(false);
+      if (authState.status === "authenticated" && authState.me.access.isPlatformAdmin) {
+        writeSavedWorkspaceTenantId(nextScope === "platform" ? null : nextScope.tenantId);
+      }
+      syncWorkspaceUrl(nextScope);
+    },
+    [authState],
+  );
+
+  const handleSelectTenantWorkspace = useCallback(
+    (tenantId: string) => {
+      handleSelectWorkspace({ tenantId });
+    },
+    [handleSelectWorkspace],
+  );
+
+  const handleOpenCreateTenant = useCallback(() => {
+    if (authState.status === "authenticated" && authState.me.access.isPlatformAdmin && workspaceScope !== "platform") {
+      setWorkspaceScope("platform");
+      writeSavedWorkspaceTenantId(null);
+      syncWorkspaceUrl("platform", true);
+    }
+    navigate("tenants");
+    setCreateTenantSignal((n) => n + 1);
+  }, [authState, navigate, workspaceScope]);
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -179,14 +289,27 @@ export default function App() {
   }
 
   const { me } = authState;
+  const securitySettingsUrl = `${resolvePortalAccountUrl()}#security`;
 
   return (
     <div className="flex min-h-svh w-full bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring"
+      >
+        跳至主内容
+      </a>
+
       <aside className="sticky top-0 hidden h-svh w-60 shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:block">
         <Sidebar
           items={visibleNavItems}
           activeModule={effectiveModule}
           me={me}
+          workspaceScope={workspaceScope}
+          tenants={tenants}
+          tenantsLoading={tenantsLoading}
+          onSelectWorkspace={handleSelectWorkspace}
+          onCreateTenant={handleOpenCreateTenant}
           onSelect={navigate}
         />
       </aside>
@@ -195,12 +318,17 @@ export default function App() {
         <SheetContent side="left" className="w-64 p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>导航菜单</SheetTitle>
-            <SheetDescription>切换 {APP_NAME} 后台管理模块</SheetDescription>
+            <SheetDescription>切换 {APP_NAME} 后台管理工作区与模块</SheetDescription>
           </SheetHeader>
           <Sidebar
             items={visibleNavItems}
             activeModule={effectiveModule}
             me={me}
+            workspaceScope={workspaceScope}
+            tenants={tenants}
+            tenantsLoading={tenantsLoading}
+            onSelectWorkspace={handleSelectWorkspace}
+            onCreateTenant={handleOpenCreateTenant}
             onSelect={navigate}
           />
         </SheetContent>
@@ -209,14 +337,18 @@ export default function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           me={me}
+          workspaceName={workspaceName}
           currentNav={currentNav}
           onOpenMobileMenu={() => setMobileDrawerOpen(true)}
           onOpenCommand={() => setCommandOpen(true)}
-          onOpenTwoFactor={() => setTwoFactorDialogOpen(true)}
           onOpenSignOut={() => setSignOutConfirmOpen(true)}
         />
 
-        <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-4 p-4 sm:p-6">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-4 p-4 focus:outline-none sm:p-6"
+        >
           {impersonatedBy && (
             <div
               role="status"
@@ -255,44 +387,22 @@ export default function App() {
             </div>
           )}
 
-          {!me.access.isReadOnly &&
+          {me.security.requireAdmin2FA === true &&
             !me.security.twoFactorEnabled &&
-            (me.security.requireAdmin2FA || !twoFactorGuideDismissed) && (
+            !me.access.isReadOnly && (
               <div
-                className={
-                  me.security.requireAdmin2FA
-                    ? "flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300"
-                    : "flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground"
-                }
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300"
               >
                 <div className="flex items-center gap-2">
-                  <ShieldAlert className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <ShieldAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                   <span>
-                    {me.security.requireAdmin2FA
-                      ? "您尚未启用管理员 TOTP 2FA，服务端将拦截全部管理写请求。"
-                      : "您尚未启用管理员 TOTP 2FA（当前为可选，不影响后台操作），建议开启以保护平台权限。"}
+                    您尚未启用管理员 TOTP 2FA，服务端将拦截全部管理写请求。
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {visibleNavItems.some((i) => i.id === "admins") ? (
-                    <Button size="sm" variant="outline" onClick={() => navigate("admins")}>
-                      立即前往绑定 2FA
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="outline" onClick={() => setTwoFactorDialogOpen(true)}>
-                      立即绑定 TOTP 2FA
-                    </Button>
-                  )}
-                  {!me.security.requireAdmin2FA && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setTwoFactorGuideDismissed(true)}
-                    >
-                      暂不提示
-                    </Button>
-                  )}
-                </div>
+                <Button size="sm" variant="outline" asChild>
+                  <a href={securitySettingsUrl}>前往个人安全设置开启 2FA</a>
+                </Button>
               </div>
             )}
 
@@ -303,12 +413,30 @@ export default function App() {
             }}
           >
             <Suspense fallback={<StatePanel mode="loading" skeletonRows={4} />}>
-              {effectiveModule === "overview" && <OverviewModule me={me} onNavigate={navigate} />}
+              {effectiveModule === "overview" && (
+                <OverviewModule
+                  me={me}
+                  scopedTenant={activeScopedTenant}
+                  onNavigate={navigate}
+                  onSelectTenantWorkspace={handleSelectTenantWorkspace}
+                  onCreateTenant={handleOpenCreateTenant}
+                />
+              )}
               {effectiveModule === "tenants" && (
-                <TenantsModule me={me} onSecurityRefresh={() => void refreshMe()} />
+                <TenantsModule
+                  me={me}
+                  scopedTenantId={activeScopedTenantId}
+                  createTenantSignal={createTenantSignal}
+                  onTenantsChanged={() => void reloadTenants()}
+                  onSecurityRefresh={() => void refreshMe()}
+                />
               )}
               {effectiveModule === "users" && (
-                <UsersModule me={me} onSecurityRefresh={() => void refreshMe()} />
+                <UsersModule
+                  me={me}
+                  scopedTenantId={activeScopedTenantId}
+                  onSecurityRefresh={() => void refreshMe()}
+                />
               )}
               {effectiveModule === "sessions" && <SessionsModule me={me} />}
               {effectiveModule === "policies" && (
@@ -333,13 +461,6 @@ export default function App() {
         onSelectNav={(id) => {
           if (MODULE_SET.has(id)) navigate(id as ModuleKey);
         }}
-      />
-
-      <TwoFactorDialog
-        open={twoFactorDialogOpen}
-        onOpenChange={setTwoFactorDialogOpen}
-        me={me}
-        onSuccess={() => void refreshMe()}
       />
 
       <ConfirmDialog

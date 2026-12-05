@@ -242,27 +242,34 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await signIn(page, ADMIN_EMAIL);
     await page.waitForURL((u) => u.pathname.startsWith("/admin"));
 
-    // 绑定 2FA 以执行后台写操作（同时开启 5 分钟 Step-Up 窗口）
-    await page.getByRole("button", { name: "立即前往绑定 2FA" }).click();
-    await page.getByRole("button", { name: "立即绑定 TOTP 2FA" }).click();
-    const secretBox = page.locator("div.font-mono.break-all.select-all").first();
-    await expect(secretBox).toBeVisible();
-    const totpSecret = ((await secretBox.textContent()) ?? "").trim();
-    await page.getByPlaceholder("输入 6 位 TOTP 验证码").fill(computeTotp(totpSecret));
+    // 通过右上角个人安全设置直达 /account#security 绑定 TOTP 2FA，再返回管理台
+    await page.getByLabel("管理员账号菜单").click();
+    await page.getByRole("menuitem", { name: "个人安全设置" }).click();
+    await page.waitForURL((u) => u.pathname === "/account" && u.hash === "#security");
+    await page.getByRole("button", { name: "启用 TOTP 2FA" }).click();
+    const secretText = await page.getByText(/密钥：/).textContent();
+    const totpSecret = secretText?.match(/密钥：\s*([A-Z2-7=]+)/)?.[1] ?? "";
+    expect(totpSecret.length).toBeGreaterThanOrEqual(16);
+    await page.getByPlaceholder("输入 6 位动态验证码激活").fill(computeTotp(totpSecret));
     await page.getByRole("button", { name: "确认激活 2FA" }).click();
-    await expect(page.getByText("已完成管理员 TOTP 2FA 绑定")).toBeVisible();
+    await expect(page.getByText("已开启 TOTP 双因素认证")).toBeVisible();
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+
+    await page.goto(`${IDP_URL}/admin/`);
+    await page.waitForURL((u) => u.pathname.startsWith("/admin"));
 
     // 1. 进入「用户管理」
     const desktopNav = page.locator("aside nav");
     await desktopNav.getByRole("button", { name: "用户管理" }).click();
     await expect(page.getByRole("heading", { name: "用户管理", exact: true, level: 1 })).toBeVisible();
 
-    // 对 Target 用户在「租户访问阻断」Tab 先做「租户阻断」，再验证「解除阻断」
+    // 对 Target 用户在「租户访问阻断」Tab 先做「租户阻断」（现场完成 TOTP Step-Up 激活 5 分钟窗口），再验证「解除阻断」
     await page.getByRole("tab", { name: "租户访问阻断" }).click();
     await page.getByLabel("目标用户 ID").fill("e2e_p3_ban_target_001");
     await page.getByRole("button", { name: "租户阻断" }).click();
     await expect(page.getByRole("heading", { name: "确认租户阻断" })).toBeVisible();
     await page.getByLabel(/操作原因/).fill("E2E 租户阻断验收");
+    await page.getByLabel(/TOTP 6 位验证码/).fill(computeTotp(totpSecret));
     await page.getByRole("button", { name: "确认租户阻断" }).click();
     await expect(page.getByText(/已阻断用户 e2e_p3_ban_target_001/)).toBeVisible();
 

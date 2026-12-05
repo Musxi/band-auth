@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { UsersManagement } from "@band-auth/react/admin";
 import { CheckCircle2, ShieldOff, Unlock } from "lucide-react";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -24,9 +24,11 @@ import { TombstonesPanel } from "@/modules/users/tombstones-panel";
  */
 export function UsersModule({
   me,
+  scopedTenantId,
   onSecurityRefresh,
 }: {
   me: AdminMeResponse;
+  scopedTenantId?: string;
   onSecurityRefresh: () => void;
 }) {
   const canOperate =
@@ -36,7 +38,7 @@ export function UsersModule({
   const [tenants, setTenants] = useState<TenantListItem[]>([]);
   const [pools, setPools] = useState<Array<UserPoolItem & { tenantName?: string }>>([]);
   const [tenantFilter, setTenantFilter] = useState(
-    me.access.isPlatformAdmin ? "" : (me.access.tenantGrants[0]?.tenantId ?? ""),
+    scopedTenantId || (me.access.isPlatformAdmin ? "" : (me.access.tenantGrants[0]?.tenantId ?? "")),
   );
   const [poolFilter, setPoolFilter] = useState("");
   const [impersonationCapable, setImpersonationCapable] = useState(false);
@@ -53,7 +55,7 @@ export function UsersModule({
   const [tombLoading, setTombLoading] = useState(false);
 
   const [blockUserId, setBlockUserId] = useState("");
-  const [blockTenantId, setBlockTenantId] = useState("");
+  const [blockTenantId, setBlockTenantId] = useState(scopedTenantId ?? "");
   const [blockAction, setBlockAction] = useState<"block" | "unblock" | null>(null);
 
   const [notice, setNotice] = useState("");
@@ -68,14 +70,27 @@ export function UsersModule({
       if (!active) return;
       setTenants(tRes.tenants);
       setImpersonationCapable(Boolean(ov?.capabilities?.adminImpersonation));
-      if (tRes.tenants[0]) {
+      if (scopedTenantId) {
+        setBlockTenantId(scopedTenantId);
+      } else if (tRes.tenants[0]) {
         setBlockTenantId((prev) => prev || tRes.tenants[0].id);
       }
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [scopedTenantId]);
+
+  useEffect(() => {
+    if (scopedTenantId) {
+      setTenantFilter(scopedTenantId);
+      setBlockTenantId(scopedTenantId);
+      setPoolFilter("");
+    } else if (me.access.isPlatformAdmin) {
+      setTenantFilter("");
+      setPoolFilter("");
+    }
+  }, [scopedTenantId, me.access.isPlatformAdmin]);
 
   useEffect(() => {
     const targetTenants = tenantFilter ? tenants.filter((t) => t.id === tenantFilter) : tenants.slice(0, 15);
@@ -143,7 +158,7 @@ export function UsersModule({
       <div>
         <h1 className="text-xl font-semibold tracking-tight">用户管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          全局与用户池治理：按租户/池筛选用户，创建/编辑/设密、全局封禁、踢会话、受控冒充（Step-Up）、租户成员阻断及 365 天多标识符墓碑核验
+          管理账号状态与用户池成员：支持按租户/池筛选、创建与重置密码、强退登录会话、受控视角排查、租户访问阻断及 365 天注销保护核验
         </p>
       </div>
 
@@ -177,23 +192,29 @@ export function UsersModule({
 
         <TabsContent value="pool" className="mt-4 min-w-0 max-w-full space-y-3">
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3">
-            {tenants.length > 0 && (
-              <select
-                aria-label="按租户筛选"
-                className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2.5 text-xs sm:w-auto sm:max-w-[260px]"
-                value={tenantFilter}
-                onChange={(e) => {
-                  setTenantFilter(e.target.value);
-                  setPoolFilter("");
-                }}
-              >
-                {me.access.isPlatformAdmin && <option value="">全部租户</option>}
-                {tenants.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    租户：{t.name}
-                  </option>
-                ))}
-              </select>
+            {scopedTenantId ? (
+              <Badge variant="secondary" className="h-9 px-3 text-xs font-medium">
+                当前工作区租户：{tenants.find((t) => t.id === scopedTenantId)?.name ?? scopedTenantId}
+              </Badge>
+            ) : (
+              tenants.length > 0 && (
+                <select
+                  aria-label="按租户筛选"
+                  className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-2.5 text-xs sm:w-auto sm:max-w-[260px]"
+                  value={tenantFilter}
+                  onChange={(e) => {
+                    setTenantFilter(e.target.value);
+                    setPoolFilter("");
+                  }}
+                >
+                  {me.access.isPlatformAdmin && <option value="">全部租户</option>}
+                  {tenants.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      租户：{t.name}
+                    </option>
+                  ))}
+                </select>
+              )
             )}
             <select
               aria-label="按用户池筛选"
@@ -243,7 +264,7 @@ export function UsersModule({
             <CardHeader>
               <CardTitle className="text-base">租户级成员访问阻断</CardTitle>
               <CardDescription>
-                仅阻断指定用户对特定租户及其旗下站点的登录与授权，不影响其在其他租户或用户池的账号状态（需 Step-Up 核验）。
+                仅阻断指定用户对特定租户及其旗下应用的登录与授权，不影响其在其他租户或用户池的账号状态（高危操作需二次安全确认）。
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -262,10 +283,10 @@ export function UsersModule({
                   <Label htmlFor="tenant-block-tid">目标租户</Label>
                   <select
                     id="tenant-block-tid"
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-75"
                     value={blockTenantId}
                     onChange={(e) => setBlockTenantId(e.target.value)}
-                    disabled={!canOperate || tenants.length === 0}
+                    disabled={!canOperate || Boolean(scopedTenantId) || tenants.length === 0}
                   >
                     {tenants.map((t) => (
                       <option key={t.id} value={t.id}>

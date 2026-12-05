@@ -85,30 +85,39 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await signIn(page, P2_SUPER_EMAIL);
     await page.waitForURL((url) => url.pathname.startsWith("/admin"));
 
-    // 2. 验证总览真实实时指标加载与未开 2FA 提醒横幅
+    // 2. 验证总览真实实时指标、业务化认证能力与合规策略展示（可选 2FA 模式下不弹强制横幅）
     await expect(page.getByRole("heading", { name: "总览", exact: true })).toBeVisible();
-    await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toBeVisible();
-    await expect(page.getByText("实时能力开关（/platform/overview）")).toBeVisible();
+    await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toHaveCount(0);
+    await expect(page.getByText("已启用的认证能力")).toBeVisible();
+    await expect(page.getByText("安全与合规策略")).toBeVisible();
+    await expect(page.getByText("管理员可选开启（推荐）")).toBeVisible();
     await assertNoHorizontalOverflow(page, "P2 总览桌面端");
 
-    // 3. 在「管理员与角色」页面完成真实 TOTP 2FA 绑定
-    await page.getByRole("button", { name: "立即前往绑定 2FA" }).click();
+    // 3. 进入「管理员与角色」确认已清理过时 2FA 假警报，并通过「个人安全设置」直达 /account#security 完成真实 TOTP 2FA 绑定
+    const desktopNav = page.locator("aside nav");
+    await desktopNav.getByRole("button", { name: "管理员与角色" }).click();
     await expect(page.getByRole("heading", { name: "管理员与角色", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "立即绑定 TOTP 2FA" }).click();
+    await expect(page.getByText("403 two_factor_required")).toHaveCount(0);
+    await page.getByRole("link", { name: /个人安全设置/ }).click();
+    await page.waitForURL((url) => url.pathname === "/account" && url.hash === "#security");
 
-    const secretBox = page.locator("div.font-mono.break-all.select-all").first();
-    await expect(secretBox).toBeVisible();
-    boundTotpSecret = ((await secretBox.textContent()) ?? "").trim();
+    await page.getByRole("button", { name: "启用 TOTP 2FA" }).click();
+    const secretText = await page.getByText(/密钥：/).textContent();
+    boundTotpSecret = secretText?.match(/密钥：\s*([A-Z2-7=]+)/)?.[1] ?? "";
     expect(boundTotpSecret.length).toBeGreaterThanOrEqual(16);
 
     const code = computeTotp(boundTotpSecret);
-    await page.getByPlaceholder("输入 6 位 TOTP 验证码").fill(code);
+    await page.getByPlaceholder("输入 6 位动态验证码激活").fill(code);
     await page.getByRole("button", { name: "确认激活 2FA" }).click();
-    await expect(page.getByText("已完成管理员 TOTP 2FA 绑定")).toBeVisible();
-    await expect(page.getByText("2FA 已启用")).toBeVisible();
+    await expect(page.getByText("已开启 TOTP 双因素认证")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "恢复备份码" })).toBeVisible();
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+
+    await page.goto(`${IDP_URL}/admin/`);
+    await page.waitForURL((url) => url.pathname.startsWith("/admin"));
+    await expect(page.getByRole("heading", { name: "总览", exact: true })).toBeVisible();
 
     // 4. 进入「租户与站点」，查看示范租户与租户级策略
-    const desktopNav = page.locator("aside nav");
     await desktopNav.getByRole("button", { name: "租户与站点" }).click();
     await expect(page.getByRole("heading", { name: "租户与站点", exact: true })).toBeVisible();
     await expect(page.getByText("平台示范租户").first()).toBeVisible();
@@ -217,7 +226,7 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     expect(errors).toEqual([]);
   });
 
-  test("TC-P2-site-admin: site_admin 角色视角（无 admins 菜单但可经弹窗绑定 2FA、隐藏无权写按钮、本站用户脱敏）", async ({
+  test("TC-P2-site-admin: site_admin 租户工作台视角（无 admins 菜单、右上角个人安全设置直达 #security 绑定 2FA、隐藏无权写按钮、本站用户脱敏）", async ({
     page,
   }) => {
     const errors = trackPageErrors(page);
@@ -228,26 +237,36 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await signIn(page, P2_SITE_ADMIN_EMAIL);
     await page.waitForURL((url) => url.pathname.startsWith("/admin"));
 
-    // 侧栏仅见 3 模块（总览、租户与站点、审计日志），不含「管理员与角色」
+    // 租户工作台视角侧栏仅见 3 模块（租户总览、站点与应用、审计日志），不含「管理员与角色」
     const desktopNav = page.locator("aside nav");
-    await expect(desktopNav.getByRole("button", { name: "租户与站点" })).toBeVisible();
+    await expect(desktopNav.getByRole("button", { name: "租户总览" })).toBeVisible();
+    await expect(desktopNav.getByRole("button", { name: "站点与应用" })).toBeVisible();
     await expect(desktopNav.getByRole("button", { name: "管理员与角色" })).toHaveCount(0);
 
-    // 顶部未开 2FA 横幅提供全局弹窗绑定入口，确保 site_admin 不会被锁死
-    await page.getByRole("button", { name: "立即绑定 TOTP 2FA" }).click();
-    await page.getByRole("button", { name: "生成 TOTP 密钥与备份码" }).click();
-    const secretText = ((await page.getByTestId("dialog-totp-secret").textContent()) ?? "").trim();
-    expect(secretText.length).toBeGreaterThanOrEqual(16);
-    await page.getByLabel(/输入 6 位 TOTP 验证码激活/).fill(computeTotp(secretText));
-    await page.getByRole("button", { name: "确认激活 2FA" }).click();
-    await expect(page.getByText("已完成 TOTP 2FA 绑定")).toBeVisible();
-    await page.getByRole("button", { name: "关闭" }).last().click();
+    // 可选 2FA 模式下顶部无横幅，通过右上角账号菜单「个人安全设置」直达 /account#security 绑定 2FA
+    await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toHaveCount(0);
+    await page.getByLabel("管理员账号菜单").click();
+    const securityItem = page.getByRole("menuitem", { name: "个人安全设置" });
+    await expect(securityItem).toHaveAttribute("href", /#security$/);
+    await securityItem.click();
+    await page.waitForURL((url) => url.pathname === "/account" && url.hash === "#security");
 
-    // 切到「租户与站点」：新建租户与 6 步接入向导按钮均已隐藏；选中租户后也无「保存租户策略」按钮
-    await desktopNav.getByRole("button", { name: "租户与站点" }).click();
+    await page.getByRole("button", { name: "启用 TOTP 2FA" }).click();
+    const secretText = await page.getByText(/密钥：/).textContent();
+    const secret = secretText?.match(/密钥：\s*([A-Z2-7=]+)/)?.[1] ?? "";
+    expect(secret.length).toBeGreaterThanOrEqual(16);
+    await page.getByPlaceholder("输入 6 位动态验证码激活").fill(computeTotp(secret));
+    await page.getByRole("button", { name: "确认激活 2FA" }).click();
+    await expect(page.getByText("已开启 TOTP 双因素认证")).toBeVisible();
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.goto(`${IDP_URL}/admin/`);
+    await page.waitForURL((url) => url.pathname.startsWith("/admin"));
+
+    // 切到「站点与应用」：已自动锁定本租户，隐藏跨租户目录与写按钮
+    await desktopNav.getByRole("button", { name: "站点与应用" }).click();
     await expect(page.getByRole("button", { name: "新建租户" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "6 步接入向导" })).toHaveCount(0);
-    await page.getByText("平台示范租户").first().click();
+    await expect(page.getByText("平台示范租户").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "保存租户策略" })).toHaveCount(0);
 
     // 打开本站抽屉切到「盲匹配/用户」：确认脱敏标识可见、不泄漏端用户明文 email，且真实盲匹配命中返回 sub
@@ -264,7 +283,7 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     expect(errors).toEqual([]);
   });
 
-  test("TC-P2-tenant-admin: tenant_admin 独立角色视角（仅见本租户三模块、隐藏新建租户/平台策略、允许管理本租户策略与 6 步接入向导）", async ({
+  test("TC-P2-tenant-admin: tenant_admin 独立租户工作台视角（仅见本租户三模块、隐藏新建租户/平台策略、允许管理本租户策略与 6 步接入向导）", async ({
     page,
     context,
   }) => {
@@ -280,32 +299,37 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await signIn(page, P2_TENANT_ADMIN_EMAIL);
     await page.waitForURL((url) => url.pathname.startsWith("/admin"));
 
-    // 侧栏仅见总览、租户与站点、审计日志；绝不暴露平台级「用户管理」「会话与回执」「平台策略与通道」「管理员与角色」
+    // 侧栏仅见租户总览、站点与应用、审计日志；绝不暴露平台级模块
     const desktopNav = page.locator("aside nav");
-    await expect(desktopNav.getByRole("button", { name: "总览" })).toBeVisible();
-    await expect(desktopNav.getByRole("button", { name: "租户与站点" })).toBeVisible();
+    await expect(desktopNav.getByRole("button", { name: "租户总览" })).toBeVisible();
+    await expect(desktopNav.getByRole("button", { name: "站点与应用" })).toBeVisible();
     await expect(desktopNav.getByRole("button", { name: "审计日志" })).toBeVisible();
     await expect(desktopNav.getByRole("button", { name: "用户管理" })).toHaveCount(0);
     await expect(desktopNav.getByRole("button", { name: "平台策略与通道" })).toHaveCount(0);
     await expect(desktopNav.getByRole("button", { name: "管理员与角色" })).toHaveCount(0);
     await expect(page.getByText("租户管理员").first()).toBeVisible();
 
-    // 经弹窗绑定 2FA，确保租户管理员写操作不锁死
-    await page.getByRole("button", { name: "立即绑定 TOTP 2FA" }).click();
-    await page.getByRole("button", { name: "生成 TOTP 密钥与备份码" }).click();
-    const secretText = ((await page.getByTestId("dialog-totp-secret").textContent()) ?? "").trim();
-    expect(secretText.length).toBeGreaterThanOrEqual(16);
-    await page.getByLabel(/输入 6 位 TOTP 验证码激活/).fill(computeTotp(secretText));
+    // 通过右上角个人安全设置直达 /account#security 绑定 2FA，再返回管理台
+    await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toHaveCount(0);
+    await page.getByLabel("管理员账号菜单").click();
+    await page.getByRole("menuitem", { name: "个人安全设置" }).click();
+    await page.waitForURL((url) => url.pathname === "/account" && url.hash === "#security");
+    await page.getByRole("button", { name: "启用 TOTP 2FA" }).click();
+    const secretText = await page.getByText(/密钥：/).textContent();
+    const secret = secretText?.match(/密钥：\s*([A-Z2-7=]+)/)?.[1] ?? "";
+    expect(secret.length).toBeGreaterThanOrEqual(16);
+    await page.getByPlaceholder("输入 6 位动态验证码激活").fill(computeTotp(secret));
     await page.getByRole("button", { name: "确认激活 2FA" }).click();
-    await expect(page.getByText("已完成 TOTP 2FA 绑定")).toBeVisible();
-    await page.getByRole("button", { name: "关闭" }).last().click();
+    await expect(page.getByText("已开启 TOTP 双因素认证")).toBeVisible();
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.goto(`${IDP_URL}/admin/`);
+    await page.waitForURL((url) => url.pathname.startsWith("/admin"));
 
-    // 切到「租户与站点」：隐藏「新建租户」，但保留本租户「6 步接入向导」与「保存租户策略」
-    await desktopNav.getByRole("button", { name: "租户与站点" }).click();
+    // 切到「站点与应用」：自动锁定当前租户，隐藏「新建租户」，保留本租户「6 步接入向导」与「保存租户策略」
+    await desktopNav.getByRole("button", { name: "站点与应用" }).click();
     await expect(page.getByRole("button", { name: "新建租户" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "6 步接入向导" })).toBeVisible();
     await expect(page.getByText("平台示范租户").first()).toBeVisible();
-    await page.getByText("平台示范租户").first().click();
     await expect(page.getByRole("button", { name: "保存租户策略" })).toBeVisible();
 
     await assertNoHorizontalOverflow(page, "P2 tenant_admin 桌面端");

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, RefreshCw, Sparkles } from "lucide-react";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StatusText } from "@idp/ui";
-import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { Button } from "@idp/ui";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import { type SubScope } from "@idp/contracts";
 import {
@@ -18,16 +17,22 @@ function toLegacySelectSubScope(raw: SubScope | string | null | undefined): "ten
 }
 import { CreateTenantDialog } from "@/modules/tenants/create-tenant-dialog";
 import { SiteDetailSheet } from "@/modules/tenants/site-detail-sheet";
-import { SourceBadge } from "@/modules/tenants/site-policy-tab";
+import { SiteTableCard } from "@/modules/tenants/site-table-card";
 import { TenantActionDialogs, type TenantStatusTarget } from "@/modules/tenants/tenant-action-dialogs";
 import { TenantDirectoryCard } from "@/modules/tenants/tenant-directory-card";
 import { TenantExtensionTabs } from "@/modules/tenants/tenant-extension-tabs";
 
 export function TenantsModule({
   me,
+  scopedTenantId,
+  createTenantSignal,
+  onTenantsChanged,
   onSecurityRefresh,
 }: {
   me: AdminMeResponse;
+  scopedTenantId?: string;
+  createTenantSignal?: number;
+  onTenantsChanged?: () => void;
   onSecurityRefresh: () => void;
 }) {
   const [tenants, setTenants] = useState<TenantListItem[]>([]);
@@ -40,7 +45,7 @@ export function TenantsModule({
     subScope: "tenant",
   });
   const [capabilities, setCapabilities] = useState<Record<string, boolean>>({});
-  const [selectedTenantId, setSelectedTenantId] = useState<string>("");
+  const [selectedTenantId, setSelectedTenantId] = useState<string>(scopedTenantId ?? "");
   const [siteQuery, setSiteQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -118,7 +123,7 @@ export function TenantsModule({
       setPlatformPolicy(pRes.policy);
       setCapabilities(pRes.capabilities ?? {});
 
-      const targetTenant = preserveTenantId ?? selectedTenantId ?? "";
+      const targetTenant = scopedTenantId || preserveTenantId || selectedTenantId || "";
       if (targetTenant && tRes.tenants.some((t) => t.id === targetTenant)) {
         setSelectedTenantId(targetTenant);
       }
@@ -130,8 +135,26 @@ export function TenantsModule({
   }
 
   useEffect(() => {
-    void loadAll();
+    void loadAll(scopedTenantId);
   }, []);
+
+  useEffect(() => {
+    setSelectedTenantId(scopedTenantId ?? "");
+  }, [scopedTenantId]);
+
+  const lastCreateSignalRef = useRef(createTenantSignal ?? 0);
+  useEffect(() => {
+    if (
+      typeof createTenantSignal === "number" &&
+      createTenantSignal > 0 &&
+      createTenantSignal !== lastCreateSignalRef.current
+    ) {
+      lastCreateSignalRef.current = createTenantSignal;
+      if (canCreateTenant) {
+        setCreateTenantOpen(true);
+      }
+    }
+  }, [createTenantSignal, canCreateTenant]);
 
   const selectedTenant = useMemo(
     () => tenants.find((t) => t.id === selectedTenantId) ?? null,
@@ -214,8 +237,9 @@ export function TenantsModule({
       setCreateTenantOpen(false);
       setNewTenantName("");
       setNewTenantSlug("");
-      setNotice(`已创建租户「${res.tenant.name}」（slug: ${res.tenant.slug}）并初始化默认租户策略。`);
+      setNotice(`已创建租户「${res.tenant.name}」（标识: ${res.tenant.slug}）并初始化默认租户策略。`);
       await loadAll(res.tenant.id);
+      onTenantsChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建租户失败");
     } finally {
@@ -229,6 +253,7 @@ export function TenantsModule({
       await adminApi.updateTenant(tenant.id, { name: nextName });
       setNotice(`租户名称已更新为「${nextName}」。`);
       await loadAll(tenant.id);
+      onTenantsChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "更新租户名称失败");
     }
@@ -341,70 +366,17 @@ export function TenantsModule({
     });
   }, [sites, selectedTenantId, siteQuery]);
 
-  const columns: DataTableColumn<SiteItem>[] = [
-    {
-      key: "site",
-      header: "站点 / Client",
-      cell: (row) => (
-        <div>
-          <div className="font-medium">{row.displayName}</div>
-          <div className="font-mono text-xs text-muted-foreground">{row.clientId}</div>
-        </div>
-      ),
-    },
-    {
-      key: "tenant",
-      header: "所属租户",
-      cell: (row) => <span className="text-muted-foreground">{row.tenantName}</span>,
-    },
-    {
-      key: "policy",
-      header: "sub 策略与继承",
-      cell: (row) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline">
-            {row.subStrategy}/{row.effectivePolicy.subScope}
-          </Badge>
-          <SourceBadge source={row.effectivePolicy.sources.subScope} />
-        </div>
-      ),
-    },
-    {
-      key: "status",
-      header: "状态",
-      cell: (row) => (
-        <StatusText
-          tone={row.status === "active" ? "nominal" : "danger"}
-          label={row.status === "active" ? "运行中" : "已停用"}
-        />
-      ),
-    },
-    {
-      key: "action",
-      header: "操作",
-      align: "right",
-      cell: (row) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            void openSiteDrawer(row.id);
-          }}
-        >
-          查看详情
-        </Button>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">租户与站点</h1>
+          <h1 className="text-xl font-semibold tracking-tight">
+            {scopedTenantId ? (selectedTenant ? `${selectedTenant.name} · 站点与应用` : "站点与应用") : "租户与站点"}
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            租户 → 站点全生命周期治理、三层策略继承、自定义 Claims、企业 SSO/SCIM、密钥轮换与盲匹配
+            {scopedTenantId
+              ? "管理当前租户的用户池、自定义域名、白标品牌、企业连接与接入应用"
+              : "租户与站点全生命周期治理、三层策略继承、自定义属性、企业单点登录与密钥轮换"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -412,7 +384,7 @@ export function TenantsModule({
             <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
             刷新
           </Button>
-          {canCreateTenant && (
+          {canCreateTenant && !scopedTenantId && (
             <Button size="sm" variant="outline" onClick={() => setCreateTenantOpen(true)}>
               <Plus className="mr-1.5 size-3.5" aria-hidden="true" />
               新建租户
@@ -447,6 +419,7 @@ export function TenantsModule({
       <TenantDirectoryCard
         tenants={tenants}
         loading={loading}
+        scopedOnly={Boolean(scopedTenantId)}
         selectedTenantId={selectedTenantId}
         selectedTenant={selectedTenant}
         canCreateTenant={canCreateTenant}
@@ -474,34 +447,15 @@ export function TenantsModule({
         />
       )}
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium">
-            站点列表（OIDC Clients）
-            {selectedTenant ? ` · ${selectedTenant.name}` : ""}
-          </CardTitle>
-          <CardDescription>
-            点击任意站点行打开右侧详情抽屉，在线编辑站点配置、自定义 Claims、轮换密钥与盲匹配
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <DataTable
-            columns={columns}
-            data={filteredSites}
-            rowKey={(r) => r.id}
-            searchValue={siteQuery}
-            onSearchChange={setSiteQuery}
-            searchPlaceholder="搜索站点名称、Client ID 或租户..."
-            totalLabel={`${filteredSites.length} 个站点`}
-            emptyTitle={loading ? "正在加载站点…" : "暂无匹配的站点"}
-            emptyDescription="请点击右上角「6 步接入向导」登记新的 OIDC 站点。"
-            selectedKey={activeSiteId ?? undefined}
-            onRowClick={(row) => void openSiteDrawer(row.id)}
-            footerHint="所有站点强制 confidential client + PKCE S256 + pairwise 默认"
-            hidePagination
-          />
-        </CardContent>
-      </Card>
+      <SiteTableCard
+        sites={filteredSites}
+        selectedTenant={selectedTenant}
+        loading={loading}
+        siteQuery={siteQuery}
+        activeSiteId={activeSiteId}
+        onSiteQueryChange={setSiteQuery}
+        onOpenSiteDrawer={(siteId) => void openSiteDrawer(siteId)}
+      />
 
       <SiteDetailSheet
         activeSiteId={activeSiteId}
@@ -568,8 +522,8 @@ export function TenantsModule({
       <OnboardingWizard
         open={wizardOpen}
         onOpenChange={setWizardOpen}
-        tenants={tenants}
-        canCreateTenant={canCreateTenant}
+        tenants={scopedTenantId && selectedTenant ? [selectedTenant] : tenants}
+        canCreateTenant={scopedTenantId ? false : canCreateTenant}
         platformPolicy={platformPolicy}
         onCompleted={() => void loadAll(selectedTenantId)}
       />
@@ -588,8 +542,10 @@ export function TenantsModule({
         }}
         onCloseTenantStatus={() => setTenantStatusTarget(null)}
         onTenantStatusChanged={async (tenant, nextStatus) => {
-          setNotice(`租户「${tenant.name}」状态已变更为 ${nextStatus}。`);
+          const statusLabel = nextStatus === "active" ? "运行中" : nextStatus === "suspended" ? "已停用" : "已删除";
+          setNotice(`租户「${tenant.name}」状态已变更为${statusLabel}。`);
           await loadAll(tenant.id);
+          onTenantsChanged?.();
         }}
         onSecurityRefresh={onSecurityRefresh}
       />

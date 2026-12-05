@@ -38,7 +38,6 @@ function baseEnv(overrides = {}) {
 
 test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async () => {
   for (const path of [
-    "/",
     "/login",
     "/sign-up",
     "/account",
@@ -60,6 +59,73 @@ test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async ()
     assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
     assert.equal(res.headers.get("Referrer-Policy"), "no-referrer");
   }
+});
+
+test("TC-FR-B48-A1: embedded 模式无有效会话 Cookie 访问 GET / 直接 302 跳转登录页且不命中 ASSETS", async () => {
+  const unauthenticatedCookies = [
+    null,
+    "theme=dark; locale=zh-CN",
+    "idp-platform.session_token=",
+    '__Secure-idp-platform.session_token=""',
+  ];
+  for (const cookie of unauthenticatedCookies) {
+    const assets = makeAssets();
+    const headers = cookie ? { Cookie: cookie } : undefined;
+    const res = await worker.fetch(
+      new Request("https://auth.api.band/?client_id=c1", { headers }),
+      baseEnv({ ASSETS: assets }),
+    );
+    assert.equal(res.status, 302, `expected 302 for cookie=${String(cookie)}`);
+    assert.equal(res.headers.get("Location"), "https://auth.api.band/login?client_id=c1");
+    assert.deepEqual(assets.calls, []);
+    assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(res.headers.get("Referrer-Policy"), "no-referrer");
+  }
+
+  const customRouteAssets = makeAssets();
+  const customRes = await worker.fetch(
+    new Request("https://auth.api.band/?foo=bar"),
+    baseEnv({ ASSETS: customRouteAssets, UI_LOGIN_PATH: "/signin" }),
+  );
+  assert.equal(customRes.status, 302);
+  assert.equal(customRes.headers.get("Location"), "https://auth.api.band/signin?foo=bar");
+  assert.deepEqual(customRouteAssets.calls, []);
+});
+
+test("TC-FR-B48-A1: embedded 模式携带有效会话 Cookie 访问 GET / 正常返回 ASSETS HTML", async () => {
+  for (const cookie of [
+    "idp-platform.session_token=tok_platform",
+    "theme=dark; __Secure-idp-platform.session_token=tok_secure",
+    "better-auth.session_token=tok_default",
+    "__Secure-idp_acme_main_abc123.session_token=tok_pool",
+  ]) {
+    const assets = makeAssets();
+    const res = await worker.fetch(
+      new Request("https://auth.api.band/?client_id=c1", {
+        headers: { Cookie: cookie },
+      }),
+      baseEnv({ ASSETS: assets }),
+    );
+    assert.equal(res.status, 200, `expected 200 for cookie=${cookie}`);
+    assert.deepEqual(assets.calls, ["/"]);
+    assert.equal(res.headers.get("X-Frame-Options"), "DENY");
+    assert.equal(res.headers.get("Content-Security-Policy"), "frame-ancestors 'none'");
+  }
+});
+
+test("TC-FR-B48-A1: external 模式访问 GET / 优先跳转 PORTAL_ORIGIN", async () => {
+  const assets = makeAssets();
+  const res = await worker.fetch(
+    new Request("https://auth.api.band/?client_id=c1"),
+    baseEnv({
+      ASSETS: assets,
+      UI_HOSTING_MODE: "external",
+      PORTAL_ORIGIN: "https://portal.example",
+    }),
+  );
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("Location"), "https://portal.example/?client_id=c1");
+  assert.deepEqual(assets.calls, []);
 });
 
 test("TC-FR-B48-A1: 邮箱验证回调与密码重置 API 路由不走 ASSETS", async () => {

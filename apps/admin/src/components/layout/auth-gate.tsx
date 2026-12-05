@@ -1,5 +1,5 @@
-import { Loader2, ShieldAlert } from "lucide-react";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
+import { ShieldAlert } from "lucide-react";
+import { BrandPageLoader, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
 import { buildAdminLoginUrl, resolvePortalAccountUrl, type AdminMeResponse } from "@/lib/admin-auth";
 
 export type AuthState =
@@ -25,9 +25,9 @@ export function AuthGate({
 }) {
   if (authState.status === "loading" || authState.status === "redirecting") {
     return (
-      <div className="flex min-h-svh items-center justify-center bg-background">
-        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="正在加载" />
-      </div>
+      <BrandPageLoader
+        label={authState.status === "redirecting" ? "正在前往登录页" : "正在验证管理员会话"}
+      />
     );
   }
 

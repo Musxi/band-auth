@@ -25,4 +25,5 @@ export {
   type SegmentedOption,
   type StatusTone,
 } from "./primitives.tsx";
+export { BrandPageLoader, type BrandPageLoaderProps } from "./brand-loader.tsx";
 export { cn, formatIsoDateTime } from "./utils.ts";

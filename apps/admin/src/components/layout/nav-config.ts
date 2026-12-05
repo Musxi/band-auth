@@ -9,7 +9,9 @@ import {
   Users,
 } from "lucide-react";
 import type { CommandNavItem } from "@/components/command-menu";
-import type { AdminAccessInfo, AdminUser } from "@/lib/admin-auth";
+import type { AdminAccessInfo, AdminUser, TenantListItem } from "@/lib/admin-auth";
+
+export type WorkspaceScope = "platform" | { tenantId: string };
 
 export type ModuleKey =
   | "overview"
@@ -126,6 +128,125 @@ export function resolveVisibleNavItems(access: AdminAccessInfo): readonly NavIte
     if (!access.isPlatformAdmin && PLATFORM_ONLY_MODULES.has(item.id)) return false;
     return true;
   });
+}
+
+export function resolveWorkspaceNavItems(
+  access: AdminAccessInfo,
+  workspaceScope: WorkspaceScope,
+): readonly NavItem[] {
+  const isTenantView = workspaceScope !== "platform";
+  const allowed = new Set(access.visibleModules);
+  if (allowed.size === 0) return [];
+
+  return NAV_ITEMS.filter((item) => {
+    if (!allowed.has(item.id)) return false;
+    if ((!access.isPlatformAdmin || isTenantView) && PLATFORM_ONLY_MODULES.has(item.id)) {
+      return false;
+    }
+    return true;
+  }).map((item) => {
+    if (!isTenantView) return item;
+    if (item.id === "overview") {
+      return {
+        ...item,
+        label: "租户总览",
+        description: "当前租户的站点状态、接入进度与安全策略概览",
+      };
+    }
+    if (item.id === "tenants") {
+      return {
+        ...item,
+        label: "站点与应用",
+        description: "当前租户下的 OIDC 应用、用户池、域名与品牌配置",
+      };
+    }
+    return item;
+  });
+}
+
+export function readTenantQueryParam(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("tenant")?.trim();
+  return raw ? raw : null;
+}
+
+const WORKSPACE_STORAGE_KEY = "band_admin_workspace_tenant";
+
+export function readSavedWorkspaceTenantId(): string | null {
+  try {
+    const val = window.localStorage.getItem(WORKSPACE_STORAGE_KEY)?.trim();
+    return val ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSavedWorkspaceTenantId(tenantId: string | null): void {
+  try {
+    if (tenantId) {
+      window.localStorage.setItem(WORKSPACE_STORAGE_KEY, tenantId);
+    } else {
+      window.localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
+export function syncWorkspaceUrl(scope: WorkspaceScope, replace = false): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (scope === "platform" || !scope.tenantId) {
+    url.searchParams.delete("tenant");
+  } else {
+    url.searchParams.set("tenant", scope.tenantId);
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  const curr = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next !== curr) {
+    if (replace) {
+      window.history.replaceState({}, "", next);
+    } else {
+      window.history.pushState({}, "", next);
+    }
+  }
+}
+
+export function resolveInitialWorkspaceScope(
+  access: AdminAccessInfo,
+  tenantList: readonly TenantListItem[],
+): WorkspaceScope {
+  const queryTenantId = readTenantQueryParam();
+  const hasTenant = (id: string | null): id is string =>
+    Boolean(id && tenantList.some((t) => t.id === id));
+
+  if (access.isPlatformAdmin) {
+    if (queryTenantId) {
+      return hasTenant(queryTenantId) ? { tenantId: queryTenantId } : "platform";
+    }
+    const savedTenantId = readSavedWorkspaceTenantId();
+    return hasTenant(savedTenantId) ? { tenantId: savedTenantId } : "platform";
+  }
+
+  if (hasTenant(queryTenantId)) {
+    return { tenantId: queryTenantId };
+  }
+  if (
+    queryTenantId &&
+    tenantList.length === 0 &&
+    access.tenantGrants.some((g) => g.tenantId === queryTenantId)
+  ) {
+    return { tenantId: queryTenantId };
+  }
+  return { tenantId: tenantList[0]?.id ?? access.tenantGrants[0]?.tenantId ?? "" };
+}
+
+export function resolveWorkspaceName(
+  workspaceScope: WorkspaceScope,
+  tenants: readonly TenantListItem[],
+): string {
+  if (workspaceScope === "platform") return "平台全局";
+  return tenants.find((t) => t.id === workspaceScope.tenantId)?.name ?? "租户工作台";
 }
 
 export function resolveBasePath(): string {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AuthView, useBandAuth, useSession } from "@band-auth/react";
-import { Loader2 } from "lucide-react";
+import { BrandPageLoader } from "@idp/ui";
 import { AuthShell } from "@/components/auth-shell";
 import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
 import { resolvePostLoginUrl } from "@/lib/auth-api";
@@ -65,8 +65,8 @@ export default function LoginPage() {
 
   if (shouldAutoRedirectAuthenticated) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background">
-        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="正在跳转" />
+      <main className="min-h-svh bg-background">
+        <BrandPageLoader logoUrl={branding.logoUrl} label="正在跳转" />
       </main>
     );
   }

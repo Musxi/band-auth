@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KeyRound, ShieldAlert, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { ExternalLink, ShieldAlert, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import {
   Badge,
   Button,
@@ -14,6 +14,7 @@ import {
 import { HighRiskDialog } from "@/components/high-risk-dialog";
 import {
   adminApi,
+  resolvePortalAccountUrl,
   ROLE_LABELS,
   type AdminMeResponse,
   type AdminsListResponse,
@@ -45,17 +46,8 @@ export function AdminsModule({
   // 撤销授权弹窗
   const [revokeTarget, setRevokeTarget] = useState<{ id: string; label: string } | null>(null);
 
-  // 当前管理员 2FA 绑定 / Step-Up
-  const [setupInfo, setSetupInfo] = useState<{
-    secret: string;
-    otpauthUri: string;
-    backupCodes: string[];
-  } | null>(null);
-  const [totpInput, setTotpInput] = useState("");
-  const [stepUpCode, setStepUpCode] = useState("");
-  const [verifying, setVerifying] = useState(false);
-
   const canManage = me.access.canManageAdmins;
+  const securitySettingsUrl = `${resolvePortalAccountUrl()}#security`;
 
   async function load() {
     setLoading(true);
@@ -83,57 +75,25 @@ export function AdminsModule({
     void load();
   }, []);
 
-  async function handleStart2faSetup() {
-    setError("");
-    try {
-      const res = await adminApi.setup2fa();
-      setSetupInfo(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "初始化 2FA 失败");
-    }
-  }
-
-  async function handleVerify2fa() {
-    setVerifying(true);
-    setError("");
-    try {
-      await adminApi.verify2fa(totpInput.trim());
-      setSetupInfo(null);
-      setTotpInput("");
-      setNotice("已完成管理员 TOTP 2FA 绑定，且当前会话已自动获得 5 分钟高危 step-up 授权。");
-      onSecurityRefresh();
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "TOTP 验证失败");
-    } finally {
-      setVerifying(false);
-    }
-  }
-
-  async function handleManualStepUp() {
-    setVerifying(true);
-    setError("");
-    try {
-      await adminApi.stepUp(stepUpCode.trim());
-      setStepUpCode("");
-      setNotice("TOTP step-up 校验成功，有效期 5 分钟。");
-      onSecurityRefresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "step-up 校验失败");
-    } finally {
-      setVerifying(false);
-    }
-  }
-
   const tenantSites = sites.filter((s) => s.tenantId === grantTenantId);
+  const needsRequired2FA = me.security.requireAdmin2FA && !me.security.twoFactorEnabled;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">管理员与角色</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          基于官方 Better Auth admin + access 插件的四层最小权限模型、复合键租户授权与管理员强制 2FA
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">管理员与角色</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            基于四层最小权限模型的平台与租户/站点角色管理、分级角色授权与安全策略
+          </p>
+        </div>
+        <Button size="sm" variant="outline" asChild>
+          <a href={securitySettingsUrl}>
+            <ShieldCheck className="mr-1.5 size-3.5" aria-hidden="true" />
+            个人安全设置（2FA / 密码）
+            <ExternalLink className="ml-1.5 size-3" aria-hidden="true" />
+          </a>
+        </Button>
       </div>
 
       {error && (
@@ -153,106 +113,27 @@ export function AdminsModule({
         </div>
       )}
 
-      {/* 当前管理员 2FA 与 Step-Up 状态卡片 */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-sm font-medium">我的后台强认证状态（FR-B31 / FR-B33）</CardTitle>
-              <CardDescription>
-                后台所有管理写操作强制要求启用 TOTP 2FA，高危操作需 5 分钟内完成 step-up
-              </CardDescription>
+      {/* 仅在服务端全局开启强制管理员 2FA 且当前账号尚未启用时提示 */}
+      {needsRequired2FA && (
+        <Card className="border-amber-500/40 bg-amber-500/10">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+              <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+              <span>当前平台已开启全局强制管理员 2FA，请先完成双因素认证绑定后再执行管理写操作。</span>
             </div>
-            <div className="flex items-center gap-2">
-              <Badge variant={me.security.twoFactorEnabled ? "default" : "destructive"}>
-                {me.security.twoFactorEnabled ? "2FA 已启用" : "2FA 未启用"}
-              </Badge>
-              <Badge variant={me.security.stepUpActive ? "default" : "secondary"}>
-                {me.security.stepUpActive ? "Step-Up 有效" : "Step-Up 未激活"}
-              </Badge>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3 text-xs">
-          {!me.security.twoFactorEnabled ? (
-            <div className="space-y-3">
-              {!setupInfo ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
-                  <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-                    <ShieldAlert className="size-4 shrink-0" />
-                    当前账号尚未绑定 TOTP，所有管理写接口均会被服务端拦截（403 two_factor_required）。
-                  </div>
-                  <Button size="sm" onClick={() => void handleStart2faSetup()}>
-                    <KeyRound className="mr-1.5 size-3.5" />
-                    立即绑定 TOTP 2FA
-                  </Button>
-                </div>
-              ) : (
-                <div className="rounded-md border border-border p-3.5 space-y-2.5">
-                  <div className="font-medium">1. 将密钥录入身份验证器（TOTP Secret）</div>
-                  <div className="rounded bg-muted p-2 font-mono break-all select-all">
-                    {setupInfo.secret}
-                  </div>
-                  <div className="text-muted-foreground">
-                    请妥善保存一次性备份码：{setupInfo.backupCodes.slice(0, 4).join(" · ")}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <Input
-                      className="h-8 w-44 text-xs"
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder="输入 6 位 TOTP 验证码"
-                      value={totpInput}
-                      onChange={(e) => setTotpInput(e.target.value.replace(/[^\d]/g, "").slice(0, 6))}
-                    />
-                    <Button
-                      size="sm"
-                      disabled={verifying || totpInput.length !== 6}
-                      onClick={() => void handleVerify2fa()}
-                    >
-                      确认激活 2FA
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400" />
-                {me.security.stepUpActive && me.security.stepUpExpiresAt
-                  ? `高危操作 step-up 有效期至 ${new Date(me.security.stepUpExpiresAt).toLocaleTimeString("zh-CN")}`
-                  : "如需执行高危操作，可在此提前校验 TOTP 或在操作确认弹窗中现场验证。"}
-              </div>
-              <div className="flex items-center gap-2">
-                <Input
-                  className="h-8 w-36 text-xs"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="6 位 TOTP 码"
-                  value={stepUpCode}
-                  onChange={(e) => setStepUpCode(e.target.value.replace(/[^\d]/g, "").slice(0, 6))}
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={verifying || stepUpCode.length !== 6}
-                  onClick={() => void handleManualStepUp()}
-                >
-                  刷新 Step-Up
-                </Button>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            <Button size="sm" asChild>
+              <a href={securitySettingsUrl}>前往个人安全设置开启 2FA</a>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* 授予管理员角色（仅 Super Admin） */}
       {canManage && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium">授予管理员角色</CardTitle>
-            <CardDescription>支持授予平台角色（super_admin/operator/auditor）或租户/站点复合键角色</CardDescription>
+            <CardDescription>支持授予平台角色或租户、站点级精细权限</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -278,11 +159,11 @@ export function AdminsModule({
                   onChange={(e) => setGrantRole(e.target.value)}
                   className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
                 >
-                  <option value="super_admin">super_admin（平台超管）</option>
-                  <option value="operator">operator（平台运维）</option>
-                  <option value="auditor">auditor（平台只读审计）</option>
-                  <option value="tenant_admin">tenant_admin（租户管理员）</option>
-                  <option value="site_admin">site_admin（站点管理员）</option>
+                  <option value="super_admin">平台超级管理员</option>
+                  <option value="operator">平台运维管理员</option>
+                  <option value="auditor">平台只读审计员</option>
+                  <option value="tenant_admin">租户管理员</option>
+                  <option value="site_admin">站点管理员</option>
                 </select>
               </div>
 
@@ -338,7 +219,7 @@ export function AdminsModule({
                 disabled={!grantEmail.trim()}
                 onClick={() => setGrantDialogOpen(true)}
               >
-                <UserPlus className="mr-1.5 size-3.5" />
+                <UserPlus className="mr-1.5 size-3.5" aria-hidden="true" />
                 授予角色
               </Button>
             </div>
@@ -351,7 +232,7 @@ export function AdminsModule({
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium">平台级管理员</CardTitle>
-            <CardDescription>存于官方 user.role 字段，受 Better Auth access 插件约束</CardDescription>
+            <CardDescription>拥有全局平台治理或只读审计权限的账号清单</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-xs">
             {loading && !data ? (
@@ -371,7 +252,7 @@ export function AdminsModule({
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Badge variant="outline">{ROLE_LABELS[u.role] ?? u.role}</Badge>
                     <Badge variant={u.twoFactorEnabled ? "default" : "secondary"}>
-                      {u.twoFactorEnabled ? "2FA" : "未绑 2FA"}
+                      {u.twoFactorEnabled ? "已开启 2FA" : "未开启 2FA"}
                     </Badge>
                   </div>
                 </div>
@@ -382,8 +263,8 @@ export function AdminsModule({
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">租户 / 站点级复合键授权</CardTitle>
-            <CardDescription>严格校验 (tenantId, siteId)，杜绝跨租户或同租户跨站越权</CardDescription>
+            <CardTitle className="text-sm font-medium">租户 / 站点级授权</CardTitle>
+            <CardDescription>按租户与站点边界严格隔离管理权限，防止跨边界越权访问</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-xs">
             {loading && !data ? (
@@ -413,7 +294,7 @@ export function AdminsModule({
                         className="size-7 text-destructive"
                         onClick={() => setRevokeTarget({ id: g.id, label: `${g.email} (${g.role})` })}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 className="size-3.5" aria-hidden="true" />
                       </Button>
                     )}
                   </div>
@@ -428,7 +309,7 @@ export function AdminsModule({
         open={grantDialogOpen}
         onOpenChange={setGrantDialogOpen}
         title="确认授予管理员角色？"
-        desc={`将向 ${grantEmail} 授予 ${grantRole} 权限，该变更将记入不可篡改审计日志。`}
+        desc={`将向 ${grantEmail} 授予 ${ROLE_LABELS[grantRole] ?? grantRole} 权限，该变更将记入不可篡改审计日志。`}
         confirmText="确认授权"
         destructive={false}
         stepUpActive={me.security.stepUpActive}
