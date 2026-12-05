@@ -14,6 +14,7 @@ import { OneTap } from "./one-tap.js";
 import { PasskeyButton } from "./passkey-button.js";
 import { ProviderButtons } from "./provider-buttons.js";
 import { SsoDiscovery } from "./sso-discovery.js";
+import { SignInTwoFactorStep } from "./sign-in-two-factor-step.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
 
 export type SignInTab = "email_password" | "username_password" | "email_otp" | "phone_otp" | "magic_link";
@@ -267,74 +268,26 @@ export function SignInForm({
 
   if (twoFactorStep) {
     return (
-      <Card data-idp-signin="" data-step="two-factor" className={slot("card", className)} style={cardStyle}>
-        <CardHeader className={slot("header")}>
-          <CardTitle className={slot("title")} style={{ margin: "0 0 0.25rem", fontSize: "1.125rem", fontWeight: 600 }}>
-            {t.twoFactorTitle}
-          </CardTitle>
-          <CardDescription className={slot("description")} style={{ margin: "0 0 1rem", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
-            {twoFactorMode === "totp" ? t.twoFactorTotpHint : t.twoFactorBackupHint}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className={slot("content")}>
-          <form onSubmit={handleTwoFactorSubmit} style={{ display: "grid", gap: "0.75rem" }}>
-            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
-              <span>{twoFactorMode === "totp" ? t.twoFactorTotpLabel : t.twoFactorBackupLabel}</span>
-              <Input
-                type="text"
-                required
-                autoComplete="one-time-code"
-                inputMode={twoFactorMode === "totp" ? "numeric" : "text"}
-                placeholder={twoFactorMode === "totp" ? "000000" : "XXXXX-XXXXX"}
-                value={twoFactorCode}
-                disabled={busy}
-                onChange={(e) => setTwoFactorCode(e.target.value)}
-                className={slot("input")}
-                style={inputStyle}
-              />
-            </Label>
-            {error && (
-              <div role="alert" className={slot("error")} style={alertErrorStyle}>
-                {error}
-              </div>
-            )}
-            <Button
-              type="submit"
-              disabled={busy}
-              className={cn(slot("primaryButton"), slot("button"))}
-              style={primaryButtonStyle}
-            >
-              {busy ? t.verifying : t.verifyAndContinue}
-            </Button>
-            <div
-              className={slot("footer")}
-              style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--idp-muted)" }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setTwoFactorMode((prev) => (prev === "totp" ? "backup" : "totp"));
-                  setTwoFactorCode("");
-                  setError("");
-                }}
-                style={{ border: "none", background: "none", cursor: "pointer", color: "inherit" }}
-              >
-                {twoFactorMode === "totp" ? t.useBackupCode : t.useTotpCode}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTwoFactorStep(false);
-                  setError("");
-                }}
-                style={{ border: "none", background: "none", cursor: "pointer", color: "inherit" }}
-              >
-                {t.backToSignIn}
-              </button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+      <SignInTwoFactorStep
+        t={t}
+        twoFactorMode={twoFactorMode}
+        twoFactorCode={twoFactorCode}
+        busy={busy}
+        error={error}
+        className={className}
+        slot={slot}
+        onCodeChange={setTwoFactorCode}
+        onToggleMode={() => {
+          setTwoFactorMode((prev) => (prev === "totp" ? "backup" : "totp"));
+          setTwoFactorCode("");
+          setError("");
+        }}
+        onBack={() => {
+          setTwoFactorStep(false);
+          setError("");
+        }}
+        onSubmit={handleTwoFactorSubmit}
+      />
     );
   }
 
@@ -351,6 +304,15 @@ export function SignInForm({
   const safeSignUpHref =
     sanitizeNavigationUrl(signUpUrl, { allowedOrigins: [client.baseUrl] }) ??
     (onSignUpClick ? "#sign-up" : undefined);
+
+  const accountField =
+    activeTab === "email_password" && supportsCombinedPassword
+      ? { label: t.identifierLabel, type: "text", autoComplete: "username", placeholder: t.identifierPlaceholder, value: identifier, onChange: setIdentifier }
+      : activeTab === "username_password"
+        ? { label: t.usernameLabel, type: "text", autoComplete: "username", placeholder: t.usernamePlaceholder, value: username, onChange: setUsername }
+        : activeTab === "phone_otp"
+          ? { label: t.phoneLabel, type: "tel", autoComplete: "tel", placeholder: t.phonePlaceholder, value: phoneNumber, onChange: setPhoneNumber }
+          : { label: t.emailLabel, type: "email", autoComplete: "email", placeholder: t.emailPlaceholder, value: email, onChange: setEmail };
 
   return (
     <Card data-idp-signin="" className={slot("card", className)} style={cardStyle}>
@@ -439,75 +401,20 @@ export function SignInForm({
         )}
 
         <form onSubmit={handlePrimarySubmit} style={{ display: "grid", gap: "0.75rem" }}>
-          {activeTab === "email_password" && supportsCombinedPassword && (
-            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
-              <span>{t.identifierLabel}</span>
-              <Input
-                type="text"
-                required
-                autoComplete="username"
-                placeholder={t.identifierPlaceholder}
-                value={identifier}
-                disabled={busy}
-                onChange={(e) => setIdentifier(e.target.value)}
-                className={slot("input")}
-                style={inputStyle}
-              />
-            </Label>
-          )}
-
-          {((activeTab === "email_password" && !supportsCombinedPassword) ||
-            activeTab === "email_otp" ||
-            activeTab === "magic_link") && (
-            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
-              <span>{t.emailLabel}</span>
-              <Input
-                type="email"
-                required
-                autoComplete="email"
-                placeholder={t.emailPlaceholder}
-                value={email}
-                disabled={busy}
-                onChange={(e) => setEmail(e.target.value)}
-                className={slot("input")}
-                style={inputStyle}
-              />
-            </Label>
-          )}
-
-          {activeTab === "username_password" && (
-            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
-              <span>{t.usernameLabel}</span>
-              <Input
-                type="text"
-                required
-                autoComplete="username"
-                placeholder={t.usernamePlaceholder}
-                value={username}
-                disabled={busy}
-                onChange={(e) => setUsername(e.target.value)}
-                className={slot("input")}
-                style={inputStyle}
-              />
-            </Label>
-          )}
-
-          {activeTab === "phone_otp" && (
-            <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
-              <span>{t.phoneLabel}</span>
-              <Input
-                type="tel"
-                required
-                autoComplete="tel"
-                placeholder={t.phonePlaceholder}
-                value={phoneNumber}
-                disabled={busy}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                className={slot("input")}
-                style={inputStyle}
-              />
-            </Label>
-          )}
+          <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
+            <span>{accountField.label}</span>
+            <Input
+              type={accountField.type}
+              required
+              autoComplete={accountField.autoComplete}
+              placeholder={accountField.placeholder}
+              value={accountField.value}
+              disabled={busy}
+              onChange={(e) => accountField.onChange(e.target.value)}
+              className={slot("input")}
+              style={inputStyle}
+            />
+          </Label>
 
           {(activeTab === "email_password" || activeTab === "username_password") && (
             <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>
