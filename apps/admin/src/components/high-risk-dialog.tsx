@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
+import { useAdminSecurity } from "@/components/admin-security-context";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Input, Label } from "@idp/ui";
 
@@ -11,6 +12,7 @@ export interface HighRiskDialogProps {
   confirmText?: string;
   destructive?: boolean;
   stepUpActive: boolean;
+  requireTotp?: boolean;
   children?: ReactNode;
   onConfirm: (payload: { reason: string; totpCode?: string }) => Promise<void>;
 }
@@ -27,9 +29,12 @@ export function HighRiskDialog({
   confirmText = "确认执行",
   destructive = true,
   stepUpActive,
+  requireTotp,
   children,
   onConfirm,
 }: HighRiskDialogProps) {
+  const { requireAdmin2FA, twoFactorEnabled } = useAdminSecurity();
+  const needsTotp = requireTotp ?? (requireAdmin2FA || twoFactorEnabled);
   const [reason, setReason] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -45,7 +50,7 @@ export function HighRiskDialog({
   }
 
   async function handleConfirm() {
-    if (!stepUpActive && !/^\d{6}$/.test(totpCode.trim())) {
+    if (needsTotp && !stepUpActive && !/^\d{6}$/.test(totpCode.trim())) {
       setError("请输入有效的 6 位 TOTP 验证码以完成高危 step-up 校验");
       return;
     }
@@ -92,33 +97,39 @@ export function HighRiskDialog({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="high-risk-totp" className="text-xs">
-              TOTP 6 位验证码{stepUpActive ? "（当前 5 分钟窗口已通过，可选）" : "（必填）"}
-            </Label>
-            {stepUpActive ? (
-              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-                <ShieldCheck className="size-3.5" aria-hidden="true" />
-                Step-Up 有效
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-                <ShieldAlert className="size-3.5" aria-hidden="true" />
-                需要重新验证
-              </span>
-            )}
+        {needsTotp ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="high-risk-totp" className="text-xs">
+                TOTP 6 位验证码{stepUpActive ? "（当前 5 分钟窗口已通过，可选）" : "（必填）"}
+              </Label>
+              {stepUpActive ? (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                  <ShieldCheck className="size-3.5" aria-hidden="true" />
+                  Step-Up 有效
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
+                  <ShieldAlert className="size-3.5" aria-hidden="true" />
+                  需要重新验证
+                </span>
+              )}
+            </div>
+            <Input
+              id="high-risk-totp"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="请输入 6 位动态验证码"
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/[^\d]/g, "").slice(0, 6))}
+            />
           </div>
-          <Input
-            id="high-risk-totp"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="请输入 6 位动态验证码"
-            value={totpCode}
-            onChange={(e) => setTotpCode(e.target.value.replace(/[^\d]/g, "").slice(0, 6))}
-          />
-        </div>
+        ) : (
+          <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+            当前账号未启用 TOTP 2FA，确认后将直接执行并记入审计日志（建议在安全设置中按需开启 2FA）。
+          </div>
+        )}
 
         {error && (
           <div

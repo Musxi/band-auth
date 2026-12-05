@@ -97,7 +97,9 @@ export function TwoFactorDialog({ open, onOpenChange, me, onSuccess }: TwoFactor
           <DialogDescription>
             {me.security.twoFactorEnabled
               ? "输入身份验证器中的 6 位动态码刷新 5 分钟高危操作权限。"
-              : "所有管理写操作均要求启用 TOTP 2FA（FR-B31 / FR-B33）。"}
+              : me.security.requireAdmin2FA
+                ? "当前平台已开启强制管理员 2FA，所有管理写操作均要求启用 TOTP 2FA（FR-B31 / FR-B33）。"
+                : "启用 TOTP 2FA 后，登录与高危管理操作将增加 6 位动态码保护（当前为可选推荐）。"}
           </DialogDescription>
         </DialogHeader>
 

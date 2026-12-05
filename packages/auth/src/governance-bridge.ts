@@ -185,7 +185,7 @@ export function buildGovernanceBridgePlugin(params: {
     ...(env.DB && typeof env.DB.prepare === "function" ? { db: env.DB } : {}),
     trustedOrigins,
     capabilities: { ...capabilities },
-    requireAdmin2FA: true,
+    requireAdmin2FA: env.REQUIRE_ADMIN_2FA?.trim().toLowerCase() === "true",
     upgradeCurrentVersion: LOCKED_BETTER_AUTH_VERSION,
     upgradePackages: INTEGRATED_OFFICIAL_PACKAGES,
     ...(env.UPGRADE_GITHUB_REPO?.trim()

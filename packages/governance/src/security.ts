@@ -743,6 +743,12 @@ export async function assertAdminWriteSecurity(params: {
     return;
   }
 
+  // 可选 2FA 模式下（requireAdmin2FA=false 且管理员本人未绑定 2FA），高危确认无需 TOTP step-up；
+  // 已自主绑定 2FA 的管理员或开启强制模式时，仍严格要求 5 分钟内有效的 TOTP step-up。
+  if (!require2FA && !authCtx.user.twoFactorEnabled) {
+    return;
+  }
+
   const active = await getActiveStepUp(adapter, authCtx.session.id);
   if (active) return;
 

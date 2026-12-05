@@ -1205,9 +1205,10 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
       .bind(unverifiedAdmin.userId)
       .run();
 
-    // TC-P2-21: 未启用 2FA 的管理员调用写接口返回 403 two_factor_required
+    // TC-P2-21: REQUIRE_ADMIN_2FA="true" 时未启用 2FA 的管理员调用写接口返回 403 two_factor_required
+    const strict2faEnv: Env = { ...env, REQUIRE_ADMIN_2FA: "true" };
     const no2faRes = await workerFetch(
-      env,
+      strict2faEnv,
       "/platform/tenants",
       {
         method: "POST",
@@ -1219,10 +1220,68 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
     expect(no2faRes.status).toBe(403);
     expect(((await no2faRes.json()) as { error: string }).error).toBe("two_factor_required");
 
-    // 完成 2FA 绑定后立即放行
+    // 默认可选 2FA 模式下（未设 REQUIRE_ADMIN_2FA），/platform/me 暴露 requireAdmin2FA=false，普通写操作与高危写操作均可直接放行
+    const optMeRes = await workerFetch(env, "/platform/me", {}, unverifiedAdmin.jar);
+    expect(optMeRes.status).toBe(200);
+    const optMeBody = (await optMeRes.json()) as {
+      security: { requireAdmin2FA: boolean; twoFactorEnabled: boolean };
+    };
+    expect(optMeBody.security.requireAdmin2FA).toBe(false);
+    expect(optMeBody.security.twoFactorEnabled).toBe(false);
+
+    const optTenantRes = await workerFetch(
+      env,
+      "/platform/tenants",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Opt2FA Org", slug: `opt2fa-${Date.now()}` }),
+      },
+      unverifiedAdmin.jar,
+    );
+    expect(optTenantRes.status).toBe(201);
+
+    const optPolicyRes = await workerFetch(
+      env,
+      "/platform/policy",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loginMethods: ["email_password"],
+          sessionTtl: 900,
+          silentSso: "off",
+          subScope: "pool",
+        }),
+      },
+      unverifiedAdmin.jar,
+    );
+    expect(optPolicyRes.status).toBe(200);
+
+    // 可选 2FA 模式下显式传入无效 totpCode 仍严格拒绝
+    const badCodePolicyRes = await workerFetch(
+      env,
+      "/platform/policy",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loginMethods: ["email_password"],
+          sessionTtl: 900,
+          silentSso: "off",
+          subScope: "pool",
+          totpCode: "000000",
+        }),
+      },
+      unverifiedAdmin.jar,
+    );
+    expect(badCodePolicyRes.status).toBe(403);
+    expect(((await badCodePolicyRes.json()) as { error: string }).error).toBe("step_up_required");
+
+    // 完成 2FA 绑定后在强制模式下也立即放行
     await promoteAndEnable2fa(unverifiedAdmin);
     const after2faRes = await workerFetch(
-      env,
+      strict2faEnv,
       "/platform/tenants",
       {
         method: "POST",

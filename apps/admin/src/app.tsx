@@ -10,6 +10,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { CommandMenu } from "@/components/command-menu";
+import { AdminSecurityProvider } from "@/components/admin-security-context";
 import { TwoFactorDialog } from "@/components/two-factor-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AuthGate, type AuthState } from "@/components/layout/auth-gate";
@@ -64,6 +65,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [twoFactorDialogOpen, setTwoFactorDialogOpen] = useState(false);
+  const [twoFactorGuideDismissed, setTwoFactorGuideDismissed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
   const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
@@ -253,44 +255,74 @@ export default function App() {
             </div>
           )}
 
-          {!me.access.isReadOnly && me.security.requireAdmin2FA && !me.security.twoFactorEnabled && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
-                <span>您尚未启用管理员 TOTP 2FA，服务端将拦截全部管理写请求。</span>
+          {!me.access.isReadOnly &&
+            !me.security.twoFactorEnabled &&
+            (me.security.requireAdmin2FA || !twoFactorGuideDismissed) && (
+              <div
+                className={
+                  me.security.requireAdmin2FA
+                    ? "flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300"
+                    : "flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground"
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    {me.security.requireAdmin2FA
+                      ? "您尚未启用管理员 TOTP 2FA，服务端将拦截全部管理写请求。"
+                      : "您尚未启用管理员 TOTP 2FA（当前为可选，不影响后台操作），建议开启以保护平台权限。"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {visibleNavItems.some((i) => i.id === "admins") ? (
+                    <Button size="sm" variant="outline" onClick={() => navigate("admins")}>
+                      立即前往绑定 2FA
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => setTwoFactorDialogOpen(true)}>
+                      立即绑定 TOTP 2FA
+                    </Button>
+                  )}
+                  {!me.security.requireAdmin2FA && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setTwoFactorGuideDismissed(true)}
+                    >
+                      暂不提示
+                    </Button>
+                  )}
+                </div>
               </div>
-              {visibleNavItems.some((i) => i.id === "admins") ? (
-                <Button size="sm" variant="outline" onClick={() => navigate("admins")}>
-                  立即前往绑定 2FA
-                </Button>
-              ) : (
-                <Button size="sm" variant="outline" onClick={() => setTwoFactorDialogOpen(true)}>
-                  立即绑定 TOTP 2FA
-                </Button>
-              )}
-            </div>
-          )}
+            )}
 
-          <Suspense fallback={<StatePanel mode="loading" skeletonRows={4} />}>
-            {effectiveModule === "overview" && <OverviewModule me={me} onNavigate={navigate} />}
-            {effectiveModule === "tenants" && (
-              <TenantsModule me={me} onSecurityRefresh={() => void refreshMe()} />
-            )}
-            {effectiveModule === "users" && (
-              <UsersModule me={me} onSecurityRefresh={() => void refreshMe()} />
-            )}
-            {effectiveModule === "sessions" && <SessionsModule me={me} />}
-            {effectiveModule === "policies" && (
-              <PoliciesModule me={me} onSecurityRefresh={() => void refreshMe()} />
-            )}
-            {effectiveModule === "audit" && <AuditModule />}
-            {effectiveModule === "admins" && (
-              <AdminsModule me={me} onSecurityRefresh={() => void refreshMe()} />
-            )}
-            {effectiveModule === "upgrades" && (
-              <UpgradesModule me={me} onSecurityRefresh={() => void refreshMe()} />
-            )}
-          </Suspense>
+          <AdminSecurityProvider
+            value={{
+              requireAdmin2FA: me.security.requireAdmin2FA,
+              twoFactorEnabled: me.security.twoFactorEnabled,
+            }}
+          >
+            <Suspense fallback={<StatePanel mode="loading" skeletonRows={4} />}>
+              {effectiveModule === "overview" && <OverviewModule me={me} onNavigate={navigate} />}
+              {effectiveModule === "tenants" && (
+                <TenantsModule me={me} onSecurityRefresh={() => void refreshMe()} />
+              )}
+              {effectiveModule === "users" && (
+                <UsersModule me={me} onSecurityRefresh={() => void refreshMe()} />
+              )}
+              {effectiveModule === "sessions" && <SessionsModule me={me} />}
+              {effectiveModule === "policies" && (
+                <PoliciesModule me={me} onSecurityRefresh={() => void refreshMe()} />
+              )}
+              {effectiveModule === "audit" && <AuditModule />}
+              {effectiveModule === "admins" && (
+                <AdminsModule me={me} onSecurityRefresh={() => void refreshMe()} />
+              )}
+              {effectiveModule === "upgrades" && (
+                <UpgradesModule me={me} onSecurityRefresh={() => void refreshMe()} />
+              )}
+            </Suspense>
+          </AdminSecurityProvider>
         </main>
       </div>
 

@@ -57,6 +57,8 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   PLATFORM_HOST?: string;
   /** 平台主入口默认池是否开放自主注册（仅 dev/测试显式配置 "true"，生产默认 false） */
   PLATFORM_SIGNUP_ENABLED?: string;
+  /** 管理员写操作是否强制要求启用 TOTP 2FA（设为 "true" 开启强制；默认 "false" 为可选并由控制台做安全引导） */
+  REQUIRE_ADMIN_2FA?: string;
   /** Cloudflare for SaaS 自定义域名自动化配置 */
   CF_SAAS_ZONE_ID?: string;
   CF_SAAS_API_TOKEN?: string;
