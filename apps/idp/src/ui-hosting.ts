@@ -110,6 +110,15 @@ async function fetchStrictStaticAsset(
       { status: 404 },
     );
   }
+  if (assetResponse.status === 200 && pathname.includes("/assets/")) {
+    const headers = new Headers(assetResponse.headers);
+    headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    return new Response(assetResponse.body, {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers,
+    });
+  }
   return assetResponse;
 }
 

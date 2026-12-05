@@ -79,6 +79,10 @@ const runWorkerFirst =
         `!${uiRoutes.consent}`,
         `!${uiRoutes.selectAccount}`,
         `!${uiRoutes.forgotPassword}`,
+        "!/organization",
+        "!/accept-invitation",
+        "!/assets/*",
+        "!/admin/assets/*",
       ];
 
 let config = await readFile(templatePath, "utf8");

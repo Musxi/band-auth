@@ -120,6 +120,8 @@ export function applyPublicCacheHeaders(
     "CDN-Cache-Control",
     `public, s-maxage=${policy.sMaxAge}, stale-while-revalidate=${policy.swr}`,
   );
+  headers.delete("pragma");
+  headers.delete("expires");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -158,7 +160,8 @@ export function storeInEdgeCache(
   const cloned = response.clone();
   const headers = new Headers(cloned.headers);
   for (const key of Array.from(headers.keys())) {
-    if (key.toLowerCase().startsWith("access-control-") || key.toLowerCase() === "vary") {
+    const lower = key.toLowerCase();
+    if (lower.startsWith("access-control-") || lower === "vary" || lower === "pragma" || lower === "expires") {
       headers.delete(key);
     }
   }

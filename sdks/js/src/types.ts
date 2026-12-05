@@ -157,11 +157,15 @@ export interface SessionRecord {
   activeOrganizationId?: string | null;
   activeTeamId?: string | null;
   isCurrent?: boolean;
+  impersonatedBy?: string | null;
 }
 
 export interface SessionPayload {
   session: SessionRecord;
   user: SessionUser;
+  extensions?: {
+    impersonatedBy?: string | null;
+  } & Record<string, unknown>;
 }
 
 export interface AuthSessionResult {

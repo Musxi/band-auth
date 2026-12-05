@@ -110,7 +110,22 @@ describe("Cloudflare Free 公开边缘缓存与 Cron 分频优化", () => {
       expect(cc, `${item.path} max-age`).toContain(item.maxAge);
       expect(cc, `${item.path} s-maxage`).toContain(item.sMaxAge);
       expect(cdnCc, `${item.path} CDN-Cache-Control`).toContain(item.sMaxAge);
+      expect(res.headers.get("pragma"), `${item.path} Pragma`).toBeNull();
     }
+
+    // 静态哈希资源输出 1 年 immutable 强缓存
+    const assetEnv = makeEnv({
+      ASSETS: {
+        fetch: async () =>
+          new Response("console.log('ok');", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript; charset=utf-8" },
+          }),
+      } as unknown as Fetcher,
+    });
+    const assetRes = await workerFetch(assetEnv, "/assets/app-abc123.js");
+    expect(assetRes.status).toBe(200);
+    expect(assetRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
 
     // 私有接口保持 no-store
     const meRes = await workerFetch(devEnv, "/platform/me", { method: "GET" }, superAdmin.jar);

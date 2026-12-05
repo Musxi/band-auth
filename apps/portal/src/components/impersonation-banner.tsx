@@ -1,48 +1,21 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AlertTriangle, LogOut } from "lucide-react";
+import { useBandAuth } from "@band-auth/react";
 import { resolveAdminTargetUrl } from "@idp/contracts";
 import { Button } from "@idp/ui";
 import { getAuthBaseUrl } from "@/lib/auth-api";
 import { PORTAL_ROUTES } from "@/lib/routes";
 
-interface SessionImpersonationInfo {
-  impersonatedBy: string;
-  userEmail?: string;
-}
-
 export function ImpersonationBanner() {
-  const [info, setInfo] = useState<SessionImpersonationInfo | null>(null);
+  const { session: authPayload, user } = useBandAuth();
   const [stopping, setStopping] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    fetch(`${getAuthBaseUrl()}/get-session`, { credentials: "include" })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        return (await res.json().catch(() => null)) as {
-          session?: { impersonatedBy?: string | null };
-          user?: { email?: string | null };
-          extensions?: { impersonatedBy?: string | null };
-        } | null;
-      })
-      .then((data) => {
-        if (!active || !data) return;
-        const impBy =
-          data.session?.impersonatedBy || data.extensions?.impersonatedBy || null;
-        if (typeof impBy === "string" && impBy.trim()) {
-          setInfo({
-            impersonatedBy: impBy,
-            userEmail: data.user?.email ?? undefined,
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  const rawImpBy =
+    authPayload?.session?.impersonatedBy || authPayload?.extensions?.impersonatedBy || null;
+  const impersonatedBy =
+    typeof rawImpBy === "string" && rawImpBy.trim() ? rawImpBy.trim() : null;
 
-  if (!info) return null;
+  if (!impersonatedBy) return null;
 
   async function handleStop() {
     if (stopping) return;
@@ -88,9 +61,9 @@ export function ImpersonationBanner() {
           <span className="min-w-0 break-all">
             正在以管理员受控冒充身份访问（操作管理员 ID：
             <code className="mx-1 break-all rounded bg-black/20 px-1 py-0.5 font-mono">
-              {info.impersonatedBy}
+              {impersonatedBy}
             </code>
-            {info.userEmail ? `，当前视角用户：${info.userEmail}` : ""}），全部操作将记入审计日志。
+            {user?.email ? `，当前视角用户：${user.email}` : ""}），全部操作将记入审计日志。
           </span>
         </div>
         <Button

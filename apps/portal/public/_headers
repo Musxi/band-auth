@@ -2,6 +2,8 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+/
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'
 
@@ -36,6 +38,24 @@
 /verify-email
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'
+
+/organization
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+
+/accept-invitation
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+
+/device
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/admin/assets/*
+  Cache-Control: public, max-age=31536000, immutable
 
 /admin
   X-Frame-Options: DENY

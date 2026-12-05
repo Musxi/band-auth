@@ -5,15 +5,15 @@ import "@band-auth/react/styles.css";
 import { StatePanel } from "@idp/ui";
 import "./index.css";
 import { ImpersonationBanner } from "./components/impersonation-banner";
+import AccountPage from "./account-page";
+import HomePage from "./home-page";
+import LoginPage from "./login-page";
 import { getAuthBaseUrl } from "./lib/auth-api";
 import { BrandingProvider } from "./lib/branding";
 import { resolveActivePortalRoute } from "./lib/routes";
 import { safeNavigate } from "./lib/safe-navigate";
 
-const HomePage = lazy(() => import("./home-page"));
-const LoginPage = lazy(() => import("./login-page"));
 const SignUpPage = lazy(() => import("./sign-up-page"));
-const AccountPage = lazy(() => import("./account-page"));
 const ConsentPage = lazy(() => import("./consent-page"));
 const SelectAccountPage = lazy(() => import("./select-account-page"));
 const ForgotPasswordPage = lazy(() => import("./forgot-password-page"));
