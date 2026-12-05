@@ -108,7 +108,7 @@ async function registerAndVerifyPoolUser(
   await page.goto(`${IDP_URL}${poolPrefix}/sign-up`);
   await page.getByLabel("显示名称").fill(name);
   await page.getByLabel("邮箱").fill(email);
-  await page.getByLabel(/密码（12–128 位）/).fill(password);
+  await page.getByLabel(/密码（8–128 位）/).fill(password);
   await page.getByLabel("确认密码").fill(password);
   await page.getByRole("button", { name: /注册/ }).click();
 
@@ -273,7 +273,7 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
       await expect(page.getByText("修改密码")).toBeVisible();
       await expect(page.getByText("双因素认证（TOTP 2FA）")).toBeVisible();
       await page.getByPlaceholder("当前密码").fill(userPassword);
-      await page.getByPlaceholder("新密码（12–128 位）").fill("PoolUserNew#2026!");
+      await page.getByPlaceholder("新密码（8–128 位）").fill("PoolUserNew#2026!");
       await page.getByPlaceholder("确认新密码").fill("PoolUserNew#2026!");
       await page.getByRole("button", { name: "更新密码" }).click();
       await expect(page.getByText(/密码修改成功/)).toBeVisible();

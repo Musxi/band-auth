@@ -148,7 +148,7 @@ export function PrimaryLoginForm({
               id="password"
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
-              minLength={12}
+              minLength={8}
               maxLength={128}
               required
               aria-describedby="login-password-hint"
@@ -167,7 +167,7 @@ export function PrimaryLoginForm({
             </button>
           </div>
           <p id="login-password-hint" className="text-[11px] text-muted-foreground">
-            密码长度要求 12–128 位
+            密码长度要求 8–128 位
           </p>
         </div>
       )}

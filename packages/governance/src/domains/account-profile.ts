@@ -307,8 +307,8 @@ export function buildAccountProfileEndpoints(options: GovernancePluginOptions = 
           const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
           const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
 
-          if (newPassword.length < 12 || newPassword.length > 128) {
-            throw new AppError("invalid_request", "新密码长度必须为 12–128 位");
+          if (newPassword.length < 8 || newPassword.length > 128) {
+            throw new AppError("invalid_request", "新密码长度必须为 8–128 位");
           }
 
           const credAccount = await adapter.findOne<AccountRow>({

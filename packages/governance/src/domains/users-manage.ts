@@ -385,8 +385,8 @@ export function buildUserManageEndpoints(options: GovernancePluginOptions = {}) 
           }
 
           const password = typeof body.password === "string" ? body.password : "";
-          if (password.length < 12 || password.length > 128) {
-            throw new AppError("invalid_request", "密码长度必须为 12–128 位");
+          if (password.length < 8 || password.length > 128) {
+            throw new AppError("invalid_request", "密码长度必须为 8–128 位");
           }
           if (options.hibpApiUrl && options.capabilities?.haveIBeenPwned !== false) {
             if (await checkHibpCompromisedPassword(password, options.hibpApiUrl)) {

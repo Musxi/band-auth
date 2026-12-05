@@ -518,7 +518,7 @@ export function buildAuthOptions(
     emailAndPassword: {
       enabled: capabilities.emailPassword,
       requireEmailVerification: capabilities.emailVerification,
-      minPasswordLength: 12,
+      minPasswordLength: 8,
       maxPasswordLength: 128,
       password: createPasswordHandler(resolvePasswordHashAlgo(env)),
       async sendResetPassword({ user, url }) {

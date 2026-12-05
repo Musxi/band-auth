@@ -395,10 +395,10 @@ export async function createPoolUserAccount(params: {
   if (params.password !== undefined && params.password !== null && params.password !== "") {
     if (
       typeof params.password !== "string" ||
-      params.password.length < 12 ||
+      params.password.length < 8 ||
       params.password.length > 128
     ) {
-      throw new AppError("invalid_request", "初始或临时密码长度需为 12–128 个字符");
+      throw new AppError("invalid_request", "初始或临时密码长度需为 8–128 个字符");
     }
     const ctxHash = params.ctx?.context?.password?.hash as ((p: string) => Promise<string>) | undefined;
     if (typeof ctxHash !== "function") {

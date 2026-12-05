@@ -42,7 +42,7 @@ export function CreateUserDialog({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!email.trim() || !name.trim() || busy) return;
-    if (password && (password.length < 12 || password.length > 128)) {
+    if (password && (password.length < 8 || password.length > 128)) {
       setError(t.users.passwordHint);
       return;
     }

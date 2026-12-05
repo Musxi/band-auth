@@ -123,7 +123,7 @@ export function SignUpForm({
       setError(t.nameRequiredError);
       return;
     }
-    if (password.length < 12 || password.length > 128) {
+    if (password.length < 8 || password.length > 128) {
       setError(t.passwordLengthError);
       return;
     }
@@ -249,7 +249,7 @@ export function SignUpForm({
               <Input
                 type="password"
                 required
-                minLength={12}
+                minLength={8}
                 maxLength={128}
                 autoComplete="new-password"
                 value={password}
@@ -265,7 +265,7 @@ export function SignUpForm({
               <Input
                 type="password"
                 required
-                minLength={12}
+                minLength={8}
                 maxLength={128}
                 autoComplete="new-password"
                 value={confirmPassword}

@@ -188,7 +188,7 @@ export function ResetPasswordForm({
       setError(t.missingTokenError);
       return;
     }
-    if (password.length < 12 || password.length > 128) {
+    if (password.length < 8 || password.length > 128) {
       setError(localization.signUp.passwordLengthError);
       return;
     }
@@ -235,7 +235,7 @@ export function ResetPasswordForm({
               <Input
                 type="password"
                 required
-                minLength={12}
+                minLength={8}
                 maxLength={128}
                 value={password}
                 disabled={busy}
@@ -249,7 +249,7 @@ export function ResetPasswordForm({
               <Input
                 type="password"
                 required
-                minLength={12}
+                minLength={8}
                 maxLength={128}
                 value={confirmPassword}
                 disabled={busy}

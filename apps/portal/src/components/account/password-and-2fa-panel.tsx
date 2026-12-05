@@ -52,8 +52,8 @@ export function PasswordAnd2faPanel({
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
     onBanner(null);
-    if (newPassword.length < 12 || newPassword.length > 128) {
-      onBanner({ type: "error", text: "新密码长度必须为 12–128 位" });
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      onBanner({ type: "error", text: "新密码长度必须为 8–128 位" });
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -148,12 +148,12 @@ export function PasswordAnd2faPanel({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="account-new-password">新密码（12–128 位）</Label>
+              <Label htmlFor="account-new-password">新密码（8–128 位）</Label>
               <Input
                 id="account-new-password"
                 type="password"
                 autoComplete="new-password"
-                minLength={12}
+                minLength={8}
                 maxLength={128}
                 required
                 value={newPassword}
@@ -167,7 +167,7 @@ export function PasswordAnd2faPanel({
                 id="account-confirm-password"
                 type="password"
                 autoComplete="new-password"
-                minLength={12}
+                minLength={8}
                 maxLength={128}
                 required
                 value={confirmNewPassword}

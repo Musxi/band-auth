@@ -14,7 +14,7 @@ export interface PasswordCardProps {
 }
 
 /**
- * 密码修改卡片：提交当前密码与 12–128 位新密码，自动下线其他设备会话。
+ * 密码修改卡片：提交当前密码与 8–128 位新密码，自动下线其他设备会话。
  */
 export function PasswordCard({
   onUpdate,
@@ -38,7 +38,7 @@ export function PasswordCard({
     event.preventDefault();
     if (busy) return;
     setStatus(null);
-    if (newPassword.length < 12 || newPassword.length > 128) {
+    if (newPassword.length < 8 || newPassword.length > 128) {
       setStatus({ type: "error", text: t.passwordLengthError });
       return;
     }
@@ -94,7 +94,7 @@ export function PasswordCard({
           <Input
             type="password"
             required
-            minLength={12}
+            minLength={8}
             maxLength={128}
             placeholder={t.newPasswordPlaceholder}
             value={newPassword}
@@ -106,7 +106,7 @@ export function PasswordCard({
           <Input
             type="password"
             required
-            minLength={12}
+            minLength={8}
             maxLength={128}
             placeholder={t.confirmPasswordPlaceholder}
             value={confirmPassword}

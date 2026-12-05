@@ -135,7 +135,7 @@ export function UserDetailSheet({
   async function handleSetPassword(e: FormEvent) {
     e.preventDefault();
     if (!user || !isConsole || readOnly || busy) return;
-    if (newPassword.length < 12 || newPassword.length > 128) {
+    if (newPassword.length < 8 || newPassword.length > 128) {
       setError(t.users.passwordHint);
       return;
     }

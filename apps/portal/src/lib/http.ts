@@ -57,7 +57,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   BANNED_USER: "该账号已被停用",
   INVALID_TOKEN: "链接无效或已过期，请重新发起申请",
   TOKEN_EXPIRED: "链接已过期，请重新发起申请",
-  PASSWORD_TOO_SHORT: "密码长度不能少于 12 位",
+  PASSWORD_TOO_SHORT: "密码长度不能少于 8 位",
   PASSWORD_TOO_LONG: "密码长度不能超过 128 位",
   USER_NOT_FOUND: "账号不存在或链接已失效",
   USER_ALREADY_EXISTS: "该邮箱已注册，请直接登录或找回密码",

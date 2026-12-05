@@ -51,7 +51,7 @@ export function UserProfileSecurity({
   async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     onStatus(null);
-    if (newPassword.length < 12 || newPassword.length > 128) {
+    if (newPassword.length < 8 || newPassword.length > 128) {
       onStatus({ type: "error", text: t.passwordLengthError });
       return;
     }
@@ -175,7 +175,7 @@ export function UserProfileSecurity({
         <input
           type="password"
           required
-          minLength={12}
+          minLength={8}
           maxLength={128}
           placeholder={t.newPasswordPlaceholder}
           value={newPassword}
@@ -187,7 +187,7 @@ export function UserProfileSecurity({
         <input
           type="password"
           required
-          minLength={12}
+          minLength={8}
           maxLength={128}
           placeholder={t.confirmPasswordPlaceholder}
           value={confirmPassword}
