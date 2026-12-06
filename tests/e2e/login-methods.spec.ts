@@ -78,7 +78,7 @@ test.beforeEach(async ({ context }) => {
 });
 
 test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-01/02/09/11/13/14/15/19/20）", () => {
-  test("TC-P4-13: 未绑定 2FA 的管理员访问后台看到强制 2FA 提醒，未绑定时后端拒绝写操作，支持引导绑定", async ({
+  test("TC-P4-13: 未绑定 2FA 的管理员访问后台按 REQUIRE_ADMIN_2FA 策略校验提醒与写操作拦截", async ({
     page,
     request,
   }) => {
@@ -87,21 +87,40 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
 
     await signInPageWithEmail(page, NO2FA_SUPER_EMAIL);
     await page.goto(`${IDP_URL}/admin/`);
-    await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "总览", exact: true })).toBeVisible();
 
-    // 服务端写操作未绑 2FA 直接拦截（403 two_factor_required）；通过 Playwright request 发送避免浏览器 console.error 噪音
-    const cookies = await page.context().cookies();
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-    const forbiddenRes = await request.post(`${IDP_URL}/platform/jwks/rotate`, {
-      headers: {
-        Origin: IDP_URL,
-        Cookie: cookieHeader,
-        "Content-Type": "application/json",
-      },
-      data: { reason: "no 2fa attempt" },
+    const meRes = await page.request.get(`${IDP_URL}/platform/me`, {
+      headers: { "cf-connecting-ip": "198.51.100.44" },
     });
-    expect(forbiddenRes.status()).toBe(403);
-    await assertNoHorizontalOverflow(page, "P4 管理员未绑 2FA 横幅页面");
+    expect(meRes.status()).toBe(200);
+    const meData = (await meRes.json()) as {
+      security?: { requireAdmin2FA?: boolean; twoFactorEnabled?: boolean };
+    };
+    expect(typeof meData.security?.requireAdmin2FA).toBe("boolean");
+
+    if (meData.security?.requireAdmin2FA === true) {
+      // 严格模式：展示强制 2FA 横幅，且未绑 2FA 时服务端写操作直接拦截（403 two_factor_required）
+      await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toBeVisible();
+
+      // 通过 Playwright request 发送避免浏览器 console.error 噪音
+      const cookies = await page.context().cookies();
+      const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+      const forbiddenRes = await request.post(`${IDP_URL}/platform/jwks/rotate`, {
+        headers: {
+          Origin: IDP_URL,
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+        },
+        data: { reason: "no 2fa attempt" },
+      });
+      expect(forbiddenRes.status()).toBe(403);
+    } else {
+      // 默认可选模式（REQUIRE_ADMIN_2FA !== true）：不弹强制横幅，总览页展示可选策略（与 admin-governance.spec.ts 一致）
+      await expect(page.getByText("您尚未启用管理员 TOTP 2FA")).toHaveCount(0);
+      await expect(page.getByText("管理员可选开启（推荐）")).toBeVisible();
+    }
+
+    await assertNoHorizontalOverflow(page, "P4 管理员未绑 2FA 策略页面");
     expect(errors).toEqual([]);
   });
 

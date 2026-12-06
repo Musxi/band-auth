@@ -134,7 +134,7 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await page.getByRole("button", { name: "下一步" }).click();
 
     // Step 2: 站点信息
-    await page.getByLabel("站点名称").fill("星辰学习门户");
+    await page.getByLabel("站点名称", { exact: true }).fill("星辰学习门户");
     await page.getByLabel("站点主域名（可选）").fill("learn.star.example");
     await page.getByLabel("技术联系人邮箱（可选）").fill("admin@star.example");
     await page.getByRole("button", { name: "下一步" }).click();
