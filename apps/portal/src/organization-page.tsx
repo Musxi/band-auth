@@ -74,14 +74,14 @@ export default function OrganizationPage() {
             variant="outline"
             size="icon"
             className="size-9 sm:size-8"
-            aria-label={isDark ? "切换浅色模式" : "切换暗黑模式"}
-            title={isDark ? "切换浅色模式" : "切换暗黑模式"}
+            aria-label={isDark ? "深色模式（点击切换浅色）" : "浅色模式（点击切换深色）"}
+            title={isDark ? "深色模式（点击切换浅色）" : "浅色模式（点击切换深色）"}
             onClick={handleToggleTheme}
           >
             {isDark ? (
-              <Sun className="size-4" aria-hidden="true" />
-            ) : (
               <Moon className="size-4" aria-hidden="true" />
+            ) : (
+              <Sun className="size-4" aria-hidden="true" />
             )}
           </Button>
           <UserButton
