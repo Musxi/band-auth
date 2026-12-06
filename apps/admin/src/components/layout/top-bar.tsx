@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Command as CommandIcon, LogOut, Menu, ShieldCheck } from "lucide-react";
 import { Button } from "@idp/ui";
 import {
@@ -28,6 +29,7 @@ export function TopBar({
   onOpenCommand: () => void;
   onOpenSignOut: () => void;
 }) {
+  const accountLabelId = useId();
   const securityUrl = `${resolvePortalAccountUrl()}#security`;
 
   return (
@@ -62,16 +64,13 @@ export function TopBar({
         <Button
           variant="outline"
           size="sm"
-          aria-label="快捷跳转… 打开快捷命令面板"
+          aria-label="快捷跳转… ⌘K 打开快捷命令面板"
           onClick={onOpenCommand}
           className="h-8 gap-2 px-2.5 text-xs text-muted-foreground"
         >
           <CommandIcon className="size-3.5" aria-hidden="true" />
           <span className="hidden md:inline">快捷跳转…</span>
-          <kbd
-            aria-hidden="true"
-            className="hidden rounded border border-border bg-muted px-1 font-mono text-[10px] text-foreground sm:inline"
-          >
+          <kbd className="hidden rounded border border-border bg-muted px-1 font-mono text-[10px] text-foreground sm:inline">
             ⌘K
           </kbd>
         </Button>
@@ -85,17 +84,17 @@ export function TopBar({
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`${me.user.name || me.user.email}，管理员账号菜单`}
+              aria-labelledby={accountLabelId}
               className="h-8 gap-2 px-1.5"
             >
-              <span
-                aria-hidden="true"
-                className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground"
-              >
-                {getInitials(me.user)}
-              </span>
-              <span className="hidden max-w-[140px] truncate text-xs font-medium md:inline">
-                {me.user.name || me.user.email}
+              <span id={accountLabelId} className="inline-flex items-center gap-2">
+                <span className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
+                  {getInitials(me.user)}
+                </span>
+                <span className="hidden max-w-[140px] truncate text-xs font-medium md:inline">
+                  {me.user.name || me.user.email}
+                </span>
+                <span className="sr-only"> 管理员账号菜单</span>
               </span>
             </Button>
           </DropdownMenuTrigger>

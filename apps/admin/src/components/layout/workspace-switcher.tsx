@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Building2, Check, ChevronsUpDown, Globe, Plus } from "lucide-react";
 import {
   DropdownMenu,
@@ -29,6 +30,9 @@ export function WorkspaceSwitcher({
   onSelectWorkspace,
   onCreateTenant,
 }: WorkspaceSwitcherProps) {
+  const idPrefix = useId();
+  const labelTextId = `${idPrefix}-ws-text`;
+  const labelSrId = `${idPrefix}-ws-sr`;
   const isPlatformSelected = workspaceScope === "platform";
   const activeTenant = !isPlatformSelected
     ? tenants.find((t) => t.id === workspaceScope.tenantId) ?? null
@@ -47,7 +51,7 @@ export function WorkspaceSwitcher({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label={`${triggerTitle} ${triggerSubtitle}，切换工作区`}
+            aria-labelledby={`${labelTextId} ${labelSrId}`}
             data-testid="workspace-switcher-trigger"
             className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -58,13 +62,17 @@ export function WorkspaceSwitcher({
                 <Building2 className="size-4" aria-hidden="true" />
               )}
             </span>
-            <span className="min-w-0 flex-1">
+            <span id={labelTextId} className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold tracking-tight text-foreground">
                 {triggerTitle}
               </span>
               <span className="block truncate text-[11px] text-muted-foreground">
                 {triggerSubtitle}
               </span>
+            </span>
+            <span id={labelSrId} className="sr-only">
+              {" "}
+              切换工作区
             </span>
             <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </button>
