@@ -90,7 +90,7 @@ export function SsoDiscovery({
       <Label className={slot("label", "ba:text-xs")}>
         <span>{t.ssoTitle}</span>
       </Label>
-      <div style={{ display: "flex", gap: "0.5rem" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
         <Input
           type="email"
           required

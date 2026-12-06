@@ -20,7 +20,7 @@ export { SignIn } from "./sign-in.js";
 export { SignUp } from "./sign-up.js";
 export { UserButton } from "./user-button.js";
 export { UserProfile } from "./user-profile.js";
-export { resolveThemeCssVariables } from "./styles.js";
+export { pickContrastForeground, resolveThemeCssVariables } from "./styles.js";
 export {
   extractSafeOrigin,
   navigateSafely,

@@ -47,6 +47,16 @@ export interface BandAuthLocalization {
     usernamePlaceholder: string;
     identifierLabel: string;
     identifierPlaceholder: string;
+    identifierInputLabel: string;
+    identifierInputPlaceholder: string;
+    continueButton: string;
+    changeAccount: string;
+    resendCode: string;
+    detectedEmail: string;
+    detectedPhone: string;
+    detectedUsername: string;
+    smsCodeLabel: string;
+    emailCodeLabel: string;
     accountPasswordTab: string;
     phoneLabel: string;
     phonePlaceholder: string;
@@ -145,6 +155,7 @@ export interface BandAuthLocalization {
     unauthenticatedHint: string;
     title: string;
     basicInfoTitle: string;
+    profileDescription: string;
     displayNameLabel: string;
     saveProfile: string;
     savingProfile: string;

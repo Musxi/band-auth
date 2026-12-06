@@ -7,7 +7,7 @@ import { UserCheck } from "lucide-react";
 import { useBandAuth, useCapabilities, useSession } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { navigateSafely, sanitizeNavigationUrl } from "../safe-url.js";
-import { alertInfoStyle, outlineButtonStyle } from "../styles.js";
+import { alertInfoStyle, compactOutlineButtonStyle, outlineButtonStyle } from "../styles.js";
 
 export interface AnonymousSignInButtonProps {
   disabled?: boolean;
@@ -122,7 +122,7 @@ export function AnonymousUpgradeBanner({
         <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>
           {localization.auth.anonymousUpgradeTitle}
         </div>
-        <div style={{ fontSize: "0.75rem", color: "var(--idp-muted)" }}>
+        <div style={{ fontSize: "0.75rem", color: "var(--muted-foreground, #5B677A)" }}>
           {localization.auth.anonymousUpgradeHint}
         </div>
       </div>
@@ -132,7 +132,7 @@ export function AnonymousUpgradeBanner({
           variant="outline"
           size="sm"
           onClick={handleUpgrade}
-          style={{ ...outlineButtonStyle, width: "auto", whiteSpace: "nowrap" }}
+          style={compactOutlineButtonStyle}
         >
           {localization.auth.anonymousUpgradeAction}
         </Button>

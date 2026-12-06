@@ -3,7 +3,13 @@ import type { IdpClient, UserPasskeyItem } from "@band-auth/js";
 import { useBandAuth } from "./auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "./class-names.js";
 import { formatMessage } from "./i18n.js";
-import { inputStyle, outlineButtonStyle, primaryButtonStyle } from "./styles.js";
+import {
+  compactOutlineButtonStyle,
+  inputStyle,
+  listItemRowStyle,
+  outlineButtonStyle,
+  primaryButtonStyle,
+} from "./styles.js";
 
 export interface UserProfileSecurityProps {
   client: IdpClient;
@@ -157,8 +163,8 @@ export function UserProfileSecurity({
           display: "grid",
           gap: "0.625rem",
           padding: "1rem",
-          border: "1px solid var(--idp-border, #e2e8f0)",
-          borderRadius: "var(--idp-radius, 0.5rem)",
+          border: "1px solid var(--border, #E2E7F0)",
+          borderRadius: "var(--radius-lg, 8px)",
         }}
       >
         <h3 style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>{t.changePasswordTitle}</h3>
@@ -211,13 +217,13 @@ export function UserProfileSecurity({
           display: "grid",
           gap: "0.625rem",
           padding: "1rem",
-          border: "1px solid var(--idp-border, #e2e8f0)",
-          borderRadius: "var(--idp-radius, 0.5rem)",
+          border: "1px solid var(--border, #E2E7F0)",
+          borderRadius: "var(--radius-lg, 8px)",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h3 style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>{t.twoFactorTitle}</h3>
-          <span style={{ fontSize: "0.75rem", color: "var(--idp-muted)" }}>
+          <span style={{ fontSize: "0.75rem", color: "var(--muted-foreground, #5B677A)" }}>
             {twoFactorEnabled ? t.enabled : t.disabled}
           </span>
         </div>
@@ -262,7 +268,7 @@ export function UserProfileSecurity({
             </form>
           )
         ) : (
-          <form onSubmit={handleDisableTwoFactor} style={{ display: "flex", gap: "0.5rem" }}>
+          <form onSubmit={handleDisableTwoFactor} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <input
               type="text"
               required
@@ -292,14 +298,14 @@ export function UserProfileSecurity({
           display: "grid",
           gap: "0.625rem",
           padding: "1rem",
-          border: "1px solid var(--idp-border, #e2e8f0)",
-          borderRadius: "var(--idp-radius, 0.5rem)",
+          border: "1px solid var(--border, #E2E7F0)",
+          borderRadius: "var(--radius-lg, 8px)",
         }}
       >
         <h3 style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
           {formatMessage(t.passkeyTitle, { count: passkeys.length })}
         </h3>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <input
             type="text"
             placeholder={t.deviceNamePlaceholder}
@@ -322,15 +328,7 @@ export function UserProfileSecurity({
         {passkeys.map((pk) => (
           <div
             key={pk.id}
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              fontSize: "0.8125rem",
-              padding: "0.5rem",
-              border: "1px solid var(--idp-border, #e2e8f0)",
-              borderRadius: "var(--idp-radius, 0.5rem)",
-            }}
+            style={listItemRowStyle}
           >
             <span>{pk.name || pk.deviceType || "Passkey"}</span>
             <button
@@ -338,7 +336,7 @@ export function UserProfileSecurity({
               disabled={passkeyBusy}
               onClick={() => void handleDeletePasskey(pk.id)}
               className={slot("outlineButton", classNames?.button ?? providerClassNames?.button)}
-              style={{ ...outlineButtonStyle, width: "auto", padding: "0.25rem 0.6rem" }}
+              style={compactOutlineButtonStyle}
             >
               {t.deletePasskey}
             </button>

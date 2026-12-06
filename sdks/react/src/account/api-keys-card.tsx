@@ -8,9 +8,12 @@ import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-name
 import {
   alertErrorStyle,
   alertInfoStyle,
-  cardStyle,
+  compactOutlineButtonStyle,
   inputStyle,
-  outlineButtonStyle,
+  listItemRowStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
   primaryButtonStyle,
 } from "../styles.js";
 
@@ -110,16 +113,16 @@ export function ApiKeysCard({
   }
 
   return (
-    <Card data-band-auth-api-keys-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
+    <Card data-band-auth-api-keys-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
         <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
           {t.apiKeysTitle}
         </CardTitle>
-        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
           {t.apiKeysHint}
         </CardDescription>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.75rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.75rem" }}>
         {error && (
           <div role="alert" className={slot("error")} style={alertErrorStyle}>
             {error}
@@ -131,7 +134,7 @@ export function ApiKeysCard({
             <code style={{ fontFamily: "monospace", wordBreak: "break-all" }}>{createdKey}</code>
           </div>
         )}
-        <form onSubmit={handleCreate} style={{ display: "flex", gap: "0.5rem" }}>
+        <form onSubmit={handleCreate} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <Input
             type="text"
             required
@@ -152,22 +155,13 @@ export function ApiKeysCard({
           </Button>
         </form>
         {keys.length === 0 ? (
-          <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--idp-muted)" }}>{t.noApiKeys}</p>
+          <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>{t.noApiKeys}</p>
         ) : (
           keys.map((item) => (
             <div
               key={item.id}
               className={slot("row")}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.5rem",
-                border: "1px solid var(--idp-border, #e2e8f0)",
-                borderRadius: "var(--idp-radius, 0.5rem)",
-                fontSize: "0.8125rem",
-              }}
+              style={listItemRowStyle}
             >
               <div>
                 <div style={{ fontWeight: 500 }}>
@@ -177,19 +171,19 @@ export function ApiKeysCard({
                   </Badge>
                 </div>
                 {item.start && (
-                  <div style={{ fontSize: "0.75rem", fontFamily: "monospace", color: "var(--idp-muted)" }}>
+                  <div style={{ fontSize: "0.75rem", fontFamily: "monospace", color: "var(--muted-foreground, #5B677A)" }}>
                     {item.start}…
                   </div>
                 )}
               </div>
-              <div style={{ display: "flex", gap: "0.375rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   disabled={busy}
                   onClick={() => void handleToggle(item)}
-                  style={{ ...outlineButtonStyle, width: "auto", padding: "0.25rem 0.5rem" }}
+                  style={compactOutlineButtonStyle}
                 >
                   {t.toggleApiKey}
                 </Button>
@@ -199,7 +193,7 @@ export function ApiKeysCard({
                   size="sm"
                   disabled={busy}
                   onClick={() => void handleDelete(item.id)}
-                  style={{ ...outlineButtonStyle, width: "auto", padding: "0.25rem 0.5rem", color: "#b91c1c" }}
+                  style={{ ...compactOutlineButtonStyle, color: "var(--status-danger, #BE123C)" }}
                 >
                   {localization.common.delete}
                 </Button>

@@ -87,7 +87,7 @@ export function ForgotPasswordForm({
           </CardTitle>
           <CardDescription
             className={slot("description")}
-            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
+            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}
           >
             {t.forgotPasswordSubtitle}
           </CardDescription>
@@ -139,7 +139,7 @@ export function ForgotPasswordForm({
           <button
             type="button"
             onClick={onBackToSignIn}
-            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--idp-primary)" }}
+            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--primary, #0F766E)" }}
           >
             {localization.signIn.backToSignIn}
           </button>
@@ -225,7 +225,7 @@ export function ResetPasswordForm({
           </CardTitle>
           <CardDescription
             className={slot("description")}
-            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}
+            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}
           >
             {t.resetPasswordSubtitle}
           </CardDescription>
@@ -287,7 +287,7 @@ export function ResetPasswordForm({
           <button
             type="button"
             onClick={onBackToSignIn}
-            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--idp-primary)" }}
+            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--primary, #0F766E)" }}
           >
             {localization.signIn.backToSignIn}
           </button>
@@ -389,7 +389,7 @@ export function EmailCallbackView({
           <button
             type="button"
             onClick={onBackToSignIn}
-            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--idp-primary)" }}
+            style={{ border: "none", background: "none", cursor: "pointer", fontSize: "0.8125rem", color: "var(--primary, #0F766E)" }}
           >
             {localization.signIn.backToSignIn}
           </button>

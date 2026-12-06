@@ -242,6 +242,10 @@ export interface AccountViewProps {
   view?: AccountViewTab;
   defaultView?: AccountViewTab;
   onViewChange?: (next: AccountViewTab) => void;
+  /** 布局模式：card 为内嵌卡片（默认），workspace 为全屏壳层双栏工作区 */
+  layout?: "card" | "workspace";
+  /** 是否隐藏内置导航栏与外层卡片标题（由外层壳层接管导航时使用） */
+  hideNav?: boolean;
   /** 覆盖跳转升级匿名账号的登录/注册地址 */
   upgradeUrl?: string;
   onUpgradeClick?: () => void;

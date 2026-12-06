@@ -57,9 +57,9 @@ export function UserButton({
             padding: "0.4rem 0.85rem",
             fontSize: "0.875rem",
             fontWeight: 500,
-            borderRadius: "var(--idp-radius, 0.5rem)",
-            backgroundColor: "var(--idp-primary, #18181b)",
-            color: "var(--idp-primary-foreground, #fafafa)",
+            borderRadius: "var(--radius-md, 6px)",
+            backgroundColor: "var(--primary, #0F766E)",
+            color: "var(--primary-foreground, #FFFFFF)",
             textDecoration: "none",
           }}
         >
@@ -81,9 +81,9 @@ export function UserButton({
           fontSize: "0.875rem",
           fontWeight: 500,
           border: "none",
-          borderRadius: "var(--idp-radius, 0.5rem)",
-          backgroundColor: "var(--idp-primary, #18181b)",
-          color: "var(--idp-primary-foreground, #fafafa)",
+          borderRadius: "var(--radius-md, 6px)",
+          backgroundColor: "var(--primary, #0F766E)",
+          color: "var(--primary-foreground, #FFFFFF)",
           cursor: "pointer",
         }}
       >
@@ -134,9 +134,9 @@ export function UserButton({
           gap: "0.5rem",
           padding: "0.25rem 0.6rem 0.25rem 0.25rem",
           borderRadius: "9999px",
-          border: "1px solid var(--idp-border, #e2e8f0)",
-          backgroundColor: "var(--idp-bg, #ffffff)",
-          color: "var(--idp-fg, #0f172a)",
+          border: "1px solid var(--border, #E2E7F0)",
+          backgroundColor: "var(--card, #FFFFFF)",
+          color: "var(--foreground, #0F172A)",
           cursor: "pointer",
         }}
       >
@@ -160,8 +160,8 @@ export function UserButton({
               borderRadius: "9999px",
               fontSize: "0.75rem",
               fontWeight: 600,
-              backgroundColor: "var(--idp-primary, #18181b)",
-              color: "var(--idp-primary-foreground, #fafafa)",
+              backgroundColor: "var(--primary, #0F766E)",
+              color: "var(--primary-foreground, #FFFFFF)",
             }}
           >
             {getInitials(user.name, user.email)}
@@ -179,10 +179,10 @@ export function UserButton({
             right: 0,
             marginTop: "0.375rem",
             minWidth: "14rem",
-            borderRadius: "var(--idp-radius, 0.5rem)",
-            border: "1px solid var(--idp-border, #e2e8f0)",
-            backgroundColor: "var(--idp-bg, #ffffff)",
-            color: "var(--idp-fg, #0f172a)",
+            borderRadius: "var(--radius-lg, 8px)",
+            border: "1px solid var(--border, #E2E7F0)",
+            backgroundColor: "var(--card, #FFFFFF)",
+            color: "var(--foreground, #0F172A)",
             boxShadow: "0 10px 25px -5px rgba(15, 23, 42, 0.12)",
             padding: "0.5rem",
             zIndex: 50,
@@ -192,13 +192,13 @@ export function UserButton({
             className={resolveSlotClassName("header", undefined, providerClassNames, classNames)}
             style={{
               padding: "0.375rem 0.5rem 0.5rem",
-              borderBottom: "1px solid var(--idp-border, #e2e8f0)",
+              borderBottom: "1px solid var(--border, #E2E7F0)",
               marginBottom: "0.375rem",
             }}
           >
             <div style={{ fontSize: "0.875rem", fontWeight: 600 }}>{user.name}</div>
             {showEmail && user.email && (
-              <div style={{ fontSize: "0.75rem", color: "var(--idp-muted)" }}>{user.email}</div>
+              <div style={{ fontSize: "0.75rem", color: "var(--muted-foreground, #5B677A)" }}>{user.email}</div>
             )}
           </div>
 
@@ -224,7 +224,7 @@ export function UserButton({
                 padding: "0.45rem 0.5rem",
                 fontSize: "0.8125rem",
                 border: "none",
-                borderRadius: "calc(var(--idp-radius, 0.5rem) - 2px)",
+                borderRadius: "var(--radius-md, 6px)",
                 backgroundColor: "transparent",
                 color: "inherit",
                 cursor: "pointer",
@@ -245,9 +245,9 @@ export function UserButton({
               padding: "0.45rem 0.5rem",
               fontSize: "0.8125rem",
               border: "none",
-              borderRadius: "calc(var(--idp-radius, 0.5rem) - 2px)",
+              borderRadius: "var(--radius-md, 6px)",
               backgroundColor: "transparent",
-              color: "#b91c1c",
+              color: "var(--status-danger, #BE123C)",
               cursor: "pointer",
             }}
           >

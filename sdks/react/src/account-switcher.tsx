@@ -6,7 +6,7 @@ import { Button } from "@idp/ui";
 import { useBandAuth, useSession } from "./auth-context.js";
 import { cn, resolveSlotClassName } from "./class-names.js";
 import { navigateSafely, sanitizeNavigationUrl } from "./safe-url.js";
-import { outlineButtonStyle } from "./styles.js";
+import { compactOutlineButtonStyle } from "./styles.js";
 import type { AccountSwitcherProps } from "./types.js";
 
 /**
@@ -95,7 +95,7 @@ export function AccountSwitcher({
               padding: "0.375rem 0.5rem",
               fontSize: "0.75rem",
               border: "none",
-              borderRadius: "calc(var(--idp-radius, 0.5rem) - 2px)",
+              borderRadius: "var(--radius-md, 6px)",
               backgroundColor: "transparent",
               color: "inherit",
               cursor: "pointer",
@@ -112,7 +112,7 @@ export function AccountSwitcher({
           size="sm"
           onClick={handleAddAccount}
           className={cn(slot("outlineButton"), slot("button"))}
-          style={{ ...outlineButtonStyle, padding: "0.35rem 0.5rem", fontSize: "0.75rem" }}
+          style={{ ...compactOutlineButtonStyle, width: "100%" }}
         >
           {localization.userButton.addAccount}
         </Button>

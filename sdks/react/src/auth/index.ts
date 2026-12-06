@@ -5,7 +5,13 @@ export {
   type AnonymousUpgradeBannerProps,
 } from "./anonymous-upgrade.js";
 export { AuthView } from "./auth-view.js";
+export {
+  detectIdentifierKind,
+  resolveMethodsForIdentifier,
+  type IdentifierKind,
+} from "./identifier-detector.js";
 export { OneTap, type OneTapProps } from "./one-tap.js";
+export { OtpCodeInput, type OtpCodeInputProps } from "./otp-code-input.js";
 export { PasskeyButton, type PasskeyButtonProps } from "./passkey-button.js";
 export {
   EmailCallbackView,

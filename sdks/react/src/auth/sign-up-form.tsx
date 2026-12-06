@@ -82,7 +82,7 @@ export function SignUpForm({
           <CardTitle className={slot("title")} style={{ margin: "0 0 0.375rem", fontSize: "1.125rem", fontWeight: 600 }}>
             {t.disabledTitle}
           </CardTitle>
-          <CardDescription className={slot("description")} style={{ margin: 0, fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+          <CardDescription className={slot("description")} style={{ margin: 0, fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
             {t.disabledDescription}
           </CardDescription>
         </CardHeader>
@@ -101,7 +101,7 @@ export function SignUpForm({
               style={{
                 display: "inline-block",
                 fontSize: "0.8125rem",
-                color: "var(--idp-primary)",
+                color: "var(--primary, #0F766E)",
               }}
             >
               {t.backToSignIn}
@@ -182,7 +182,7 @@ export function SignUpForm({
           <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
             {title}
           </CardTitle>
-          <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+          <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
             {subtitle}
           </CardDescription>
         </CardHeader>
@@ -310,7 +310,7 @@ export function SignUpForm({
             margin: "1rem 0 0",
             fontSize: "0.75rem",
             justifyContent: "center",
-            color: "var(--idp-muted)",
+            color: "var(--muted-foreground, #5B677A)",
           }}
         >
           {t.hasAccount}{" "}
@@ -324,7 +324,7 @@ export function SignUpForm({
                   }
                 : undefined
             }
-            style={{ color: "var(--idp-primary)", marginLeft: "0.25rem" }}
+            style={{ color: "var(--primary, #0F766E)", marginLeft: "0.25rem" }}
           >
             {t.signInLink}
           </a>

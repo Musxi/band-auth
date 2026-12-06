@@ -207,6 +207,10 @@ export default defineConfig({
       cssFileName: "styles",
     },
     rollupOptions: {
+      treeshake: {
+        moduleSideEffects: (id, external) =>
+          !external && (/\.css(?:$|\?)/.test(id) || id.startsWith("\0")),
+      },
       external: [
         "react",
         "react-dom",

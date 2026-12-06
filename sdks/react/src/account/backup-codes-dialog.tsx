@@ -68,9 +68,10 @@ export function BackupCodesDialog({
               style={{
                 margin: 0,
                 padding: "0.75rem",
-                borderRadius: "var(--idp-radius, 0.5rem)",
-                border: "1px solid var(--idp-border, #e2e8f0)",
-                fontFamily: "monospace",
+                borderRadius: "var(--radius-md, 6px)",
+                border: "1px solid var(--border, #E2E7F0)",
+                backgroundColor: "var(--surface-header, #F8FAFC)",
+                fontFamily: "var(--font-mono, monospace)",
                 fontSize: "0.8125rem",
                 whiteSpace: "pre-wrap",
               }}
@@ -88,7 +89,7 @@ export function BackupCodesDialog({
           </div>
         )}
 
-        <div style={{ display: "flex", gap: "0.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <Input
             type="password"
             placeholder={localization.userProfile.currentPasswordPlaceholder}
@@ -107,7 +108,7 @@ export function BackupCodesDialog({
           </Button>
         </div>
         {error && (
-          <div role="alert" style={{ color: "#b91c1c", fontSize: "0.8125rem" }}>
+          <div role="alert" style={{ color: "var(--status-danger, #BE123C)", fontSize: "0.8125rem" }}>
             {error}
           </div>
         )}

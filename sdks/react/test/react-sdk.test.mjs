@@ -45,6 +45,7 @@ const {
   IdpAuthProvider,
   OrganizationSwitcher,
   OrganizationView,
+  OtpCodeInput,
   RedirectToSignIn,
   SignIn,
   SignUp,
@@ -53,8 +54,11 @@ const {
   UserButton,
   UserProfile,
   createIdpClient,
+  detectIdentifierKind,
   mergeClassNames,
+  pickContrastForeground,
   resolveLocalization,
+  resolveMethodsForIdentifier,
   resolveSlotClassName,
   resolveThemeCssVariables,
   useBandAuth,
@@ -146,19 +150,60 @@ test("导出完整且 resolveThemeCssVariables 正确应用品牌与 appearance 
     "resolveLocalization",
     "resolveSlotClassName",
     "mergeClassNames",
+    "pickContrastForeground",
   ]) {
     assert.ok(sdk[name], `缺少导出 ${name}`);
   }
   assert.ok(adminSdk.BandAuthAdminConsole, "admin 子路径应导出 BandAuthAdminConsole");
 
+  assert.deepEqual(
+    resolveThemeCssVariables(null),
+    {},
+    "未配置 branding 与 appearance 时应返回空对象，禁止注入默认浅色变量",
+  );
+  assert.deepEqual(
+    resolveThemeCssVariables({ ...sampleBranding, branding: { brandName: "Plain" } }),
+    {},
+    "仅配置品牌名而未配置配色/圆角时应返回空对象",
+  );
+
+  assert.equal(pickContrastForeground("#FACC15"), "#0B1120");
+  assert.equal(pickContrastForeground("#14B8A6"), "#0B1120");
+  assert.equal(pickContrastForeground("#FFFFFF"), "#0B1120");
+  assert.equal(pickContrastForeground("#0F766E"), "#FFFFFF");
+  assert.equal(pickContrastForeground("#1D4ED8"), "#FFFFFF");
+  assert.equal(pickContrastForeground("#0f172a"), "#FFFFFF");
+
   const fromBranding = resolveThemeCssVariables(sampleBranding);
   assert.equal(fromBranding["--idp-primary"], "#2563eb");
+  assert.equal(fromBranding["--idp-primary-foreground"], "#FFFFFF");
   assert.equal(fromBranding["--idp-radius"], "12px");
+  assert.equal(fromBranding["--idp-bg"], undefined, "未显式配置 background 时不应输出 --idp-bg");
+  assert.equal(fromBranding["--idp-border"], undefined, "未显式配置 borderColor 时不应输出 --idp-border");
+  assert.equal(fromBranding["--idp-muted"], undefined, "未显式配置 mutedColor 时不应输出 --idp-muted");
+
+  const lightPrimary = resolveThemeCssVariables(null, {
+    variables: { primaryColor: "#FACC15" },
+  });
+  assert.equal(lightPrimary["--idp-primary"], "#FACC15");
+  assert.equal(lightPrimary["--idp-primary-foreground"], "#0B1120");
+
+  const darkPrimary = resolveThemeCssVariables(null, {
+    variables: { primaryColor: "#0F766E" },
+  });
+  assert.equal(darkPrimary["--idp-primary"], "#0F766E");
+  assert.equal(darkPrimary["--idp-primary-foreground"], "#FFFFFF");
+
+  const explicitForeground = resolveThemeCssVariables(null, {
+    variables: { primaryColor: "#FACC15", primaryForeground: "#1E293B" },
+  });
+  assert.equal(explicitForeground["--idp-primary-foreground"], "#1E293B");
 
   const overridden = resolveThemeCssVariables(sampleBranding, {
     variables: { primaryColor: "#0f172a", borderRadius: "4px" },
   });
   assert.equal(overridden["--idp-primary"], "#0f172a");
+  assert.equal(overridden["--idp-primary-foreground"], "#FFFFFF");
   assert.equal(overridden["--idp-radius"], "4px");
 });
 
@@ -233,6 +278,23 @@ test("BandAuthProvider + Hooks + AuthView + AccountView + OrganizationView + Dev
   assert.ok(html.includes('class="band-auth"'), "根容器应包裹 className=band-auth");
   assert.ok(html.includes("--idp-primary:#7c3aed"), "应注入 --idp-primary CSS 变量");
   assert.ok(html.includes("--idp-radius:10px"), "应注入 --idp-radius CSS 变量");
+  assert.ok(!html.includes("--idp-bg:"), "未显式配置 background 时不应泄漏 --idp-bg 内联变量");
+
+  const unstyledHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: null,
+        initialLoginMethods: sampleMethods,
+        initialSession: null,
+      },
+      React.createElement("span", null, "PLAIN_ROOT"),
+    ),
+  );
+  assert.ok(unstyledHtml.includes('class="band-auth"'));
+  assert.ok(!unstyledHtml.includes("--idp-"), "无白标覆盖时 .band-auth 容器不得注入任何 --idp-* 内联变量");
   assert.ok(html.includes("cid_acme|true|Alice|Acme Cloud|true|true|true|zh-CN"), "hooks 返回值应完整匹配");
   assert.ok(html.includes("SIGNED_IN_MARKER"), "SignedIn 应渲染");
   assert.ok(!html.includes("SIGNED_OUT_MARKER"), "已登录时 SignedOut 不应渲染");
@@ -304,7 +366,7 @@ test("i18n 词典支持 en-US 切换与 localization 深度覆盖，classNames �
         transport: { kind: "widget", baseUrl: "https://auth.acme.test", getToken: async () => "tok" },
         autoLoad: false,
         locale: "en-US",
-        localization: { signIn: { signInButton: "Custom Sign In" } },
+        localization: { signIn: { continueButton: "Custom Continue", signInButton: "Custom Sign In" } },
         classNames: {
           card: "slot-card-global",
           header: "slot-header-global",
@@ -323,7 +385,7 @@ test("i18n 词典支持 en-US 切换与 localization 深度覆盖，classNames �
   );
 
   assert.ok(html.includes("Sign in to Acme Cloud"));
-  assert.ok(html.includes("Custom Sign In"));
+  assert.ok(html.includes("Custom Continue"));
   assert.ok(html.includes("slot-card-global"));
   assert.ok(html.includes("slot-header-global"));
   assert.ok(html.includes("slot-title-global"));
@@ -332,6 +394,118 @@ test("i18n 词典支持 en-US 切换与 localization 深度覆盖，classNames �
   assert.ok(html.includes("slot-input-global"));
   assert.ok(html.includes("slot-btn-global"));
   assert.ok(html.includes("slot-footer-local"));
+
+  const singleHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        transport: { kind: "widget", baseUrl: "https://auth.acme.test", getToken: async () => "tok" },
+        autoLoad: false,
+        locale: "en-US",
+        localization: { signIn: { signInButton: "Custom Sign In" } },
+        initialBranding: { ...sampleBranding, branding: { ...sampleBranding.branding, copy: {} } },
+        initialLoginMethods: { ...sampleMethods, effectiveMethods: ["email_password"] },
+        initialSession: null,
+      },
+      React.createElement(SignIn, { signUpUrl: "/signup" }),
+    ),
+  );
+  assert.ok(singleHtml.includes("Custom Sign In"));
+});
+
+test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / OtpCodeInput / AccountView workspace 渲染正确", () => {
+  assert.equal(detectIdentifierKind(""), "empty");
+  assert.equal(detectIdentifierKind("   "), "empty");
+  assert.equal(detectIdentifierKind("alice@example.com"), "email");
+  assert.equal(detectIdentifierKind("+8613800138000"), "phone");
+  assert.equal(detectIdentifierKind("138-0013-8000"), "phone");
+  assert.equal(detectIdentifierKind("123456"), "username");
+  assert.equal(detectIdentifierKind("123----"), "username");
+  assert.equal(detectIdentifierKind("alice_dev"), "username");
+
+  const enabled = ["email_password", "username_password", "email_otp", "phone_otp", "magic_link"];
+  assert.deepEqual(resolveMethodsForIdentifier("email", enabled), ["email_password", "email_otp", "magic_link"]);
+  assert.deepEqual(resolveMethodsForIdentifier("phone", enabled), ["phone_otp"]);
+  assert.deepEqual(resolveMethodsForIdentifier("username", enabled), ["username_password"]);
+
+  const client = createIdpClient({
+    baseUrl: "https://auth.acme.test",
+    clientId: "cid_acme",
+    fetch: mockFetch,
+  });
+
+  // 多策略池渲染 Identifier-First Step 1
+  const multiHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: sampleBranding,
+        initialLoginMethods: sampleMethods,
+        initialSession: null,
+      },
+      React.createElement(SignIn, { signUpUrl: "/signup" }),
+    ),
+  );
+  assert.ok(multiHtml.includes('data-signin-step="identifier"'));
+  assert.ok(multiHtml.includes("邮箱 / 用户名 / 手机号"));
+  assert.ok(multiHtml.includes("继续"));
+  assert.ok(multiHtml.includes("使用 Passkey 通行密钥登录"));
+
+  // 单策略池退化为一步式直达
+  const singleOtpHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: sampleBranding,
+        initialLoginMethods: { ...sampleMethods, effectiveMethods: ["email_otp", "passkey"] },
+        initialSession: null,
+      },
+      React.createElement(SignIn),
+    ),
+  );
+  assert.ok(singleOtpHtml.includes('data-signin-step="single"'));
+  assert.ok(singleOtpHtml.includes("发送验证码"));
+  assert.ok(!singleOtpHtml.includes('data-signin-step="identifier"'));
+
+  // OtpCodeInput 底层必须是单个 one-time-code input + 真实 label 绑定
+  const otpHtml = renderToStaticMarkup(
+    React.createElement(OtpCodeInput, {
+      id: "test-otp-input",
+      label: "6 位验证码",
+      value: "123",
+      onChange: () => {},
+    }),
+  );
+  assert.ok(otpHtml.includes("<label") && otpHtml.includes('for="test-otp-input"'));
+  assert.ok(otpHtml.includes('id="test-otp-input"'));
+  assert.ok(otpHtml.includes('autoComplete="one-time-code"') || otpHtml.includes('autocomplete="one-time-code"'));
+  assert.ok(otpHtml.includes('inputMode="numeric"') || otpHtml.includes('inputmode="numeric"'));
+  assert.ok(otpHtml.includes('maxLength="6"') || otpHtml.includes('maxlength="6"'));
+
+  // AccountView layout="workspace" hideNav 宽屏双栏无内置标题与导航渲染
+  const workspaceHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: sampleBranding,
+        initialLoginMethods: sampleMethods,
+        initialSession: sampleSession,
+      },
+      React.createElement(AccountView, { view: "security", layout: "workspace", hideNav: true }),
+    ),
+  );
+  assert.ok(workspaceHtml.includes('data-layout="workspace"'));
+  assert.ok(workspaceHtml.includes("ba:xl:grid-cols-2"));
+  assert.ok(!workspaceHtml.includes("<nav"));
+  assert.ok(!workspaceHtml.includes("账号与安全中心"));
+  assert.ok(workspaceHtml.includes("修改密码"));
+  assert.ok(workspaceHtml.includes("双因素认证（TOTP 2FA）"));
 });
 
 test("构建产物多入口文件与 dist/styles.css 存在且启用 .band-auth 作用域隔离", () => {

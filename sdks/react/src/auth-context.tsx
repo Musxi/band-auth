@@ -286,13 +286,15 @@ export function BandAuthProvider({
     ],
   );
 
+  const hasCssVariables = Object.keys(cssVariables).length > 0;
+
   return (
     <BandAuthContext.Provider value={value}>
       <div
         data-band-auth-provider=""
         data-idp-provider=""
         className={cn("band-auth", appearance?.className, classNames?.root)}
-        style={cssVariables as CSSProperties}
+        style={hasCssVariables ? (cssVariables as CSSProperties) : undefined}
       >
         {children}
       </div>

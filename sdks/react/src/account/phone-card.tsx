@@ -7,9 +7,11 @@ import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-name
 import {
   alertErrorStyle,
   alertInfoStyle,
-  cardStyle,
   inputStyle,
   outlineButtonStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
   primaryButtonStyle,
 } from "../styles.js";
 
@@ -76,9 +78,9 @@ export function PhoneCard({
   }
 
   return (
-    <Card data-band-auth-phone-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <Card data-band-auth-phone-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
           <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
             {t.phoneTitle}
           </CardTitle>
@@ -89,8 +91,8 @@ export function PhoneCard({
           )}
         </div>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.625rem" }}>
-        <div style={{ fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.625rem" }}>
+        <div style={{ fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
           {user?.phoneNumber || t.phoneUnbound}
         </div>
         {status && (

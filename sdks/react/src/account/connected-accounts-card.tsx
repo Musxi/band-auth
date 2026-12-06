@@ -2,12 +2,21 @@
 
 import { useState, type JSX } from "react";
 import type { AccountProfileMethod } from "@band-auth/js";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@idp/ui";
+import { Button, Card, CardContent, CardHeader, CardTitle } from "@idp/ui";
 import { useBandAuth } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
 import { navigateSafely } from "../safe-url.js";
-import { alertErrorStyle, alertInfoStyle, cardStyle, outlineButtonStyle } from "../styles.js";
+import {
+  alertErrorStyle,
+  alertInfoStyle,
+  compactOutlineButtonStyle,
+  listItemRowStyle,
+  outlineButtonStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
+} from "../styles.js";
 
 export interface ConnectedAccountsCardProps {
   methods: AccountProfileMethod[];
@@ -85,13 +94,13 @@ export function ConnectedAccountsCard({
   }
 
   return (
-    <Card data-band-auth-connected-accounts="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
+    <Card data-band-auth-connected-accounts="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
         <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
           {t.connectedAccountsTitle}
         </CardTitle>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.625rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.625rem" }}>
         {hasLockedMethod && (
           <div role="status" className={slot("notice")} style={alertInfoStyle}>
             {t.lastMethodLockedHint}
@@ -110,32 +119,18 @@ export function ConnectedAccountsCard({
           <div
             key={item.id}
             className={slot("row")}
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: "0.5rem",
-              border: "1px solid var(--idp-border, #e2e8f0)",
-              borderRadius: "var(--idp-radius, 0.5rem)",
-              fontSize: "0.8125rem",
-            }}
+            style={listItemRowStyle}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <span style={{ fontWeight: 500 }}>{item.label || item.providerId}</span>
-              {!item.canUnlink && (
-                <Badge variant="outline" className={slot("badge")}>
-                  {t.unlinkButton} ×
-                </Badge>
-              )}
-            </div>
+            <span style={{ fontWeight: 500 }}>{item.label || item.providerId}</span>
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={!item.canUnlink || busyId === item.id}
+              title={!item.canUnlink ? t.lastMethodLockedHint : undefined}
               onClick={() => void handleUnlink(item)}
               className={cn(slot("outlineButton"), slot("button"))}
-              style={{ ...outlineButtonStyle, width: "auto", padding: "0.25rem 0.6rem" }}
+              style={compactOutlineButtonStyle}
             >
               {t.unlinkButton}
             </Button>
@@ -143,7 +138,7 @@ export function ConnectedAccountsCard({
         ))}
 
         {availableSocials.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.25rem" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem", marginTop: "0.25rem" }}>
             {availableSocials.map((sp) => (
               <Button
                 key={sp.id}

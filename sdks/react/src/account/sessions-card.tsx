@@ -6,7 +6,15 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from "@idp/ui";
 import { useBandAuth } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
-import { alertErrorStyle, alertInfoStyle, cardStyle, outlineButtonStyle } from "../styles.js";
+import {
+  alertErrorStyle,
+  alertInfoStyle,
+  compactOutlineButtonStyle,
+  listItemRowStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
+} from "../styles.js";
 
 export interface SessionsCardProps {
   sessions: SessionRecord[];
@@ -72,9 +80,9 @@ export function SessionsCard({
   }
 
   return (
-    <Card data-band-auth-sessions-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <Card data-band-auth-sessions-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
           <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
             {formatMessage(t.activeSessionsTitle, { count: sessions.length })}
           </CardTitle>
@@ -86,14 +94,14 @@ export function SessionsCard({
               disabled={busyId === "__others__"}
               onClick={() => void handleRevokeOthers()}
               className={cn(slot("outlineButton"), slot("button"))}
-              style={{ ...outlineButtonStyle, width: "auto", padding: "0.25rem 0.65rem", fontSize: "0.75rem" }}
+              style={compactOutlineButtonStyle}
             >
               {t.revokeOthers}
             </Button>
           )}
         </div>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.5rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.5rem" }}>
         {status && (
           <div
             role={status.type === "error" ? "alert" : "status"}
@@ -104,7 +112,7 @@ export function SessionsCard({
           </div>
         )}
         {sessions.length === 0 ? (
-          <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+          <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
             {t.noSessions}
           </p>
         ) : (
@@ -112,15 +120,7 @@ export function SessionsCard({
             <div
               key={item.id}
               className={slot("row")}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                fontSize: "0.8125rem",
-                padding: "0.5rem",
-                border: "1px solid var(--idp-border, #e2e8f0)",
-                borderRadius: "var(--idp-radius, 0.5rem)",
-              }}
+              style={listItemRowStyle}
             >
               <span>
                 {item.ipAddress || t.unknownIp}
@@ -134,7 +134,7 @@ export function SessionsCard({
                   disabled={busyId === item.id}
                   onClick={() => void handleRevoke(item)}
                   className={cn(slot("outlineButton"), slot("button"))}
-                  style={{ ...outlineButtonStyle, width: "auto", padding: "0.25rem 0.6rem" }}
+                  style={compactOutlineButtonStyle}
                 >
                   {busyId === item.id ? t.revoking : t.revoke}
                 </Button>

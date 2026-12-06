@@ -4,7 +4,7 @@ import type { JSX } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
-import { cardStyle } from "../styles.js";
+import { panelBodyStyle, panelCardStyle, panelHeaderStyle } from "../styles.js";
 
 export interface AvatarCardProps {
   className?: string;
@@ -28,16 +28,16 @@ export function AvatarCard({ className, classNames }: AvatarCardProps): JSX.Elem
     resolveSlotClassName(nameKey, base, providerClassNames, classNames);
 
   return (
-    <Card data-band-auth-avatar-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
+    <Card data-band-auth-avatar-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
         <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
           {t.avatarTitle}
         </CardTitle>
-        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
           {t.avatarHint}
         </CardDescription>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "flex", alignItems: "center", gap: "0.75rem" }}>
         {user?.image ? (
           <img
             src={user.image}
@@ -58,8 +58,8 @@ export function AvatarCard({ className, classNames }: AvatarCardProps): JSX.Elem
               borderRadius: "9999px",
               fontSize: "1.125rem",
               fontWeight: 600,
-              backgroundColor: "var(--idp-primary, #18181b)",
-              color: "var(--idp-primary-foreground, #fafafa)",
+              backgroundColor: "var(--primary, #0F766E)",
+              color: "var(--primary-foreground, #FFFFFF)",
             }}
           >
             {getInitials(user?.name, user?.email)}
@@ -68,7 +68,7 @@ export function AvatarCard({ className, classNames }: AvatarCardProps): JSX.Elem
         <div>
           <div style={{ fontWeight: 600, fontSize: "0.9375rem" }}>{user?.name || "—"}</div>
           {user?.email && (
-            <div style={{ fontSize: "0.8125rem", color: "var(--idp-muted)" }}>{user.email}</div>
+            <div style={{ fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>{user.email}</div>
           )}
         </div>
       </CardContent>

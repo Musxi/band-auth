@@ -42,7 +42,7 @@ export function SignInTwoFactorStep({
         <CardTitle className={slot("title")} style={{ margin: "0 0 0.25rem", fontSize: "1.125rem", fontWeight: 600 }}>
           {t.twoFactorTitle}
         </CardTitle>
-        <CardDescription className={slot("description")} style={{ margin: "0 0 1rem", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+        <CardDescription className={slot("description")} style={{ margin: "0 0 1rem", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
           {twoFactorMode === "totp" ? t.twoFactorTotpHint : t.twoFactorBackupHint}
         </CardDescription>
       </CardHeader>
@@ -78,7 +78,7 @@ export function SignInTwoFactorStep({
           </Button>
           <div
             className={slot("footer")}
-            style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--idp-muted)" }}
+            style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--muted-foreground, #5B677A)" }}
           >
             <button
               type="button"

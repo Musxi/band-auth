@@ -6,7 +6,17 @@ import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
-import { alertErrorStyle, alertInfoStyle, cardStyle, inputStyle, outlineButtonStyle } from "../styles.js";
+import {
+  alertErrorStyle,
+  alertInfoStyle,
+  compactOutlineButtonStyle,
+  inputStyle,
+  listItemRowStyle,
+  outlineButtonStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
+} from "../styles.js";
 
 export interface PasskeysCardProps {
   passkeys: UserPasskeyItem[];
@@ -75,13 +85,13 @@ export function PasskeysCard({
   }
 
   return (
-    <Card data-band-auth-passkeys-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
+    <Card data-band-auth-passkeys-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
         <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
           {formatMessage(t.passkeyTitle, { count: passkeys.length })}
         </CardTitle>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.625rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.625rem" }}>
         {status && (
           <div
             role={status.type === "error" ? "alert" : "status"}
@@ -91,7 +101,7 @@ export function PasskeysCard({
             {status.text}
           </div>
         )}
-        <div style={{ display: "flex", gap: "0.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <Input
             type="text"
             placeholder={t.deviceNamePlaceholder}
@@ -116,15 +126,7 @@ export function PasskeysCard({
           <div
             key={pk.id}
             className={slot("row")}
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              fontSize: "0.8125rem",
-              padding: "0.5rem",
-              border: "1px solid var(--idp-border, #e2e8f0)",
-              borderRadius: "var(--idp-radius, 0.5rem)",
-            }}
+            style={listItemRowStyle}
           >
             <span>{pk.name || pk.deviceType || "Passkey"}</span>
             <Button
@@ -134,7 +136,7 @@ export function PasskeysCard({
               disabled={busy}
               onClick={() => void handleDelete(pk.id)}
               className={cn(slot("outlineButton"), slot("button"))}
-              style={{ ...outlineButtonStyle, width: "auto", padding: "0.25rem 0.6rem" }}
+              style={compactOutlineButtonStyle}
             >
               {t.deletePasskey}
             </Button>

@@ -6,7 +6,15 @@ import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Inpu
 import { useBandAuth } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
-import { alertErrorStyle, alertInfoStyle, cardStyle, inputStyle, outlineButtonStyle } from "../styles.js";
+import {
+  alertErrorStyle,
+  alertInfoStyle,
+  inputStyle,
+  outlineButtonStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
+} from "../styles.js";
 
 export interface DeleteAccountCardProps {
   deletionRequest?: AccountProfileResponse["deletionRequest"] | null;
@@ -91,16 +99,16 @@ export function DeleteAccountCard({
   );
 
   return (
-    <Card data-band-auth-delete-account-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
-        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600, color: "#b91c1c" }}>
+    <Card data-band-auth-delete-account-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
+        <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600, color: "var(--status-danger, #BE123C)" }}>
           {t.deleteAccountTitle}
         </CardTitle>
-        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--idp-muted)" }}>
+        <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
           {t.deleteAccountWarning}
         </CardDescription>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.625rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.625rem" }}>
         {error && (
           <div role="alert" className={slot("error")} style={alertErrorStyle}>
             {error}
@@ -163,8 +171,8 @@ export function DeleteAccountCard({
               className={cn(slot("destructiveButton"), slot("button"))}
               style={{
                 ...outlineButtonStyle,
-                borderColor: "#fca5a5",
-                color: "#b91c1c",
+                borderColor: "color-mix(in srgb, var(--status-danger, #BE123C) 35%, transparent)",
+                color: "var(--status-danger, #BE123C)",
               }}
             >
               {t.requestDeleteButton}

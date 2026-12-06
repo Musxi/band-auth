@@ -1,10 +1,18 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@idp/ui";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@idp/ui";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
-import { alertErrorStyle, alertInfoStyle, cardStyle, inputStyle, primaryButtonStyle } from "../styles.js";
+import {
+  alertErrorStyle,
+  alertInfoStyle,
+  inputStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
+  primaryButtonStyle,
+} from "../styles.js";
 
 export interface ProfileCardProps {
   onUpdate?: () => void | Promise<void>;
@@ -59,13 +67,19 @@ export function ProfileCard({
   }
 
   return (
-    <Card data-band-auth-profile-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
+    <Card data-band-auth-profile-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
         <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
           {t.basicInfoTitle}
         </CardTitle>
+        <CardDescription
+          className={slot("description")}
+          style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}
+        >
+          {t.profileDescription}
+        </CardDescription>
       </CardHeader>
-      <CardContent className={slot("content")}>
+      <CardContent className={slot("content")} style={panelBodyStyle}>
         <form onSubmit={handleSubmit} style={{ display: "grid", gap: "0.625rem" }}>
           {status && (
             <div

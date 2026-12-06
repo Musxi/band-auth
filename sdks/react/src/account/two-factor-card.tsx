@@ -7,9 +7,11 @@ import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-name
 import {
   alertErrorStyle,
   alertInfoStyle,
-  cardStyle,
   inputStyle,
   outlineButtonStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
   primaryButtonStyle,
 } from "../styles.js";
 import { BackupCodesDialog } from "./backup-codes-dialog.js";
@@ -113,9 +115,9 @@ export function TwoFactorCard({
   }
 
   return (
-    <Card data-band-auth-two-factor-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <Card data-band-auth-two-factor-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
           <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
             {t.twoFactorTitle}
           </CardTitle>
@@ -124,7 +126,7 @@ export function TwoFactorCard({
           </Badge>
         </div>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.625rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.625rem" }}>
         {status && (
           <div
             role={status.type === "error" ? "alert" : "status"}
@@ -177,7 +179,7 @@ export function TwoFactorCard({
           )
         ) : (
           <div style={{ display: "grid", gap: "0.5rem" }}>
-            <form onSubmit={handleDisable} style={{ display: "flex", gap: "0.5rem" }}>
+            <form onSubmit={handleDisable} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <Input
                 type="text"
                 required

@@ -8,9 +8,11 @@ import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-name
 import {
   alertErrorStyle,
   alertInfoStyle,
-  cardStyle,
   inputStyle,
   outlineButtonStyle,
+  panelBodyStyle,
+  panelCardStyle,
+  panelHeaderStyle,
   primaryButtonStyle,
 } from "../styles.js";
 
@@ -171,9 +173,9 @@ export function EmailCard({
   }
 
   return (
-    <Card data-band-auth-email-card="" className={slot("card", className)} style={{ ...cardStyle, maxWidth: "100%" }}>
-      <CardHeader className={slot("header")} style={{ marginBottom: "0.75rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <Card data-band-auth-email-card="" className={slot("card", className)} style={panelCardStyle}>
+      <CardHeader className={slot("header")} style={panelHeaderStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
           <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
             {t.emailTitle}
           </CardTitle>
@@ -182,7 +184,7 @@ export function EmailCard({
           </Badge>
         </div>
       </CardHeader>
-      <CardContent className={slot("content")} style={{ display: "grid", gap: "0.75rem" }}>
+      <CardContent className={slot("content")} style={{ ...panelBodyStyle, display: "grid", gap: "0.75rem" }}>
         {displayEmail && <div style={{ fontSize: "0.875rem", fontWeight: 500 }}>{displayEmail}</div>}
         {isSynthetic && (
           <div role="status" className={slot("notice")} style={alertInfoStyle}>
@@ -204,7 +206,7 @@ export function EmailCard({
           </div>
         )}
 
-        <form onSubmit={handleRequestChange} style={{ display: "flex", gap: "0.5rem" }}>
+        <form onSubmit={handleRequestChange} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <Input
             type="email"
             required
@@ -213,19 +215,26 @@ export function EmailCard({
             disabled={busy}
             onChange={(e) => setNewEmail(e.target.value)}
             className={slot("input")}
-            style={inputStyle}
+            style={{ ...inputStyle, flex: 1, minWidth: 0 }}
           />
           <Button
             type="submit"
             disabled={busy}
             className={cn(slot("primaryButton"), slot("button"))}
-            style={{ ...primaryButtonStyle, width: "auto", whiteSpace: "nowrap" }}
+            style={{
+              ...primaryButtonStyle,
+              width: "auto",
+              minWidth: "120px",
+              flexShrink: 0,
+              justifyContent: "center",
+              whiteSpace: "nowrap",
+            }}
           >
             {t.requestEmailChange}
           </Button>
         </form>
 
-        <form onSubmit={handleConfirmChange} style={{ display: "flex", gap: "0.5rem" }}>
+        <form onSubmit={handleConfirmChange} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <Input
             type="text"
             required
@@ -234,14 +243,21 @@ export function EmailCard({
             disabled={busy}
             onChange={(e) => setToken(e.target.value)}
             className={slot("input")}
-            style={inputStyle}
+            style={{ ...inputStyle, flex: 1, minWidth: 0 }}
           />
           <Button
             type="submit"
             variant="outline"
             disabled={busy}
             className={cn(slot("outlineButton"), slot("button"))}
-            style={{ ...outlineButtonStyle, width: "auto", whiteSpace: "nowrap" }}
+            style={{
+              ...outlineButtonStyle,
+              width: "auto",
+              minWidth: "120px",
+              flexShrink: 0,
+              justifyContent: "center",
+              whiteSpace: "nowrap",
+            }}
           >
             {t.confirmEmailChange}
           </Button>
@@ -250,8 +266,8 @@ export function EmailCard({
         {(requiresMerge || pendingChange?.requiresMergeConfirmation) && (
           <div role="alert" style={{ ...alertInfoStyle, display: "grid", gap: "0.5rem" }}>
             <div style={{ fontWeight: 600 }}>{t.mergeConflictTitle}</div>
-            <div style={{ fontSize: "0.75rem", color: "var(--idp-muted)" }}>{t.mergeConflictHint}</div>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
+            <div style={{ fontSize: "0.75rem", color: "var(--muted-foreground, #5B677A)" }}>{t.mergeConflictHint}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <Button
                 type="button"
                 disabled={busy}
