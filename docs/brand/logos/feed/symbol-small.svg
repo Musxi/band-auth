@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">feed.api.band symbol (small)</title>
+  <path fill="#FFFFFF" d="M58 28 H198 A30 30 0 0 1 228 58 V150 A30 30 0 0 1 198 180 H58 A30 30 0 0 1 28 150 V58 A30 30 0 0 1 58 28 Z"/>
+  <path fill="#C2410C" fill-rule="evenodd" d="M58 24 H198 A34 34 0 0 1 232 58 V198 A34 34 0 0 1 198 232 H58 A34 34 0 0 1 24 198 V58 A34 34 0 0 1 58 24 Z M58 36 H198 A22 22 0 0 1 220 58 V146 L145.22 168.76 Q128 174 110.78 168.76 L36 146 V58 A22 22 0 0 1 58 36 Z"/>
+  <path fill="#C2410C" d="M95 120 A11 11 0 1 1 95 142 A11 11 0 1 1 95 120 Z M95 105 A9 9 0 0 1 95 87 A44 44 0 0 1 139 131 A9 9 0 0 1 121 131 A26 26 0 0 0 95 105 Z M95 72 A9 9 0 0 1 95 54 A77 77 0 0 1 172 131 A9 9 0 0 1 154 131 A59 59 0 0 0 95 72 Z"/>
+</svg>
