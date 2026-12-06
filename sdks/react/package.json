@@ -1,6 +1,7 @@
 {
   "name": "@band-auth/react",
   "version": "0.1.0",
+  "buildVersion": "20261207v1",
   "description": "面向客户网站的嵌入式身份认证 React 组件库与 Hooks（支持 C 端登录/注册/账户中心及嵌入管理台）。",
   "type": "module",
   "sideEffects": [

@@ -1,6 +1,7 @@
 {
   "name": "@band-auth/astro",
   "version": "0.1.0",
+  "buildVersion": "20261207v1",
   "description": "Astro 轻量化服务端认证适配器（中间件 + API 路由）。",
   "type": "module",
   "sideEffects": false,

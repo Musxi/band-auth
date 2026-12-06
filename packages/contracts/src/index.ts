@@ -563,4 +563,9 @@ export type {
   TenantBrandingDarkMode, TenantBrandingLegalLinks, TenantBrandingPatch, TenantDomainDto,
   TenantDomainKind, TenantDomainStatus, TenantDomainVerificationRecord,
 } from "./branding.ts";
+export {
+  APP_VERSION, BUILD_VERSION, DISPLAY_VERSION, GIT_TAG, DOCKER_TAG, DOCKER_FLOATING_TAG,
+  parseSemver, compareSemver, parseBuildVersion, compareBuildVersion, computeNextBuildVersion,
+  type ParsedSemver, type ParsedBuildVersion,
+} from "./version.ts";
 

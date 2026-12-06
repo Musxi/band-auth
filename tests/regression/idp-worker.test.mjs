@@ -6,6 +6,11 @@ import worker from "../../apps/idp/src/index.ts";
 import { isSafeNavigateUrl } from "../../apps/portal/src/lib/safe-navigate.ts";
 import { resolvePostLoginUrl } from "../../apps/portal/src/lib/auth-api.ts";
 import {
+  APP_VERSION,
+  BUILD_VERSION,
+  DISPLAY_VERSION,
+} from "../../packages/contracts/src/index.ts";
+import {
   ALL_CAPABILITIES_ENABLED,
   buildAuthOptions,
   resolveCapabilities,
@@ -187,11 +192,17 @@ test("TC-FR-B48-A1: 缺少 ASSETS 时返回 503 而非 302 环", async () => {
   assert.equal(res.status, 503);
 });
 
-test("TC-FR-B48-health: /health 不泄露环境标识并带安全头", async () => {
+test("TC-FR-B48-health: /health 不泄露环境标识并带安全头与统一版本字段", async () => {
   const res = await worker.fetch(new Request("https://auth.api.band/health"), baseEnv());
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.deepEqual(body, { ok: true, service: "idp" });
+  assert.deepEqual(body, {
+    ok: true,
+    service: "idp",
+    version: APP_VERSION,
+    buildVersion: BUILD_VERSION,
+    displayVersion: DISPLAY_VERSION,
+  });
   assert.equal("env" in body, false);
   assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
 });

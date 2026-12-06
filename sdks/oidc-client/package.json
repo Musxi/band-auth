@@ -1,6 +1,7 @@
 {
   "name": "@band-auth/oidc-client",
   "version": "0.1.0",
+  "buildVersion": "20261207v1",
   "description": "标准 OIDC 客户端：授权码 + PKCE、ID Token 验签（EdDSA/RS256/ES256）、Back-Channel Logout 校验。零依赖，Node 20+ / 现代浏览器 / Workers 可用。",
   "type": "module",
   "sideEffects": false,

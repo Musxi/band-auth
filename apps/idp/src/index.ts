@@ -5,6 +5,9 @@
  *   - external：无头模式运行，配合白名单 CORS 与跨子域签名会话 Cookie 服务独立子域前端
  */
 import {
+  APP_VERSION,
+  BUILD_VERSION,
+  DISPLAY_VERSION,
   normalizeTrustedOrigin,
   resolvePortalOriginInput,
   resolveUiHostingMode,
@@ -133,7 +136,13 @@ export default {
     if (url.pathname === "/health") {
       const corsOrigin = matchAllowedCorsOrigin(request, env, url.origin);
       return withSecurityHeaders(
-        Response.json({ ok: true, service: "idp" }),
+        Response.json({
+          ok: true,
+          service: "idp",
+          version: APP_VERSION,
+          buildVersion: BUILD_VERSION,
+          displayVersion: DISPLAY_VERSION,
+        }),
         false,
         corsOrigin,
       );

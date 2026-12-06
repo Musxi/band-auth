@@ -1,6 +1,7 @@
 {
   "name": "@idp/events",
   "version": "0.1.0",
+  "buildVersion": "20261207v1",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
