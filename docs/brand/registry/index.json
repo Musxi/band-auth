@@ -1,0 +1,593 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "api-band-ui",
+  "homepage": "https://api.band",
+  "items": [
+    {
+      "name": "api-band-tokens",
+      "type": "registry:style",
+      "title": "api.band Design Tokens & Theme",
+      "description": "Precision Modular 设计系统唯一真源 CSS 变量与 Tailwind v4 主题映射，覆盖浅色/暗黑双模式、三层表面层级与多子品牌主色切换。",
+      "files": [
+        {
+          "path": "docs/brand/tokens.css",
+          "type": "registry:style",
+          "target": "styles/tokens.css"
+        },
+        {
+          "path": "packages/ui/src/theme.css",
+          "type": "registry:style",
+          "target": "styles/theme.css"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "新接入 api.band 家族应用初始化三层表面（L1 画布 / L2 面板 / L3 铭牌顶条）与语义色 Token",
+          "通过 html[data-brand] 切换 api / auth / feed 子品牌主色与暗黑模式对比度色阶"
+        ],
+        "antiPatterns": [
+          "禁止在业务组件中硬编码 text-emerald-*、text-amber-*、bg-slate-* 或裸 HEX 替代语义 Token",
+          "禁止未显式配置租户白标时向宿主容器 style 注入默认浅色内联变量覆盖 .dark 级联"
+        ]
+      },
+      "registryUrl": "./api-band-tokens.json"
+    },
+    {
+      "name": "utils",
+      "type": "registry:lib",
+      "title": "UI 工具函数（cn / formatIsoDateTime）",
+      "description": "提供基于 clsx 与 tailwind-merge 的类名合并工具 cn 以及中文 24 小时制 ISO 时间格式化函数。",
+      "dependencies": [
+        "clsx",
+        "tailwind-merge"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/utils.ts",
+          "type": "registry:lib",
+          "target": "lib/utils.ts"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "在 UI 原语与业务组件中合并条件类名并安全处理 Tailwind 冲突样式",
+          "在表格、审计日志与会话列表中统一格式化 ISO 时间戳"
+        ],
+        "antiPatterns": [
+          "禁止在应用内重复拷贝多份独立 cn 实现导致 Tailwind 合并行为不一致"
+        ]
+      },
+      "registryUrl": "./utils.json"
+    },
+    {
+      "name": "atoms",
+      "type": "registry:ui",
+      "title": "基础原子原语（Button / Badge / Card / Input / Label）",
+      "description": "核心交互与容器原子集合，遵循 8px/6px/4px 圆角纪律、160ms 动效基线与 WCAG 1.4.11 独立输入边框标准。",
+      "dependencies": [
+        "@radix-ui/react-label",
+        "@radix-ui/react-slot",
+        "class-variance-authority"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/atoms.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/atoms.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "页面主 CTA、次级操作、危险确认按钮（Button）",
+          "L2 业务卡片容器（Card）与单行文本输入（Input + Label）",
+          "极简计数或类型标签（Badge）"
+        ],
+        "antiPatterns": [
+          "禁止对 Card 使用 rounded-xl 或在卡片内再次嵌套带大圆角阴影的子卡片",
+          "禁止用彩色胶囊 Badge 替代带图标语义的 StatusText"
+        ]
+      },
+      "registryUrl": "./atoms.json"
+    },
+    {
+      "name": "primitives",
+      "type": "registry:ui",
+      "title": "Precision Modular 组合原语（PanelHeader / HairlineGrid / SegmentedTabs / StatusText / StatePanel）",
+      "description": "承载 L3 铭牌顶条、1px HairlineGrid 指标网格、紧贴式分段筛选器、图标+文字语义状态、元数据行、空/错/载状态面板与 StepUpModal。",
+      "dependencies": [
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/primitives.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/primitives.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "仪表盘 KPI 概览网格（HairlineGrid）",
+          "设置与治理分组面板顶部 L3 铭牌条（PanelHeader）",
+          "单行状态筛选（SegmentedTabs）与行内状态表达（StatusText）",
+          "列表加载骨架、空状态引导与失败重试（StatePanel）"
+        ],
+        "antiPatterns": [
+          "禁止在 HairlineGrid 外使用多层卡片套娃表现多列 KPI",
+          "禁止仅靠色点或纯颜色区分正常/告警/危险状态而不配图标与文本"
+        ]
+      },
+      "registryUrl": "./primitives.json"
+    },
+    {
+      "name": "app-shell",
+      "type": "registry:ui",
+      "title": "全屏工作台应用壳层（AppShell / AppSidebar / AppTopbar / AppNavGroup / AppNavItem）",
+      "description": "统一 236px 桌面固定侧栏、54px 毛玻璃 Sticky 顶栏、2.5px 主色左侧激活指示条与 <1024px 移动端左侧抽屉导航。",
+      "dependencies": [
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils",
+        "sheet"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/app-shell.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/app-shell.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "全屏控制台与账号自助中心主框架（AppShell + AppSidebar + AppTopbar）",
+          "分组侧边栏导航与选中态 2.5px 左侧主色激活条（AppNavGroup + AppNavItem）"
+        ],
+        "antiPatterns": [
+          "禁止在各业务应用内重复手写不同宽度的侧边栏或移动端遮罩抽屉逻辑",
+          "禁止选中导航项省略 2.5px 左侧主色竖条或破坏移动端 44px 触控高度"
+        ]
+      },
+      "registryUrl": "./app-shell.json"
+    },
+    {
+      "name": "brand-mark",
+      "type": "registry:ui",
+      "title": "多子品牌矢量标识（BrandMark / BrandLogo / BandAuthMark / BandAuthLogo）",
+      "description": "api.band 家族纯 path 双舱徽章与参数化横版锁标，支持 api/auth/feed 三子品牌、浅色/暗黑自动切换以及 <32px 自动切换 symbol-small 简化母版。",
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/brand-mark.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/brand-mark.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "侧栏顶部、认证页头与浏览器导航栏展示子品牌徽章（BrandMark）",
+          "页头或门户横幅展示图标与域名锁标组合（BrandLogo）"
+        ],
+        "antiPatterns": [
+          "禁止在业务代码中手写内联 SVG 路径或在 <32px 场景强行缩放含细小文字的完整双舱徽章",
+          "禁止在非品牌文档源码中硬编码耦合子品牌域名字符串"
+        ]
+      },
+      "registryUrl": "./brand-mark.json"
+    },
+    {
+      "name": "brand-loader",
+      "type": "registry:ui",
+      "title": "品牌级全屏过渡加载器（BrandPageLoader）",
+      "description": "带延迟防闪烁机制（默认 150ms）的极简顶部进度条与居中呼吸品牌图标全屏过渡组件。",
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils",
+        "brand-mark"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/brand-loader.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/brand-loader.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "路由切换、会话校验与首屏鉴权期间的全屏加载占位"
+        ],
+        "antiPatterns": [
+          "禁止在局部卡片刷新时使用全屏 BrandPageLoader，应改用 Skeleton 或 StatePanel"
+        ]
+      },
+      "registryUrl": "./brand-loader.json"
+    },
+    {
+      "name": "alert-dialog",
+      "type": "registry:ui",
+      "title": "破坏性操作确认弹窗（AlertDialog）",
+      "description": "基于 @radix-ui/react-alert-dialog 的高对比度强制确认对话框，用于删除、吊销、退出等不可逆或高风险动作。",
+      "dependencies": [
+        "@radix-ui/react-alert-dialog"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils",
+        "atoms"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/alert-dialog.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/alert-dialog.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "删除租户/密钥、撤销会话、退出管理台等需要显式二次确认的操作"
+        ],
+        "antiPatterns": [
+          "禁止使用浏览器原生 window.confirm / window.alert 替代 AlertDialog",
+          "禁止在业务应用内直接引入 @radix-ui/react-alert-dialog 私有封装"
+        ]
+      },
+      "registryUrl": "./alert-dialog.json"
+    },
+    {
+      "name": "dialog",
+      "type": "registry:ui",
+      "title": "标准模态对话框（Dialog）",
+      "description": "基于 @radix-ui/react-dialog 的聚焦模态弹窗，统一 L2 面板表面、8px 圆角与标准焦点环。",
+      "dependencies": [
+        "@radix-ui/react-dialog",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/dialog.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/dialog.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "表单新建/编辑向导、凭证一次性展示、2FA 绑定流程与快捷命令面板"
+        ],
+        "antiPatterns": [
+          "禁止在弹窗内堆砌过多长表单字段，复杂配置详情应改用右侧 Sheet 抽屉",
+          "禁止绕过 @idp/ui 直接封装 @radix-ui/react-dialog"
+        ]
+      },
+      "registryUrl": "./dialog.json"
+    },
+    {
+      "name": "dropdown-menu",
+      "type": "registry:ui",
+      "title": "下拉操作菜单（DropdownMenu）",
+      "description": "基于 @radix-ui/react-dropdown-menu 的上下文菜单，支持分组、快捷键标注、单/多选项与危险操作变体。",
+      "dependencies": [
+        "@radix-ui/react-dropdown-menu",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/dropdown-menu.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/dropdown-menu.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "顶栏用户账号菜单、工作区切换器、表格行更多操作菜单"
+        ],
+        "antiPatterns": [
+          "禁止用 DropdownMenu 替代表单值选择器，表单枚举选择应使用 Select"
+        ]
+      },
+      "registryUrl": "./dropdown-menu.json"
+    },
+    {
+      "name": "separator",
+      "type": "registry:ui",
+      "title": "结构分割线（Separator）",
+      "description": "基于 @radix-ui/react-separator 的 1px 水平/垂直结构分割线，统一使用 --border-hairline 语义边框色。",
+      "dependencies": [
+        "@radix-ui/react-separator"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/separator.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/separator.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "顶栏工具按钮分组竖线、设置表单分段水平分割线"
+        ],
+        "antiPatterns": [
+          "禁止混用 --border-input 作为装饰性分割线导致界面噪点过重"
+        ]
+      },
+      "registryUrl": "./separator.json"
+    },
+    {
+      "name": "sheet",
+      "type": "registry:ui",
+      "title": "侧边抽屉面板（Sheet）",
+      "description": "基于 @radix-ui/react-dialog 的四方向滑出抽屉，内置 L3 铭牌头部样式、焦点管理和 Escape 关闭。",
+      "dependencies": [
+        "@radix-ui/react-dialog",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/sheet.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/sheet.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "移动端左侧导航抽屉、右侧对象详情查阅与多字段编辑面板"
+        ],
+        "antiPatterns": [
+          "禁止仅用于简单二元确认时弹出全高 Sheet，简单确认应使用 AlertDialog"
+        ]
+      },
+      "registryUrl": "./sheet.json"
+    },
+    {
+      "name": "skeleton",
+      "type": "registry:ui",
+      "title": "骨架屏占位块（Skeleton）",
+      "description": "轻量脉冲加载占位原语，采用 L3 表面色阶与 6px 圆角。",
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/skeleton.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/skeleton.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "局部文本行、头像、统计数字与表格单元格的异步加载占位"
+        ],
+        "antiPatterns": [
+          "禁止在整页列表加载时手工拼装几十个零散 Skeleton，优先使用 StatePanel mode='loading'"
+        ]
+      },
+      "registryUrl": "./skeleton.json"
+    },
+    {
+      "name": "switch",
+      "type": "registry:ui",
+      "title": "布尔开关控件（Switch）",
+      "description": "基于 @radix-ui/react-switch 的即时生效开关原语，具备独立高对比边框与品牌主色激活态。",
+      "dependencies": [
+        "@radix-ui/react-switch"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/switch.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/switch.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "策略开关、认证方式启用/停用、功能特性即时切换"
+        ],
+        "antiPatterns": [
+          "禁止在需要跟随表单统一提交的多选列表中用 Switch 替代 Checkbox"
+        ]
+      },
+      "registryUrl": "./switch.json"
+    },
+    {
+      "name": "table",
+      "type": "registry:ui",
+      "title": "结构化数据表格（Table）",
+      "description": "语义化表格原语集合（Table / TableHeader / TableBody / TableFooter / TableRow / TableHead / TableCell / TableCaption），表头采用 L3 铭牌表面。",
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/table.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/table.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "用户列表、会话设备明细、审计日志与权限策略等结构化多列数据展示"
+        ],
+        "antiPatterns": [
+          "禁止表格数字列与时间列省略 font-mono tabular-nums 对齐规范"
+        ]
+      },
+      "registryUrl": "./table.json"
+    },
+    {
+      "name": "tabs",
+      "type": "registry:ui",
+      "title": "视图标签页（Tabs）",
+      "description": "基于 @radix-ui/react-tabs 的多面板内容切换原语，采用 L3 槽位容器与 L2 激活卡片滑块。",
+      "dependencies": [
+        "@radix-ui/react-tabs"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/tabs.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/tabs.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "详情抽屉或编辑面板内的多子面板视图切换（配置 / Claims / 代码片段等）"
+        ],
+        "antiPatterns": [
+          "禁止在顶层列表状态过滤条中滥用 Tabs 替代更紧凑的 SegmentedTabs"
+        ]
+      },
+      "registryUrl": "./tabs.json"
+    },
+    {
+      "name": "tooltip",
+      "type": "registry:ui",
+      "title": "轻量悬浮提示（Tooltip）",
+      "description": "基于 @radix-ui/react-tooltip 的键盘/悬停无障碍提示浮层，用于图标按钮补充说明与截断文本完整展示。",
+      "dependencies": [
+        "@radix-ui/react-tooltip"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/tooltip.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/tooltip.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "纯图标操作按钮的快捷说明、截断 ID/域名悬停完整查看"
+        ],
+        "antiPatterns": [
+          "禁止将核心交互按钮或长篇表单说明塞入 Tooltip（移动端不可悬停触发）"
+        ]
+      },
+      "registryUrl": "./tooltip.json"
+    },
+    {
+      "name": "textarea",
+      "type": "registry:ui",
+      "title": "多行文本输入框（Textarea）",
+      "description": "零外部依赖语义多行输入原语，支持独立输入边框、错误态 aria-invalid 与移动端 16px 防缩放规则。",
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/textarea.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/textarea.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "回调白名单多行录入、自定义 JSON/证书配置、审计备注与说明编辑"
+        ],
+        "antiPatterns": [
+          "禁止使用 --border-hairline 作为 Textarea 边框导致浅/暗主题下 WCAG 1.4.11 不达标"
+        ]
+      },
+      "registryUrl": "./textarea.json"
+    },
+    {
+      "name": "checkbox",
+      "type": "registry:ui",
+      "title": "语义复选框（Checkbox）",
+      "description": "零外部依赖原生语义复选框原语，支持选中、半选（indeterminate）、表单直出、键盘操作与高对比边框。",
+      "dependencies": [
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/checkbox.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/checkbox.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "表格行批量勾选、表单多选权限项、协议与风险声明勾选"
+        ],
+        "antiPatterns": [
+          "禁止即时生效的系统开关误用 Checkbox 替代 Switch"
+        ]
+      },
+      "registryUrl": "./checkbox.json"
+    },
+    {
+      "name": "select",
+      "type": "registry:ui",
+      "title": "语义下拉选择器（Select / SelectOption / SelectGroup）",
+      "description": "零外部依赖原生语义下拉选择原语，桌面端默认 40px（h-10）与同行输入/按钮精准等高对齐，移动端自动提升至 44px 触控高度。",
+      "dependencies": [
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/select.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/select.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "表单内枚举下拉选择（角色、租户池、认证方式、筛选维度）",
+          "与 Input、Button 水平同行排列的搜索筛选栏"
+        ],
+        "antiPatterns": [
+          "禁止同行 Select 与 Input/Button 高度不一致（桌面统一 h-10 或 sm 档 h-8）",
+          "禁止在页面中裸写未统一样式的原生 <select> 元素"
+        ]
+      },
+      "registryUrl": "./select.json"
+    }
+  ]
+}

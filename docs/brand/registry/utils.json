@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "utils",
+  "type": "registry:lib",
+  "title": "UI 工具函数（cn / formatIsoDateTime）",
+  "description": "提供基于 clsx 与 tailwind-merge 的类名合并工具 cn 以及中文 24 小时制 ISO 时间格式化函数。",
+  "dependencies": [
+    "clsx",
+    "tailwind-merge"
+  ],
+  "files": [
+    {
+      "path": "packages/ui/src/utils.ts",
+      "type": "registry:lib",
+      "target": "lib/utils.ts",
+      "content": "import { clsx, type ClassValue } from \"clsx\";\nimport { twMerge } from \"tailwind-merge\";\n\nexport function cn(...inputs: ClassValue[]): string {\n  return twMerge(clsx(inputs));\n}\n\nexport function formatIsoDateTime(value: string | null | undefined): string {\n  if (!value) return \"—\";\n  const d = new Date(value);\n  if (Number.isNaN(d.getTime())) return value;\n  return d.toLocaleString(\"zh-CN\", {\n    year: \"numeric\",\n    month: \"2-digit\",\n    day: \"2-digit\",\n    hour: \"2-digit\",\n    minute: \"2-digit\",\n    hour12: false,\n  });\n}\n"
+    }
+  ],
+  "meta": {
+    "scenarios": [
+      "在 UI 原语与业务组件中合并条件类名并安全处理 Tailwind 冲突样式",
+      "在表格、审计日志与会话列表中统一格式化 ISO 时间戳"
+    ],
+    "antiPatterns": [
+      "禁止在应用内重复拷贝多份独立 cn 实现导致 Tailwind 合并行为不一致"
+    ]
+  }
+}

@@ -1,81 +1,224 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* @design-tokens:start */
+/* 由 scripts/sync-design-tokens.mjs 自动同步自 docs/brand/tokens.css，请勿手工修改 */
 :root {
-  --radius: 0.5rem;
-  --background: oklch(0.992 0.002 250);
-  --foreground: oklch(0.145 0.025 262);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0.025 262);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0.025 262);
-  --primary: oklch(0.22 0.035 262);
-  --primary-foreground: oklch(0.985 0.002 250);
-  --secondary: oklch(0.962 0.006 250);
-  --secondary-foreground: oklch(0.22 0.035 262);
-  --muted: oklch(0.962 0.006 250);
-  --muted-foreground: oklch(0.49 0.025 258);
-  --accent: oklch(0.955 0.008 250);
-  --accent-foreground: oklch(0.19 0.032 262);
-  --destructive: oklch(0.54 0.22 27);
-  --destructive-foreground: oklch(0.985 0.002 250);
-  --border: oklch(0.905 0.01 255);
-  --input: oklch(0.65 0.015 255);
-  --ring: oklch(0.62 0.04 260);
-  --status-nominal: oklch(0.53 0.15 150);
-  --status-warning: oklch(0.64 0.16 70);
-  --status-danger: oklch(0.56 0.22 27);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-
-  --sidebar: oklch(0.98 0.004 252);
-  --sidebar-foreground: var(--foreground);
+  color-scheme: light;
+  --surface-canvas: #F3F5F9;
+  --surface-panel: #FFFFFF;
+  --surface-header: #F8FAFC;
+  --surface-deep: #EDF1F7;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #5B677A;
+  --border-hairline: #E2E7F0;
+  --border-input: #8492A6;
+  --status-success: #047857;
+  --status-success-soft: rgba(4, 120, 87, 0.10);
+  --status-warning: #854D0E;
+  --status-warning-soft: rgba(133, 77, 14, 0.10);
+  --danger: #E11D48;
+  --danger-foreground: #FFFFFF;
+  --danger-soft: rgba(225, 29, 72, 0.10);
+  --status-danger: #BE123C;
+  --status-danger-soft: rgba(190, 18, 60, 0.10);
+  --primary: #1D4ED8;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(29, 78, 216, 0.10);
+  --ring: #1D4ED8;
+  --radius-panel: 8px;
+  --radius-control: 6px;
+  --radius-badge: 4px;
+  --radius: var(--radius-panel);
+  --shell-sidebar-width: 236px;
+  --shell-topbar-height: 54px;
+  --motion-duration: 160ms;
+  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-btn-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --focus-ring-width: 2px;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --background: var(--surface-canvas);
+  --foreground: var(--text-primary);
+  --card: var(--surface-panel);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-panel);
+  --popover-foreground: var(--text-primary);
+  --secondary: var(--surface-header);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--surface-header);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--surface-header);
+  --accent-foreground: var(--text-primary);
+  --border: var(--border-hairline);
+  --input: var(--border-input);
+  --destructive: var(--danger);
+  --destructive-foreground: var(--danger-foreground);
+  --status-nominal: var(--status-success);
+  --sidebar: var(--surface-panel);
+  --sidebar-foreground: var(--text-primary);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.945 0.008 252);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: var(--border);
+  --sidebar-accent: var(--surface-header);
+  --sidebar-accent-foreground: var(--text-primary);
+  --sidebar-border: var(--border-hairline);
   --sidebar-ring: var(--ring);
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.135 0.024 262);
-  --foreground: oklch(0.965 0.006 250);
-  --card: oklch(0.165 0.025 260);
-  --card-foreground: oklch(0.965 0.006 250);
-  --popover: oklch(0.19 0.028 260);
-  --popover-foreground: oklch(0.965 0.006 250);
-  --primary: oklch(0.94 0.008 250);
-  --primary-foreground: oklch(0.16 0.028 262);
-  --secondary: oklch(0.235 0.026 260);
-  --secondary-foreground: oklch(0.965 0.006 250);
-  --muted: oklch(0.225 0.024 260);
-  --muted-foreground: oklch(0.71 0.022 256);
-  --accent: oklch(0.245 0.028 260);
-  --accent-foreground: oklch(0.965 0.006 250);
-  --destructive: oklch(0.68 0.19 24);
-  --destructive-foreground: oklch(0.985 0.002 250);
-  --border: oklch(1 0 0 / 11%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.62 0.035 260);
-  --status-nominal: oklch(0.72 0.15 152);
-  --status-warning: oklch(0.78 0.15 74);
-  --status-danger: oklch(0.7 0.19 24);
-  --sidebar: oklch(0.15 0.025 262);
+  --surface-canvas: #070C17;
+  --surface-panel: #0E1525;
+  --surface-header: #131C30;
+  --surface-deep: #050912;
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #8492A6;
+  --border-hairline: #1E293B;
+  --border-input: #64748B;
+  --status-success: #34D399;
+  --status-success-soft: rgba(52, 211, 153, 0.10);
+  --status-warning: #FBBF24;
+  --status-warning-soft: rgba(251, 191, 36, 0.10);
+  --danger: #FB7185;
+  --danger-foreground: #0B1120;
+  --danger-soft: rgba(251, 113, 133, 0.10);
+  --status-danger: var(--danger);
+  --status-danger-soft: var(--danger-soft);
+  --primary: #3B82F6;
+  --primary-foreground: #0B1120;
+  --primary-soft: rgba(59, 130, 246, 0.10);
+  --ring: #3B82F6;
+  --sidebar: var(--surface-panel);
 }
 
+/* [data-brand="api"] */
+[data-brand="api"] {
+  --primary: #1D4ED8;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(29, 78, 216, 0.10);
+  --ring: #1D4ED8;
+}
+
+.dark[data-brand="api"],
+.dark [data-brand="api"],
+[data-brand="api"] .dark {
+  --primary: #3B82F6;
+  --primary-foreground: #0B1120;
+  --primary-soft: rgba(59, 130, 246, 0.10);
+  --ring: #3B82F6;
+}
+
+/* [data-brand="auth"] */
+[data-brand="auth"] {
+  --primary: #0F766E;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(15, 118, 110, 0.10);
+  --ring: #0F766E;
+}
+
+.dark[data-brand="auth"],
+.dark [data-brand="auth"],
+[data-brand="auth"] .dark {
+  --primary: #14B8A6;
+  --primary-foreground: #042F2E;
+  --primary-soft: rgba(20, 184, 166, 0.10);
+  --ring: #14B8A6;
+}
+
+/* [data-brand="feed"] */
+[data-brand="feed"] {
+  --primary: #C2410C;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(194, 65, 12, 0.10);
+  --ring: #C2410C;
+}
+
+.dark[data-brand="feed"],
+.dark [data-brand="feed"],
+[data-brand="feed"] .dark {
+  --primary: #F97316;
+  --primary-foreground: #0B1120;
+  --primary-soft: rgba(249, 115, 22, 0.10);
+  --ring: #F97316;
+}
+
+/* [data-brand="ai"] */
+[data-brand="ai"] {
+  --primary: #6D28D9;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(109, 40, 217, 0.10);
+  --ring: #6D28D9;
+}
+
+.dark[data-brand="ai"],
+.dark [data-brand="ai"],
+[data-brand="ai"] .dark {
+  --primary: #8B5CF6;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(139, 92, 246, 0.10);
+  --ring: #8B5CF6;
+}
+
+/* [data-brand="mail"] */
+[data-brand="mail"] {
+  --primary: #0369A1;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(3, 105, 161, 0.10);
+  --ring: #0369A1;
+}
+
+.dark[data-brand="mail"],
+.dark [data-brand="mail"],
+[data-brand="mail"] .dark {
+  --primary: #0EA5E9;
+  --primary-foreground: #0B1120;
+  --primary-soft: rgba(14, 165, 233, 0.10);
+  --ring: #0EA5E9;
+}
+
+/* [data-brand="pay"] */
+[data-brand="pay"] {
+  --primary: #047857;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: rgba(4, 120, 87, 0.10);
+  --ring: #047857;
+}
+
+.dark[data-brand="pay"],
+.dark [data-brand="pay"],
+[data-brand="pay"] .dark {
+  --primary: #10B981;
+  --primary-foreground: #0B1120;
+  --primary-soft: rgba(16, 185, 129, 0.10);
+  --ring: #10B981;
+}
+/* @design-tokens:end */
+
+/* ==========================================================================
+   扩展图表色阶（独立于核心设计 Token 受管区块）
+   ========================================================================== */
+:root {
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+}
+
+/* ==========================================================================
+   Tailwind v4 @theme inline 映射
+   ========================================================================== */
 @theme inline {
-  --font-display: "Manrope", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-sans: "Plus Jakarta Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: var(--radius-badge);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-panel);
+  --radius-xl: calc(var(--radius-panel) + 4px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -105,8 +248,19 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/* ==========================================================================
+   排版、动效与无障碍基线规则
+   ========================================================================== */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@media screen and (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 @keyframes idp-brand-fade-in {
@@ -159,16 +313,31 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
   .idp-brand-fade-in {
     animation: none;
     opacity: 1;
   }
+
   .idp-brand-progress-bar {
     animation: none;
     width: 100%;
     transform: none;
     opacity: 0.45;
   }
+
   .idp-brand-pulse {
     animation: none;
     transform: none;

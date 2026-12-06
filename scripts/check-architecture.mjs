@@ -195,6 +195,8 @@ function isBrandScanExcluded(rel) {
     BRAND_SCAN_ALLOWLIST.has(rel) ||
     rel.startsWith("docs/internal/") ||
     rel === "docs/internal" ||
+    rel.startsWith("docs/brand/") ||
+    rel === "docs/brand" ||
     rel.includes("/migrations/") ||
     rel.includes("/test/")
   );

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "textarea",
+  "type": "registry:ui",
+  "title": "多行文本输入框（Textarea）",
+  "description": "零外部依赖语义多行输入原语，支持独立输入边框、错误态 aria-invalid 与移动端 16px 防缩放规则。",
+  "registryDependencies": [
+    "api-band-tokens",
+    "utils"
+  ],
+  "files": [
+    {
+      "path": "packages/ui/src/textarea.tsx",
+      "type": "registry:ui",
+      "target": "components/ui/textarea.tsx",
+      "content": "import * as React from \"react\";\nimport { cn } from \"./utils.ts\";\n\nexport type TextareaProps = React.ComponentProps<\"textarea\">;\n\nfunction Textarea({ className, ...props }: TextareaProps) {\n  return (\n    <textarea\n      data-slot=\"textarea\"\n      className={cn(\n        \"flex min-h-[84px] w-full min-w-0 rounded-md border border-[var(--border-input)] bg-card px-3 py-2 text-base text-foreground transition-[color,border-color,box-shadow] duration-[160ms] ease-[var(--motion-ease)] outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm\",\n        \"focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50\",\n        \"aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40\",\n        className,\n      )}\n      {...props}\n    />\n  );\n}\n\nexport { Textarea };\n"
+    }
+  ],
+  "meta": {
+    "scenarios": [
+      "回调白名单多行录入、自定义 JSON/证书配置、审计备注与说明编辑"
+    ],
+    "antiPatterns": [
+      "禁止使用 --border-hairline 作为 Textarea 边框导致浅/暗主题下 WCAG 1.4.11 不达标"
+    ]
+  }
+}

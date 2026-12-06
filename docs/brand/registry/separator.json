@@ -1,0 +1,30 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "separator",
+  "type": "registry:ui",
+  "title": "结构分割线（Separator）",
+  "description": "基于 @radix-ui/react-separator 的 1px 水平/垂直结构分割线，统一使用 --border-hairline 语义边框色。",
+  "dependencies": [
+    "@radix-ui/react-separator"
+  ],
+  "registryDependencies": [
+    "api-band-tokens",
+    "utils"
+  ],
+  "files": [
+    {
+      "path": "packages/ui/src/separator.tsx",
+      "type": "registry:ui",
+      "target": "components/ui/separator.tsx",
+      "content": "import * as React from \"react\";\nimport * as SeparatorPrimitive from \"@radix-ui/react-separator\";\nimport { cn } from \"./utils.ts\";\n\nfunction Separator({\n  className,\n  orientation = \"horizontal\",\n  decorative = true,\n  ...props\n}: React.ComponentProps<typeof SeparatorPrimitive.Root>) {\n  return (\n    <SeparatorPrimitive.Root\n      data-slot=\"separator\"\n      decorative={decorative}\n      orientation={orientation}\n      className={cn(\n        \"shrink-0 bg-border data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:w-px\",\n        className,\n      )}\n      {...props}\n    />\n  );\n}\n\nexport { Separator };\n"
+    }
+  ],
+  "meta": {
+    "scenarios": [
+      "顶栏工具按钮分组竖线、设置表单分段水平分割线"
+    ],
+    "antiPatterns": [
+      "禁止混用 --border-input 作为装饰性分割线导致界面噪点过重"
+    ]
+  }
+}

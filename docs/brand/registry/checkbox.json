@@ -1,0 +1,30 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "checkbox",
+  "type": "registry:ui",
+  "title": "语义复选框（Checkbox）",
+  "description": "零外部依赖原生语义复选框原语，支持选中、半选（indeterminate）、表单直出、键盘操作与高对比边框。",
+  "dependencies": [
+    "lucide-react"
+  ],
+  "registryDependencies": [
+    "api-band-tokens",
+    "utils"
+  ],
+  "files": [
+    {
+      "path": "packages/ui/src/checkbox.tsx",
+      "type": "registry:ui",
+      "target": "components/ui/checkbox.tsx",
+      "content": "import * as React from \"react\";\nimport { Check, Minus } from \"lucide-react\";\nimport { cn } from \"./utils.ts\";\n\nexport interface CheckboxProps\n  extends Omit<React.ComponentProps<\"input\">, \"type\"> {\n  indeterminate?: boolean;\n  onCheckedChange?: (checked: boolean) => void;\n}\n\nfunction assignRef<T>(\n  ref: React.Ref<T> | undefined,\n  value: T | null,\n): void {\n  if (!ref) return;\n  if (typeof ref === \"function\") {\n    ref(value);\n  } else {\n    (ref as React.MutableRefObject<T | null>).current = value;\n  }\n}\n\nfunction Checkbox({\n  className,\n  indeterminate = false,\n  onChange,\n  onCheckedChange,\n  ref,\n  ...props\n}: CheckboxProps) {\n  const innerRef = React.useRef<HTMLInputElement | null>(null);\n\n  React.useEffect(() => {\n    if (innerRef.current) {\n      innerRef.current.indeterminate = indeterminate;\n    }\n  }, [indeterminate]);\n\n  const handleRef = React.useCallback(\n    (node: HTMLInputElement | null) => {\n      innerRef.current = node;\n      if (node) {\n        node.indeterminate = indeterminate;\n      }\n      assignRef(ref, node);\n    },\n    [indeterminate, ref],\n  );\n\n  const handleChange = React.useCallback(\n    (event: React.ChangeEvent<HTMLInputElement>) => {\n      onChange?.(event);\n      onCheckedChange?.(event.target.checked);\n    },\n    [onChange, onCheckedChange],\n  );\n\n  return (\n    <span\n      data-slot=\"checkbox-wrapper\"\n      className=\"relative inline-flex size-4 shrink-0 items-center justify-center align-middle\"\n    >\n      <input\n        {...props}\n        ref={handleRef}\n        type=\"checkbox\"\n        data-slot=\"checkbox\"\n        data-state={\n          indeterminate\n            ? \"indeterminate\"\n            : props.checked\n              ? \"checked\"\n              : \"unchecked\"\n        }\n        onChange={handleChange}\n        className={cn(\n          \"peer size-4 shrink-0 appearance-none rounded border border-[var(--border-input)] bg-card transition-[color,background-color,border-color,box-shadow] duration-[160ms] ease-[var(--motion-ease)] outline-none cursor-pointer\",\n          \"checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary\",\n          \"focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50\",\n          \"aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40\",\n          \"disabled:cursor-not-allowed disabled:opacity-50\",\n          className,\n        )}\n      />\n      {indeterminate ? (\n        <Minus\n          aria-hidden=\"true\"\n          strokeWidth={2.75}\n          className=\"pointer-events-none absolute size-3 text-primary-foreground\"\n        />\n      ) : (\n        <Check\n          aria-hidden=\"true\"\n          strokeWidth={2.75}\n          className=\"pointer-events-none absolute size-3 text-primary-foreground opacity-0 transition-opacity duration-[160ms] peer-checked:opacity-100\"\n        />\n      )}\n    </span>\n  );\n}\n\nexport { Checkbox };\n"
+    }
+  ],
+  "meta": {
+    "scenarios": [
+      "表格行批量勾选、表单多选权限项、协议与风险声明勾选"
+    ],
+    "antiPatterns": [
+      "禁止即时生效的系统开关误用 Checkbox 替代 Switch"
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { BandAuthMark } from "./brand-mark.tsx";
 import { cn } from "./utils.ts";
 
 export interface BrandPageLoaderProps {
@@ -94,10 +94,10 @@ export function BrandPageLoader({
                   width={40}
                   height={40}
                   onError={() => setLogoFailed(true)}
-                  className="size-10 rounded-xl object-contain"
+                  className="size-10 rounded-[8px] object-contain"
                 />
               ) : (
-                <ShieldCheck className="size-8 text-primary" aria-hidden="true" />
+                <BandAuthMark size={40} />
               )}
             </div>
           </div>

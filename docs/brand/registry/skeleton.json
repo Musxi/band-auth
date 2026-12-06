@@ -1,0 +1,27 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "skeleton",
+  "type": "registry:ui",
+  "title": "骨架屏占位块（Skeleton）",
+  "description": "轻量脉冲加载占位原语，采用 L3 表面色阶与 6px 圆角。",
+  "registryDependencies": [
+    "api-band-tokens",
+    "utils"
+  ],
+  "files": [
+    {
+      "path": "packages/ui/src/skeleton.tsx",
+      "type": "registry:ui",
+      "target": "components/ui/skeleton.tsx",
+      "content": "import * as React from \"react\";\nimport { cn } from \"./utils.ts\";\n\nfunction Skeleton({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"skeleton\"\n      className={cn(\"animate-pulse rounded-md bg-[var(--surface-header)]\", className)}\n      {...props}\n    />\n  );\n}\n\nexport { Skeleton };\n"
+    }
+  ],
+  "meta": {
+    "scenarios": [
+      "局部文本行、头像、统计数字与表格单元格的异步加载占位"
+    ],
+    "antiPatterns": [
+      "禁止在整页列表加载时手工拼装几十个零散 Skeleton，优先使用 StatePanel mode='loading'"
+    ]
+  }
+}

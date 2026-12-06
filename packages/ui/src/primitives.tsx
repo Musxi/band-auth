@@ -68,9 +68,9 @@ export function StatusText({
   className?: string;
 }) {
   const toneClasses: Record<StatusTone, string> = {
-    nominal: "text-emerald-700 dark:text-emerald-400",
-    warning: "text-amber-700 dark:text-amber-400",
-    danger: "text-red-700 dark:text-red-400",
+    nominal: "text-[var(--status-success)]",
+    warning: "text-[var(--status-warning)]",
+    danger: "text-[var(--status-danger)]",
     neutral: "text-muted-foreground",
   };
   const Icon =
@@ -90,7 +90,7 @@ export function StatusText({
         className,
       )}
     >
-      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+      <Icon className="size-3.5 shrink-0" stroke="currentColor" aria-hidden="true" />
       <span>{label}</span>
     </span>
   );
@@ -103,7 +103,7 @@ export interface SegmentedOption<T extends string> {
 }
 
 /**
- * 交互式分段筛选器：真实可点击按钮控件，保持单行不折行。
+ * 交互式分段筛选器：1px divide-x 紧贴式分段器，保持单行不折行。
  */
 export function SegmentedTabs<T extends string>({
   value,
@@ -120,7 +120,7 @@ export function SegmentedTabs<T extends string>({
     <div
       role="tablist"
       className={cn(
-        "inline-flex items-center gap-1 rounded-lg bg-muted p-1 border border-border/70",
+        "inline-flex divide-x divide-border overflow-hidden rounded-[6px] border border-border bg-card",
         className,
       )}
     >
@@ -134,10 +134,10 @@ export function SegmentedTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer",
+              "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors duration-[160ms] ease-[var(--motion-ease)] whitespace-nowrap shrink-0 cursor-pointer",
               active
-                ? "bg-card text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
             <span>{opt.label}</span>
@@ -147,6 +147,68 @@ export function SegmentedTabs<T extends string>({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * L3 铭牌顶条：用于业务面板顶部，承载标题、状态徽标与右侧单行操作区。
+ */
+export function PanelHeader({
+  title,
+  description,
+  status,
+  actions,
+  className,
+}: {
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  status?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "bg-[var(--surface-header)] border-b border-border px-4 py-3 flex flex-wrap items-center justify-between gap-3",
+        className,
+      )}
+    >
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <h3 className="text-sm font-semibold text-foreground tracking-tight truncate">{title}</h3>
+          {status}
+        </div>
+        {description && (
+          <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
+        )}
+      </div>
+      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+    </div>
+  );
+}
+
+/**
+ * 1px hairlineGrid 容器：用 1px border 间隙取代嵌套圆角子卡片。
+ */
+export function HairlineGrid({
+  columns = "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+  className,
+  children,
+}: {
+  columns?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "grid gap-px bg-border overflow-hidden rounded-[8px] border border-border [&>*]:bg-card",
+        columns,
+        className,
+      )}
+    >
+      {children}
     </div>
   );
 }
@@ -207,7 +269,7 @@ export function StatePanel({
         {Array.from({ length: skeletonRows }).map((_, idx) => (
           <div
             key={idx}
-            className="h-10 w-full rounded-md bg-muted/70 animate-pulse border border-border/50"
+            className="h-10 w-full rounded-[6px] bg-muted/70 animate-pulse border border-border/50"
           />
         ))}
       </div>
@@ -215,7 +277,7 @@ export function StatePanel({
   }
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card px-6 py-10 text-center">
+    <div className="flex flex-col items-center justify-center gap-3 rounded-[8px] border border-border bg-card px-6 py-10 text-center">
       {mode === "error" && (
         <AlertCircle className="size-5 text-destructive" aria-hidden="true" />
       )}
@@ -231,7 +293,7 @@ export function StatePanel({
         <button
           type="button"
           onClick={onAction}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex min-h-10 sm:min-h-9 items-center gap-1.5 rounded-[6px] border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors duration-[160ms] whitespace-nowrap shrink-0 cursor-pointer"
         >
           {mode === "error" && <RefreshCw className="size-3.5" aria-hidden="true" />}
           <span>{actionLabel ?? (mode === "error" ? "重新加载" : "立即创建")}</span>
@@ -324,9 +386,9 @@ export function Modal({
     >
       <div
         ref={dialogRef}
-        className="w-full max-w-md rounded-lg border border-border bg-card text-card-foreground shadow-lg"
+        className="w-full max-w-md overflow-hidden rounded-[8px] border border-border bg-card text-card-foreground shadow-lg"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-border bg-[var(--surface-header)] px-5 py-4">
           <div className="space-y-1">
             <h3 id={titleId} className="text-base font-semibold text-foreground">
               {title}
@@ -341,7 +403,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="关闭弹窗"
-            className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+            className="rounded-[6px] p-1 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors duration-[160ms] cursor-pointer"
           >
             <X className="size-4" />
           </button>
@@ -411,7 +473,7 @@ export function StepUpModal({
             placeholder="000000"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-center font-mono text-lg tracking-[0.28em] tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="w-full rounded-[6px] border border-input bg-card px-3 py-2 text-center font-mono text-lg tracking-[0.28em] tabular-nums text-foreground transition-[color,border-color,box-shadow] duration-[160ms] focus:outline-none focus:border-ring focus:ring-2 focus:ring-ring"
             autoFocus
           />
         </div>
@@ -425,14 +487,14 @@ export function StepUpModal({
             type="button"
             onClick={onCancel}
             disabled={loading}
-            className="rounded-md border border-border px-3.5 py-2 text-xs font-medium text-foreground hover:bg-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex min-h-10 sm:min-h-9 items-center justify-center rounded-[6px] border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground hover:bg-accent transition-colors duration-[160ms] whitespace-nowrap shrink-0 cursor-pointer"
           >
             取消
           </button>
           <button
             type="submit"
             disabled={loading || code.trim().length < 6}
-            className="rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex min-h-10 sm:min-h-9 items-center justify-center rounded-[6px] bg-primary px-4 py-2 text-xs font-medium text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-90 disabled:opacity-50 transition-opacity duration-[160ms] whitespace-nowrap shrink-0 cursor-pointer"
           >
             {loading ? "验证中…" : "确认并继续"}
           </button>

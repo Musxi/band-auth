@@ -1,0 +1,32 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "select",
+  "type": "registry:ui",
+  "title": "语义下拉选择器（Select / SelectOption / SelectGroup）",
+  "description": "零外部依赖原生语义下拉选择原语，桌面端默认 40px（h-10）与同行输入/按钮精准等高对齐，移动端自动提升至 44px 触控高度。",
+  "dependencies": [
+    "lucide-react"
+  ],
+  "registryDependencies": [
+    "api-band-tokens",
+    "utils"
+  ],
+  "files": [
+    {
+      "path": "packages/ui/src/select.tsx",
+      "type": "registry:ui",
+      "target": "components/ui/select.tsx",
+      "content": "import * as React from \"react\";\nimport { ChevronDown } from \"lucide-react\";\nimport { cn } from \"./utils.ts\";\n\nexport interface SelectProps\n  extends Omit<React.ComponentProps<\"select\">, \"size\"> {\n  size?: \"default\" | \"sm\";\n  wrapperClassName?: string;\n  onValueChange?: (value: string) => void;\n}\n\nconst HAS_WIDTH_CLASS_RE = /(?:^|\\s)(?:[a-z0-9-]+:)?w-/;\n\nfunction Select({\n  className,\n  wrapperClassName,\n  size = \"default\",\n  onChange,\n  onValueChange,\n  children,\n  ...props\n}: SelectProps) {\n  const hasExplicitWidth = HAS_WIDTH_CLASS_RE.test(className ?? \"\");\n\n  const handleChange = React.useCallback(\n    (event: React.ChangeEvent<HTMLSelectElement>) => {\n      onChange?.(event);\n      onValueChange?.(event.target.value);\n    },\n    [onChange, onValueChange],\n  );\n\n  return (\n    <span\n      data-slot=\"select-wrapper\"\n      className={cn(\n        \"relative inline-grid grid-cols-1 items-center\",\n        !hasExplicitWidth && \"w-full\",\n        wrapperClassName,\n      )}\n    >\n      <select\n        data-slot=\"select\"\n        onChange={handleChange}\n        className={cn(\n          \"col-start-1 row-start-1 w-full min-w-0 appearance-none rounded-md border border-[var(--border-input)] bg-card pl-3 pr-9 text-base text-foreground transition-[color,border-color,box-shadow] duration-[160ms] ease-[var(--motion-ease)] outline-none cursor-pointer md:text-sm\",\n          size === \"sm\" ? \"h-8 text-xs md:text-xs\" : \"h-11 md:h-10\",\n          \"focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50\",\n          \"aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40\",\n          \"disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50\",\n          className,\n        )}\n        {...props}\n      >\n        {children}\n      </select>\n      <ChevronDown\n        aria-hidden=\"true\"\n        className=\"pointer-events-none col-start-1 row-start-1 mr-2.5 size-4 justify-self-end text-muted-foreground\"\n      />\n    </span>\n  );\n}\n\nfunction SelectOption({\n  ...props\n}: React.ComponentProps<\"option\">) {\n  return <option data-slot=\"select-option\" {...props} />;\n}\n\nfunction SelectGroup({\n  ...props\n}: React.ComponentProps<\"optgroup\">) {\n  return <optgroup data-slot=\"select-group\" {...props} />;\n}\n\nexport { Select, SelectOption, SelectGroup };\n"
+    }
+  ],
+  "meta": {
+    "scenarios": [
+      "表单内枚举下拉选择（角色、租户池、认证方式、筛选维度）",
+      "与 Input、Button 水平同行排列的搜索筛选栏"
+    ],
+    "antiPatterns": [
+      "禁止同行 Select 与 Input/Button 高度不一致（桌面统一 h-10 或 sm 档 h-8）",
+      "禁止在页面中裸写未统一样式的原生 <select> 元素"
+    ]
+  }
+}
