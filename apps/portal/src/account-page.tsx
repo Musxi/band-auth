@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AccountView,
   RedirectToSignIn,
@@ -7,8 +7,9 @@ import {
   useSession,
   type AccountViewTab,
 } from "@band-auth/react";
-import { BrandPageLoader, Button } from "@idp/ui";
-import { Building2, LayoutDashboard, LogOut, ShieldCheck } from "lucide-react";
+import { AppShell, AppTopbar, BrandPageLoader, Button } from "@idp/ui";
+import { Building2, LayoutDashboard, LogOut, Moon, Sun } from "lucide-react";
+import { ACCOUNT_NAV_ITEMS, AccountSidebar } from "@/components/account-sidebar";
 import {
   fetchHasAdminAccess,
   isPlatformPortalEntry,
@@ -17,6 +18,7 @@ import {
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
+import { usePortalThemeMode } from "@/lib/theme-mode";
 
 const TAB_HASH_MAP: Record<AccountViewTab, string> = {
   profile: "",
@@ -36,13 +38,18 @@ function resolveAccountTabFromHash(rawHash: string): AccountViewTab {
 }
 
 /**
- * 门户账号自助中心：复用 @band-auth/react <AccountView /> 全套卡片（个人资料、头像、邮箱、手机、密码、2FA、Passkey、社交关联、会话、授权应用、API Key 与账号注销）。
+ * 门户账号自助中心：接入 @idp/ui 共享 AppShell（236px 固定侧栏 + 54px Sticky Topbar + 宽屏双栏工作区）。
  */
 export default function AccountPage() {
   const branding = useBranding();
   const { loaded, isAuthenticated, user, signOut } = useSession();
   const capabilities = useCapabilities();
   const [hasAdminAccess, setHasAdminAccess] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const { isDark, toggle: handleToggleTheme } = usePortalThemeMode(
+    branding.data?.branding.darkMode,
+  );
   const [activeTab, setActiveTab] = useState<AccountViewTab>(() =>
     typeof window !== "undefined" ? resolveAccountTabFromHash(window.location.hash) : "profile",
   );
@@ -63,7 +70,12 @@ export default function AccountPage() {
   }, []);
 
   useEffect(() => {
-    if (!loaded || !isAuthenticated || !branding.loaded || !isPlatformPortalEntry(branding.hidePlatformBrand)) {
+    if (
+      !loaded ||
+      !isAuthenticated ||
+      !branding.loaded ||
+      !isPlatformPortalEntry(branding.hidePlatformBrand)
+    ) {
       setHasAdminAccess(false);
       return;
     }
@@ -80,13 +92,13 @@ export default function AccountPage() {
   const accountUrl = withPortalPrefix(PORTAL_ROUTES.account);
   const organizationUrl = withPortalPrefix("/organization");
 
-  const handleViewChange = (nextTab: AccountViewTab) => {
+  const handleViewChange = useCallback((nextTab: AccountViewTab) => {
     setActiveTab(nextTab);
     if (typeof window === "undefined") return;
     const nextHash = TAB_HASH_MAP[nextTab];
     const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
     window.history.replaceState(null, "", nextUrl);
-  };
+  }, []);
 
   if (!loaded) {
     return (
@@ -100,81 +112,131 @@ export default function AccountPage() {
     return <RedirectToSignIn signInUrl={loginUrl} redirectTo={accountUrl} />;
   }
 
-  return (
-    <main className="min-h-screen bg-muted/30 px-4 py-6 sm:py-8">
-      <div className="mx-auto w-full max-w-4xl min-w-0 space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3.5">
-          <div className="flex min-w-0 items-center gap-3">
-            {branding.logoUrl ? (
-              <img
-                src={branding.logoUrl}
-                alt={branding.brandName}
-                className="h-9 max-w-[120px] shrink-0 object-contain"
-              />
-            ) : (
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <ShieldCheck className="size-5" aria-hidden="true" />
-              </div>
-            )}
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold tracking-tight">账号自助中心</h1>
-              <p className="truncate text-xs text-muted-foreground">
-                {user?.name || `${branding.brandName} 账号`}
-                {user?.email ? ` · ${user.email}` : branding.subtitleHost ? ` · ${branding.subtitleHost}` : ""}
-              </p>
-            </div>
-          </div>
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            {hasAdminAccess && (
-              <Button size="sm" onClick={() => safeNavigate(resolveAdminConsoleUrl())}>
-                <LayoutDashboard className="mr-1.5 size-3.5" aria-hidden="true" />
-                管理控制台
-              </Button>
-            )}
-            {capabilities.organization && (
-              <Button variant="outline" size="sm" onClick={() => safeNavigate(organizationUrl)}>
-                <Building2 className="mr-1.5 size-3.5" aria-hidden="true" />
-                组织管理
-              </Button>
-            )}
-            <UserButton
-              accountUrl={accountUrl}
-              signInUrl={loginUrl}
-              onProfileClick={() => {
-                safeNavigate(accountUrl);
-              }}
-              onSignInClick={() => {
-                safeNavigate(loginUrl);
-              }}
-              onSignOut={() => {
-                safeNavigate(loginUrl);
-              }}
-              onAddAccountClick={() => {
-                safeNavigate(loginUrl);
-              }}
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                void signOut().then(() => {
-                  safeNavigate(loginUrl);
-                })
-              }
-            >
-              <LogOut className="mr-1.5 size-3.5" aria-hidden="true" />
-              退出登录
-            </Button>
-          </div>
-        </header>
+  const activeNavLabel =
+    ACCOUNT_NAV_ITEMS.find((item) => item.id === activeTab)?.label ?? "个人资料";
 
-        <AccountView
-          view={activeTab}
-          defaultView={activeTab}
-          onViewChange={handleViewChange}
-          upgradeUrl={loginUrl}
+  return (
+    <AppShell
+      mobileOpen={mobileNavOpen}
+      onMobileOpenChange={setMobileNavOpen}
+      mobileDrawerTitle="账户导航菜单"
+      mobileDrawerDescription="切换账号自助中心功能模块"
+      mainId="main-content"
+      mainClassName="max-w-[1360px] bg-background lg:p-8"
+      sidebar={
+        <AccountSidebar
+          activeTab={activeTab}
+          showApiKeys={capabilities.apiKey}
+          brandName={branding.brandName}
+          logoUrl={branding.logoUrl}
+          subtitleHost={branding.subtitleHost}
+          userName={user?.name}
+          userEmail={user?.email}
+          userId={user?.id}
+          hasAdminAccess={hasAdminAccess}
+          showOrganization={capabilities.organization}
+          onSelectTab={handleViewChange}
+          onNavigateAdmin={() => safeNavigate(resolveAdminConsoleUrl())}
+          onNavigateOrganization={() => safeNavigate(organizationUrl)}
         />
-      </div>
-    </main>
+      }
+      topbar={
+        <AppTopbar
+          mobileMenuLabel="打开导航菜单"
+          left={
+            <nav aria-label="当前位置" className="flex min-w-0 items-center gap-1.5 text-sm">
+              <span className="truncate font-semibold tracking-tight text-foreground">
+                账号与安全中心
+              </span>
+              <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">
+                /
+              </span>
+              <span className="hidden truncate text-muted-foreground sm:inline">
+                {activeNavLabel}
+              </span>
+            </nav>
+          }
+          right={
+            <>
+              {hasAdminAccess && (
+                <Button
+                  size="sm"
+                  className="hidden sm:inline-flex"
+                  onClick={() => safeNavigate(resolveAdminConsoleUrl())}
+                >
+                  <LayoutDashboard className="mr-1.5 size-3.5" aria-hidden="true" />
+                  管理控制台
+                </Button>
+              )}
+              {capabilities.organization && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="hidden sm:inline-flex"
+                  onClick={() => safeNavigate(organizationUrl)}
+                >
+                  <Building2 className="mr-1.5 size-3.5" aria-hidden="true" />
+                  组织管理
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-9 sm:size-8"
+                aria-label={isDark ? "切换浅色模式" : "切换暗黑模式"}
+                title={isDark ? "切换浅色模式" : "切换暗黑模式"}
+                onClick={handleToggleTheme}
+              >
+                {isDark ? (
+                  <Sun className="size-4" aria-hidden="true" />
+                ) : (
+                  <Moon className="size-4" aria-hidden="true" />
+                )}
+              </Button>
+              <UserButton
+                showEmail={false}
+                accountUrl={accountUrl}
+                signInUrl={loginUrl}
+                onProfileClick={() => {
+                  safeNavigate(accountUrl);
+                }}
+                onSignInClick={() => {
+                  safeNavigate(loginUrl);
+                }}
+                onSignOut={() => {
+                  safeNavigate(loginUrl);
+                }}
+                onAddAccountClick={() => {
+                  safeNavigate(loginUrl);
+                }}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="退出登录"
+                className="h-9 px-2.5 sm:h-8 sm:px-3"
+                onClick={() =>
+                  void signOut().then(() => {
+                    safeNavigate(loginUrl);
+                  })
+                }
+              >
+                <LogOut className="size-3.5 sm:mr-1.5" aria-hidden="true" />
+                <span className="hidden sm:inline">退出登录</span>
+              </Button>
+            </>
+          }
+        />
+      }
+    >
+      <AccountView
+        view={activeTab}
+        defaultView={activeTab}
+        onViewChange={handleViewChange}
+        upgradeUrl={loginUrl}
+        layout="workspace"
+        hideNav
+      />
+    </AppShell>
   );
 }

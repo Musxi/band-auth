@@ -178,10 +178,10 @@ export async function loginAndContinue(email: string, password: string) {
 
   return (
     <div className="space-y-3 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-[var(--surface-header)] p-2.5">
         <div>
           <div className="font-medium text-foreground">当前推荐 Issuer</div>
-          <div className="font-mono text-[11px] text-muted-foreground">{issuer}</div>
+          <div className="font-mono text-xs text-muted-foreground">{issuer}</div>
         </div>
         <div className="flex items-center gap-1.5">
           {(
@@ -215,12 +215,12 @@ export async function loginAndContinue(email: string, password: string) {
               <Code2 className="size-3.5 text-primary" aria-hidden="true" />
               {active.title}
             </div>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">{active.desc}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{active.desc}</p>
           </div>
           <Button type="button" size="sm" variant="outline" onClick={() => void handleCopy()}>
             {copied ? (
               <>
-                <Check className="mr-1 size-3.5 text-emerald-600" />
+                <Check className="mr-1 size-3.5 text-[var(--status-success)]" />
                 已复制
               </>
             ) : (
@@ -232,7 +232,7 @@ export async function loginAndContinue(email: string, password: string) {
           </Button>
         </div>
 
-        <pre className="max-h-[360px] overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+        <pre className="max-h-[360px] overflow-auto rounded-md border border-border bg-[var(--surface-header)] p-3 font-mono text-xs leading-relaxed text-foreground">
           <code>{active.code}</code>
         </pre>
       </div>

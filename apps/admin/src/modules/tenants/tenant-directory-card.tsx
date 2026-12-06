@@ -2,17 +2,13 @@ import { useEffect, useState } from "react";
 import { Building2, Check, Pencil, Trash2, X } from "lucide-react";
 import {
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
   MetadataRow,
+  PanelHeader,
   StatusText,
+  Switch,
 } from "@idp/ui";
-import { Switch } from "@/components/ui/switch";
 import type { TenantListItem } from "@/lib/admin-auth";
 
 const TENANT_STATUS_LABELS: Record<TenantListItem["status"], { label: string; tone: "nominal" | "danger" | "neutral" }> = {
@@ -106,7 +102,7 @@ export function TenantDirectoryCard({
     : null;
 
   const selectedTenantPanel = selectedTenant && (
-    <div className={scopedOnly ? "space-y-3" : "mt-4 space-y-3 rounded-md border border-border bg-muted/20 p-4"}>
+    <div className={scopedOnly ? "space-y-3" : "mt-4 space-y-3 rounded-md border border-border bg-[var(--surface-header)] p-4"}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
           {editingName ? (
@@ -262,34 +258,36 @@ export function TenantDirectoryCard({
   if (scopedOnly) {
     if (!selectedTenant) {
       return loading ? (
-        <Card>
-          <CardContent className="py-5 text-xs text-muted-foreground">正在加载当前租户信息…</CardContent>
-        </Card>
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card px-4 py-5 text-xs text-muted-foreground">
+          正在加载当前租户信息…
+        </section>
       ) : null;
     }
     return (
-      <Card>
-        <CardContent className="pt-5">{selectedTenantPanel}</CardContent>
-      </Card>
+      <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+        <PanelHeader
+          title="当前租户与默认策略"
+          description="租户级默认配置会覆盖平台默认，并自动向下继承至未单独覆盖的站点"
+        />
+        <div className="p-4">{selectedTenantPanel}</div>
+      </section>
     );
   }
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="text-sm font-medium">租户目录（点击筛选下属站点与租户级策略）</CardTitle>
-            <CardDescription className="tabular-nums">共 {tenants.length} 个可见租户</CardDescription>
-          </div>
-          {selectedTenantId && (
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title="租户目录（点击筛选下属站点与租户级策略）"
+        description={<span className="tabular-nums">共 {tenants.length} 个可见租户</span>}
+        actions={
+          selectedTenantId && (
             <Button size="sm" variant="ghost" onClick={() => onSelectTenant("")}>
               查看全部租户站点
             </Button>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent>
+          )
+        }
+      />
+      <div className="p-4">
         {tenants.length === 0 ? (
           <div className="py-6 text-center text-xs text-muted-foreground">
             {loading
@@ -310,7 +308,7 @@ export function TenantDirectoryCard({
                   className={`w-full cursor-pointer rounded-md border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isSelected
                       ? "border-primary bg-primary/5"
-                      : "border-border hover:bg-muted/40"
+                      : "border-border hover:bg-[var(--surface-header)]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -345,7 +343,7 @@ export function TenantDirectoryCard({
         )}
 
         {selectedTenantPanel}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

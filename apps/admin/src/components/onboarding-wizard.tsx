@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { Button } from "@idp/ui";
 import {
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@idp/ui";
 import { StepConfigFields } from "@/components/onboarding/step-config-fields";
 import { StepCredentialsAndPreview } from "@/components/onboarding/step-credentials-and-preview";
 import {
@@ -356,7 +356,7 @@ export function OnboardingWizard({
                 idx === step
                   ? "border-primary bg-primary/10 text-primary"
                   : idx < step
-                    ? "border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+                    ? "border-[var(--status-success)]/40 bg-[var(--status-success-soft)] text-[var(--status-success)]"
                     : "border-border text-muted-foreground"
               }`}
             >

@@ -3,16 +3,12 @@ import { Palette, RotateCcw, Save, ShieldCheck, Sparkles } from "lucide-react";
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
+  PanelHeader,
+  Switch,
 } from "@idp/ui";
 import type { TenantBrandingDarkMode } from "@idp/contracts";
-import { Switch } from "@/components/ui/switch";
 import {
   adminApi,
   type SiteItem,
@@ -293,27 +289,25 @@ export function BrandingEditorPanel({
   const formDisabled = !canWrite || loading || !activeTargetId;
 
   return (
-    <Card className="border-border/80">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Palette className="h-4 w-4 text-primary" />
-              品牌白标与登录外观编辑器
-            </CardTitle>
-            <CardDescription>
-              支持按用户池设置默认品牌，或为单个站点配置独立品牌覆盖（站点未填项自动继承所属用户池）。
-            </CardDescription>
-          </div>
-          {hasStoredOverride ? (
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Palette className="h-4 w-4 text-primary" />
+            <span>品牌白标与登录外观编辑器</span>
+          </span>
+        }
+        description="支持按用户池设置默认品牌，或为单个站点配置独立品牌覆盖（站点未填项自动继承所属用户池）。"
+        status={
+          hasStoredOverride ? (
             <Badge variant="secondary">已配置独立品牌</Badge>
           ) : (
             <Badge variant="outline">{targetType === "site" ? "继承用户池默认" : "使用平台默认"}</Badge>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-3 rounded-lg border border-border/70 bg-muted/20 p-3 md:grid-cols-2">
+          )
+        }
+      />
+      <div className="space-y-4 p-4">
+        <div className="grid gap-3 rounded-lg border border-border/70 bg-[var(--surface-header)] p-3 md:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="branding-target-type">配置层级</Label>
             <select
@@ -366,7 +360,7 @@ export function BrandingEditorPanel({
           </div>
         )}
         {notice && (
-          <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success)]">
             {notice}
           </div>
         )}
@@ -440,7 +434,7 @@ export function BrandingEditorPanel({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label htmlFor="branding-custom-css">高级自定义 CSS（可选）</Label>
-                <span className="text-[11px] text-muted-foreground">{form.customCss.length} / 16384</span>
+                <span className="text-xs text-muted-foreground">{form.customCss.length} / 16384</span>
               </div>
               <textarea
                 id="branding-custom-css"
@@ -500,7 +494,7 @@ export function BrandingEditorPanel({
               )}
             </div>
             <div
-              className={`flex min-h-[400px] flex-col items-center justify-center rounded-xl border p-6 transition-colors ${
+              className={`flex min-h-[400px] flex-col items-center justify-center rounded-lg border p-6 transition-colors ${
                 effectiveDarkPreview
                   ? "border-zinc-800 bg-zinc-950 text-zinc-100"
                   : "border-zinc-200 bg-zinc-50 text-zinc-900"
@@ -555,13 +549,13 @@ export function BrandingEditorPanel({
                   </div>
                 </div>
                 {(previewConfig.termsUrl || previewConfig.privacyUrl) && (
-                  <div className="mt-3 flex justify-center gap-3 text-[11px] underline-offset-2 opacity-70">
+                  <div className="mt-3 flex justify-center gap-3 text-xs underline-offset-2 opacity-70">
                     {previewConfig.termsUrl && <span className="underline">服务条款</span>}
                     {previewConfig.privacyUrl && <span className="underline">隐私政策</span>}
                   </div>
                 )}
                 {(previewConfig.footerText || !previewConfig.hidePlatformBrand) && (
-                  <div className="mt-4 border-t border-current/10 pt-2.5 text-center text-[11px] opacity-60">
+                  <div className="mt-4 border-t border-current/10 pt-2.5 text-center text-xs opacity-60">
                     {previewConfig.footerText && <div>{previewConfig.footerText}</div>}
                     {!previewConfig.hidePlatformBrand && <div className="mt-0.5">由统一身份服务提供支持</div>}
                   </div>
@@ -570,7 +564,7 @@ export function BrandingEditorPanel({
             </div>
           </div>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

@@ -1,13 +1,9 @@
 import { Search } from "lucide-react";
 import {
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
+  PanelHeader,
   StatusText,
 } from "@idp/ui";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
@@ -89,14 +85,12 @@ export function TombstonesPanel({
 
   return (
     <div className="space-y-4">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium">单向 HMAC 墓碑核验</CardTitle>
-          <CardDescription>
-            数据库仅存储单向 HMAC 摘要（不存明文 PII），可输入完整邮箱/手机号/微信 unionid 检查是否处于 365 天防复活保护期
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
+      <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+        <PanelHeader
+          title="单向 HMAC 墓碑核验"
+          description="数据库仅存储单向 HMAC 摘要（不存明文 PII），可输入完整邮箱/手机号/微信 unionid 检查是否处于 365 天防复活保护期"
+        />
+        <div className="space-y-3 p-4">
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
               <Label htmlFor="tomb-probe-type" className="text-xs">
@@ -140,7 +134,7 @@ export function TombstonesPanel({
           {probeResult && (
             <div
               data-testid="tombstone-probe-result"
-              className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs tabular-nums"
+              className="rounded-md border border-border bg-[var(--surface-header)] px-3 py-2 text-xs tabular-nums"
             >
               核验结果（{probeResult.identifierType}）：
               <strong className="ml-1">
@@ -150,11 +144,15 @@ export function TombstonesPanel({
               </strong>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card>
-        <CardContent className="pt-6">
+      <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+        <PanelHeader
+          title="多标识符墓碑记录"
+          description="用户冷静期届满永久删除后的 365 天防复活保护摘要清单"
+        />
+        <div className="p-4">
           <DataTable
             columns={tombstoneColumns}
             data={tombstones}
@@ -176,8 +174,8 @@ export function TombstonesPanel({
             emptyTitle={tombLoading ? "正在查询墓碑记录…" : "暂无墓碑记录"}
             emptyDescription="用户冷静期届满永久删除后，其 email/phone/unionid 单向 HMAC 将自动写入此处保留 365 天。"
           />
-        </CardContent>
-      </Card>
+        </div>
+      </section>
     </div>
   );
 }

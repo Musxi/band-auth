@@ -1,17 +1,6 @@
 import { useEffect, useState } from "react";
 import { KeyRound, RefreshCw, Save } from "lucide-react";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-} from "@idp/ui";
-import { Switch } from "@/components/ui/switch";
+import { Badge, Button, Input, Label, PanelHeader, StatusText, Switch } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
 import { PlatformSignupCard } from "@/modules/platform-signup-card";
 import {
@@ -168,10 +157,10 @@ export function PoliciesModule({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">平台策略与通道</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">平台策略与通道</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             三层策略顶层基线（平台 → 租户 → 站点）；下层租户与站点不得开启平台未开放的登录方式
           </p>
@@ -185,7 +174,7 @@ export function PoliciesModule({
       </div>
 
       {!canEdit && (
-        <div className="rounded-md border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
+        <div className="rounded-[8px] border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground">
           当前角色为只读或非 Super Admin，仅可查阅平台基线策略，无法修改全局安全底线。
         </div>
       )}
@@ -193,7 +182,7 @@ export function PoliciesModule({
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-xs text-destructive"
+          className="rounded-[8px] border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-xs text-destructive"
         >
           {error}
         </div>
@@ -201,7 +190,7 @@ export function PoliciesModule({
       {notice && (
         <div
           role="status"
-          className="rounded-md border border-emerald-500/40 bg-emerald-500/5 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-400"
+          className="rounded-[8px] border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-4 py-2.5 text-xs text-[var(--status-success)]"
         >
           {notice}
         </div>
@@ -213,13 +202,13 @@ export function PoliciesModule({
         <div className="text-sm text-muted-foreground">正在加载平台策略…</div>
       ) : policy ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-medium">平台级默认策略基线</CardTitle>
-              <CardDescription>租户与站点未显式覆盖的字段均自动继承此处配置</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+            <PanelHeader
+              title="平台级默认策略基线"
+              description="租户与站点未显式覆盖的字段均自动继承此处配置"
+            />
+            <div className="divide-y divide-border">
+              <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="plat-sub-scope" className="text-xs">
                     默认 sub 作用域（subScope）
@@ -227,11 +216,13 @@ export function PoliciesModule({
                   <select
                     id="plat-sub-scope"
                     disabled={!canEdit}
-                    value={policy.subScope === "app" || policy.subScope === "site" ? "site" : "tenant"}
+                    value={
+                      policy.subScope === "app" || policy.subScope === "site" ? "site" : "tenant"
+                    }
                     onChange={(e) =>
                       setPolicy({ ...policy, subScope: e.target.value as "tenant" | "site" })
                     }
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                    className="flex h-9 w-full rounded-[6px] border border-[var(--border-input)] bg-card px-3 py-1 text-sm text-foreground"
                   >
                     <option value="tenant">tenant（同租户一致）</option>
                     <option value="site">site（每站点独立）</option>
@@ -252,17 +243,15 @@ export function PoliciesModule({
                         silentSso: e.target.value as "off" | "on" | "ask",
                       })
                     }
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                    className="flex h-9 w-full rounded-[6px] border border-[var(--border-input)] bg-card px-3 py-1 text-sm text-foreground"
                   >
                     <option value="off">off（默认关闭）</option>
                     <option value="on">on（顶层 prompt=none）</option>
                     <option value="ask">ask（提示确认）</option>
                   </select>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 sm:col-span-2">
                   <Label htmlFor="plat-ttl" className="text-xs">
                     默认本站会话 TTL（秒）
                   </Label>
@@ -273,30 +262,32 @@ export function PoliciesModule({
                     max={86400}
                     disabled={!canEdit}
                     value={policy.sessionTtl}
+                    className="font-mono tabular-nums"
                     onChange={(e) =>
                       setPolicy({ ...policy, sessionTtl: Number(e.target.value) || 900 })
                     }
                   />
                 </div>
-                <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
-                  <div>
-                    <div className="text-xs font-medium">要求真实邮箱</div>
-                    <div className="text-[11px] text-muted-foreground">默认禁止合成邮箱访问</div>
-                  </div>
-                  <Switch
-                    checked={policy.requireRealEmail}
-                    disabled={!canEdit}
-                    aria-label="要求真实邮箱"
-                    onCheckedChange={(v) => setPolicy({ ...policy, requireRealEmail: v })}
-                  />
-                </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-xs font-medium text-foreground">要求真实邮箱</div>
+                  <div className="text-xs text-muted-foreground">默认禁止合成邮箱访问</div>
+                </div>
+                <Switch
+                  checked={policy.requireRealEmail}
+                  disabled={!canEdit}
+                  aria-label="要求真实邮箱"
+                  onCheckedChange={(v) => setPolicy({ ...policy, requireRealEmail: v })}
+                />
+              </div>
+
+              <div>
+                <div className="border-b border-border bg-[var(--surface-header)] px-4 py-2 text-xs font-medium text-muted-foreground">
                   平台级允许的登录方式总开关（底层未就绪时自动锁定开启防呆）
                 </div>
-                <div className="max-h-72 overflow-y-auto rounded-md border border-border">
+                <div className="max-h-72 divide-y divide-border overflow-y-auto">
                   {(allMethods.length > 0 ? allMethods : ["email_password"]).map((method) => {
                     const checked = policy.loginMethods.includes(method);
                     const readiness = getLoginMethodReadiness(method, capabilities, channels);
@@ -304,16 +295,18 @@ export function PoliciesModule({
                     return (
                       <div
                         key={method}
-                        className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm last:border-0"
+                        className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm"
                       >
                         <div className="min-w-0 flex-1 text-xs">
-                          <span className="font-medium">{LOGIN_METHOD_LABELS[method] ?? method}</span>{" "}
-                          <span className="font-mono text-[11px] text-muted-foreground">
+                          <span className="font-medium text-foreground">
+                            {LOGIN_METHOD_LABELS[method] ?? method}
+                          </span>{" "}
+                          <span className="font-mono text-xs tabular-nums text-muted-foreground">
                             ({method})
                           </span>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
-                          <Badge variant={readiness.variant} className="text-[11px]">
+                          <Badge variant={readiness.variant} className="text-xs">
                             {readiness.label}
                           </Badge>
                           <Switch
@@ -330,157 +323,172 @@ export function PoliciesModule({
                   })}
                 </div>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-medium">已注册的运行态能力开关</CardTitle>
-              <CardDescription>来自 Worker 环境变量解析结果，只读展示</CardDescription>
-            </CardHeader>
-            <CardContent className="max-h-96 space-y-2.5 overflow-y-auto text-sm">
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+            <PanelHeader
+              title="已注册的运行态能力开关"
+              description="来自 Worker 环境变量解析结果，只读展示"
+              status={
+                <Badge variant="outline" className="font-mono text-xs tabular-nums">
+                  {Object.keys(capabilities).length} 项
+                </Badge>
+              }
+            />
+            <div className="max-h-[470px] divide-y divide-border overflow-y-auto text-sm">
               {Object.entries(capabilities).map(([name, enabled]) => (
-                <div
-                  key={name}
-                  className="flex items-center justify-between gap-2 border-b border-border pb-2 last:border-0 last:pb-0"
-                >
-                  <span className="font-mono text-xs font-medium">{name}</span>
-                  <Badge variant={enabled ? "default" : "secondary"}>
-                    {enabled ? "已开启" : "已关闭"}
-                  </Badge>
+                <div key={name} className="flex items-center justify-between gap-2 px-4 py-2.5">
+                  <span className="font-mono text-xs font-medium text-foreground">{name}</span>
+                  <StatusText
+                    tone={enabled ? "nominal" : "neutral"}
+                    label={enabled ? "已开启" : "已关闭"}
+                  />
                 </div>
               ))}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-medium">外部身份通道与安全特例</CardTitle>
-              <CardDescription>
-                未在 Worker Secrets 配置凭据的通道，登录页将自动隐藏并由服务端拒绝直调
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
-                  <div>
-                    <div className="text-xs font-medium">微信缺 unionid 允许 openid 降级</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      危险开关：仅限未接入微信开放平台主体时临时开启，每次降级强制写审计
-                    </div>
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+            <PanelHeader
+              title="外部身份通道与安全特例"
+              description="未在 Worker Secrets 配置凭据的通道，登录页将自动隐藏并由服务端拒绝直调"
+            />
+            <div className="divide-y divide-border">
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-xs font-medium text-foreground">
+                    微信缺 unionid 允许 openid 降级
                   </div>
-                  <Switch
-                    checked={securitySettings.wechatAllowOpenidFallback}
-                    disabled={!canEdit}
-                    aria-label="微信 openid 降级模式"
-                    onCheckedChange={(v) =>
-                      setSecuritySettings((prev) => ({ ...prev, wechatAllowOpenidFallback: v }))
-                    }
-                  />
-                </div>
-                <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
-                  <div>
-                    <div className="text-xs font-medium">平台级匿名体验登录（anonymous）</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      仅平台全局生效；租户与站点策略严禁越权开启匿名登录
-                    </div>
+                  <div className="text-xs text-muted-foreground">
+                    危险开关：仅限未接入微信开放平台主体时临时开启，每次降级强制写审计
                   </div>
-                  <Switch
-                    checked={securitySettings.anonymousEnabled}
-                    disabled={!canEdit}
-                    aria-label="平台匿名登录开关"
-                    onCheckedChange={(v) =>
-                      setSecuritySettings((prev) => ({ ...prev, anonymousEnabled: v }))
-                    }
-                  />
                 </div>
+                <Switch
+                  checked={securitySettings.wechatAllowOpenidFallback}
+                  disabled={!canEdit}
+                  aria-label="微信 openid 降级模式"
+                  onCheckedChange={(v) =>
+                    setSecuritySettings((prev) => ({ ...prev, wechatAllowOpenidFallback: v }))
+                  }
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-xs font-medium text-foreground">
+                    平台级匿名体验登录（<span className="font-mono">anonymous</span>）
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    仅平台全局生效；租户与站点策略严禁越权开启匿名登录
+                  </div>
+                </div>
+                <Switch
+                  checked={securitySettings.anonymousEnabled}
+                  disabled={!canEdit}
+                  aria-label="平台匿名登录开关"
+                  onCheckedChange={(v) =>
+                    setSecuritySettings((prev) => ({ ...prev, anonymousEnabled: v }))
+                  }
+                />
               </div>
 
               {channels && (
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
+                <>
+                  <div className="space-y-2 p-4">
                     <div className="text-xs font-medium text-muted-foreground">
                       基础消息通道健康状态
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       <Badge
                         variant={channels.mailerConfigured ? "default" : "destructive"}
-                        className="text-[11px]"
+                        className="text-xs"
                       >
                         事务邮件通道（Resend）：{channels.mailerConfigured ? "已就绪" : "未配置"}
                       </Badge>
                       <Badge
                         variant={channels.smsConfigured ? "default" : "secondary"}
-                        className="text-[11px]"
+                        className="text-xs"
                       >
                         短信通道（前期关闭）：{channels.smsConfigured ? "已就绪" : "未启用"}
                       </Badge>
                     </div>
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-2 p-4">
                     <div className="text-xs font-medium text-muted-foreground">
-                      第三方凭据配置状态（共 {channels.socialProviders.filter((p) => p.configured).length} /{" "}
-                      {channels.socialProviders.length} 社交 + 微信）
+                      第三方凭据配置状态（共{" "}
+                      <span className="font-mono tabular-nums">
+                        {channels.socialProviders.filter((p) => p.configured).length} /{" "}
+                        {channels.socialProviders.length}
+                      </span>{" "}
+                      社交 + 微信）
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {channels.socialProviders.map((p) => (
-                        <Badge key={p.id} variant={p.configured ? "default" : "outline"} className="text-[11px]">
+                        <Badge
+                          key={p.id}
+                          variant={p.configured ? "default" : "outline"}
+                          className="text-xs"
+                        >
                           {p.label}：{p.configured ? "已配置" : "未配置"}
                         </Badge>
                       ))}
                       <Badge
                         variant={channels.wechatConfigured ? "default" : "outline"}
-                        className="text-[11px]"
+                        className="text-xs"
                       >
                         微信扫码：{channels.wechatConfigured ? "已配置" : "未配置"}
                       </Badge>
                       <Badge
                         variant={channels.turnstileConfigured ? "default" : "outline"}
-                        className="text-[11px]"
+                        className="text-xs"
                       >
                         Turnstile：{channels.turnstileConfigured ? "已配置" : "未配置"}
                       </Badge>
                     </div>
                   </div>
-                </div>
+                </>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
 
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
-                    <KeyRound className="size-4 text-primary" aria-hidden="true" />
-                    JWKS 签名密钥与无损轮换
-                  </CardTitle>
-                  <CardDescription>
-                    轮换后签发新 kid 密钥，旧密钥自动进入 30 天宽限过渡期供历史 ID Token 验签
-                  </CardDescription>
-                </div>
-                {canEdit && (
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+            <PanelHeader
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  <KeyRound className="size-4 text-primary" aria-hidden="true" />
+                  <span>JWKS 签名密钥与无损轮换</span>
+                </span>
+              }
+              description="轮换后签发新 kid 密钥，旧密钥自动进入 30 天宽限过渡期供历史 ID Token 验签"
+              actions={
+                canEdit && (
                   <Button size="sm" variant="outline" onClick={() => setRotateConfirmOpen(true)}>
                     <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
                     轮换 JWKS 密钥
                   </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-2 text-xs">
+                )
+              }
+            />
+            <div className="divide-y divide-border text-xs">
               {jwksKeys.length === 0 ? (
-                <p className="text-muted-foreground">暂无已落库的非对称签名密钥（首次签发 ID Token 时自动初始化）。</p>
+                <p className="p-4 text-muted-foreground">
+                  暂无已落库的非对称签名密钥（首次签发 ID Token 时自动初始化）。
+                </p>
               ) : (
                 jwksKeys.map((k) => (
                   <div
                     key={k.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="font-mono font-medium text-foreground">kid: {k.id}</div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="font-mono font-medium tabular-nums text-foreground">
+                        kid: {k.id}
+                      </div>
+                      <div className="font-mono text-xs tabular-nums text-muted-foreground">
                         算法：{k.alg}
-                        {k.crv ? ` (${k.crv})` : ""} · 创建：{k.createdAt.slice(0, 19).replace("T", " ")}
+                        {k.crv ? ` (${k.crv})` : ""} · 创建：
+                        {k.createdAt.slice(0, 19).replace("T", " ")}
                       </div>
                     </div>
                     <Badge variant={k.status === "active" ? "default" : "secondary"}>
@@ -493,8 +501,8 @@ export function PoliciesModule({
                   </div>
                 ))
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </div>
       ) : null}
 

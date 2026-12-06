@@ -9,11 +9,7 @@ import {
 } from "lucide-react";
 import {
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  PanelHeader,
   StatusText,
   type StatusTone,
 } from "@idp/ui";
@@ -35,7 +31,7 @@ export const RUN_STATUS_META: Record<
 };
 
 function renderCheckIcon(status: UpgradeCheckItem["status"]) {
-  if (status === "passed") return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />;
+  if (status === "passed") return <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--status-success)]" />;
   if (status === "failed") return <XCircle className="h-4 w-4 shrink-0 text-destructive" />;
   if (status === "running") return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />;
   return <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />;
@@ -63,25 +59,25 @@ export function UpgradeRunDetailCard({
   const statusMeta = RUN_STATUS_META[activeRun.status];
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              <span className="font-mono tabular-nums">
-                任务详情：{activeRun.fromVersion} → {activeRun.toVersion}
-              </span>
-              <StatusText tone={statusMeta.tone} label={statusMeta.label} />
-              {activeRun.reusedRenovatePr && (
-                <span className="text-xs font-normal text-muted-foreground">· 复用 Renovate PR</span>
-              )}
-            </CardTitle>
-            <CardDescription>
-              分支：{activeRun.branchName} · 发起人：{activeRun.triggeredBy} · 原因：
-              {activeRun.triggeredReason}
-            </CardDescription>
-          </div>
-          {activeRun.prUrl && safeExternalHref(activeRun.prUrl) && (
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <span className="font-mono tabular-nums">
+            任务详情：{activeRun.fromVersion} → {activeRun.toVersion}
+          </span>
+        }
+        status={
+          <>
+            <StatusText tone={statusMeta.tone} label={statusMeta.label} />
+            {activeRun.reusedRenovatePr && (
+              <span className="text-xs font-normal text-muted-foreground">· 复用 Renovate PR</span>
+            )}
+          </>
+        }
+        description={`分支：${activeRun.branchName} · 发起人：${activeRun.triggeredBy} · 原因：${activeRun.triggeredReason}`}
+        actions={
+          activeRun.prUrl &&
+          safeExternalHref(activeRun.prUrl) && (
             <a
               href={safeExternalHref(activeRun.prUrl)!}
               target="_blank"
@@ -91,10 +87,10 @@ export function UpgradeRunDetailCard({
               查看 PR #{activeRun.prNumber}
               <ExternalLink className="h-3 w-3" />
             </a>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
+          )
+        }
+      />
+      <div className="space-y-4 p-4">
         <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {activeRun.checks.map((item) => (
             <div
@@ -105,14 +101,14 @@ export function UpgradeRunDetailCard({
                 {renderCheckIcon(item.status)}
                 <div className="min-w-0 flex-1 font-medium leading-snug">{item.label}</div>
               </div>
-              <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+              <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                 <span>状态：{item.status}</span>
                 {typeof item.durationMs === "number" && (
                   <span>{(item.durationMs / 1000).toFixed(1)}s</span>
                 )}
               </div>
               {item.summary && (
-                <div className="mt-1 truncate text-[11px] text-destructive" title={item.summary}>
+                <div className="mt-1 truncate text-xs text-destructive" title={item.summary}>
                   {item.summary}
                 </div>
               )}
@@ -138,7 +134,7 @@ export function UpgradeRunDetailCard({
         {activeRun.hasSchemaDiff && (
           <div className="space-y-2 rounded-md border p-3">
             <div className="text-xs font-semibold">增量数据库迁移预览（Schema Diff SQL）</div>
-            <pre className="max-h-56 overflow-auto rounded bg-muted p-3 font-mono text-[11px] leading-relaxed">
+            <pre className="max-h-56 overflow-auto rounded bg-muted p-3 font-mono text-xs leading-relaxed">
               {activeRun.schemaDiffSql}
             </pre>
             {activeRun.status === "awaiting_approval" && !activeRun.hasDestructiveDdl && (
@@ -156,7 +152,7 @@ export function UpgradeRunDetailCard({
         )}
 
         {activeRun.status === "awaiting_approval" && isSameCreatorAsApprover && (
-          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <div className="rounded-md border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-3.5 py-2.5 text-xs text-[var(--status-warning)]">
             双人审批隔离规则生效：您是本次升级的发起人（{activeRun.triggeredBy}），必须由另一名超级管理员（super_admin）审阅并批准发布。
           </div>
         )}
@@ -181,7 +177,7 @@ export function UpgradeRunDetailCard({
             </Button>
           )}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

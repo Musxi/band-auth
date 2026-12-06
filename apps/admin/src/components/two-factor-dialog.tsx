@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
-import { Button, Input, Label } from "@idp/ui";
 import {
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+  Input,
+  Label,
+} from "@idp/ui";
 import { adminApi, type AdminMeResponse } from "@/lib/admin-auth";
 
 export interface TwoFactorDialogProps {
@@ -115,7 +117,7 @@ export function TwoFactorDialog({ open, onOpenChange, me, onSuccess }: TwoFactor
           {notice && (
             <div
               role="status"
-              className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-700 dark:text-emerald-400"
+              className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-3 py-2 text-[var(--status-success)]"
             >
               {notice}
             </div>
@@ -145,7 +147,7 @@ export function TwoFactorDialog({ open, onOpenChange, me, onSuccess }: TwoFactor
                 </div>
                 <div className="space-y-1">
                   <div className="font-medium">2. 一次性恢复备份码（请妥善离线保存）</div>
-                  <div className="grid grid-cols-2 gap-1 rounded bg-muted p-2 font-mono text-[11px]">
+                  <div className="grid grid-cols-2 gap-1 rounded bg-muted p-2 font-mono text-xs">
                     {setupInfo.backupCodes.map((b) => (
                       <span key={b}>{b}</span>
                     ))}

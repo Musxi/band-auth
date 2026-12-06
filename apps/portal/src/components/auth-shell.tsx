@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { ShieldCheck } from "lucide-react";
+import { BandAuthMark } from "@idp/ui";
 import { useBranding } from "@/lib/branding";
 
 interface AuthShellProps {
@@ -12,7 +12,7 @@ interface AuthShellProps {
 }
 
 /**
- * 统一用户端认证页外壳：提供 <main> 语义地标、动态文档标题与白标主题/Logo 渲染。
+ * 统一用户端认证页外壳：提供 L1 画布、<main> 语义地标、动态文档标题与白标/Band Auth 徽章渲染。
  */
 export function AuthShell({
   title,
@@ -31,22 +31,24 @@ export function AuthShell({
   }, [branding.brandName, pageTitle, title]);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/30 px-4 py-8">
-      <div className="w-full max-w-sm space-y-6">
-        <div className="flex flex-col items-center gap-2 text-center">
+    <main className="flex min-h-svh items-center justify-center bg-background px-4 py-8">
+      <div className="w-full max-w-[420px] min-w-0 space-y-6">
+        <div className="flex flex-col items-center gap-3 text-center">
           {branding.logoUrl && !icon ? (
             <img
               src={branding.logoUrl}
               alt={branding.brandName}
-              className="max-h-10 max-w-[180px] object-contain"
+              className="max-h-11 max-w-[200px] object-contain"
             />
-          ) : (
-            <div className="flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              {icon ?? <ShieldCheck className="size-5" aria-hidden="true" />}
+          ) : icon ? (
+            <div className="flex size-11 items-center justify-center rounded-[8px] border border-border bg-card text-primary">
+              {icon}
             </div>
+          ) : (
+            <BandAuthMark size={44} />
           )}
           <div>
-            <h1 className="text-lg font-medium tracking-tight">{title}</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
             {effectiveSubtitle && (
               <p className="mt-1 text-xs text-muted-foreground">{effectiveSubtitle}</p>
             )}

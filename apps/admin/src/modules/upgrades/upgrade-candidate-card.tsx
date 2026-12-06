@@ -8,13 +8,9 @@ import {
 } from "lucide-react";
 import {
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
+  PanelHeader,
   StatusText,
 } from "@idp/ui";
 import type { UpgradeCandidateInfo, UpgradesStatusResponse } from "@/lib/admin-auth";
@@ -63,34 +59,37 @@ export function UpgradeCandidateCard({
   onOpenTrigger: () => void;
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ArrowUpCircle className="h-4 w-4 text-primary" />
-              版本锁定与上游候选评估
-            </CardTitle>
-            <CardDescription className="tabular-nums">
-              当前锁定核心版本：{data?.currentVersion ?? "1.7.29"}（共锁定{" "}
-              {data?.packages.length ?? 9} 个官方包，严禁跨大版本与混用不同版本号）
-            </CardDescription>
-          </div>
-          {candidate?.renovatePr && safeExternalHref(candidate.renovatePr.prUrl) && (
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <ArrowUpCircle className="h-4 w-4 text-primary" />
+            <span>版本锁定与上游候选评估</span>
+          </span>
+        }
+        description={
+          <span className="tabular-nums">
+            当前锁定核心版本：{data?.currentVersion ?? "1.7.29"}（共锁定{" "}
+            {data?.packages.length ?? 9} 个官方包，严禁跨大版本与混用不同版本号）
+          </span>
+        }
+        actions={
+          candidate?.renovatePr &&
+          safeExternalHref(candidate.renovatePr.prUrl) && (
             <a
               href={safeExternalHref(candidate.renovatePr.prUrl)!}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium text-primary hover:bg-muted"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-primary hover:bg-accent/60"
             >
               <GitPullRequest className="h-3.5 w-3.5" />
               关联 Renovate PR #{candidate.renovatePr.prNumber}
               <ExternalLink className="h-3 w-3" />
             </a>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
+          )
+        }
+      />
+      <div className="space-y-4 p-4">
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="upgrade-target-version" className="text-xs">
@@ -137,12 +136,12 @@ export function UpgradeCandidateCard({
             </div>
             <div className="pt-1 text-sm">
               {candidate?.inCooldown ? (
-                <span className="inline-flex items-center gap-1 text-amber-600 tabular-nums dark:text-amber-400">
+                <span className="inline-flex items-center gap-1 text-[var(--status-warning)] tabular-nums">
                   <Clock className="h-3.5 w-3.5" />
                   冷却期中（剩余约 {candidate.cooldownRemainingHours} 小时）
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-emerald-600">
+                <span className="inline-flex items-center gap-1 text-[var(--status-success)]">
                   <ShieldCheck className="h-3.5 w-3.5" />
                   {candidate?.publishedAt ? "已过观察期，满足常规升级窗口" : "等待评估"}
                 </span>
@@ -152,7 +151,7 @@ export function UpgradeCandidateCard({
         </div>
 
         {candidate && candidate.blockers.length > 0 && (
-          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <div className="rounded-md border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-3.5 py-2.5 text-xs text-[var(--status-warning)]">
             <div className="mb-1 flex items-center gap-1.5 font-medium">
               <AlertTriangle className="h-3.5 w-3.5" />
               升级前置阻断提示
@@ -166,7 +165,7 @@ export function UpgradeCandidateCard({
         )}
 
         {candidate?.inCooldown && candidate.canTriggerWithBypass && isSuperAdmin && (
-          <label className="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs">
+          <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-[var(--surface-header)] px-3 py-2 text-xs">
             <input
               type="checkbox"
               checked={bypassCooldown}
@@ -190,7 +189,7 @@ export function UpgradeCandidateCard({
             一键触发校验升级
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

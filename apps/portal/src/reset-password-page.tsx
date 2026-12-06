@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { AuthView } from "@band-auth/react";
 import { Button } from "@idp/ui";
+import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { translateAuthErrorCode } from "@/lib/auth-api";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -28,14 +29,15 @@ export default function ResetPasswordPage() {
       }
     >
       {urlError ? (
-        <div className="space-y-3 rounded-lg border border-border bg-card p-5">
+        <div className="space-y-3 rounded-[8px] border border-border bg-card p-5">
           <div
             role="alert"
-            className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-xs text-destructive"
+            className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
           >
-            {translateAuthErrorCode(urlError, "重置链接缺少令牌或已失效，请重新申请。")}
+            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{translateAuthErrorCode(urlError, "重置链接缺少令牌或已失效，请重新申请。")}</span>
           </div>
-          <Button className="w-full" onClick={() => safeNavigate(forgotPasswordPath)}>
+          <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(forgotPasswordPath)}>
             重新申请重置链接
           </Button>
         </div>
@@ -52,7 +54,7 @@ export default function ResetPasswordPage() {
           />
           {(!token || done) && (
             <Button
-              className="w-full"
+              className="min-h-11 w-full sm:min-h-9"
               onClick={() => safeNavigate(done ? loginPath : forgotPasswordPath)}
             >
               {done ? "前往登录" : "重新申请重置链接"}

@@ -1,8 +1,17 @@
 import { useEffect, useState } from "react";
 import { SessionsManagement } from "@band-auth/react/admin";
 import { CheckCircle2, RefreshCw, RotateCcw } from "lucide-react";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, Input } from "@idp/ui";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Badge,
+  Button,
+  HairlineGrid,
+  Input,
+  PanelHeader,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@idp/ui";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import {
   adminApi,
@@ -95,7 +104,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
       cell: (row) => (
         <div className="space-y-0.5">
           <div className="font-mono text-xs font-medium">{row.eventType}</div>
-          <div className="font-mono text-[11px] text-muted-foreground">{row.id}</div>
+          <div className="font-mono text-xs text-muted-foreground">{row.id}</div>
         </div>
       ),
     },
@@ -105,7 +114,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
       cell: (row) => (
         <div className="space-y-0.5">
           <div className="text-xs font-medium">{row.siteName || row.clientId}</div>
-          <div className="font-mono text-[11px] text-muted-foreground">{row.clientId}</div>
+          <div className="font-mono text-xs text-muted-foreground">{row.clientId}</div>
         </div>
       ),
     },
@@ -115,7 +124,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
       cell: (row) => (
         <div className="text-xs">
           <div>第 {row.attempts} / 4 次</div>
-          <div className="text-[11px] text-muted-foreground">
+          <div className="text-xs text-muted-foreground">
             下次：{formatDateTime(row.nextAttemptAt)}
           </div>
         </div>
@@ -130,7 +139,7 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
           <div className="space-y-0.5">
             <Badge variant={meta.variant}>{meta.label}</Badge>
             {row.latestReceipt && (
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 最近回执：{row.latestReceipt.status}
               </div>
             )}
@@ -189,46 +198,38 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
       </div>
 
       {summary && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Card>
-            <CardHeader className="pb-1.5">
-              <CardDescription className="text-xs">M2 投递成功率</CardDescription>
-            </CardHeader>
-            <CardContent className="text-2xl font-semibold tabular-nums">
+        <HairlineGrid columns="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="flex flex-col justify-between gap-2 p-4">
+            <div className="text-xs font-medium text-muted-foreground">M2 投递成功率</div>
+            <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
               {summary.successRate === null ? "—" : `${(summary.successRate * 100).toFixed(1)}%`}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-1.5">
-              <CardDescription className="text-xs">M1 P95 投递时延</CardDescription>
-            </CardHeader>
-            <CardContent className="text-2xl font-semibold tabular-nums">
+            </div>
+          </div>
+          <div className="flex flex-col justify-between gap-2 p-4">
+            <div className="text-xs font-medium text-muted-foreground">M1 P95 投递时延</div>
+            <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
               {summary.p95LatencyMs === null ? "—" : `${summary.p95LatencyMs} ms`}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-1.5">
-              <CardDescription className="text-xs">待投递 / 已送达</CardDescription>
-            </CardHeader>
-            <CardContent className="text-2xl font-semibold tabular-nums">
+            </div>
+          </div>
+          <div className="flex flex-col justify-between gap-2 p-4">
+            <div className="text-xs font-medium text-muted-foreground">待投递 / 已送达</div>
+            <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
               {summary.pending} / {summary.delivered}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-1.5">
-              <CardDescription className="text-xs">死信队列（需人工重投）</CardDescription>
-            </CardHeader>
-            <CardContent className="text-2xl font-semibold tabular-nums">
+            </div>
+          </div>
+          <div className="flex flex-col justify-between gap-2 p-4">
+            <div className="text-xs font-medium text-muted-foreground">死信队列（需人工重投）</div>
+            <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
               {summary.deadLetter}
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </div>
+        </HairlineGrid>
       )}
 
       {notice && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-4 py-2.5 text-xs text-foreground"
+          className="flex items-center gap-2 rounded-md border border-border bg-[var(--surface-header)] px-4 py-2.5 text-xs text-foreground"
         >
           <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
           <span>{notice}</span>
@@ -253,8 +254,12 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
         </TabsList>
 
         <TabsContent value="outbox" className="mt-4">
-          <Card>
-            <CardContent className="pt-6">
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+            <PanelHeader
+              title="安全事件 Outbox 与回执队列"
+              description="全局封禁、租户阻断、改密、删号或单会话撤销后的 Back-Channel Logout 与 Webhook 投递明细"
+            />
+            <div className="p-4">
               <DataTable
                 columns={outboxColumns}
                 data={outboxData?.items ?? []}
@@ -295,8 +300,8 @@ export function SessionsModule({ me }: { me: AdminMeResponse }) {
                 emptyDescription="全局封禁、租户阻断、改密、删号或单会话撤销后，事件将自动进入 Outbox 由 Cron 退避投递。"
                 footerHint="重试节奏 0 → 1m → 5m → 25m → dead_letter；出站强制走 url-guard + redirect: manual"
               />
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </TabsContent>
 
         <TabsContent value="sessions" className="mt-4">

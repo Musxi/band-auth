@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, RefreshCw, Save, Search } from "lucide-react";
-import { Badge, Button, Input, Label } from "@idp/ui";
-import { Switch } from "@/components/ui/switch";
+import { Badge, Button, Input, Label, Switch } from "@idp/ui";
 import {
   adminApi,
   type SiteClaimDefinitionItem,
@@ -207,7 +206,7 @@ export function SiteClaimsTab({
       {notice && (
         <div
           role="status"
-          className="rounded-md border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400"
+          className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success)]"
         >
           {notice}
         </div>
@@ -217,10 +216,10 @@ export function SiteClaimsTab({
       <div className="space-y-2 rounded-md border border-border p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-medium text-foreground">已登记 Claim 定义（{definitions.length}）</span>
-          <span className="text-[11px] text-muted-foreground">点击任意定义可回填更新</span>
+          <span className="text-xs text-muted-foreground">点击任意定义可回填更新</span>
         </div>
         {definitions.length === 0 ? (
-          <div className="rounded bg-muted/40 p-2.5 text-muted-foreground">
+          <div className="rounded bg-[var(--surface-header)] p-2.5 text-muted-foreground">
             该站点尚未定义自定义 Claim，可在下方新增。
           </div>
         ) : (
@@ -230,19 +229,19 @@ export function SiteClaimsTab({
                 key={def.id}
                 type="button"
                 onClick={() => fillDefinitionForm(def)}
-                className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors hover:bg-muted/40"
+                className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors hover:bg-[var(--surface-header)]"
               >
                 <div className="min-w-0">
                   <div className="font-mono font-medium text-foreground">{def.claimName}</div>
-                  <div className="text-[11px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                     maxLength={def.maxLength} 字节
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <Badge variant="outline" className="font-mono text-[10px]">
+                  <Badge variant="outline" className="font-mono text-xs">
                     {def.valueType}
                   </Badge>
-                  <Badge variant={def.tenantWritable ? "default" : "secondary"} className="text-[10px]">
+                  <Badge variant={def.tenantWritable ? "default" : "secondary"} className="text-xs">
                     {def.tenantWritable ? "租户可写" : "仅平台写"}
                   </Badge>
                 </div>
@@ -303,10 +302,10 @@ export function SiteClaimsTab({
               className="h-8 text-xs"
             />
           </div>
-          <div className="flex items-center justify-between rounded-md border border-border bg-muted/20 px-2.5 py-1.5">
+          <div className="flex items-center justify-between rounded-md border border-border bg-[var(--surface-header)] px-2.5 py-1.5">
             <div>
               <div className="text-xs">允许租户写入</div>
-              <div className="text-[10px] text-muted-foreground">tenantWritable</div>
+              <div className="text-xs text-muted-foreground">tenantWritable</div>
             </div>
             <Switch
               checked={tenantWritable}
@@ -324,7 +323,7 @@ export function SiteClaimsTab({
             </Button>
           </div>
         ) : (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             仅 Super Admin 或所属租户管理员可定义/更新站点 Claim 规则。
           </p>
         )}
@@ -359,7 +358,7 @@ export function SiteClaimsTab({
 
         {siteUsers && siteUsers.users.length > 0 && (
           <div className="space-y-1">
-            <div className="text-[11px] text-muted-foreground">快捷选择已授权用户 sub：</div>
+            <div className="text-xs text-muted-foreground">快捷选择已授权用户 sub：</div>
             <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
               {siteUsers.users.slice(0, 12).map((u) => (
                 <Button
@@ -367,7 +366,7 @@ export function SiteClaimsTab({
                   type="button"
                   size="sm"
                   variant={loadedSub === u.sub ? "default" : "outline"}
-                  className="h-6 max-w-full px-2 font-mono text-[11px]"
+                  className="h-6 max-w-full px-2 font-mono text-xs"
                   onClick={() => void handleReadUserClaims(u.sub)}
                 >
                   <span className="truncate max-w-[180px]">
@@ -381,7 +380,7 @@ export function SiteClaimsTab({
 
         {loadedSub && (
           <div className="space-y-2.5 border-t border-border pt-3">
-            <div className="break-all font-mono text-[11px] text-muted-foreground">
+            <div className="break-all font-mono text-xs text-muted-foreground">
               当前目标 sub：{loadedSub}
             </div>
 
@@ -397,17 +396,17 @@ export function SiteClaimsTab({
                   return (
                     <div
                       key={def.id}
-                      className="space-y-1.5 rounded-md border border-border bg-muted/15 p-2.5"
+                      className="space-y-1.5 rounded-md border border-border bg-[var(--surface-header)] p-2.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono font-medium">{def.claimName}</span>
-                          <Badge variant="outline" className="font-mono text-[10px]">
+                          <Badge variant="outline" className="font-mono text-xs">
                             {def.valueType}
                           </Badge>
                         </div>
                         {!canEditThis && (
-                          <span className="text-[10px] text-muted-foreground">仅平台管理员可写</span>
+                          <span className="text-xs text-muted-foreground">仅平台管理员可写</span>
                         )}
                       </div>
 

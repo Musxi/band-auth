@@ -1,12 +1,14 @@
-import { Button, Input, Label } from "@idp/ui";
 import {
+  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+  Input,
+  Label,
+} from "@idp/ui";
 
 export interface CreateTenantDialogProps {
   open: boolean;

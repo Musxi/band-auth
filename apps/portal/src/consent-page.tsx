@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useBandAuth } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
+import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { getAuthBaseUrl } from "@/lib/auth-api";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -82,11 +83,12 @@ export default function ConsentPage() {
             <>
               <div
                 role="alert"
-                className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-xs text-destructive"
+                className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
               >
-                授权请求参数不完整（缺少 client_id），请返回原应用重新发起登录。
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>授权请求参数不完整（缺少 client_id），请返回原应用重新发起登录。</span>
               </div>
-              <Button className="w-full" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.account))}>
+              <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.account))}>
                 前往账号中心
               </Button>
             </>
@@ -105,15 +107,16 @@ export default function ConsentPage() {
                 <div
                   role="alert"
                   aria-live="polite"
-                  className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                  className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2 text-xs text-[var(--status-danger)]"
                 >
-                  {error}
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{error}</span>
                 </div>
               )}
 
               <div className="space-y-2">
                 <Button
-                  className="w-full"
+                  className="min-h-11 w-full sm:min-h-9"
                   disabled={submitting !== null}
                   onClick={() => decide(true)}
                 >
@@ -121,7 +124,7 @@ export default function ConsentPage() {
                 </Button>
                 <Button
                   variant="outline"
-                  className="w-full"
+                  className="min-h-11 w-full sm:min-h-9"
                   disabled={submitting !== null}
                   onClick={() => decide(false)}
                 >

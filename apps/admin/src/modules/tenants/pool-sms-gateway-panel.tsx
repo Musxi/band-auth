@@ -3,16 +3,12 @@ import { Check, Copy, KeyRound, MessageSquare, RefreshCw, Save, Send, ShieldAler
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
+  PanelHeader,
+  Switch,
 } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
-import { Switch } from "@/components/ui/switch";
 import {
   adminApi,
   type SmsGatewayConfigDto,
@@ -173,27 +169,25 @@ export function PoolSmsGatewayPanel({
   }
 
   return (
-    <Card className="border-border/80">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <MessageSquare className="h-4 w-4 text-primary" />
-              用户池自定义短信网关（Standard Webhooks）
-            </CardTitle>
-            <CardDescription>
-              支持客户自带 SMS Webhook 通道。当平台未配置全局 SMS 时，需先保存并测通池短信网关（verified），方可在策略中开启 phone_otp。
-            </CardDescription>
-          </div>
-          {gateway?.verified ? (
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-primary" />
+            <span>用户池自定义短信网关（Standard Webhooks）</span>
+          </span>
+        }
+        description="支持客户自带 SMS Webhook 通道。当平台未配置全局 SMS 时，需先保存并测通池短信网关（verified），方可在策略中开启 phone_otp。"
+        status={
+          gateway?.verified ? (
             <Badge variant="default">已测通 verified</Badge>
           ) : (
             <Badge variant="outline">未验证（phone_otp 受限）</Badge>
-          )}
-        </div>
-      </CardHeader>
+          )
+        }
+      />
 
-      <CardContent className="space-y-4">
+      <div className="space-y-4 p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-[240px] flex-1 space-y-1.5">
             <Label htmlFor="sms-gw-pool">目标用户池</Label>
@@ -228,7 +222,7 @@ export function PoolSmsGatewayPanel({
         </div>
 
         {!gateway?.verified && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+          <div className="flex items-start gap-2 rounded-md border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-3 py-2 text-xs text-[var(--status-warning)]">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               当前网关尚未通过测试验证。保存合法的 HTTPS Webhook 地址后，请点击下方「发送测试短信」完成连通性与签名验真。
@@ -242,14 +236,14 @@ export function PoolSmsGatewayPanel({
           </div>
         )}
         {notice && (
-          <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success)]">
             {notice}
           </div>
         )}
 
         {revealedSecret && (
-          <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-            <div className="font-semibold text-amber-800 dark:text-amber-300">
+          <div className="space-y-1.5 rounded-md border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] p-3 text-xs">
+            <div className="font-semibold text-[var(--status-warning)]">
               Standard Webhooks 签名密钥（仅展示一次，请妥善保存）
             </div>
             <div className="flex items-center gap-2">
@@ -294,7 +288,7 @@ export function PoolSmsGatewayPanel({
               <Label htmlFor="sms-gw-enabled" className="text-sm">
                 启用该用户池短信网关
               </Label>
-              <p className="text-[11px] text-muted-foreground">关闭后将停止向该 Webhook 转发验证码。</p>
+              <p className="text-xs text-muted-foreground">关闭后将停止向该 Webhook 转发验证码。</p>
             </div>
             <Switch
               id="sms-gw-enabled"
@@ -349,7 +343,7 @@ export function PoolSmsGatewayPanel({
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border/70 bg-[var(--surface-header)] p-3">
           <div className="min-w-[200px] flex-1 space-y-1">
             <Label htmlFor="sms-gw-test-phone" className="text-xs">
               测试接收手机号（E.164）
@@ -389,7 +383,7 @@ export function PoolSmsGatewayPanel({
           stepUpActive={stepUpActive}
           onConfirm={handleConfirmStepUp}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

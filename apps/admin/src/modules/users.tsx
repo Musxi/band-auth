@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { UsersManagement } from "@band-auth/react/admin";
 import { CheckCircle2, ShieldOff, Unlock } from "lucide-react";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@idp/ui";
+import {
+  Badge,
+  Button,
+  Input,
+  Label,
+  PanelHeader,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   adminApi,
   adminTenantApi,
@@ -165,7 +174,7 @@ export function UsersModule({
       {notice && (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-4 py-2.5 text-xs text-foreground"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-[var(--surface-header)] px-4 py-2.5 text-xs text-foreground"
         >
           <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
           <span>{notice}</span>
@@ -260,14 +269,12 @@ export function UsersModule({
         </TabsContent>
 
         <TabsContent value="tenant-block" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">租户级成员访问阻断</CardTitle>
-              <CardDescription>
-                仅阻断指定用户对特定租户及其旗下应用的登录与授权，不影响其在其他租户或用户池的账号状态（高危操作需二次安全确认）。
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+            <PanelHeader
+              title="租户级成员访问阻断"
+              description="仅阻断指定用户对特定租户及其旗下应用的登录与授权，不影响其在其他租户或用户池的账号状态（高危操作需二次安全确认）。"
+            />
+            <div className="space-y-4 p-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="tenant-block-uid">目标用户 ID</Label>
@@ -318,8 +325,8 @@ export function UsersModule({
                   解除阻断
                 </Button>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </TabsContent>
 
         <TabsContent value="tombstones" className="mt-4">

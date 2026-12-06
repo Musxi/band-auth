@@ -14,6 +14,7 @@ import type {
 import { APP_HOST, APP_NAME } from "./app-config.ts";
 import { AUTH_BASE_URL } from "./http.ts";
 import { isSafeNavigateUrl } from "./safe-navigate.ts";
+import { resolveEffectiveDarkMode, subscribeThemePreference } from "./theme-mode.ts";
 
 const CUSTOM_STYLE_ELEMENT_ID = "idp-tenant-custom-css";
 const FAVICON_LINK_ELEMENT_ID = "idp-tenant-favicon";
@@ -66,12 +67,7 @@ function computeContrastForegroundForHex(hex: string): string | null {
 }
 
 function resolveDarkActive(mode: "auto" | "light" | "dark" | undefined): boolean {
-  if (mode === "dark") return true;
-  if (mode === "light") return false;
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  }
-  return false;
+  return resolveEffectiveDarkMode(mode);
 }
 
 export function applyBrandingTheme(dto: BrandingResponseDto | null): () => void {
@@ -110,6 +106,7 @@ export function applyBrandingTheme(dto: BrandingResponseDto | null): () => void 
     mql.addEventListener?.("change", listener);
     cleanupMedia = () => mql.removeEventListener?.("change", listener);
   }
+  const cleanupThemePref = subscribeThemePreference(updateDarkClass);
 
   const existingStyle = document.getElementById(CUSTOM_STYLE_ELEMENT_ID);
   if (cfg?.customCss?.trim()) {
@@ -137,6 +134,7 @@ export function applyBrandingTheme(dto: BrandingResponseDto | null): () => void 
 
   return () => {
     cleanupMedia?.();
+    cleanupThemePref();
   };
 }
 
@@ -223,14 +221,18 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       typeof window.matchMedia === "function"
     ) {
       const mql = window.matchMedia("(prefers-color-scheme: dark)");
-      const listener = () => setIsDark(resolveDarkActive("auto"));
+      const listener = () => setIsDark(resolveDarkActive(data?.branding.darkMode));
       mql.addEventListener?.("change", listener);
       mqlCleanup = () => mql.removeEventListener?.("change", listener);
     }
+    const prefCleanup = subscribeThemePreference(() => {
+      setIsDark(resolveDarkActive(data?.branding.darkMode));
+    });
 
     return () => {
       cleanup();
       mqlCleanup?.();
+      prefCleanup();
     };
   }, [data]);
 

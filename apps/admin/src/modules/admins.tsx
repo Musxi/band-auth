@@ -3,13 +3,9 @@ import { ExternalLink, ShieldAlert, ShieldCheck, Trash2, UserPlus } from "lucide
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
+  PanelHeader,
 } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
 import {
@@ -107,7 +103,7 @@ export function AdminsModule({
       {notice && (
         <div
           role="status"
-          className="rounded-md border border-emerald-500/40 bg-emerald-500/5 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-400"
+          className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-4 py-2.5 text-xs text-[var(--status-success)]"
         >
           {notice}
         </div>
@@ -115,27 +111,25 @@ export function AdminsModule({
 
       {/* 仅在服务端全局开启强制管理员 2FA 且当前账号尚未启用时提示 */}
       {needsRequired2FA && (
-        <Card className="border-amber-500/40 bg-amber-500/10">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
-            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-              <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
-              <span>当前平台已开启全局强制管理员 2FA，请先完成双因素认证绑定后再执行管理写操作。</span>
-            </div>
-            <Button size="sm" asChild>
-              <a href={securitySettingsUrl}>前往个人安全设置开启 2FA</a>
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-4 py-3 text-xs">
+          <div className="flex items-center gap-2 text-[var(--status-warning)]">
+            <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+            <span>当前平台已开启全局强制管理员 2FA，请先完成双因素认证绑定后再执行管理写操作。</span>
+          </div>
+          <Button size="sm" asChild>
+            <a href={securitySettingsUrl}>前往个人安全设置开启 2FA</a>
+          </Button>
+        </div>
       )}
 
       {/* 授予管理员角色（仅 Super Admin） */}
       {canManage && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">授予管理员角色</CardTitle>
-            <CardDescription>支持授予平台角色或租户、站点级精细权限</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+          <PanelHeader
+            title="授予管理员角色"
+            description="支持授予平台角色或租户、站点级精细权限"
+          />
+          <div className="p-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
               <div className="space-y-1">
                 <Label htmlFor="grant-email" className="text-xs">
@@ -223,18 +217,18 @@ export function AdminsModule({
                 授予角色
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
 
       {/* 角色列表 */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">平台级管理员</CardTitle>
-            <CardDescription>拥有全局平台治理或只读审计权限的账号清单</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+          <PanelHeader
+            title="平台级管理员"
+            description="拥有全局平台治理或只读审计权限的账号清单"
+          />
+          <div className="space-y-2 p-4 text-xs">
             {loading && !data ? (
               <div className="text-muted-foreground">正在加载…</div>
             ) : !data || data.platformAdmins.length === 0 ? (
@@ -258,15 +252,15 @@ export function AdminsModule({
                 </div>
               ))
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">租户 / 站点级授权</CardTitle>
-            <CardDescription>按租户与站点边界严格隔离管理权限，防止跨边界越权访问</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+          <PanelHeader
+            title="租户 / 站点级授权"
+            description="按租户与站点边界严格隔离管理权限，防止跨边界越权访问"
+          />
+          <div className="space-y-2 p-4 text-xs">
             {loading && !data ? (
               <div className="text-muted-foreground">正在加载…</div>
             ) : !data || data.scopedAdmins.length === 0 ? (
@@ -301,8 +295,8 @@ export function AdminsModule({
                 </div>
               ))
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
 
       <HighRiskDialog

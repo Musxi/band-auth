@@ -106,12 +106,12 @@ export function HighRiskDialog({
                 TOTP 6 位验证码{stepUpActive ? "（当前 5 分钟窗口已通过，可选）" : "（必填）"}
               </Label>
               {stepUpActive ? (
-                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                <span className="inline-flex items-center gap-1 text-xs text-[var(--status-success)]">
                   <ShieldCheck className="size-3.5" aria-hidden="true" />
                   Step-Up 有效
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
+                <span className="inline-flex items-center gap-1 text-xs text-[var(--status-warning)]">
                   <ShieldAlert className="size-3.5" aria-hidden="true" />
                   需要重新验证
                 </span>
@@ -131,7 +131,7 @@ export function HighRiskDialog({
             />
           </div>
         ) : (
-          <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+          <div className="rounded-md border border-border bg-[var(--surface-header)] px-3 py-2 text-xs text-muted-foreground">
             当前账号未启用 TOTP 2FA，确认后将直接执行并记入审计日志（建议在安全设置中按需开启 2FA）。
           </div>
         )}

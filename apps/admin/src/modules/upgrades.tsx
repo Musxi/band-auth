@@ -2,11 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, RotateCcw, Terminal } from "lucide-react";
 import {
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  PanelHeader,
   StatusText,
 } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
@@ -155,7 +151,7 @@ export function UpgradesModule({
       )}
 
       {notice && (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div className="rounded-lg border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-4 py-3 text-sm text-[var(--status-success)]">
           {notice}
         </div>
       )}
@@ -187,31 +183,31 @@ export function UpgradesModule({
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <RotateCcw className="h-4 w-4 text-primary" />
-            带外应急回滚标准操作（&lt;{data?.rollbackRunbook.maxRecoveryMinutes ?? 5} 分钟恢复）
-          </CardTitle>
-          <CardDescription>
-            若升级发布后出现异常导致 Worker 或管理后台无法打开，严禁依赖本页面，请直接从终端/Cloudflare 控制台执行带外回滚：
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2 text-xs">
+      <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+        <PanelHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              <RotateCcw className="h-4 w-4 text-primary" />
+              <span>
+                带外应急回滚标准操作（&lt;{data?.rollbackRunbook.maxRecoveryMinutes ?? 5} 分钟恢复）
+              </span>
+            </span>
+          }
+          description="若升级发布后出现异常导致 Worker 或管理后台无法打开，严禁依赖本页面，请直接从终端/Cloudflare 控制台执行带外回滚："
+        />
+        <div className="space-y-2 p-4 text-xs">
           {(data?.rollbackRunbook.steps ?? []).map((step, i) => (
-            <div key={i} className="flex items-start gap-2 rounded-md border bg-muted/30 px-3 py-2">
+            <div key={i} className="flex items-start gap-2 rounded-md border border-border bg-[var(--surface-header)] px-3 py-2">
               <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="leading-relaxed">{step}</span>
             </div>
           ))}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">近期升级任务记录</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+        <PanelHeader title="近期升级任务记录" />
+        <div className="p-4">
           {!data || data.runs.length === 0 ? (
             <div className="py-6 text-center text-sm text-muted-foreground">暂无升级任务记录</div>
           ) : (
@@ -241,8 +237,8 @@ export function UpgradesModule({
               })}
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       <HighRiskDialog
         open={triggerDialogOpen}

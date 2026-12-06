@@ -1,14 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Eye, ShieldAlert } from "lucide-react";
-import { Button, StatePanel } from "@idp/ui";
+import { AppShell, Button, StatePanel } from "@idp/ui";
 import { APP_NAME } from "@/lib/app-config";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { CommandMenu } from "@/components/command-menu";
 import { AdminSecurityProvider } from "@/components/admin-security-context";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -297,44 +290,22 @@ export default function App() {
   const securitySettingsUrl = `${resolvePortalAccountUrl()}#security`;
 
   return (
-    <div className="flex min-h-svh w-full bg-background text-foreground">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring"
-      >
-        跳至主内容
-      </a>
-
-      <aside className="sticky top-0 hidden h-svh w-60 shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:block">
-        <Sidebar
-          items={visibleNavItems}
-          activeModule={effectiveModule}
-          me={me}
-          workspaceScope={workspaceScope}
-          tenants={tenants}
-          tenantsLoading={tenantsLoading}
-          onSelectWorkspace={handleSelectWorkspace}
-          onCreateTenant={handleOpenCreateTenant}
-          onSelect={navigate}
-        />
-      </aside>
-
-      <Sheet open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
-        <SheetContent
-          side="left"
-          className="w-64 p-0"
-          onCloseAutoFocus={(e) => {
-            if (navigatingFocusRef.current) {
-              e.preventDefault();
-              navigatingFocusRef.current = false;
-              document.getElementById("main-content")?.focus();
-            }
-          }}
-        >
-          <SheetHeader className="sr-only">
-            <SheetTitle>导航菜单</SheetTitle>
-            <SheetDescription>切换 {APP_NAME} 后台管理工作区与模块</SheetDescription>
-          </SheetHeader>
+    <>
+      <AppShell
+        mobileOpen={mobileDrawerOpen}
+        onMobileOpenChange={setMobileDrawerOpen}
+        mobileDrawerTitle="导航菜单"
+        mobileDrawerDescription={`切换 ${APP_NAME} 后台管理工作区与模块`}
+        mainId="main-content"
+        mainClassName="bg-background space-y-5"
+        onMobileDrawerCloseAutoFocus={(e) => {
+          if (navigatingFocusRef.current) {
+            e.preventDefault();
+            navigatingFocusRef.current = false;
+            document.getElementById("main-content")?.focus();
+          }
+        }}
+        sidebar={
           <Sidebar
             items={visibleNavItems}
             activeModule={effectiveModule}
@@ -346,128 +317,123 @@ export default function App() {
             onCreateTenant={handleOpenCreateTenant}
             onSelect={navigate}
           />
-        </SheetContent>
-      </Sheet>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          me={me}
-          workspaceName={workspaceName}
-          currentNav={currentNav}
-          onOpenMobileMenu={() => setMobileDrawerOpen(true)}
-          onOpenCommand={() => setCommandOpen(true)}
-          onOpenSignOut={() => setSignOutConfirmOpen(true)}
-        />
-
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-4 p-4 focus:outline-none sm:p-6"
-        >
-          {impersonatedBy && (
-            <div
-              role="status"
-              data-testid="admin-impersonation-banner"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive px-4 py-2.5 text-xs text-white dark:bg-destructive/60"
+        }
+        topbar={
+          <TopBar
+            me={me}
+            workspaceName={workspaceName}
+            currentNav={currentNav}
+            onOpenMobileMenu={() => setMobileDrawerOpen(true)}
+            onOpenCommand={() => setCommandOpen(true)}
+            onOpenSignOut={() => setSignOutConfirmOpen(true)}
+          />
+        }
+      >
+        {impersonatedBy && (
+          <div
+            role="status"
+            data-testid="admin-impersonation-banner"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-destructive/40 bg-destructive px-4 py-2.5 text-xs text-destructive-foreground"
+          >
+            <div className="flex items-center gap-2 font-medium">
+              <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+              <span>
+                当前会话处于受控冒充状态（操作管理员 ID：
+                <code className="mx-1 rounded-[4px] bg-destructive-foreground/15 px-1.5 py-0.5 font-mono tabular-nums">
+                  {impersonatedBy}
+                </code>
+                ）。
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={stoppingImpersonation}
+              onClick={() => void handleStopImpersonating()}
             >
-              <div className="flex items-center gap-2 font-medium">
+              {stoppingImpersonation ? "正在恢复…" : "退出冒充"}
+            </Button>
+          </div>
+        )}
+
+        {me.access.isReadOnly && (
+          <div
+            data-testid="readonly-banner"
+            className="flex items-center gap-2 rounded-[8px] border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground"
+          >
+            <Eye className="size-4 shrink-0 text-foreground" aria-hidden="true" />
+            <span>
+              当前处于 <strong className="text-foreground">Auditor 只读审计视角</strong>
+              ：您可以查阅全量租户配置、策略与审计日志，所有写操作入口已隐藏且服务端强制返回 403。
+            </span>
+          </div>
+        )}
+
+        {me.security.requireAdmin2FA === true &&
+          !me.security.twoFactorEnabled &&
+          !me.access.isReadOnly && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-4 py-2.5 text-xs text-[var(--status-warning)]"
+            >
+              <div className="flex items-center gap-2">
                 <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
                 <span>
-                  当前会话处于受控冒充状态（操作管理员 ID：
-                  <code className="mx-1 rounded bg-black/20 px-1 py-0.5 font-mono">{impersonatedBy}</code>
-                  ）。
+                  您尚未启用管理员 TOTP 2FA，服务端将拦截全部管理写请求。
                 </span>
               </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={stoppingImpersonation}
-                onClick={() => void handleStopImpersonating()}
-              >
-                {stoppingImpersonation ? "正在恢复…" : "退出冒充"}
+              <Button size="sm" variant="outline" asChild>
+                <a href={securitySettingsUrl}>前往个人安全设置开启 2FA</a>
               </Button>
             </div>
           )}
 
-          {me.access.isReadOnly && (
-            <div
-              data-testid="readonly-banner"
-              className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground"
-            >
-              <Eye className="size-4 shrink-0 text-foreground" aria-hidden="true" />
-              <span>
-                当前处于 <strong className="text-foreground">Auditor 只读审计视角</strong>
-                ：您可以查阅全量租户配置、策略与审计日志，所有写操作入口已隐藏且服务端强制返回 403。
-              </span>
-            </div>
-          )}
-
-          {me.security.requireAdmin2FA === true &&
-            !me.security.twoFactorEnabled &&
-            !me.access.isReadOnly && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300"
-              >
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                  <span>
-                    您尚未启用管理员 TOTP 2FA，服务端将拦截全部管理写请求。
-                  </span>
-                </div>
-                <Button size="sm" variant="outline" asChild>
-                  <a href={securitySettingsUrl}>前往个人安全设置开启 2FA</a>
-                </Button>
-              </div>
+        <AdminSecurityProvider
+          value={{
+            requireAdmin2FA: me.security.requireAdmin2FA,
+            twoFactorEnabled: me.security.twoFactorEnabled,
+          }}
+        >
+          <Suspense fallback={<StatePanel mode="loading" skeletonRows={4} />}>
+            {effectiveModule === "overview" && (
+              <OverviewModule
+                me={me}
+                scopedTenant={activeScopedTenant}
+                onNavigate={navigate}
+                onSelectTenantWorkspace={handleSelectTenantWorkspace}
+                onCreateTenant={handleOpenCreateTenant}
+              />
             )}
-
-          <AdminSecurityProvider
-            value={{
-              requireAdmin2FA: me.security.requireAdmin2FA,
-              twoFactorEnabled: me.security.twoFactorEnabled,
-            }}
-          >
-            <Suspense fallback={<StatePanel mode="loading" skeletonRows={4} />}>
-              {effectiveModule === "overview" && (
-                <OverviewModule
-                  me={me}
-                  scopedTenant={activeScopedTenant}
-                  onNavigate={navigate}
-                  onSelectTenantWorkspace={handleSelectTenantWorkspace}
-                  onCreateTenant={handleOpenCreateTenant}
-                />
-              )}
-              {effectiveModule === "tenants" && (
-                <TenantsModule
-                  me={me}
-                  scopedTenantId={activeScopedTenantId}
-                  createTenantSignal={createTenantSignal}
-                  onTenantsChanged={() => void reloadTenants()}
-                  onSecurityRefresh={() => void refreshMe()}
-                />
-              )}
-              {effectiveModule === "users" && (
-                <UsersModule
-                  me={me}
-                  scopedTenantId={activeScopedTenantId}
-                  onSecurityRefresh={() => void refreshMe()}
-                />
-              )}
-              {effectiveModule === "sessions" && <SessionsModule me={me} />}
-              {effectiveModule === "policies" && (
-                <PoliciesModule me={me} onSecurityRefresh={() => void refreshMe()} />
-              )}
-              {effectiveModule === "audit" && <AuditModule />}
-              {effectiveModule === "admins" && (
-                <AdminsModule me={me} onSecurityRefresh={() => void refreshMe()} />
-              )}
-              {effectiveModule === "upgrades" && (
-                <UpgradesModule me={me} onSecurityRefresh={() => void refreshMe()} />
-              )}
-            </Suspense>
-          </AdminSecurityProvider>
-        </main>
-      </div>
+            {effectiveModule === "tenants" && (
+              <TenantsModule
+                me={me}
+                scopedTenantId={activeScopedTenantId}
+                createTenantSignal={createTenantSignal}
+                onTenantsChanged={() => void reloadTenants()}
+                onSecurityRefresh={() => void refreshMe()}
+              />
+            )}
+            {effectiveModule === "users" && (
+              <UsersModule
+                me={me}
+                scopedTenantId={activeScopedTenantId}
+                onSecurityRefresh={() => void refreshMe()}
+              />
+            )}
+            {effectiveModule === "sessions" && <SessionsModule me={me} />}
+            {effectiveModule === "policies" && (
+              <PoliciesModule me={me} onSecurityRefresh={() => void refreshMe()} />
+            )}
+            {effectiveModule === "audit" && <AuditModule />}
+            {effectiveModule === "admins" && (
+              <AdminsModule me={me} onSecurityRefresh={() => void refreshMe()} />
+            )}
+            {effectiveModule === "upgrades" && (
+              <UpgradesModule me={me} onSecurityRefresh={() => void refreshMe()} />
+            )}
+          </Suspense>
+        </AdminSecurityProvider>
+      </AppShell>
 
       <CommandMenu
         open={commandOpen}
@@ -500,6 +466,6 @@ export default function App() {
           </div>
         )}
       </ConfirmDialog>
-    </div>
+    </>
   );
 }

@@ -1,5 +1,4 @@
-import { Badge, Button, Input, Label } from "@idp/ui";
-import { Switch } from "@/components/ui/switch";
+import { Badge, Button, Input, Label, Switch } from "@idp/ui";
 import {
   LOGIN_METHOD_LABELS,
   type LoginUiMode,
@@ -137,11 +136,11 @@ export function StepConfigFields(p: StepConfigFieldsProps) {
           </div>
         )}
 
-        <div className="space-y-2.5 rounded-md border border-border bg-muted/20 p-3">
+        <div className="space-y-2.5 rounded-md border border-border bg-[var(--surface-header)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-medium text-foreground">用户池隔离归属（User Pool）</div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 同池应用共享账号与会话；独立用户池账号与密码完全隔离。
               </p>
             </div>
@@ -364,7 +363,7 @@ export function StepConfigFields(p: StepConfigFieldsProps) {
   if (p.step === 4) {
     return (
       <div className="space-y-3">
-        <div className="space-y-1 rounded-md border border-border bg-muted/30 p-3 text-xs">
+        <div className="space-y-1 rounded-md border border-border bg-[var(--surface-header)] p-3 text-xs">
           <div className="font-medium text-foreground">平台强制安全基线（自动直写 D1）</div>
           <div className="text-muted-foreground">
             confidential client · subjectType=pairwise · requirePKCE=S256 · enableEndSession=true ·

@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { AuthView, useBandAuth } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader, Input, Label } from "@idp/ui";
-import { CheckCircle2, Mail } from "lucide-react";
+import { AlertCircle, CheckCircle2, Mail } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { isReservedSyntheticEmail, translateAuthErrorCode } from "@/lib/auth-api";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -61,7 +61,7 @@ export default function VerifyEmailPage() {
               if (nextView === "sign-in") safeNavigate(loginUrl);
             }}
           />
-          <Button className="w-full" onClick={() => safeNavigate(loginUrl)}>
+          <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(loginUrl)}>
             前往登录
           </Button>
         </div>
@@ -79,8 +79,8 @@ export default function VerifyEmailPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           {verifiedFlag && (
-            <div className="flex items-start gap-2.5 rounded-sm border border-border bg-muted/40 px-3 py-3 text-xs leading-relaxed">
-              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            <div className="flex items-start gap-2.5 rounded-[6px] border border-[var(--status-success)]/30 bg-[var(--status-success-soft)] px-3 py-3 text-xs leading-relaxed text-[var(--status-success)]">
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span>你的邮箱已成功验证，现在可以正常登录授权。</span>
             </div>
           )}
@@ -89,14 +89,15 @@ export default function VerifyEmailPage() {
             <div
               role="alert"
               aria-live="polite"
-              className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-xs text-destructive"
+              className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
             >
-              {translateAuthErrorCode(urlError, "邮箱验证失败或链接已失效")}
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{translateAuthErrorCode(urlError, "邮箱验证失败或链接已失效")}</span>
             </div>
           )}
 
           {!verifiedFlag && !urlError && (
-            <div className="flex items-start gap-2.5 rounded-sm border border-border bg-muted/40 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
+            <div className="flex items-start gap-2.5 rounded-md border border-border bg-[var(--surface-header)] px-3 py-3 text-xs leading-relaxed text-muted-foreground">
               <Mail className="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden="true" />
               <span>请从你邮箱收到的验证邮件链接打开此页面；如未收到可在下方重新发送。</span>
             </div>
@@ -120,28 +121,30 @@ export default function VerifyEmailPage() {
               {resendSuccess && (
                 <div
                   role="status"
-                  className="rounded-sm border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
+                  className="flex items-start gap-2 rounded-[6px] border border-[var(--status-success)]/30 bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success)]"
                 >
-                  {resendSuccess}
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{resendSuccess}</span>
                 </div>
               )}
 
               {resendError && (
                 <div
                   role="alert"
-                  className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                  className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2 text-xs text-[var(--status-danger)]"
                 >
-                  {resendError}
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{resendError}</span>
                 </div>
               )}
 
-              <Button type="submit" variant="outline" className="w-full" disabled={resending}>
+              <Button type="submit" variant="outline" className="min-h-11 w-full sm:min-h-9" disabled={resending}>
                 {resending ? "发送中…" : "重发验证邮件"}
               </Button>
             </form>
           )}
 
-          <Button className="w-full" onClick={() => safeNavigate(loginUrl)}>
+          <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(loginUrl)}>
             前往登录
           </Button>
         </CardContent>

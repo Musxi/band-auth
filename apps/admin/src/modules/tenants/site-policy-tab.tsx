@@ -1,5 +1,4 @@
-import { Badge, Button, Label } from "@idp/ui";
-import { Switch } from "@/components/ui/switch";
+import { Badge, Button, Label, Switch } from "@idp/ui";
 import {
   LOGIN_METHOD_LABELS,
   POLICY_SOURCE_LABELS,
@@ -11,7 +10,7 @@ export function SourceBadge({ source }: { source: PolicySource }) {
   const variant =
     source === "site" ? "default" : source === "tenant" ? "secondary" : "outline";
   return (
-    <Badge variant={variant} className="text-[10px]">
+    <Badge variant={variant} className="text-xs">
       {POLICY_SOURCE_LABELS[source]}
     </Badge>
   );

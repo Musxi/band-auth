@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
-import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Badge,
+  Button,
+  HairlineGrid,
+  MetadataRow,
+  PanelHeader,
+  Skeleton,
+  StatusText,
+} from "@idp/ui";
 import {
   adminApi,
   adminTenantApi,
@@ -73,30 +80,30 @@ function formatCapabilityLabel(key: string): string {
   return CAPABILITY_LABELS[key] ?? "扩展认证能力";
 }
 
-function StatCard({
+function StatCell({
   label,
   value,
   hint,
+  meta,
   action,
 }: {
   label: string;
   value: string;
-  hint: string;
+  hint?: string;
+  meta?: Array<{ label: string; value: string | number; mono?: boolean }>;
   action?: React.ReactNode;
 }) {
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardDescription className="text-xs font-medium">{label}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{hint}</span>
-          {action}
-        </div>
-      </CardContent>
-    </Card>
+    <div className="flex flex-col justify-between gap-2 p-4">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+        {value}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        {meta ? <MetadataRow items={meta} /> : <span>{hint}</span>}
+        {action}
+      </div>
+    </div>
   );
 }
 
@@ -175,19 +182,25 @@ export function OverviewModule({
     return Object.entries(data.capabilities).sort(([, a], [, b]) => Number(b) - Number(a));
   }, [data]);
 
+  const enabledCapabilityCount = useMemo(
+    () => sortedCapabilities.filter(([, enabled]) => enabled).length,
+    [sortedCapabilities],
+  );
+
   const roleLabel = ROLE_LABELS[me.access.effectiveRole] ?? me.access.effectiveRole;
   const twoFactorPolicyText = me.security.requireAdmin2FA
     ? "已开启全局强制 2FA"
     : "管理员可选开启（推荐）";
 
-  const activeSubScope = scopedTenant?.effectivePolicy.subScope ?? data?.platformPolicy.subScope ?? "tenant";
+  const activeSubScope =
+    scopedTenant?.effectivePolicy.subScope ?? data?.platformPolicy.subScope ?? "tenant";
   const subScopeText = SUB_SCOPE_LABELS[activeSubScope] ?? "按租户统一";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">
             {scopedTenant ? `${scopedTenant.name} · 租户总览` : "总览"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -210,7 +223,7 @@ export function OverviewModule({
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-xs text-destructive"
+          className="rounded-[8px] border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-xs text-destructive"
         >
           {error}
         </div>
@@ -232,66 +245,62 @@ export function OverviewModule({
       )}
 
       {loading && !data ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <HairlineGrid columns="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
-            <Card key={i}>
-              <CardHeader className="pb-2">
-                <Skeleton className="h-3.5 w-20" />
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Skeleton className="h-7 w-16" />
-                <Skeleton className="h-3 w-32" />
-              </CardContent>
-            </Card>
+            <div key={i} className="space-y-2.5 p-4">
+              <Skeleton className="h-3.5 w-20" />
+              <Skeleton className="h-7 w-24" />
+              <Skeleton className="h-3 w-36" />
+            </div>
           ))}
-        </div>
+        </HairlineGrid>
       ) : scopedTenant ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
+        <HairlineGrid columns="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCell
             label="接入应用数"
             value={`${scopedTenant.activeSiteCount} / ${scopedTenant.siteCount}`}
             hint="运行中的应用 / 应用总数"
           />
-          <StatCard
+          <StatCell
             label="用户标识范围"
             value={subScopeText}
             hint="控制同租户多应用间标识是否互通"
           />
-          <StatCard
+          <StatCell
             label="静默单点登录"
             value={SILENT_SSO_LABELS[scopedTenant.effectivePolicy.silentSso] ?? "关闭"}
             hint="已登录用户的无感授权方式"
           />
-          <StatCard
+          <StatCell
             label="自定义认证域名"
             value={domainStats.loaded ? `${domainStats.active} / ${domainStats.total}` : "—"}
             hint="已激活域名 / 已绑定域名数"
             action={
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  className="min-h-6 px-1 py-1 text-xs"
-                  onClick={() => onNavigate("tenants")}
-                >
-                  配置域名
-                </Button>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="min-h-6 px-1 py-1 text-xs"
+                onClick={() => onNavigate("tenants")}
+              >
+                配置域名
+              </Button>
             }
           />
-        </div>
+        </HairlineGrid>
       ) : data ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
+        <HairlineGrid columns="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCell
             label="租户总数"
             value={`${data.metrics.activeTenants} / ${data.metrics.totalTenants}`}
             hint="活跃租户 / 总登记租户"
           />
-          <StatCard
+          <StatCell
             label="接入应用数"
             value={`${data.metrics.activeSites} / ${data.metrics.totalSites}`}
             hint="活跃应用 / 总应用数"
           />
-          <StatCard
+          <StatCell
             label={me.access.isPlatformAdmin ? "平台用户与今日会话" : "审计事件数"}
             value={
               me.access.isPlatformAdmin
@@ -304,54 +313,61 @@ export function OverviewModule({
                 : "可追溯的不可篡改写操作记录"
             }
           />
-          <StatCard
+          <StatCell
             label="事件投递与审计"
             value={
               data.metrics.outboxSuccessRate !== null && data.metrics.outboxSuccessRate !== undefined
                 ? `${(data.metrics.outboxSuccessRate * 100).toFixed(0)}% · ${data.metrics.outboxP95LatencyMs ?? 0}ms`
                 : `${data.metrics.recentAuditCount} · ${data.metrics.pendingOutboxEvents}`
             }
-            hint={`待投递 ${data.metrics.pendingOutboxEvents} · 异常 ${data.metrics.deadLetterOutboxEvents ?? data.metrics.failedOutboxEvents} · 审计 ${data.metrics.recentAuditCount}`}
+            meta={[
+              { label: "待投递", value: data.metrics.pendingOutboxEvents, mono: true },
+              {
+                label: "异常",
+                value: data.metrics.deadLetterOutboxEvents ?? data.metrics.failedOutboxEvents,
+                mono: true,
+              },
+              { label: "审计", value: data.metrics.recentAuditCount, mono: true },
+            ]}
           />
-        </div>
+        </HairlineGrid>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">
-              <h2>已启用的认证能力</h2>
-            </CardTitle>
-            <CardDescription>当前运行环境已开放的登录方式与安全能力，可在策略配置中按需调整</CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+          <PanelHeader
+            title="已启用的认证能力"
+            status={
+              <Badge variant="outline" className="font-mono text-xs tabular-nums">
+                {enabledCapabilityCount} / {sortedCapabilities.length}
+              </Badge>
+            }
+            description="当前运行环境已开放的登录方式与安全能力，可在策略配置中按需调整"
+          />
+          <HairlineGrid columns="grid-cols-1 sm:grid-cols-2" className="rounded-none border-0">
             {sortedCapabilities.map(([key, enabled]) => {
               const label = formatCapabilityLabel(key);
               return (
-                <div
-                  key={key}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-3 py-2"
-                >
+                <div key={key} className="flex items-center justify-between gap-2 px-3.5 py-2.5">
                   <span title={label} className="truncate text-xs font-medium text-foreground">
                     {label}
                   </span>
-                  <Badge variant={enabled ? "default" : "secondary"} className="shrink-0">
-                    {enabled ? "已开启" : "未开启"}
-                  </Badge>
+                  <StatusText
+                    tone={enabled ? "nominal" : "neutral"}
+                    label={enabled ? "已开启" : "未开启"}
+                  />
                 </div>
               );
             })}
-          </CardContent>
-        </Card>
+          </HairlineGrid>
+        </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">
-              <h2>安全与合规策略</h2>
-            </CardTitle>
-            <CardDescription>全链路受会话隔离、来源校验、二次确认与安全审计保护</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+          <PanelHeader
+            title="安全与合规策略"
+            description="全链路受会话隔离、来源校验、二次确认与安全审计保护"
+          />
+          <div className="divide-y divide-border text-sm">
             {[
               ["同域与跨域支持", "认证门户与管理后台默认同域运行免第三方限制，亦支持独立子域部署"],
               ["协议基线", "标准授权码 + PKCE 安全校验流程，保障浏览器端令牌交换安全"],
@@ -367,14 +383,14 @@ export function OverviewModule({
             ].map(([k, v]) => (
               <div
                 key={k}
-                className="flex flex-col gap-0.5 border-b border-border py-1.5 last:border-0 sm:flex-row sm:gap-3"
+                className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-baseline sm:gap-3"
               >
-                <span className="w-28 shrink-0 text-muted-foreground">{k}</span>
-                <span className="text-foreground">{v}</span>
+                <span className="w-28 shrink-0 text-xs text-muted-foreground">{k}</span>
+                <span className="text-xs leading-relaxed text-foreground">{v}</span>
               </div>
             ))}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
     </div>
   );

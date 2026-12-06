@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
 import { Lock, Power, Save } from "lucide-react";
-import { Badge, Button, Input, Label, StatusText } from "@idp/ui";
+import {
+  Badge,
+  Button,
+  Input,
+  Label,
+  StatusText,
+  Switch,
+} from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
-import { Switch } from "@/components/ui/switch";
 import {
   adminApi,
   type LoginUiMode,
@@ -176,7 +182,7 @@ export function SiteEditForm({
               label={site.status === "active" ? "运行中（active）" : "已停用（disabled）"}
             />
           </div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             停用站点将同步禁用 OAuth Client、撤销活跃访问令牌并写入 Outbox 事件，需 TOTP Step-Up 确认。
           </p>
         </div>
@@ -196,7 +202,7 @@ export function SiteEditForm({
       <div className="space-y-3 rounded-md border border-border p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="font-medium text-foreground">编辑站点基础与 OIDC 配置</div>
-          <Badge variant="outline" className="font-mono text-[10px]">
+          <Badge variant="outline" className="font-mono text-xs">
             subStrategy: {site.subStrategy}
           </Badge>
         </div>
@@ -280,7 +286,7 @@ export function SiteEditForm({
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
           />
           {site.subStrategy === "pairwise" && (
-            <p className="text-[11px] text-amber-700 dark:text-amber-400">
+            <p className="text-xs text-[var(--status-warning)]">
               提示：当前站点为 pairwise sub 策略，所有 redirectUris 必须保持相同主机名（host），否则保存会被拒绝。
             </p>
           )}
@@ -330,7 +336,7 @@ export function SiteEditForm({
           />
         </div>
 
-        <div className="space-y-2.5 rounded-md border border-border bg-muted/20 p-2.5">
+        <div className="space-y-2.5 rounded-md border border-border bg-[var(--surface-header)] p-2.5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
@@ -338,7 +344,7 @@ export function SiteEditForm({
                   所属用户池（poolId）
                 </Label>
                 {site.poolLocked && (
-                  <Badge variant="secondary" className="gap-1 text-[10px]">
+                  <Badge variant="secondary" className="gap-1 text-xs">
                     <Lock className="size-3" />
                     已锁定
                   </Badge>
@@ -365,7 +371,7 @@ export function SiteEditForm({
                 )}
               </select>
               {site.poolLocked && (
-                <p className="text-[10px] text-amber-700 dark:text-amber-400">
+                <p className="text-xs text-[var(--status-warning)]">
                   该应用已有用户授权/登录记录，禁止跨池迁移。
                 </p>
               )}
@@ -472,7 +478,7 @@ export function SiteEditForm({
             </select>
           </div>
 
-          <div className="flex items-center justify-between rounded-md border border-border bg-muted/20 px-2.5 py-1.5">
+          <div className="flex items-center justify-between rounded-md border border-border bg-[var(--surface-header)] px-2.5 py-1.5">
             <span className="text-xs">要求真实邮箱</span>
             <Switch
               checked={requireRealEmail}
@@ -482,11 +488,11 @@ export function SiteEditForm({
             />
           </div>
 
-          <div className="flex items-center justify-between rounded-md border border-border bg-muted/20 px-2.5 py-1.5">
+          <div className="flex items-center justify-between rounded-md border border-border bg-[var(--surface-header)] px-2.5 py-1.5">
             <div>
               <div className="text-xs">已认证元数据</div>
               {!isSuperAdmin && (
-                <div className="text-[10px] text-muted-foreground">仅 Super Admin 可改</div>
+                <div className="text-xs text-muted-foreground">仅 Super Admin 可改</div>
               )}
             </div>
             <Switch

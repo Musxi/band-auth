@@ -76,8 +76,8 @@ export function SiteConfigTab({
       />
 
       {rotatedSecret && (
-        <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
-          <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+        <div className="space-y-2 rounded-md border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] p-3">
+          <div className="flex items-center gap-1.5 font-semibold text-[var(--status-warning)]">
             <KeyRound className="size-4" />
             新 client_secret（仅显示一次）
           </div>
@@ -93,7 +93,7 @@ export function SiteConfigTab({
             </Button>
           </div>
           {rotatedSecret.overlapExpiresAt && (
-            <div className="text-[11px] text-muted-foreground tabular-nums">
+            <div className="text-xs text-muted-foreground tabular-nums">
               旧密钥将在 {new Date(rotatedSecret.overlapExpiresAt).toLocaleString("zh-CN")} 前并存有效
             </div>
           )}
@@ -176,7 +176,7 @@ export function SiteBlindMatchTab({
           </Button>
         </div>
         {blindResult && (
-          <div className="space-y-1 rounded bg-muted/50 p-2.5 font-mono">
+          <div className="space-y-1 rounded bg-[var(--surface-header)] p-2.5 font-mono">
             <div>matched: {String(blindResult.matched)}</div>
             {blindResult.sub && <div className="break-all">sub: {blindResult.sub}</div>}
             {blindResult.authorizedAt && <div>authorizedAt: {blindResult.authorizedAt}</div>}
@@ -199,7 +199,7 @@ export function SiteBlindMatchTab({
             siteUsers.users.map((u) => (
               <div key={u.sub} className="space-y-0.5 p-2.5">
                 <div className="break-all font-mono text-foreground">{u.sub}</div>
-                <div className="text-[11px] text-muted-foreground tabular-nums">
+                <div className="text-xs text-muted-foreground tabular-nums">
                   授权时间：{new Date(u.authorizedAt).toLocaleString("zh-CN")}
                   {u.email ? ` · ${u.email}` : ""}
                 </div>
@@ -242,8 +242,8 @@ export function SitePreviewTab({
       </div>
 
       {previewChecks && (
-        <div className="space-y-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3">
-          <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+        <div className="space-y-1.5 rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] p-3">
+          <div className="flex items-center gap-1.5 font-medium text-[var(--status-success)]">
             <CheckCircle2 className="size-4" />
             预演校验全部通过
           </div>

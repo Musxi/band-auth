@@ -125,7 +125,7 @@ export function DevicesAndGrantsPanel({ profile, onBanner, onReload }: MethodsPa
             >
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2 font-medium">
-                  <span className="font-mono text-[11px] tabular-nums">{s.id.slice(0, 14)}…</span>
+                  <span className="font-mono text-xs tabular-nums">{s.id.slice(0, 14)}…</span>
                   {s.isCurrent && <StatusText tone="nominal" label="当前设备" />}
                 </div>
                 <MetadataRow

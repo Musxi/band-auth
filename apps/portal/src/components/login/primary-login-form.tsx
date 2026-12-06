@@ -166,7 +166,7 @@ export function PrimaryLoginForm({
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
           </div>
-          <p id="login-password-hint" className="text-[11px] text-muted-foreground">
+          <p id="login-password-hint" className="text-xs text-muted-foreground">
             密码长度要求 8–128 位
           </p>
         </div>
@@ -226,7 +226,7 @@ export function PrimaryLoginForm({
       {resendNote && (
         <div
           role="status"
-          className="rounded-sm border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
+          className="rounded-md border border-border bg-[var(--surface-header)] px-3 py-2 text-xs text-foreground"
         >
           {resendNote}
         </div>

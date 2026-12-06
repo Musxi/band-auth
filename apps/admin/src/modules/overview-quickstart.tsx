@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Rocket } from "lucide-react";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
+import { Badge, Button, HairlineGrid, PanelHeader, StatusText } from "@idp/ui";
 import type { AdminMeResponse, TenantListItem } from "@/lib/admin-auth";
 
 export interface OverviewQuickstartProps {
@@ -25,7 +25,7 @@ interface QuickstartStep {
 }
 
 /**
- * 新手快速开始引导卡片：
+ * 新手快速开始引导面板：
  * 引导完成「创建租户 → 配置用户池与认证域名 → 接入第一个应用」三步冷启动；
  * 全部完成后自动收起，保留折叠入口以便随时复查。
  */
@@ -114,29 +114,25 @@ export function OverviewQuickstart({
   }
 
   return (
-    <Card className="border-primary/20 bg-gradient-to-br from-primary/5 via-background to-background">
-      <CardHeader className={expanded ? "pb-3" : "py-3.5"}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Rocket className="size-4" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-sm font-semibold">
-                  <h2>快速开始</h2>
-                </CardTitle>
-                <Badge variant={allDone ? "default" : "secondary"} className="tabular-nums">
-                  已完成 {completedCount} / 3 步
-                </Badge>
-              </div>
-              <CardDescription className="text-xs">
-                {allDone
-                  ? "基础接入配置已就绪，您可随时展开复查各环节状态"
-                  : "按以下三步完成身份平台初始化，快速上线首个应用"}
-              </CardDescription>
-            </div>
-          </div>
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Rocket className="size-4 text-primary" aria-hidden="true" />
+            <span>快速开始</span>
+          </span>
+        }
+        status={
+          <Badge variant={allDone ? "default" : "secondary"} className="font-mono tabular-nums">
+            已完成 {completedCount} / 3 步
+          </Badge>
+        }
+        description={
+          allDone
+            ? "基础接入配置已就绪，您可随时展开复查各环节状态"
+            : "按以下三步完成身份平台初始化，快速上线首个应用"
+        }
+        actions={
           <Button
             type="button"
             variant="ghost"
@@ -159,36 +155,30 @@ export function OverviewQuickstart({
               </>
             )}
           </Button>
-        </div>
-      </CardHeader>
+        }
+      />
 
       {expanded && (
-        <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <HairlineGrid
+          columns="grid-cols-1 md:grid-cols-3"
+          className="rounded-none border-0"
+        >
           {steps.map((step) => (
-            <div
-              key={step.id}
-              className={`flex flex-col justify-between gap-3 rounded-lg border p-3.5 ${
-                step.done ? "border-emerald-500/30 bg-emerald-500/5" : "border-border bg-card"
-              }`}
-            >
+            <div key={step.id} className="flex flex-col justify-between gap-3 p-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   {step.done ? (
                     <CheckCircle2
-                      className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      className="size-4 shrink-0 text-[var(--status-success)]"
                       aria-hidden="true"
                     />
                   ) : (
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-[4px] border border-primary/30 bg-[var(--primary-soft)] font-mono text-xs font-semibold tabular-nums text-primary">
                       {step.stepNumber}
                     </span>
                   )}
-                  <span className="text-sm font-medium text-foreground">{step.title}</span>
-                  {step.done && (
-                    <Badge variant="outline" className="ml-auto text-[11px]">
-                      已完成
-                    </Badge>
-                  )}
+                  <span className="truncate text-sm font-medium text-foreground">{step.title}</span>
+                  {step.done && <StatusText tone="nominal" label="已完成" className="ml-auto" />}
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">{step.description}</p>
               </div>
@@ -204,7 +194,7 @@ export function OverviewQuickstart({
                       立即创建租户
                     </Button>
                   ) : (
-                    <span className="text-[11px] text-muted-foreground">需平台管理员创建租户</span>
+                    <span className="text-xs text-muted-foreground">需平台管理员创建租户</span>
                   )
                 )}
 
@@ -215,7 +205,7 @@ export function OverviewQuickstart({
                         aria-label="选择目标租户"
                         value={targetTenantId}
                         onChange={(e) => setTargetTenantId(e.target.value)}
-                        className="h-8 max-w-[160px] rounded-md border border-input bg-background px-2 text-xs"
+                        className="h-8 max-w-[160px] rounded-[6px] border border-[var(--border-input)] bg-card px-2 text-xs text-foreground"
                       >
                         {tenants.map((t) => (
                           <option key={t.id} value={t.id}>
@@ -238,8 +228,8 @@ export function OverviewQuickstart({
               </div>
             </div>
           ))}
-        </CardContent>
+        </HairlineGrid>
       )}
-    </Card>
+    </section>
   );
 }

@@ -3,17 +3,13 @@ import { Layers, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
   MetadataRow,
+  PanelHeader,
+  Switch,
 } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
-import { Switch } from "@/components/ui/switch";
 import {
   adminTenantApi,
   type TenantListItem,
@@ -167,7 +163,7 @@ export function TenantPoolsPanel({
       </div>
 
       {notice && (
-        <div role="status" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
+        <div role="status" className="rounded-md border border-border bg-[var(--surface-header)] px-3 py-2 text-xs">
           {notice}
         </div>
       )}
@@ -181,17 +177,17 @@ export function TenantPoolsPanel({
       )}
 
       {canWrite && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
-              <Plus className="size-4 text-primary" aria-hidden="true" />
-              新建用户池
-            </CardTitle>
-            <CardDescription className="text-xs">
-              为合作伙伴、B2B 客户或子产品线划分独立用户池（默认关闭自助注册）
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs">
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+          <PanelHeader
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <Plus className="size-4 text-primary" aria-hidden="true" />
+                <span>新建用户池</span>
+              </span>
+            }
+            description="为合作伙伴、B2B 客户或子产品线划分独立用户池（默认关闭自助注册）"
+          />
+          <div className="space-y-3 p-4 text-xs">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1">
                 <Label htmlFor="new-pool-name" className="text-xs">
@@ -232,7 +228,7 @@ export function TenantPoolsPanel({
               <div className="flex items-end justify-between rounded-md border border-border px-3 py-2">
                 <div>
                   <div className="font-medium">开放自助注册</div>
-                  <div className="text-[11px] text-muted-foreground">默认关闭</div>
+                  <div className="text-xs text-muted-foreground">默认关闭</div>
                 </div>
                 <Switch
                   checked={newSignupEnabled}
@@ -247,28 +243,26 @@ export function TenantPoolsPanel({
                 {creating ? "创建中…" : "创建用户池"}
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
 
       <div className="space-y-3">
         {pools.length === 0 ? (
-          <Card>
-            <CardContent className="py-6 text-center text-xs text-muted-foreground">
-              {loading ? "正在加载用户池…" : "暂无用户池数据"}
-            </CardContent>
-          </Card>
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card px-4 py-6 text-center text-xs text-muted-foreground">
+            {loading ? "正在加载用户池…" : "暂无用户池数据"}
+          </section>
         ) : (
           pools.map((pool) => {
             const busy = updatingPoolId === pool.id;
             return (
-              <Card key={pool.id}>
-                <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <section key={pool.id} className="overflow-hidden rounded-[8px] border border-border bg-card">
+                <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <Layers className="size-4 text-primary" aria-hidden="true" />
                       <span className="text-sm font-medium">{pool.name}</span>
-                      <Badge variant="outline" className="font-mono text-[11px]">
+                      <Badge variant="outline" className="font-mono text-xs">
                         {pool.slug}
                       </Badge>
                       {pool.isDefault && <Badge variant="default">默认主池</Badge>}
@@ -322,8 +316,8 @@ export function TenantPoolsPanel({
                       </Button>
                     )}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </section>
             );
           })
         )}
@@ -348,7 +342,7 @@ export function TenantPoolsPanel({
           onSecurityRefresh?.();
         }}
       >
-        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+        <div className="flex items-start gap-2 rounded-md border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] p-2.5 text-xs text-[var(--status-warning)]">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>默认主池禁止删除；非默认池仅在零应用/零域名/零用户时允许移除。</span>
         </div>

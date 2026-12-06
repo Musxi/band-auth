@@ -1,4 +1,4 @@
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StatusText } from "@idp/ui";
+import { Badge, Button, PanelHeader, StatusText } from "@idp/ui";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import type { SiteItem, TenantListItem } from "@/lib/admin-auth";
 import { SourceBadge } from "@/modules/tenants/site-policy-tab";
@@ -80,17 +80,17 @@ export function SiteTableCard({
   ];
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-medium">
-          站点列表（OIDC 应用）
-          {selectedTenant ? ` · ${selectedTenant.name}` : ""}
-        </CardTitle>
-        <CardDescription>
-          点击任意站点行打开右侧详情抽屉，在线编辑配置、自定义字段、轮换密钥与身份核验
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <>
+            站点列表（OIDC 应用）
+            {selectedTenant ? ` · ${selectedTenant.name}` : ""}
+          </>
+        }
+        description="点击任意站点行打开右侧详情抽屉，在线编辑配置、自定义字段、轮换密钥与身份核验"
+      />
+      <div className="p-4">
         <DataTable
           columns={columns}
           data={sites}
@@ -106,7 +106,7 @@ export function SiteTableCard({
           footerHint="所有站点默认启用机密客户端、PKCE 安全校验与跨站标识隔离"
           hidePagination
         />
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

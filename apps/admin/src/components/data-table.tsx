@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
 import { Search } from "lucide-react";
-import { Badge, Button, Input } from "@idp/ui";
 import {
+  Badge,
+  Button,
+  Input,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table";
+} from "@idp/ui";
 
 export interface DataTableColumn<T> {
   key: string;
@@ -85,7 +87,7 @@ export function DataTable<T>({
       <div className="overflow-x-auto rounded-md border border-border">
         <Table>
           <TableHeader>
-            <TableRow className="bg-muted/40 hover:bg-muted/40">
+            <TableRow className="bg-[var(--surface-header)] hover:bg-[var(--surface-header)]">
               {columns.map((col) => (
                 <TableHead
                   key={col.key}

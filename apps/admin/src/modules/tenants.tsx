@@ -410,7 +410,7 @@ export function TenantsModule({
       {notice && (
         <div
           role="status"
-          className="rounded-md border border-emerald-500/40 bg-emerald-500/5 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-400"
+          className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-4 py-2.5 text-xs text-[var(--status-success)]"
         >
           {notice}
         </div>

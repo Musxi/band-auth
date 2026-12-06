@@ -69,8 +69,8 @@ export function StepCredentialsAndPreview({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5">
-        <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+      <div className="space-y-2.5 rounded-md border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] p-3.5">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--status-warning)]">
           <KeyRound className="size-4 shrink-0" aria-hidden="true" />
           一次性客户端凭据（关闭弹窗后无法再次查看明文 client_secret）
         </div>
@@ -122,9 +122,9 @@ export function StepCredentialsAndPreview({
         {previewChecks && (
           <div
             data-testid="wizard-preview-result"
-            className="space-y-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3 text-xs"
+            className="space-y-1.5 rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] p-3 text-xs"
           >
-            <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+            <div className="flex items-center gap-1.5 font-medium text-[var(--status-success)]">
               <CheckCircle2 className="size-4" aria-hidden="true" />
               预演票据核验通过，配置一致可投产
             </div>

@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
-import { Button } from "@idp/ui";
 import {
+  Button,
   Sheet,
   SheetContent,
   SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
-} from "@/components/ui/sheet";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@idp/ui";
 import {
   adminApi,
   type SiteDetailResponse,

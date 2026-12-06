@@ -1,11 +1,5 @@
 import { Check, Laptop, Moon, Sun } from "lucide-react";
-import { Button } from "@idp/ui";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@idp/ui";
 import { useTheme, type Theme } from "@/components/theme-provider";
 
 const OPTIONS: readonly { value: Theme; label: string; icon: typeof Sun }[] = [

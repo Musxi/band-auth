@@ -1,15 +1,7 @@
 import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
-import {
-  Badge,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@idp/ui";
+import { Badge, PanelHeader, Switch } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
-import { Switch } from "@/components/ui/switch";
 import {
   adminTenantApi,
   type AdminMeResponse,
@@ -17,7 +9,7 @@ import {
 } from "@/lib/admin-auth";
 
 /**
- * 平台开户设置卡片（ADR-004）：控制是否开放第三方租户自助开户（默认关闭），切换时强制 Step-Up 核验。
+ * 平台开户设置面板（ADR-004）：控制是否开放第三方租户自助开户（默认关闭），切换时强制 Step-Up 核验。
  */
 export function PlatformSignupCard({
   me,
@@ -58,48 +50,57 @@ export function PlatformSignupCard({
   const enabled = Boolean(settings?.tenantSelfSignup);
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-1">
-            <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
-              <Building2 className="size-4 text-primary" aria-hidden="true" />
-              平台开户设置（第三方租户自助开户）
-            </CardTitle>
-            <CardDescription className="text-xs">
-              默认关闭，仅超级管理员可在后台开通新租户；开启后允许外部开发者自助申请租户工作空间
-            </CardDescription>
-          </div>
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            <Building2 className="size-4 text-primary" aria-hidden="true" />
+            <span>平台开户设置（第三方租户自助开户）</span>
+          </span>
+        }
+        description="默认关闭，仅超级管理员可在后台开通新租户；开启后允许外部开发者自助申请租户工作空间"
+        status={
           <Badge variant={enabled ? "default" : "secondary"}>
             {loading ? "加载中…" : enabled ? "已开放自助开户" : "已关闭（推荐）"}
           </Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
+        }
+      />
+
+      <div className="divide-y divide-border">
         {notice && (
-          <div
-            role="status"
-            className="rounded-md border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400"
-          >
-            {notice}
+          <div className="px-4 py-3">
+            <div
+              role="status"
+              className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success)]"
+            >
+              {notice}
+            </div>
           </div>
         )}
         {error && (
-          <div
-            role="alert"
-            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            {error}
+          <div className="px-4 py-3">
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {error}
+            </div>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="space-y-0.5">
-            <div className="text-xs font-medium">允许第三方租户自助开户（tenantSelfSignup）</div>
-            <div className="text-[11px] text-muted-foreground">
-              {settings?.updatedAt
-                ? `最近变更：${settings.updatedAt.slice(0, 19).replace("T", " ")}`
-                : "当前使用默认安全基线（关闭）"}
+            <div className="text-xs font-medium text-foreground">
+              允许第三方租户自助开户（<span className="font-mono">tenantSelfSignup</span>）
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {settings?.updatedAt ? (
+                <span className="font-mono tabular-nums">
+                  最近变更：{settings.updatedAt.slice(0, 19).replace("T", " ")}
+                </span>
+              ) : (
+                "当前使用默认安全基线（关闭）"
+              )}
             </div>
           </div>
           <Switch
@@ -113,7 +114,7 @@ export function PlatformSignupCard({
             }}
           />
         </div>
-      </CardContent>
+      </div>
 
       <HighRiskDialog
         open={pendingValue !== null}
@@ -142,6 +143,6 @@ export function PlatformSignupCard({
           onSecurityRefresh();
         }}
       />
-    </Card>
+    </section>
   );
 }

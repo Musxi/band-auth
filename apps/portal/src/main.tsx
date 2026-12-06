@@ -88,9 +88,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <ImpersonationBanner />
       <Suspense
         fallback={
-          <div className="mx-auto max-w-md px-4 py-12">
-            <StatePanel mode="loading" skeletonRows={3} />
-          </div>
+          <main className="min-h-svh bg-background px-4 py-12">
+            <div className="mx-auto max-w-md">
+              <StatePanel mode="loading" skeletonRows={3} />
+            </div>
+          </main>
         }
       >
         {page}

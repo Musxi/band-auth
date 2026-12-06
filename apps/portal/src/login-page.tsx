@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AuthView, useBandAuth, useSession } from "@band-auth/react";
 import { BrandPageLoader } from "@idp/ui";
+import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
 import { resolvePostLoginUrl } from "@/lib/auth-api";
@@ -137,7 +138,7 @@ export default function LoginPage() {
             )}
           </p>
           {showTerms && !termsUrl && (
-            <div className="rounded-md border border-border bg-background p-3 text-left text-[11px] leading-relaxed text-muted-foreground">
+            <div className="rounded-[8px] border border-border bg-card p-3 text-left text-xs leading-relaxed text-muted-foreground">
               {brandName} 仅提供账号认证服务，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
             </div>
           )}
@@ -147,9 +148,10 @@ export default function LoginPage() {
       {linkConflictMessage && (
         <div
           role="alert"
-          className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+          className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
         >
-          {linkConflictMessage}
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>{linkConflictMessage}</span>
         </div>
       )}
 

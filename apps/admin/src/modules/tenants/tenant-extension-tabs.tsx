@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { SsoScimPortal, WebhooksManagement } from "@band-auth/react/admin";
 import { Building2, Globe, Layers, MessageSquare, Palette, Sliders, Users, Webhook } from "lucide-react";
-import { Label } from "@idp/ui";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@idp/ui";
 import {
   adminApi,
   type SiteItem,

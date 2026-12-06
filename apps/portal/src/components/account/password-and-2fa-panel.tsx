@@ -208,7 +208,7 @@ export function PasswordAnd2faPanel({
               </Button>
             ) : (
               <form className="space-y-3" onSubmit={handleVerify2fa}>
-                <div className="space-y-1 rounded-md border border-border bg-muted/30 p-3 text-xs">
+                <div className="space-y-1 rounded-md border border-border bg-[var(--surface-header)] p-3 text-xs">
                   <div className="font-medium">TOTP 密钥（请添加到验证器）</div>
                   <div
                     data-testid="account-totp-secret"

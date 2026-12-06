@@ -3,14 +3,10 @@ import { Check, Copy, Globe, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-re
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
   MetadataRow,
+  PanelHeader,
 } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
 import {
@@ -162,7 +158,7 @@ export function TenantDomainsPanel({
             {cfSaasConfigured ? "Cloudflare for SaaS 已连接" : "本地 / Dev 验证指引模式"}
           </Badge>
           {fallbackOrigin && (
-            <span className="font-mono text-[11px]">CNAME 目标: {fallbackOrigin}</span>
+            <span className="font-mono text-xs">CNAME 目标: {fallbackOrigin}</span>
           )}
         </div>
         <Button
@@ -177,7 +173,7 @@ export function TenantDomainsPanel({
       </div>
 
       {notice && (
-        <div role="status" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
+        <div role="status" className="rounded-md border border-border bg-[var(--surface-header)] px-3 py-2 text-xs">
           {notice}
         </div>
       )}
@@ -191,17 +187,17 @@ export function TenantDomainsPanel({
       )}
 
       {canWrite && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
-              <Plus className="size-4 text-primary" aria-hidden="true" />
-              绑定认证域名
-            </CardTitle>
-            <CardDescription className="text-xs">
-              将租户品牌登录域名（如 auth.example.com）绑定至指定用户池，并生成 DNS CNAME / TXT 验证记录
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-4">
+        <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+          <PanelHeader
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <Plus className="size-4 text-primary" aria-hidden="true" />
+                <span>绑定认证域名</span>
+              </span>
+            }
+            description="将租户品牌登录域名（如 auth.example.com）绑定至指定用户池，并生成 DNS CNAME / TXT 验证记录"
+          />
+          <div className="grid grid-cols-1 gap-3 p-4 text-xs sm:grid-cols-4">
             <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="new-domain-hostname" className="text-xs">
                 域名（FQDN）
@@ -246,17 +242,15 @@ export function TenantDomainsPanel({
                 绑定
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
 
       <div className="space-y-3">
         {domains.length === 0 ? (
-          <Card>
-            <CardContent className="py-6 text-center text-xs text-muted-foreground">
-              {loading ? "正在加载认证域名…" : "尚未绑定自定义域名；当前可通过平台兜底路径访问各用户池。"}
-            </CardContent>
-          </Card>
+          <section className="overflow-hidden rounded-[8px] border border-border bg-card px-4 py-6 text-center text-xs text-muted-foreground">
+            {loading ? "正在加载认证域名…" : "尚未绑定自定义域名；当前可通过平台兜底路径访问各用户池。"}
+          </section>
         ) : (
           domains.map((domain) => {
             const statusMeta = STATUS_BADGE_MAP[domain.status] ?? {
@@ -266,8 +260,8 @@ export function TenantDomainsPanel({
             const busy = refreshingId === domain.id;
             const records = domain.verificationRecords ?? [];
             return (
-              <Card key={domain.id}>
-                <CardContent className="space-y-3 py-4">
+              <section key={domain.id} className="overflow-hidden rounded-[8px] border border-border bg-card">
+                <div className="space-y-3 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -331,7 +325,7 @@ export function TenantDomainsPanel({
                   </div>
 
                   {records.length > 0 && (
-                    <div className="space-y-1.5 rounded-md border border-border bg-muted/30 p-3 text-xs">
+                    <div className="space-y-1.5 rounded-md border border-border bg-[var(--surface-header)] p-3 text-xs">
                       <div className="font-medium text-foreground">DNS 解析与所有权验证指引</div>
                       {records.map((rec, idx) => {
                         const copyId = `${domain.id}-${idx}`;
@@ -340,7 +334,7 @@ export function TenantDomainsPanel({
                             key={copyId}
                             className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-1.5 first:border-0 first:pt-0"
                           >
-                            <div className="min-w-0 space-y-0.5 font-mono text-[11px]">
+                            <div className="min-w-0 space-y-0.5 font-mono text-xs">
                               <div>
                                 <Badge variant="outline" className="mr-1.5 uppercase">
                                   {rec.type}
@@ -350,7 +344,7 @@ export function TenantDomainsPanel({
                                 <span className="break-all text-primary">{rec.value}</span>
                               </div>
                               {rec.reason && (
-                                <div className="font-sans text-[10px] text-muted-foreground">
+                                <div className="font-sans text-xs text-muted-foreground">
                                   用途：{rec.reason}
                                 </div>
                               )}
@@ -358,7 +352,7 @@ export function TenantDomainsPanel({
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="h-7 px-2 text-[11px]"
+                              className="h-7 px-2 text-xs"
                               onClick={() => void handleCopy(copyId, rec.value)}
                             >
                               {copiedKey === copyId ? (
@@ -373,8 +367,8 @@ export function TenantDomainsPanel({
                       })}
                     </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </section>
             );
           })
         )}

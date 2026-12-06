@@ -3,15 +3,11 @@ import { RotateCcw, Save, ShieldCheck, Sliders } from "lucide-react";
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Label,
+  PanelHeader,
+  Switch,
 } from "@idp/ui";
 import { HighRiskDialog } from "@/components/high-risk-dialog";
-import { Switch } from "@/components/ui/switch";
 import { adminApi, type TenantListItem, type UserPoolItem } from "@/lib/admin-auth";
 
 export interface PoolCapabilitiesPanelProps {
@@ -126,27 +122,25 @@ export function PoolCapabilitiesPanel({
   }
 
   return (
-    <Card className="border-border/80">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sliders className="h-4 w-4 text-primary" />
-              用户池能力裁剪开关
-            </CardTitle>
-            <CardDescription>
-              遵循「池生效能力 &lt;= 平台上限」原则。平台总开关已禁用的能力在池级别置灰锁定，不可越权开启。
-            </CardDescription>
-          </div>
-          {activePool?.capabilities ? (
+    <section className="overflow-hidden rounded-[8px] border border-border bg-card">
+      <PanelHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Sliders className="h-4 w-4 text-primary" />
+            <span>用户池能力裁剪开关</span>
+          </span>
+        }
+        description="遵循「池生效能力 <= 平台上限」原则。平台总开关已禁用的能力在池级别置灰锁定，不可越权开启。"
+        status={
+          activePool?.capabilities ? (
             <Badge variant="secondary">已自定义池能力</Badge>
           ) : (
             <Badge variant="outline">默认继承平台上限</Badge>
-          )}
-        </div>
-      </CardHeader>
+          )
+        }
+      />
 
-      <CardContent className="space-y-4">
+      <div className="space-y-4 p-4">
         <div className="max-w-sm space-y-1.5">
           <Label htmlFor="pool-caps-select">目标用户池</Label>
           <select
@@ -174,7 +168,7 @@ export function PoolCapabilitiesPanel({
           </div>
         )}
         {notice && (
-          <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success)]">
             {notice}
           </div>
         )}
@@ -187,7 +181,7 @@ export function PoolCapabilitiesPanel({
               <div
                 key={item.key}
                 className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2.5 ${
-                  platformAllowed ? "border-border/80 bg-card" : "border-border/50 bg-muted/40 opacity-75"
+                  platformAllowed ? "border-border/80 bg-card" : "border-border/50 bg-[var(--surface-header)] opacity-75"
                 }`}
               >
                 <div className="space-y-0.5">
@@ -196,12 +190,12 @@ export function PoolCapabilitiesPanel({
                       {item.label}
                     </Label>
                     {!platformAllowed && (
-                      <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-muted-foreground">
+                      <Badge variant="outline" className="px-1.5 py-0 text-xs text-muted-foreground">
                         平台总开关未启用
                       </Badge>
                     )}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {platformAllowed
                       ? item.desc
                       : `平台上限已禁用 ${item.key}，当前用户池无法开启此能力。`}
@@ -238,7 +232,7 @@ export function PoolCapabilitiesPanel({
             <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
             清空覆盖（恢复继承上限）
           </Button>
-          <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <ShieldCheck className="h-3.5 w-3.5" />
             需通过 Step-Up 核验
           </span>
@@ -260,7 +254,7 @@ export function PoolCapabilitiesPanel({
           stepUpActive={stepUpActive}
           onConfirm={handleConfirmStepUp}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

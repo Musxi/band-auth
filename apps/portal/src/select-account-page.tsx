@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SessionPayload } from "@band-auth/js";
 import { AccountSwitcher, useBandAuth } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
-import { Users } from "lucide-react";
+import { AlertCircle, Users } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
@@ -101,14 +101,15 @@ export default function SelectAccountPage() {
                   <div
                     role="alert"
                     aria-live="polite"
-                    className="rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                    className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2 text-xs text-[var(--status-danger)]"
                   >
-                    {error}
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
                   </div>
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="w-full"
+                    className="min-h-11 w-full sm:min-h-8"
                     onClick={() => void loadSessions()}
                   >
                     重新加载
@@ -124,7 +125,7 @@ export default function SelectAccountPage() {
 
           <Button
             variant="outline"
-            className="w-full"
+            className="min-h-11 w-full sm:min-h-9"
             onClick={() => safeNavigate(loginUrl)}
           >
             使用其他账号

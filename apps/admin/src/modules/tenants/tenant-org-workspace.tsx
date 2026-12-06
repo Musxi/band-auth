@@ -6,8 +6,7 @@ import {
   RolesPermissions,
   TeamsManagement,
 } from "@band-auth/react/admin";
-import { Label } from "@idp/ui";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@idp/ui";
 import type { SiteItem, TenantListItem } from "@/lib/admin-auth";
 
 export interface TenantOrgWorkspaceProps {
