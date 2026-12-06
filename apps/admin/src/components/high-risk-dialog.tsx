@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { useAdminSecurity } from "@/components/admin-security-context";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -39,6 +39,7 @@ export function HighRiskDialog({
   const [totpCode, setTotpCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const totpInputRef = useRef<HTMLInputElement>(null);
 
   function handleOpenChange(next: boolean) {
     if (!next) {
@@ -51,7 +52,8 @@ export function HighRiskDialog({
 
   async function handleConfirm() {
     if (needsTotp && !stepUpActive && !/^\d{6}$/.test(totpCode.trim())) {
-      setError("请输入有效的 6 位 TOTP 验证码以完成高危 step-up 校验");
+      setError("请输入验证器 App 中的 6 位数字验证码");
+      totpInputRef.current?.focus();
       return;
     }
     setSubmitting(true);
@@ -116,11 +118,14 @@ export function HighRiskDialog({
               )}
             </div>
             <Input
+              ref={totpInputRef}
               id="high-risk-totp"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
               placeholder="请输入 6 位动态验证码"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? "high-risk-error" : undefined}
               value={totpCode}
               onChange={(e) => setTotpCode(e.target.value.replace(/[^\d]/g, "").slice(0, 6))}
             />
@@ -133,6 +138,7 @@ export function HighRiskDialog({
 
         {error && (
           <div
+            id="high-risk-error"
             role="alert"
             className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >

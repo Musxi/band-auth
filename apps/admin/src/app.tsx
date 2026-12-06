@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Eye, ShieldAlert } from "lucide-react";
 import { Button, StatePanel } from "@idp/ui";
 import { APP_NAME } from "@/lib/app-config";
@@ -73,6 +73,7 @@ export default function App() {
   const [activeModule, setActiveModule] = useState<ModuleKey>(readInitialModule);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const navigatingFocusRef = useRef(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
@@ -220,6 +221,7 @@ export default function App() {
   }, [currentNav.label, workspaceName]);
 
   const navigate = useCallback((next: ModuleKey) => {
+    navigatingFocusRef.current = true;
     setActiveModule(next);
     setMobileDrawerOpen(false);
     const base = resolveBasePath();
@@ -228,6 +230,9 @@ export default function App() {
     if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
       window.history.pushState({}, "", targetUrl);
     }
+    window.requestAnimationFrame(() => {
+      document.getElementById("main-content")?.focus();
+    });
   }, []);
 
   const handleSelectWorkspace = useCallback(
@@ -315,7 +320,17 @@ export default function App() {
       </aside>
 
       <Sheet open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
-        <SheetContent side="left" className="w-64 p-0">
+        <SheetContent
+          side="left"
+          className="w-64 p-0"
+          onCloseAutoFocus={(e) => {
+            if (navigatingFocusRef.current) {
+              e.preventDefault();
+              navigatingFocusRef.current = false;
+              document.getElementById("main-content")?.focus();
+            }
+          }}
+        >
           <SheetHeader className="sr-only">
             <SheetTitle>导航菜单</SheetTitle>
             <SheetDescription>切换 {APP_NAME} 后台管理工作区与模块</SheetDescription>
@@ -353,7 +368,7 @@ export default function App() {
             <div
               role="status"
               data-testid="admin-impersonation-banner"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive px-4 py-2.5 text-xs text-destructive-foreground"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive px-4 py-2.5 text-xs text-white dark:bg-destructive/60"
             >
               <div className="flex items-center gap-2 font-medium">
                 <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />

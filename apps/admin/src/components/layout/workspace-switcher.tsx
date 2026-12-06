@@ -47,7 +47,7 @@ export function WorkspaceSwitcher({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label={`切换工作区，当前：${triggerTitle}`}
+            aria-label={`${triggerTitle} ${triggerSubtitle}，切换工作区`}
             data-testid="workspace-switcher-trigger"
             className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >

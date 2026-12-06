@@ -44,8 +44,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
+    const styleEl = document.createElement("style");
+    styleEl.textContent = "*,*::before,*::after{transition:none!important}";
+    document.head.appendChild(styleEl);
+
     root.classList.remove("light", "dark");
     root.classList.add(resolvedTheme);
+    void window.getComputedStyle(root).opacity;
+
+    const rafId = window.requestAnimationFrame(() => {
+      styleEl.remove();
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      styleEl.remove();
+    };
   }, [resolvedTheme]);
 
   function setTheme(next: Theme) {

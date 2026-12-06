@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Laptop, Moon, Search, Sun } from "lucide-react";
 import {
   Dialog,
@@ -27,6 +27,7 @@ interface CommandMenuProps {
 export function CommandMenu({ open, onOpenChange, navItems, onSelectNav }: CommandMenuProps) {
   const [query, setQuery] = useState("");
   const { setTheme } = useTheme();
+  const selectingNavRef = useRef(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -76,23 +77,32 @@ export function CommandMenu({ open, onOpenChange, navItems, onSelectNav }: Comma
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DialogContent
+        className="gap-0 overflow-hidden p-0 sm:max-w-lg"
+        onCloseAutoFocus={(e) => {
+          if (selectingNavRef.current) {
+            e.preventDefault();
+            selectingNavRef.current = false;
+            document.getElementById("main-content")?.focus();
+          }
+        }}
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>快捷命令面板</DialogTitle>
           <DialogDescription>搜索并快速跳转管理模块或切换界面主题</DialogDescription>
         </DialogHeader>
-        <div className="flex items-center border-b border-border px-3">
+        <div className="flex items-center border-b border-border px-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
           <Search className="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入模块名或操作，例如：租户、审计、深色..."
+            placeholder="输入模块名或操作，例如：租户、审计、深色…"
             aria-label="搜索命令或模块"
             className="h-11 border-0 px-0 shadow-none focus-visible:ring-0"
             autoFocus
           />
         </div>
-        <div className="max-h-80 overflow-y-auto p-2">
+        <div className="max-h-80 overflow-y-auto overscroll-contain p-2">
           {!hasResults ? (
             <div className="py-8 text-center text-sm text-muted-foreground">
               未找到匹配的模块或操作
@@ -110,6 +120,7 @@ export function CommandMenu({ open, onOpenChange, navItems, onSelectNav }: Comma
                         key={item.id}
                         type="button"
                         onClick={() => {
+                          selectingNavRef.current = true;
                           onSelectNav(item.id);
                           onOpenChange(false);
                         }}

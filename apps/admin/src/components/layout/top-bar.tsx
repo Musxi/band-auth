@@ -40,16 +40,21 @@ export function TopBar({
           className="size-8 shrink-0 lg:hidden"
           onClick={onOpenMobileMenu}
         >
-          <Menu className="size-4" />
+          <Menu className="size-4" aria-hidden="true" />
         </Button>
         <nav aria-label="面包屑导航" className="flex min-w-0 items-center gap-1.5">
-          <span className="max-w-[140px] truncate text-muted-foreground sm:max-w-[220px]">
+          <span
+            title={workspaceName}
+            className="max-w-[140px] truncate text-muted-foreground sm:max-w-[220px]"
+          >
             {workspaceName}
           </span>
           <span aria-hidden="true" className="shrink-0 text-muted-foreground/70">
             /
           </span>
-          <span className="truncate font-medium text-foreground">{currentNav.label}</span>
+          <span title={currentNav.label} className="truncate font-medium text-foreground">
+            {currentNav.label}
+          </span>
         </nav>
       </div>
 
@@ -57,13 +62,16 @@ export function TopBar({
         <Button
           variant="outline"
           size="sm"
-          aria-label="打开快捷命令面板"
+          aria-label="快捷跳转… 打开快捷命令面板"
           onClick={onOpenCommand}
           className="h-8 gap-2 px-2.5 text-xs text-muted-foreground"
         >
           <CommandIcon className="size-3.5" aria-hidden="true" />
           <span className="hidden md:inline">快捷跳转…</span>
-          <kbd className="hidden rounded border border-border bg-muted px-1 font-mono text-[10px] sm:inline">
+          <kbd
+            aria-hidden="true"
+            className="hidden rounded border border-border bg-muted px-1 font-mono text-[10px] text-foreground sm:inline"
+          >
             ⌘K
           </kbd>
         </Button>
@@ -77,10 +85,13 @@ export function TopBar({
             <Button
               variant="ghost"
               size="sm"
-              aria-label="管理员账号菜单"
+              aria-label={`${me.user.name || me.user.email}，管理员账号菜单`}
               className="h-8 gap-2 px-1.5"
             >
-              <span className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
+              <span
+                aria-hidden="true"
+                className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground"
+              >
                 {getInitials(me.user)}
               </span>
               <span className="hidden max-w-[140px] truncate text-xs font-medium md:inline">

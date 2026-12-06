@@ -41,7 +41,7 @@ export function DataTable<T>({
   rowKey,
   searchValue,
   onSearchChange,
-  searchPlaceholder = "搜索...",
+  searchPlaceholder = "搜索…",
   toolbarExtra,
   totalLabel,
   emptyTitle,
@@ -66,6 +66,7 @@ export function DataTable<T>({
                 <Input
                   className="pl-8"
                   placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder.replace(/[….]+$/u, "") || "搜索"}
                   value={searchValue ?? ""}
                   onChange={(e) => onSearchChange(e.target.value)}
                 />
@@ -127,8 +128,26 @@ export function DataTable<T>({
                   <TableRow
                     key={key}
                     data-state={selected ? "selected" : undefined}
+                    tabIndex={onRowClick ? 0 : undefined}
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    className={onRowClick ? "cursor-pointer" : undefined}
+                    onKeyDown={
+                      onRowClick
+                        ? (e) => {
+                            if (
+                              (e.key === "Enter" || e.key === " ") &&
+                              e.target === e.currentTarget
+                            ) {
+                              e.preventDefault();
+                              onRowClick(row);
+                            }
+                          }
+                        : undefined
+                    }
+                    className={
+                      onRowClick
+                        ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        : undefined
+                    }
                   >
                     {columns.map((col) => (
                       <TableCell

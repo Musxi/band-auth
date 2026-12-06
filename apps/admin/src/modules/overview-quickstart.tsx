@@ -123,7 +123,9 @@ export function OverviewQuickstart({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-sm font-semibold">快速开始</CardTitle>
+                <CardTitle className="text-sm font-semibold">
+                  <h2>快速开始</h2>
+                </CardTitle>
                 <Badge variant={allDone ? "default" : "secondary"} className="tabular-nums">
                   已完成 {completedCount} / 3 步
                 </Badge>

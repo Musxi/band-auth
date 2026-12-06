@@ -16,6 +16,7 @@
   }
   html {
     @apply overflow-x-hidden;
+    scroll-padding-block-start: 3.5rem;
   }
   body {
     @apply min-h-svh w-full bg-background text-foreground has-[div[data-variant='inset']]:bg-sidebar;
@@ -102,5 +103,17 @@
   .CollapsibleContent[data-state='open'],
   .CollapsibleContent[data-state='closed'] {
     animation: none;
+  }
+
+  [data-slot='dialog-overlay'],
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-overlay'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='sheet-overlay'],
+  [data-slot='sheet-content'] {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -267,15 +267,15 @@ export function OverviewModule({
             value={domainStats.loaded ? `${domainStats.active} / ${domainStats.total}` : "—"}
             hint="已激活域名 / 已绑定域名数"
             action={
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                className="h-auto p-0 text-xs"
-                onClick={() => onNavigate("tenants")}
-              >
-                配置域名
-              </Button>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="min-h-6 px-1 py-1 text-xs"
+                  onClick={() => onNavigate("tenants")}
+                >
+                  配置域名
+                </Button>
             }
           />
         </div>
@@ -319,29 +319,36 @@ export function OverviewModule({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-medium">已启用的认证能力</CardTitle>
+            <CardTitle className="text-sm font-medium">
+              <h2>已启用的认证能力</h2>
+            </CardTitle>
             <CardDescription>当前运行环境已开放的登录方式与安全能力，可在策略配置中按需调整</CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-            {sortedCapabilities.map(([key, enabled]) => (
-              <div
-                key={key}
-                className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-3 py-2"
-              >
-                <span className="truncate text-xs font-medium text-foreground">
-                  {formatCapabilityLabel(key)}
-                </span>
-                <Badge variant={enabled ? "default" : "secondary"} className="shrink-0">
-                  {enabled ? "已开启" : "未开启"}
-                </Badge>
-              </div>
-            ))}
+            {sortedCapabilities.map(([key, enabled]) => {
+              const label = formatCapabilityLabel(key);
+              return (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-3 py-2"
+                >
+                  <span title={label} className="truncate text-xs font-medium text-foreground">
+                    {label}
+                  </span>
+                  <Badge variant={enabled ? "default" : "secondary"} className="shrink-0">
+                    {enabled ? "已开启" : "未开启"}
+                  </Badge>
+                </div>
+              );
+            })}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-medium">安全与合规策略</CardTitle>
+            <CardTitle className="text-sm font-medium">
+              <h2>安全与合规策略</h2>
+            </CardTitle>
             <CardDescription>全链路受会话隔离、来源校验、二次确认与安全审计保护</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
