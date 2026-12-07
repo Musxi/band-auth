@@ -54,6 +54,9 @@ const paidLimitsRegion =
 template = template
   .replace(customDomainRegion, "")
   .replace(paidLimitsRegion, "")
+  .replace(/^[ \t]*\/\/ #region cron-triggers[ \t]*\r?\n?/m, "")
+  .replace(/^[ \t]*\/\/ #endregion cron-triggers[ \t]*\r?\n?/m, "")
+  .replaceAll("__DEPLOY_CRON_SCHEDULE__", "*/15 * * * *")
   .replaceAll("__DEPLOY_WORKER_NAME__", "idp-dry-run")
   .replaceAll("__DEPLOY_RUN_WORKER_FIRST__", JSON.stringify(runWorkerFirst))
   .replaceAll("__DEPLOY_D1_DATABASE_ID__", "00000000-0000-0000-0000-000000000000")

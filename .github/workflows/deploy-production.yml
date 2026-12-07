@@ -1,0 +1,169 @@
+name: Deploy Production
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      apply_migrations:
+        description: "Run remote D1 migrations before deploying the Worker"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verify & deploy Cloudflare Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Setup Corepack pnpm 10.15.0
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.15.0 --activate
+
+      - name: Get pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Check version consistency and release tag
+        id: version
+        run: |
+          node scripts/bump-version.mjs --check
+          node -e '
+            const fs = require("node:fs");
+            const src = fs.readFileSync("packages/contracts/src/version.ts", "utf8");
+            const gitTag = /export const GIT_TAG = "([^"]+)";/.exec(src)?.[1];
+            const displayVersion = /export const DISPLAY_VERSION = "([^"]+)";/.exec(src)?.[1];
+            if (!gitTag || !displayVersion) {
+              console.error("[deploy] Failed to read GIT_TAG or DISPLAY_VERSION from packages/contracts/src/version.ts");
+              process.exit(1);
+            }
+            if (process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== gitTag) {
+              console.error(`[deploy] Release tag mismatch: GITHUB_REF_NAME=${process.env.GITHUB_REF_NAME}, expected GIT_TAG=${gitTag}`);
+              process.exit(1);
+            }
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `git_tag=${gitTag}\ndisplay_version=${displayVersion}\n`,
+            );
+            console.log(`[deploy] Version verified: gitTag=${gitTag}, displayVersion=${displayVersion}`);
+          '
+
+      - name: Full verification and bundle dry-run
+        run: pnpm run check:arch && pnpm run check:ui-registry && pnpm run test && pnpm run build && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs
+
+      - name: Render Wrangler production config
+        env:
+          DEPLOY_D1_DATABASE_ID: ${{ vars.DEPLOY_D1_DATABASE_ID }}
+          DEPLOY_WORKER_NAME: ${{ vars.DEPLOY_WORKER_NAME }}
+          DEPLOY_D1_DATABASE_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME }}
+          DEPLOY_CUSTOM_DOMAIN: ${{ vars.DEPLOY_CUSTOM_DOMAIN }}
+          DEPLOY_WORKERS_PLAN: ${{ vars.DEPLOY_WORKERS_PLAN }}
+          DEPLOY_CRON_SCHEDULE: ${{ vars.DEPLOY_CRON_SCHEDULE }}
+        run: node scripts/render-wrangler.mjs
+
+      - name: Apply remote D1 migrations (optional)
+        if: github.event_name == 'workflow_dispatch' && inputs.apply_migrations == true
+        env:
+          CI: "1"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_D1_DATABASE_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME }}
+        run: |
+          DB_NAME="${DEPLOY_D1_DATABASE_NAME:-idp-db}"
+          corepack pnpm@10.15.0 --filter @idp/worker exec wrangler d1 migrations apply "${DB_NAME}" -c wrangler.deploy.jsonc --remote
+
+      - name: Deploy Worker to Cloudflare
+        env:
+          CI: "1"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: corepack pnpm@10.15.0 --filter @idp/worker exec wrangler deploy -c wrangler.deploy.jsonc
+
+      - name: Post-deploy health probe
+        if: vars.DEPLOY_CUSTOM_DOMAIN != ''
+        env:
+          DEPLOY_CUSTOM_DOMAIN: ${{ vars.DEPLOY_CUSTOM_DOMAIN }}
+          EXPECTED_DISPLAY_VERSION: ${{ steps.version.outputs.display_version }}
+        run: |
+          node -e '
+            const domain = (process.env.DEPLOY_CUSTOM_DOMAIN || "").trim();
+            const expectedVersion = (process.env.EXPECTED_DISPLAY_VERSION || "").trim();
+            const targetUrl = `https://${domain}/health`;
+            const maxAttempts = 12;
+            const retryDelayMs = 5000;
+
+            async function sleep(ms) {
+              return new Promise((resolve) => setTimeout(resolve, ms));
+            }
+
+            (async () => {
+              let lastSummary = "no attempts";
+              for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+                try {
+                  const res = await fetch(targetUrl, {
+                    headers: { Accept: "application/json" },
+                    redirect: "manual",
+                    signal: AbortSignal.timeout(10000),
+                  });
+                  const text = await res.text();
+                  let data = null;
+                  try {
+                    data = JSON.parse(text);
+                  } catch {
+                    data = null;
+                  }
+                  if (
+                    res.status === 200 &&
+                    data &&
+                    data.ok === true &&
+                    data.displayVersion === expectedVersion
+                  ) {
+                    console.log(
+                      `[health] PASS (${attempt}/${maxAttempts}) ${targetUrl} -> HTTP 200 ok=true displayVersion=${data.displayVersion}`,
+                    );
+                    process.exit(0);
+                  }
+                  lastSummary = `HTTP ${res.status} body=${text.slice(0, 300)}`;
+                  console.log(`[health] retry ${attempt}/${maxAttempts}: ${lastSummary}`);
+                } catch (err) {
+                  lastSummary = err instanceof Error ? err.message : String(err);
+                  console.log(`[health] retry ${attempt}/${maxAttempts}: ${lastSummary}`);
+                }
+                if (attempt < maxAttempts) {
+                  await sleep(retryDelayMs);
+                }
+              }
+              console.error(
+                `[health] FAIL after ${maxAttempts} attempts for ${targetUrl} (expected ok=true, displayVersion=${expectedVersion}): ${lastSummary}`,
+              );
+              process.exit(1);
+            })();
+          '

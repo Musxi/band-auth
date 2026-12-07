@@ -6,8 +6,9 @@
 //
 // Dashboard 负责：
 // - Runtime 变量：BETTER_AUTH_URL / ENVIRONMENT（同域 embedded 模式无需配置 PORTAL_ORIGIN；无头 external 模式必填 PORTAL_ORIGIN）
-// - 部署档位与密码算法（免费档优先 + 无缝升 Paid）：
+// - 部署档位、密码算法与定时任务（免费档优先 + 无缝升 Paid）：
 //   * DEPLOY_WORKERS_PLAN：free（默认，移除 Paid 专属 limits.cpu_ms）或 paid（启用 limits.cpu_ms: 30000）
+//   * DEPLOY_CRON_SCHEDULE：默认 "*/15 * * * *"；显式设为 off 或 disabled 时移除 triggers 区块
 //   * PASSWORD_HASH_ALGO：pbkdf2（默认，Web Crypto PBKDF2-SHA256 100k 适配 Free 10ms CPU）或 scrypt（Paid 档可回退重参数，验密双向自动兼容）
 // - 多租户用户池路由（ADR-004）：
 //   * PLATFORM_HOST：平台主入口域名（例如 auth.example.com）；命中该 Host 时，标准路径走平台池，`/t/:tenantSlug/:poolSlug?/*` 走兜底路径池（禁用 Passkey）
@@ -42,10 +43,13 @@
   // 保留 Dashboard 上配置的普通变量；Secrets 本身不会被部署覆盖
   "keep_vars": true,
 
-  // 每分钟执行一次定时任务：Outbox 退避重试投递、冷静期到期删除、过期墓碑与审计清理（FR-B09 / FR-B29 / FR-B43）
+  // #region cron-triggers
+  // 定时维护任务（默认每 15 分钟，通过 DEPLOY_CRON_SCHEDULE 覆盖或设为 off/disabled 关闭）：
+  // Outbox 退避重试投递、冷静期到期删除、过期墓碑与审计清理（FR-B09 / FR-B29 / FR-B43）
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": ["__DEPLOY_CRON_SCHEDULE__"]
   },
+  // #endregion cron-triggers
 
   "observability": {
     "enabled": true,
