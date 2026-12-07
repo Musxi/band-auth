@@ -374,3 +374,94 @@ test("TC-BRANDING-app-name: 自定义 APP_NAME 穿透 resolveMailer/buildAuthOpt
   assert.equal(capturedPayload?.subject, "验证你的 Acme Cloud 邮箱");
   assert.equal(/[\r\n]/.test(String(capturedPayload?.subject ?? "")), false);
 });
+
+test("TC-FR-B57-mail-api-url: 生产允许 https 自定义网关、非法 http fail-closed、dev 允许 http mock", async () => {
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), auth: init?.headers && typeof init.headers === "object" ? init.headers.Authorization : undefined });
+    return new Response(JSON.stringify({ id: "msg_gw_1" }), { status: 200 });
+  };
+
+  try {
+    // 1. 生产显式 ENVIRONMENT="prod" + https 网关
+    const prodMailer = resolveMailer({
+      DB: dummyDb,
+      BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+      BETTER_AUTH_URL: "https://auth.api.band",
+      PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+      ENVIRONMENT: "prod",
+      RESEND_API_KEY: "gw_test_secret_token",
+      MAIL_API_URL: "https://mailer.example.org/emails",
+    });
+    const res1 = await prodMailer.send({
+      to: "alice@example.edu",
+      template: "verify_email",
+      data: { url: "https://auth.api.band/verify-email?token=tok_prod" },
+    });
+    assert.equal(res1.ok, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://mailer.example.org/emails");
+    assert.equal(calls[0].auth, "Bearer gw_test_secret_token");
+
+    // 2. 省略 ENVIRONMENT（默认 prod）+ https 网关同样生效
+    const implicitProdMailer = resolveMailer({
+      DB: dummyDb,
+      BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+      BETTER_AUTH_URL: "https://auth.api.band",
+      PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+      RESEND_API_KEY: "gw_test_secret_token",
+      MAIL_API_URL: "https://mailer.example.org/emails",
+    });
+    const res2 = await implicitProdMailer.send({
+      to: "bob@example.edu",
+      template: "verify_email",
+      data: { url: "https://auth.api.band/verify-email?token=tok_impl" },
+    });
+    assert.equal(res2.ok, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].url, "https://mailer.example.org/emails");
+
+    // 3. 生产误配明文 http:// 时必须 fail-closed，绝不回退到官方 api.resend.com 泄露自建密钥
+    const badProdMailer = resolveMailer({
+      DB: dummyDb,
+      BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+      BETTER_AUTH_URL: "https://auth.api.band",
+      PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+      ENVIRONMENT: "prod",
+      RESEND_API_KEY: "gw_test_secret_token",
+      MAIL_API_URL: "http://mailer.example.org/emails",
+    });
+    await assert.rejects(
+      () =>
+        badProdMailer.send({
+          to: "carol@example.edu",
+          template: "verify_email",
+          data: { url: "https://auth.api.band/verify-email?token=tok_bad" },
+        }),
+      /发信服务未配置/,
+    );
+    assert.equal(calls.length, 2);
+
+    // 4. dev 环境允许本地 http mock
+    const devMailer = resolveMailer({
+      DB: dummyDb,
+      BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+      BETTER_AUTH_URL: "http://127.0.0.1:8787",
+      PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+      ENVIRONMENT: "dev",
+      RESEND_API_KEY: "gw_test_secret_token",
+      MAIL_API_URL: "http://127.0.0.1:4100/mock-mail/emails",
+    });
+    const res4 = await devMailer.send({
+      to: "dave@example.edu",
+      template: "verify_email",
+      data: { url: "http://127.0.0.1:8787/verify-email?token=tok_dev" },
+    });
+    assert.equal(res4.ok, true);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2].url, "http://127.0.0.1:4100/mock-mail/emails");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

@@ -71,7 +71,7 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   PAIRWISE_SECRET: string;
   /** Resend API 密钥；未配置且未注入 MAILER 时触发 fail closed */
   RESEND_API_KEY?: string;
-  /** 仅 dev 环境测试用的发信 HTTP API 地址（生产忽略，始终走 Resend 官方端点） */
+  /** 自定义 Resend 兼容发信 HTTP API 地址（如自建 VPS mail-gateway；生产仅允许 https://，dev 允许 http://） */
   MAIL_API_URL?: string;
   /** 事务邮件发件人地址 */
   MAIL_FROM?: string;
@@ -326,6 +326,30 @@ async function recordMailFailureAudit(
   }
 }
 
+function resolveMailApiUrl(
+  rawUrl: string | undefined,
+  environment: string,
+): { configured: boolean; valid: boolean; url?: string } {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) {
+    return { configured: false, valid: true, url: undefined };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { configured: true, valid: false };
+  }
+  if (parsed.username || parsed.password) {
+    return { configured: true, valid: false };
+  }
+  const isDev = environment === "dev";
+  if (parsed.protocol !== "https:" && !(isDev && parsed.protocol === "http:")) {
+    return { configured: true, valid: false };
+  }
+  return { configured: true, valid: true, url: parsed.toString() };
+}
+
 export function resolveMailer(env: AuthEnv, opts?: ResolveMailerOptions): Mailer {
   const hidePlatformBrand = Boolean(opts?.hidePlatformBrand);
   const explicitBrand = sanitizeOptionalAppName(opts?.brandName);
@@ -370,9 +394,8 @@ export function resolveMailer(env: AuthEnv, opts?: ResolveMailerOptions): Mailer
     });
   } else {
     const apiKey = env.RESEND_API_KEY?.trim();
-    if (apiKey) {
-      const devApiUrl =
-        env.ENVIRONMENT === "dev" && env.MAIL_API_URL?.trim() ? env.MAIL_API_URL.trim() : undefined;
+    const mailApi = resolveMailApiUrl(env.MAIL_API_URL, env.ENVIRONMENT ?? "prod");
+    if (apiKey && mailApi.valid) {
       baseMailer = createResendMailer({
         apiKey,
         from: defaultFromHeader,
@@ -380,7 +403,7 @@ export function resolveMailer(env: AuthEnv, opts?: ResolveMailerOptions): Mailer
         brandName: explicitBrand,
         logoUrl: opts?.logoUrl,
         hidePlatformBrand,
-        ...(devApiUrl ? { apiUrl: devApiUrl } : {}),
+        ...(mailApi.url ? { apiUrl: mailApi.url } : {}),
       });
     } else {
       baseMailer = createFailClosedMailer();

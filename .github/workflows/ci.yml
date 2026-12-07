@@ -47,6 +47,9 @@ jobs:
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
+      - name: Version consistency
+        run: node scripts/bump-version.mjs --check
+
       - name: Typecheck
         run: pnpm typecheck
 
@@ -72,6 +75,7 @@ jobs:
           node scripts/check-guardrails.mjs
           node scripts/check-guardrails.mjs --core-only
           node scripts/check-architecture.mjs
+          node scripts/check-ui-registry.mjs
           node scripts/export-frontend-workspace.mjs --dry-run
 
       - name: Frontend workspace export smoke & typecheck
