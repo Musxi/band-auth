@@ -77,7 +77,7 @@ jobs:
           '
 
       - name: Full verification and bundle dry-run
-        run: pnpm run check:arch && pnpm run check:ui-registry && pnpm run typecheck && pnpm run test && pnpm run build && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs
+        run: pnpm run check:arch && pnpm run check:ui-registry && pnpm run typecheck && pnpm run build && pnpm run test && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs
 
       - name: Render Wrangler production config
         env:
