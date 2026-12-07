@@ -10,7 +10,7 @@
 //   DEPLOY_D1_DATABASE_NAME  D1 数据库名称，默认 idp-db
 //   DEPLOY_CUSTOM_DOMAIN     例如 auth.example.com；留空则不写 routes
 //   DEPLOY_WORKERS_PLAN      free（默认，去除 limits.cpu_ms）或 paid（保留 cpu_ms: 30000）
-//   DEPLOY_CRON_SCHEDULE     5 段 Cron 表达式，默认 "*/15 * * * *"；设为 off 或 disabled 则移除 triggers 区块
+//   DEPLOY_CRON_SCHEDULE     5 段 Cron 表达式，默认 "*/15 * * * *"；设为 off 或 disabled 则输出显式空 crons 数组清空线上 Cron
 //   UI_HOSTING_MODE          embedded（默认）或 external（无头模式，run_worker_first 全走 Worker）
 //   UI_*_PATH                自定义门户路由（embedded 模式下同步生成 run_worker_first 排除项）
 import { readFile, writeFile } from "node:fs/promises";
@@ -194,7 +194,10 @@ if (!cronTriggersRegion.test(config)) {
   process.exit(1);
 }
 if (cronSchedule === null) {
-  config = config.replace(cronTriggersRegion, "");
+  config = config.replace(
+    cronTriggersRegion,
+    '  "triggers": {\n    "crons": []\n  },\n',
+  );
 } else {
   config = config
     .replace(/^[ \t]*\/\/ #region cron-triggers[ \t]*\r?\n?/m, "")
