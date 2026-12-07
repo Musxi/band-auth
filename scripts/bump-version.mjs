@@ -158,7 +158,10 @@ function computeNextSemver(currentVersion, mode, explicitVersion) {
   return currentVersion;
 }
 
-function computeNextBuild(currentBuild, todayYyyymmdd) {
+function computeNextBuild(currentBuild, todayYyyymmdd, semverChanged = false) {
+  if (semverChanged) {
+    return `${todayYyyymmdd}v1`;
+  }
   const m = BUILD_RX.exec(currentBuild);
   if (m && m[1] === todayYyyymmdd) {
     return `${todayYyyymmdd}v${Number(m[2]) + 1}`;
@@ -347,7 +350,11 @@ function main() {
   }
 
   const nextVersion = computeNextSemver(current.appVersion, mode, explicitVersion);
-  const nextBuild = computeNextBuild(current.buildVersion, todayYyyymmdd);
+  const nextBuild = computeNextBuild(
+    current.buildVersion,
+    todayYyyymmdd,
+    nextVersion !== current.appVersion,
+  );
   const nextMeta = deriveMeta(nextVersion, nextBuild);
 
   // 原子预构建所有变更，全部成功后再统一写盘
