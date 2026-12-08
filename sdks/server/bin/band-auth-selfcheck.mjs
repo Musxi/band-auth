@@ -73,7 +73,7 @@ function printUsage(toStdout = false) {
       "  --issuer <url>        认证服务地址（自定义域或兜底路径，如 https://auth.example.com）",
       "  --client-id <id>      应用 client_id（启用单应用品牌、策略与授权跳转探测）",
       "  --redirect-uri <url>  已登记的 OIDC 回调地址（配合 --client-id 探测授权跳转）",
-      "  --origin <origin>     业务前端 Origin（如 https://app.example.com，用于 CORS OPTIONS 预检探测）",
+      "  --origin <origin>     业务前端 Origin（如 https://app.example.com，用于 CORS OPTIONS 预检探测；仅形态 B/C/D 弹窗/内嵌/Headless 需要，形态 A 托管页直跳无需配置）",
       "  --json                以 JSON 格式输出结构化验收报告（含 remediation 修复指引）",
       "  --help                显示此帮助信息",
     ].join("\n"),
@@ -265,7 +265,7 @@ const BRANDING_REMEDIATION =
 const LOGIN_METHODS_REMEDIATION =
   "请前往管理控制台「应用详情 -> 三层策略」与「策略配置」确认至少开启 1 种登录方式，并核对 --issuer / --client-id 归属同一用户池";
 const BOOTSTRAP_REMEDIATION =
-  "请前往管理控制台「租户管理 -> 品牌白标」配置品牌名与 Favicon，并确认「租户管理 -> 自定义域名」未将 /login 缓冲为静态页（需由边缘 Worker 注入 #__BAND_AUTH_BOOTSTRAP__）";
+  "请前往管理控制台「租户管理 -> 品牌白标」配置品牌名与 Favicon，确认「租户管理 -> 自定义域名」未将 /login 缓冲为静态页，并检查部署配置 run_worker_first 未将 /login 排除在 Worker 处理之外（需由边缘 Worker 注入 #__BAND_AUTH_BOOTSTRAP__）";
 const FAVICON_REMEDIATION =
   "请前往管理控制台「租户管理 -> 品牌白标」上传租户 Favicon 或设置 brandName（未传图标时平台会自动生成租户首字母 SVG 替代默认图标）";
 
@@ -695,13 +695,13 @@ async function checkCorsPreflight() {
   if (!normalizedOrigin) {
     if (!args.json) {
       console.log(
-        "· 跳过 CORS OPTIONS 预检探测（未提供 --origin；接入弹窗或内嵌组件时请加 --origin https://app.example.com）",
+        "· 跳过 CORS OPTIONS 预检探测（未提供 --origin；仅形态 B/C/D 弹窗/内嵌/Headless 需加 --origin https://app.example.com，形态 A 托管页直跳无需 --origin 与 CORS 配置）",
       );
     }
     return;
   }
 
-  const corsRemediation = `请前往管理控制台「应用详情 -> 基础与密钥 -> 允许跨域 Origin」加入精确 Origin：${normalizedOrigin}（不含尾部斜杠与路径）`;
+  const corsRemediation = `仅形态 B/C/D（弹窗/内嵌/Headless）需要配置 allowedCorsOrigins：请前往管理控制台「应用详情 -> 基础与密钥 -> 允许跨域 Origin」加入精确 Origin：${normalizedOrigin}（不含尾部斜杠与路径）；若为形态 A（托管页直跳），无需 --origin 与 CORS 配置`;
 
   if (normalizedOrigin === parsedIssuer.origin) {
     record(

@@ -52,7 +52,8 @@ describe("P1 Endpoint Guard, /admin/* Headers and Capabilities (workerd + D1)", 
   it("TC-P1-17: non-allowlisted built-in and unknown paths return 404", async () => {
     const deniedPaths: readonly [string, string][] = [
       ["GET", "/ok"],
-      ["GET", "/error"],
+      // GET/HEAD /error 已由门户托管错误页承接返回 200 HTML，POST /error 仍由 endpoint guard 拦截为 404
+      ["POST", "/error"],
       ["GET", "/token"],
       ["POST", "/delete-user"],
       ["POST", "/refresh-token"],

@@ -26,6 +26,7 @@ const VerifyEmailPage = lazy(() => import("./verify-email-page"));
 const OrganizationPage = lazy(() => import("./organization-page"));
 const AcceptInvitationPage = lazy(() => import("./accept-invitation-page"));
 const DevicePage = lazy(() => import("./device-page"));
+const ErrorPage = lazy(() => import("./error-page"));
 
 const PORTAL_LOCALIZATION: BandAuthLocalizationOverrides = {
   signUp: {
@@ -113,6 +114,8 @@ const page =
     <AcceptInvitationPage />
   ) : activeRoute === "device" ? (
     <DevicePage />
+  ) : activeRoute === "error" ? (
+    <ErrorPage />
   ) : activeRoute === "consent" ? (
     <ConsentPage />
   ) : activeRoute === "selectAccount" ? (

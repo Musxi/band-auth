@@ -57,6 +57,9 @@ const auth = createBandAuthHandlers({
 });
 ```
 
+> **工程提示 · Cloudflare `Service Binding` 必须保留自定义认证域名 `Host` / URL**：
+> 若同账号下的业务 Cloudflare Worker 通过 `Service Binding`（传入自定义 `fetch`，如 `fetch: (input, init) => env.AUTH_SERVICE.fetch(input, init)`）直连 Band Auth Worker，配置 `issuer` 以及传入 `fetch` 的请求 URL **仍必须保留租户自定义认证域名的完整 Origin / `Host`**（例如 `https://auth.example.com/...`），切勿改写为占位主机名或剥离 `Host`。平台网关依赖该域名 `Host` 识别租户并路由至对应的隔离用户池（`createBandAuthHandlers` 与 `createManagementClient` 均适用此规范）。
+
 ---
 
 ### 2.2 无 `<iframe>` JSON OIDC 换票桥协议（`?format=json`）

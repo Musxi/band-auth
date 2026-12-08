@@ -2,6 +2,11 @@
 // 运行：node --test tests/regression/idp-worker.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import worker from "../../apps/idp/src/index.ts";
 import { isSafeNavigateUrl } from "../../apps/portal/src/lib/safe-navigate.ts";
 import { resolvePostLoginUrl } from "../../apps/portal/src/lib/auth-api.ts";
@@ -51,6 +56,7 @@ test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async ()
     "/forgot-password",
     "/reset-password",
     "/verify-email",
+    "/error",
   ]) {
     const assets = makeAssets();
     const res = await worker.fetch(
@@ -302,7 +308,8 @@ test("TC-P1-16: 用户端与内置 OAuth Client 管理端点及编码/双斜杠�
 test("TC-P1-17: 危险端点 allowlist 外的路径与畸形编码路径返回 404", async () => {
   for (const [method, path] of [
     ["GET", "/ok"],
-    ["GET", "/error"],
+    // GET/HEAD /error 已由门户错误页承接返回 200，POST /error 仍返回 404
+    ["POST", "/error"],
     ["GET", "/token"],
     ["POST", "/delete-user"],
     ["POST", "/refresh-token"],
@@ -416,4 +423,80 @@ test("TC-P1-20: 能力开关关闭 multiSession 后端点返回 404 且全开模
   assert.equal(partialOpts.plugins.some((p) => p.id === "multi-session"), false);
   assert.equal(fullOpts.plugins.some((p) => p.id === "multi-session"), true);
   assert.equal(fullMinusMultiOpts.plugins.length + 1, fullOpts.plugins.length);
+});
+
+const REPO_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+
+function parseWranglerJsonc(source) {
+  const withoutLineComments = source
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("//"))
+    .join("\n");
+  return JSON.parse(withoutLineComments);
+}
+
+test("TC-EDGE-ROUTING: render-wrangler 在 embedded 模式仅排除静态资源目录，不排除门户 HTML 路由", async () => {
+  const renderScript = join(REPO_ROOT, "scripts/render-wrangler.mjs");
+  const deployConfigPath = join(REPO_ROOT, "apps/idp/wrangler.deploy.jsonc");
+  const hadDeployConfig = existsSync(deployConfigPath);
+  const previousContent = hadDeployConfig ? await readFile(deployConfigPath, "utf8") : null;
+
+  try {
+    const runRender = (extraEnv = {}) => {
+      const result = spawnSync(process.execPath, [renderScript], {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          DEPLOY_D1_DATABASE_ID: "00000000-0000-0000-0000-000000000000",
+          DEPLOY_WORKER_NAME: "idp-worker-test",
+          DEPLOY_D1_DATABASE_NAME: "idp-db-test",
+          ...extraEnv,
+        },
+      });
+      assert.equal(
+        result.status,
+        0,
+        `render-wrangler exited with ${result.status}: ${result.stderr}`,
+      );
+    };
+
+    runRender({
+      UI_HOSTING_MODE: "embedded",
+      UI_LOGIN_PATH: "/custom-login",
+    });
+    const embeddedParsed = parseWranglerJsonc(await readFile(deployConfigPath, "utf8"));
+    assert.deepEqual(embeddedParsed.assets.run_worker_first, [
+      "/*",
+      "!/assets/*",
+      "!/admin/assets/*",
+    ]);
+    for (const forbiddenExclusion of [
+      "!/login",
+      "!/custom-login",
+      "!/sign-up",
+      "!/account",
+      "!/consent",
+      "!/select-account",
+      "!/forgot-password",
+      "!/organization",
+      "!/accept-invitation",
+    ]) {
+      assert.equal(
+        embeddedParsed.assets.run_worker_first.includes(forbiddenExclusion),
+        false,
+        `run_worker_first must not exclude ${forbiddenExclusion}`,
+      );
+    }
+
+    runRender({ UI_HOSTING_MODE: "external" });
+    const externalParsed = parseWranglerJsonc(await readFile(deployConfigPath, "utf8"));
+    assert.deepEqual(externalParsed.assets.run_worker_first, ["/*"]);
+  } finally {
+    if (hadDeployConfig && previousContent !== null) {
+      await writeFile(deployConfigPath, previousContent, "utf8");
+    } else {
+      await rm(deployConfigPath, { force: true });
+    }
+  }
 });

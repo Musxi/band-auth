@@ -248,6 +248,12 @@ sequenceDiagram
 
 > **⚠️ 重要安全提示**：**Headless 租户切勿把 `BFF /start?format=json` 返回的未签名 `oauthQuery` 直接发往 `/oauth2/continue`**！`oauthQuery` 不带服务端 HMAC `sig=` 签名，直接传给 `client.continueOAuthAuthorization()` 会被 `/oauth2/continue` 拒收并报错 `invalid_signature`。弹窗/BFF 桥接必须携带 `credentials: "include"` 与 `Accept: application/json` 直接请求 `GET authorizeUrl` 取回带 `code` 的回调地址。
 
+#### 弹窗与重验回跳的 `<BandAuthProvider>` 延迟挂载激活规则（`?ba_popup=1` / `?reauth_complete=1`）
+
+在 `<SignInModal />` 社交登录弹窗或 `<SessionExpiredModal />` 重验弹窗流程中，弹窗窗口完成认证后会回跳至宿主站同源地址并附带 `?ba_popup=1` 或 `?reauth_complete=1`。`<BandAuthProvider>` 挂载后会自动识别这些回跳参数，通过 `BroadcastChannel("band-auth-lifecycle")` 广播 `AUTH_LOGIN` 通知原标签页刷新会话、清理 URL 参数并自动关闭弹窗。
+
+- **延迟挂载激活铁律**：如果宿主应用为减少游客态首屏开销而延迟挂载 `<BandAuthProvider>`（例如仅在用户点击「登录」或触发重验时才挂载），宿主入口**必须**在页面加载时检测 `window.location.search` 是否包含 `ba_popup=1` 或 `reauth_complete=1`；只要命中任一参数，**必须立即激活并挂载 `<BandAuthProvider>`**。否则弹窗回调页不会执行收尾逻辑，原标签页收不到 `AUTH_LOGIN` 广播，且弹窗无法自动关闭。
+
 #### 易混参数对照：`oauth_query`（自定义登录页）vs `authorizeUrl`（BFF JSON 桥接）
 
 | 对比维度 | IdP 重定向到自定义页的已签名 `oauth_query` | 弹窗 BFF `/start?format=json` 的 `authorizeUrl` |

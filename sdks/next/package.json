@@ -1,7 +1,7 @@
 {
   "name": "@band-auth/next",
   "version": "1.0.0",
-  "buildVersion": "20261209v1",
+  "buildVersion": "20261209v2",
   "description": "Next.js App Router 轻量化认证适配器（Edge Middleware、Route Handler 与同域反代）。",
   "type": "module",
   "sideEffects": false,

@@ -13,7 +13,8 @@ export type PortalRouteKey =
   | "home"
   | "organization"
   | "acceptInvitation"
-  | "device";
+  | "device"
+  | "error";
 
 export interface ResolvedPortalLocation {
   route: PortalRouteKey;
@@ -46,6 +47,7 @@ function matchKnownPortalRoute(pathname: string): PortalRouteKey | null {
   if (matchesConfiguredPath(pathname, "/organization")) return "organization";
   if (matchesConfiguredPath(pathname, "/accept-invitation")) return "acceptInvitation";
   if (matchesConfiguredPath(pathname, "/device")) return "device";
+  if (matchesConfiguredPath(pathname, "/error")) return "error";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.consent)) return "consent";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.selectAccount)) return "selectAccount";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.forgotPassword)) return "forgotPassword";

@@ -181,6 +181,7 @@ export function resolveEdgePageTitle(
   if (normalizedPath === "/account") return `账号安全 · ${brandName}`;
   if (normalizedPath === "/verify-email") return `验证邮箱 · ${brandName}`;
   if (normalizedPath === "/device") return `设备授权 · ${brandName}`;
+  if (normalizedPath === "/error") return `认证请求异常 · ${brandName}`;
   return brandName;
 }
 

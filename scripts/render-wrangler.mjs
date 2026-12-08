@@ -11,12 +11,11 @@
 //   DEPLOY_CUSTOM_DOMAIN     例如 auth.example.com；留空则不写 routes
 //   DEPLOY_WORKERS_PLAN      free（默认，去除 limits.cpu_ms）或 paid（保留 cpu_ms: 30000）
 //   DEPLOY_CRON_SCHEDULE     5 段 Cron 表达式，默认 "*/15 * * * *"；设为 off 或 disabled 则输出显式空 crons 数组清空线上 Cron
-//   UI_HOSTING_MODE          embedded（默认）或 external（无头模式，run_worker_first 全走 Worker）
-//   UI_*_PATH                自定义门户路由（embedded 模式下同步生成 run_worker_first 排除项）
+//   UI_HOSTING_MODE          embedded（默认，仅静态资源直出，页面路由先走 Worker）或 external（无头模式，run_worker_first 全走 Worker）
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveUiHostingMode, resolveUiRoutes } from "../packages/contracts/src/deployment.ts";
+import { resolveUiHostingMode } from "../packages/contracts/src/deployment.ts";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const templatePath = join(repoRoot, "apps/idp/wrangler.template.jsonc");
@@ -143,23 +142,10 @@ if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data
 }
 
 const hostingMode = resolveUiHostingMode(process.env);
-const uiRoutes = resolveUiRoutes(process.env);
 const runWorkerFirst =
   hostingMode === "external"
     ? ["/*"]
-    : [
-        "/*",
-        `!${uiRoutes.login}`,
-        `!${uiRoutes.signUp}`,
-        `!${uiRoutes.account}`,
-        `!${uiRoutes.consent}`,
-        `!${uiRoutes.selectAccount}`,
-        `!${uiRoutes.forgotPassword}`,
-        "!/organization",
-        "!/accept-invitation",
-        "!/assets/*",
-        "!/admin/assets/*",
-      ];
+    : ["/*", "!/assets/*", "!/admin/assets/*"];
 
 let config = await readFile(templatePath, "utf8");
 

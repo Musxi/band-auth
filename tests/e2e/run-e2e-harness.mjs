@@ -106,15 +106,7 @@ const wranglerConfig = {
     directory: assetsDir,
     binding: "ASSETS",
     not_found_handling: "single-page-application",
-    run_worker_first: [
-      "/*",
-      "!/login",
-      "!/sign-up",
-      "!/account",
-      "!/consent",
-      "!/select-account",
-      "!/forgot-password",
-    ],
+    run_worker_first: ["/*", "!/assets/*", "!/admin/assets/*"],
   },
   vars: {
     ENVIRONMENT: "dev",

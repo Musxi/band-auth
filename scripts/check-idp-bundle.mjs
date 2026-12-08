@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { resolveUiHostingMode, resolveUiRoutes } from "../packages/contracts/src/deployment.ts";
+import { resolveUiHostingMode } from "../packages/contracts/src/deployment.ts";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const templatePath = join(repoRoot, "apps/idp/wrangler.template.jsonc");
@@ -28,23 +28,10 @@ if (!existsSync(join(assetsDir, "index.html")) || !existsSync(join(assetsDir, "a
 }
 
 const hostingMode = resolveUiHostingMode(process.env);
-const uiRoutes = resolveUiRoutes(process.env);
 const runWorkerFirst =
   hostingMode === "external"
     ? ["/*"]
-    : [
-        "/*",
-        `!${uiRoutes.login}`,
-        `!${uiRoutes.signUp}`,
-        `!${uiRoutes.account}`,
-        `!${uiRoutes.consent}`,
-        `!${uiRoutes.selectAccount}`,
-        `!${uiRoutes.forgotPassword}`,
-        "!/organization",
-        "!/accept-invitation",
-        "!/assets/*",
-        "!/admin/assets/*",
-      ];
+    : ["/*", "!/assets/*", "!/admin/assets/*"];
 
 let template = await readFile(templatePath, "utf8");
 const customDomainRegion =

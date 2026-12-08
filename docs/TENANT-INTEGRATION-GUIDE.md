@@ -31,7 +31,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | **最适合什么站** | **管理后台、SaaS 工作台、内部系统**（如 `console.example.com`） | **公开资讯、社区、内容/工具站**（如 `news.example.com`） | **深度一体化 React 门户/会员中心**（如 `app.example.com`） | **对 UI / 动效 100% 定制的复杂前端** |
 | **用户看到的体验** | 未登录直接 `302` 落到你的白标登录页，**没有多余中转页**；登完原路径回跳 | 浏览正文零阻塞；点登录原地浮出弹窗，登完**地址栏不变、滚动条和草稿不动** | 地址栏留在业务站内，登录卡直接嵌在你的页面骨架中 | 完全由你的前端控制每一像素 |
-| **域名与 CORS 门槛** | **最低**：支持自定义域 `auth.example.com`，也支持零配置兜底路径 `/t/{tenant}` | **同根域**（`news.example.com` + `auth.example.com`）并登记 `allowedCorsOrigins`；跨根域需配同源反代 | 同左（同根域 + `allowedCorsOrigins`，或同域 `/api/auth/*` 反代） | 同左（需额外配置 `customLoginUrl`） |
+| **域名与 CORS 门槛** | **最低（无需 CORS）**：仅服务端 `302` 跳转，**无需**配置 `allowedCorsOrigins`；支持自定义域 `auth.example.com` 或兜底路径 `/t/{tenant}` | **同根域**（`news.example.com` + `auth.example.com`）并登记 `allowedCorsOrigins`；跨根域需配同源反代 | 同左（同根域 + `allowedCorsOrigins`，或同域 `/api/auth/*` 反代） | 同左（需额外配置 `customLoginUrl`） |
 | **会话承载方式** | 业务 BFF `HttpOnly` Cookie（`@band-auth/server`） | 弹窗内通过 **无 iframe JSON OIDC 换票桥** 签发业务 BFF `HttpOnly` Cookie | 同左（支持 JSON OIDC 换票桥或静默授权回调） | 业务自调 `continueOAuthAuthorization` 衔接 OIDC 回调 |
 | **前端开发量** | **0 行登录页代码**（最快 5 分钟上线） | 约 15 行（挂 `<BandAuthProvider>` + `<SignInModal />` + `<AuthHeaderSlot />`） | 约 20 行（嵌 `<SignIn />` / `<AccountView />`） | 较高（需自维护单账号校验、OTP、2FA、Turnstile、无障碍） |
 | **维护成本** | **极低**：新登录方式、Passkey、Turnstile、暗色对比度平台自动演进 | **低**：随 `@band-auth/react` 升级自动获益 | **低**：同左 | **高**：需自行跟进协议与安全加固 |
@@ -78,6 +78,9 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 2. 按控制台展示的 **CNAME** 与 **TXT 所有权校验记录** 添加解析（使用 Cloudflare DNS 时先保持灰云 DNS-only 完成 SaaS 校验）；
 3. 等待主机状态与 SSL 证书均为 `active` 即正式生效。
 
+> **Cloudflare `Service Binding` 同账号内网直连规范**：
+> 当同账号下的业务 Cloudflare Worker 通过 `Service Binding`（例如在自定义 `fetch` 中调用 `env.AUTH_SERVICE.fetch(url, init)`）直连认证服务时，**请求 URL 仍必须保留租户自定义认证域名的完整 Origin / Hostname（如 `https://auth.example.com/...`）**，切勿改写为占位域名或剥离 `Host`——平台网关依赖该自定义域名将请求路由至对应的隔离用户池，否则将触发 `404` 或 `403 POOL_MISMATCH`。
+
 ### 第 3 步：配置白标品牌与加载等待态
 在「品牌编辑器」配置**用户池默认品牌**（所有应用自动继承）或**单应用覆盖品牌**，右侧可实时切换预览「登录表单 / 等待加载态 / 5 秒慢网兜底」：
 
@@ -106,7 +109,7 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 ### 第 4 步：创建应用并配置策略与跨域白名单
 1. 在「新建应用」填写 `redirect_uri`（生产必须 `https://`，同应用所有回调必须共享同一主机名）、`post_logout_redirect_uri` 与 `backchannel_logout_uri`；
 2. 确认登录方式策略：平台默认启用 `email_password`，按需开启 `username_password`、`email_otp`、`phone_otp`、社交登录或 Passkey（`magic_link` 默认关闭，即使开启也会自动收敛至底部次要区，不会干扰主 Tab）；
-3. **接入形态 B / C / D 必做**：在应用详情把业务前端的精确 Origin（如 `https://news.example.com` 或 `https://app.example.com`，**不含尾部斜杠与路径**）加入 `allowedCorsOrigins`；
+3. **跨域白名单（`allowedCorsOrigins`，仅形态 B / C / D 浏览器跨域必需）**：**形态 A（服务端 `302` 托管页直跳）无需配置 CORS / `allowedCorsOrigins`**；仅当接入**形态 B / C / D**（存在浏览器跨域请求认证域）时，才需在应用详情把业务前端的精确 Origin（如 `https://news.example.com` 或 `https://app.example.com`，**不含尾部斜杠与路径**）加入 `allowedCorsOrigins`；
 4. 保存后立刻将一次性展示的 `client_id` 与 `client_secret` 存入服务端环境变量（`client_secret` 仅存哈希，严禁写入前端产物）。
 
 > **小提示**：应用详情抽屉的「**快速接入**」标签页已按下方 4 种形态自动填好你的真实 `issuer`、`clientId` 与 `redirectUri`，并生成对应的安装命令、`.env` 与 `npx band-auth-selfcheck` 自检指令，可直接一键复制。
@@ -370,6 +373,9 @@ function HeaderAndModals({
 }
 ```
 
+> **⚠️ 延迟挂载（Lazy Mount）必须放行弹窗回调参数（`?ba_popup=1` / `?reauth_complete=1`）**：
+> 若宿主站点为了避免游客首屏加载认证 SDK 而**延迟挂载 `<BandAuthProvider>`**（例如仅在用户点击「登录」按钮时才渲染），宿主入口在初始化时**必须**检测当前 URL 是否包含 `ba_popup=1` 或 `reauth_complete=1`（例如检查 `new URLSearchParams(window.location.search)` 是否命中 `ba_popup === "1"` 或 `reauth_complete === "1"`），并在命中时**立即激活/挂载 `<BandAuthProvider>`**。否则，社交登录或重验弹窗完成认证并回跳至宿主同源地址时，由于 `<BandAuthProvider>` 尚未挂载，无法执行回调收尾逻辑，进而导致**无法广播 `AUTH_LOGIN` 给原标签页且弹窗无法自动关闭**。
+
 ---
 
 ### 形态 B · 站内嵌入 `<SignIn />`（深度融合页面的 React 应用）
@@ -491,13 +497,13 @@ export async function loginAndContinue(email: string, password: string, totpCode
 在写业务代码或发布生产前，执行随 `@band-auth/server` 交付的只读自检 CLI（若在本源码仓库内直接开发调试，亦可用 `node scripts/tenant-selfcheck.mjs`）：
 
 ```bash
-# 1. 基础白标与托管页验收（形态 A）
+# 1. 基础白标与托管页验收（形态 A：服务端 302 直跳，无需 --origin，也无需配置 CORS）
 npx band-auth-selfcheck \
   --issuer https://auth.example.com \
   --client-id cs_live_app_xxx \
   --redirect-uri https://console.example.com/api/auth/callback
 
-# 2. 弹窗 / 内嵌形态完整验收（额外增加 --origin 探测 CORS OPTIONS 预检！）
+# 2. 弹窗 / 内嵌 / Headless 形态完整验收（仅形态 B / C / D 需加 --origin 探测 CORS OPTIONS 预检！）
 npx band-auth-selfcheck \
   --issuer https://auth.example.com \
   --client-id cs_live_news_xxx \
@@ -519,7 +525,7 @@ npx band-auth-selfcheck \
 - `GET /api/platform/login-methods`：策略非空、`otpExpiresInSec` 动态下发及 `magic_link` 次要区提醒；
 - `GET /login` 首包 HTML：`<title>` 已去平台化、`<link rel="icon">` 非绿锁、含合法 `#__BAND_AUTH_BOOTSTRAP__` JSON 数据块；
 - 租户域 `GET /favicon.ico`：防回落平台默认绿锁；
-- 传入 `--origin` 时的 `OPTIONS` CORS 预检：校验精确回显 `Access-Control-Allow-Origin` 与 `Access-Control-Allow-Credentials: true`。
+- 传入 `--origin` 时的 `OPTIONS` CORS 预检（**仅形态 B / C / D 需要**，形态 A 无需配置 CORS）：校验精确回显 `Access-Control-Allow-Origin` 与 `Access-Control-Allow-Credentials: true`。
 
 ### 第 2 步：上线前 10 项人工核对
 
@@ -540,7 +546,7 @@ npx band-auth-selfcheck \
 
 | 现象 / 错误码 | 常见原因 | 解决方法 |
 | :--- | :--- | :--- |
-| `403 POOL_MISMATCH` | 请求的 `issuer` 域名或 `/t/{tenant}/{pool}` 与 `client_id` 所属用户池不一致 | 核对业务侧 `OIDC_ISSUER` 是否误填了其他池的域名或平台根域名 |
+| `403 POOL_MISMATCH` | 请求的 `issuer` 域名或 `/t/{tenant}/{pool}` 与 `client_id` 所属用户池不一致，或 Worker `Service Binding` 未保留自定义认证域名 | 核对业务侧 `OIDC_ISSUER` 是否误填了其他池的域名或平台根域名；使用 `Service Binding` 时确保请求 URL 保留租户自定义认证域名 Origin/Hostname |
 | `403 SIGNUP_DISABLED` | 当前用户池未开启自主注册，或误访问了平台主域注册接口 | 到控制台「用户池设置」开启对应池的 `signupEnabled` |
 | `403 invalid_origin` | 浏览器跨域直连（弹窗/内嵌）未登记精确 Origin，或带了尾部斜杠 | 在应用配置将精确 Origin（如 `https://app.example.com`）加入 `allowedCorsOrigins`，并用 `npx band-auth-selfcheck --origin` 复测 |
 | `404` 域名或租户入口不存在 | 自定义域名尚未激活或 DNS 指向错误 | 在控制台「域名管理」确认主机与 SSL 状态均为 `active` |

@@ -1,7 +1,7 @@
 {
   "name": "@band-auth/pages",
   "version": "1.0.0",
-  "buildVersion": "20261209v1",
+  "buildVersion": "20261209v2",
   "description": "Cloudflare Pages Functions 轻量化认证适配器（自动识别 env.DB 构建 d1SessionStore 并注入 context.data.authSession）。",
   "type": "module",
   "sideEffects": false,

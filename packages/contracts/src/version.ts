@@ -7,10 +7,10 @@
  */
 
 export const APP_VERSION = "1.0.0";
-export const BUILD_VERSION = "20261209v1";
-export const DISPLAY_VERSION = "1.0.0 (20261209v1)";
-export const GIT_TAG = "v1.0.0-20261209v1";
-export const DOCKER_TAG = "1.0.0-20261209v1";
+export const BUILD_VERSION = "20261209v2";
+export const DISPLAY_VERSION = "1.0.0 (20261209v2)";
+export const GIT_TAG = "v1.0.0-20261209v2";
+export const DOCKER_TAG = "1.0.0-20261209v2";
 export const DOCKER_FLOATING_TAG = "1";
 
 export interface ParsedSemver {

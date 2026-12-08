@@ -669,4 +669,98 @@ describe("TC-AUTO-02: 边缘 HTML 首包品牌注入、JSON Bootstrap、租户�
     expect(platformAppleRes.status).toBe(200);
     expect(await platformAppleRes.text()).toBe(PLATFORM_STATIC_PNG_MARKER);
   });
+
+  it("租户自定义域名 GET /error?error=invalid_redirect 返回 200 text/html、租户品牌标题与 Bootstrap JSON", async () => {
+    const testEnv: Env = {
+      ...(baseEnv as unknown as Env),
+      ENVIRONMENT: "dev",
+      PLATFORM_SIGNUP_ENABLED: "true",
+      ASSETS: createMockAssetsFetcher(),
+    };
+    const superAdmin = await createSuperAdmin(testEnv);
+
+    const tenantSlug = nextId("err-tenant");
+    const tenantRes = await workerFetch(
+      testEnv,
+      "/platform/tenants",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Aurora Error Corp", slug: tenantSlug }),
+      },
+      superAdmin.jar,
+    );
+    expect(tenantRes.status).toBe(201);
+    const { tenant, defaultPool } = (await tenantRes.json()) as {
+      tenant: { id: string };
+      defaultPool: { id: string };
+    };
+
+    const customHost = `auth-${nextId("err")}.aurora.example`;
+    const createDomRes = await workerFetch(
+      testEnv,
+      `/platform/tenants/${tenant.id}/domains`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hostname: customHost,
+          poolId: defaultPool.id,
+          totpCode: await generateTotpCode(superAdmin.totpSecret),
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(createDomRes.status).toBe(201);
+    const { domain } = (await createDomRes.json()) as { domain: { id: string } };
+
+    const activateRes = await workerFetch(
+      testEnv,
+      `/platform/domains/${domain.id}/refresh`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ simulateActive: true }),
+      },
+      superAdmin.jar,
+    );
+    expect(activateRes.status).toBe(200);
+
+    const setBrandRes = await workerFetch(
+      testEnv,
+      `/platform/pools/${defaultPool.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branding: {
+            brandName: "Aurora Identity",
+            primaryColor: "#1D4ED8",
+          },
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(setBrandRes.status).toBe(200);
+
+    const errRes = await workerFetch(
+      testEnv,
+      `https://${customHost}/error?error=invalid_redirect&error_description=invalid+redirect+uri`,
+    );
+    expect(errRes.status).toBe(200);
+    expect(errRes.headers.get("content-type")).toContain("text/html");
+    expect(errRes.headers.get("content-type")).not.toContain("application/json");
+    const errHtml = await errRes.text();
+    expect(errHtml).toContain("<title>认证请求异常 · Aurora Identity</title>");
+    const { parsed: errBootstrap } = extractBootstrapJsonFromHtml(errHtml);
+    expect(errBootstrap.branding?.branding.brandName).toBe("Aurora Identity");
+
+    const headRes = await workerFetch(
+      testEnv,
+      `https://${customHost}/error?error=invalid_redirect`,
+      { method: "HEAD" },
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("content-type")).toContain("text/html");
+  });
 });

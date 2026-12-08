@@ -52,6 +52,7 @@ function buildUiPagePathSet(env: UiHostingEnv): Set<string> {
     routes.selectAccount,
     routes.forgotPassword,
     routes.resetPassword,
+    "/error",
     "/organization",
     "/accept-invitation",
   ]);
