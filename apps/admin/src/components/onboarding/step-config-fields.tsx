@@ -322,28 +322,29 @@ export function StepConfigFields(p: StepConfigFieldsProps) {
   }
 
   if (p.step === 3) {
+    const allMethods = Object.keys(LOGIN_METHOD_LABELS);
+    // 平台已开放的登录方式优先排前，未开放的置灰并排在后面
+    const orderedMethods = [
+      ...allMethods.filter((m) => p.platformPolicy.loginMethods.includes(m)),
+      ...allMethods.filter((m) => !p.platformPolicy.loginMethods.includes(m)),
+    ];
     return (
       <div className="space-y-2.5">
         <p className="text-xs text-muted-foreground">
-          受平台总开关约束：仅展示平台已开放的登录方式，且每个站点至少保留 1 种。
+          受平台总开关约束：平台已开放的登录方式优先排前并可勾选，未开放项已置灰锁定；每个站点至少保留 1 种。
         </p>
         <div className="rounded-md border border-border">
-          {[
-            "email_password",
-            "username_password",
-            "passkey",
-            "social_google",
-            "social_github",
-            "wechat_qr",
-          ].map((method) => {
+          {orderedMethods.map((method) => {
             const platformAllowed = p.platformPolicy.loginMethods.includes(method);
             return (
               <div
                 key={method}
-                className="flex items-center justify-between border-b border-border px-3 py-2.5 text-sm last:border-0"
+                className={`flex items-center justify-between border-b border-border px-3 py-2.5 text-sm last:border-0 ${!platformAllowed ? "opacity-60" : ""}`}
               >
                 <div className="flex items-center gap-2">
-                  <span>{LOGIN_METHOD_LABELS[method] ?? method}</span>
+                  <span className={!platformAllowed ? "text-muted-foreground" : undefined}>
+                    {LOGIN_METHOD_LABELS[method] ?? method}
+                  </span>
                   {!platformAllowed && <Badge variant="secondary">平台未开放</Badge>}
                 </div>
                 <Switch

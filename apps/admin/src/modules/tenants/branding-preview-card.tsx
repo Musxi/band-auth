@@ -373,7 +373,7 @@ export function BrandingPreviewCard({
               </div>
             )}
 
-            <div className="flex items-center justify-between text-[11px] opacity-65">
+            <div className="flex items-center justify-between text-xs opacity-65">
               <span>当前预设：{PRESET_LABELS[config.loading.preset]}</span>
               <span className="tabular-nums">
                 文案 {messageCharCount}/{LOADING_GUARDRAILS.maxMessageLength}
@@ -423,7 +423,7 @@ export function BrandingPreviewCard({
                 直接前往登录
               </div>
             </div>
-            <p className="mt-3 text-[11px] opacity-60">
+            <p className="mt-3 text-xs opacity-60">
               超过 {Math.round(LOADING_GUARDRAILS.timeoutMs / 1000)} 秒未完成自动展示恢复操作
             </p>
           </div>

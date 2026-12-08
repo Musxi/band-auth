@@ -593,18 +593,23 @@ export async function closeGithubPullRequest(
 interface GithubActiveVerificationResult {
   verified: boolean;
   headSha?: string;
+  triggerSha?: string;
   prUrl?: string;
   prState?: string;
+  prMerged?: boolean;
   remoteFailures: Map<string, string>;
   reason?: string;
 }
 
 /**
- * Worker 主动向 GitHub API 拉取 Actions Run、Check Runs 与 PR 状态核验，避免盲信单边回调字段。
+ * Worker 主动向 GitHub API 拉取 Actions Run、PR（校验双 SHA 与合并状态）及 Check Runs 核验。
  */
 export async function activelyVerifyWithGithubApi(
   params: {
     workflowRunId?: string | null;
+    triggerSha?: string | null;
+    prHeadSha?: string | null;
+    expectedHeadSha?: string | null;
     headSha?: string | null;
     prNumber?: number | null;
   },
@@ -613,8 +618,18 @@ export async function activelyVerifyWithGithubApi(
   const repo = options.upgradeGithubRepo?.trim();
   const token = options.upgradeGithubToken?.trim();
   const remoteFailures = new Map<string, string>();
+
+  const cleanTriggerSha = (params.triggerSha ?? params.headSha)?.trim() || undefined;
+  const cleanPrHeadSha = params.prHeadSha?.trim() || undefined;
+  const cleanExpectedHeadSha = params.expectedHeadSha?.trim() || undefined;
+
   if (!repo || !token) {
-    return { verified: true, remoteFailures };
+    return {
+      verified: true,
+      headSha: cleanPrHeadSha || cleanExpectedHeadSha || cleanTriggerSha,
+      triggerSha: cleanTriggerSha,
+      remoteFailures,
+    };
   }
 
   const headers: Record<string, string> = {
@@ -624,9 +639,11 @@ export async function activelyVerifyWithGithubApi(
   };
   const apiBase = resolveGithubApiBaseUrl(options);
 
-  let resolvedSha = params.headSha || undefined;
+  let verifiedTriggerSha = cleanTriggerSha;
+  let verifiedPrHeadSha: string | undefined;
   let prUrl: string | undefined;
   let prState: string | undefined;
+  let prMerged = false;
 
   if (params.workflowRunId) {
     const runRes = await safeUpgradeFetch(
@@ -647,14 +664,15 @@ export async function activelyVerifyWithGithubApi(
       conclusion?: string | null;
     } | null;
     if (runData?.head_sha) {
-      if (resolvedSha && runData.head_sha !== resolvedSha) {
+      // 核验 OIDC 声明的 triggerSha 与远端 Actions Run 的 head_sha 一致
+      if (verifiedTriggerSha && runData.head_sha !== verifiedTriggerSha) {
         return {
           verified: false,
           remoteFailures,
-          reason: `OIDC head_sha (${resolvedSha}) 与 GitHub API (${runData.head_sha}) 不一致`,
+          reason: `OIDC trigger sha (${verifiedTriggerSha}) 与 GitHub API run.head_sha (${runData.head_sha}) 不一致`,
         };
       }
-      resolvedSha = runData.head_sha;
+      verifiedTriggerSha = runData.head_sha;
     }
   }
 
@@ -664,30 +682,53 @@ export async function activelyVerifyWithGithubApi(
       { method: "GET", headers },
       options,
     );
-    if (prRes.ok) {
+    if (!prRes.ok) {
+      if (cleanPrHeadSha || cleanExpectedHeadSha) {
+        return {
+          verified: false,
+          remoteFailures,
+          reason: `GitHub PR #${params.prNumber} 查询失败 (${prRes.status})`,
+        };
+      }
+    } else {
       const prData = (await prRes.json().catch(() => null)) as {
         state?: string;
+        merged?: boolean;
+        merged_at?: string | null;
         html_url?: string;
         head?: { sha?: string };
       } | null;
       prUrl = prData?.html_url;
       prState = prData?.state;
-      if (resolvedSha && prData?.head?.sha && prData.head.sha !== resolvedSha) {
+      prMerged = Boolean(prData?.merged || prData?.merged_at);
+      const remotePrHeadSha = prData?.head?.sha?.trim() || undefined;
+
+      // 核验 verify 阶段上报的 prHeadSha 与 GitHub PR 实际最新提交一致
+      if (cleanPrHeadSha && remotePrHeadSha !== cleanPrHeadSha) {
         return {
           verified: false,
           remoteFailures,
-          reason: `PR #${params.prNumber} head SHA 与上报不一致`,
+          reason: `PR #${params.prNumber} head SHA (${remotePrHeadSha || "missing"}) 与上报 prHeadSha (${cleanPrHeadSha}) 不一致`,
         };
       }
-      if (!resolvedSha && prData?.head?.sha) {
-        resolvedSha = prData.head.sha;
+      // 核验 releasing 阶段 PR 最新提交与管理员双人审批锁定的 headSha 一致
+      if (cleanExpectedHeadSha && remotePrHeadSha && remotePrHeadSha !== cleanExpectedHeadSha) {
+        return {
+          verified: false,
+          remoteFailures,
+          reason: `PR #${params.prNumber} head SHA (${remotePrHeadSha}) 与审批锁定 headSha (${cleanExpectedHeadSha}) 不一致`,
+        };
       }
+      verifiedPrHeadSha = remotePrHeadSha;
     }
   }
 
-  if (resolvedSha) {
+  const checkTargetSha =
+    verifiedPrHeadSha || cleanPrHeadSha || cleanExpectedHeadSha || verifiedTriggerSha;
+
+  if (checkTargetSha) {
     const checksRes = await safeUpgradeFetch(
-      `${apiBase}/repos/${repo}/commits/${encodeURIComponent(resolvedSha)}/check-runs`,
+      `${apiBase}/repos/${repo}/commits/${encodeURIComponent(checkTargetSha)}/check-runs`,
       { method: "GET", headers },
       options,
     );
@@ -717,9 +758,11 @@ export async function activelyVerifyWithGithubApi(
 
   return {
     verified: true,
-    headSha: resolvedSha,
+    headSha: verifiedPrHeadSha || cleanPrHeadSha || cleanExpectedHeadSha || verifiedTriggerSha,
+    triggerSha: verifiedTriggerSha,
     prUrl,
     prState,
+    prMerged,
     remoteFailures,
   };
 }

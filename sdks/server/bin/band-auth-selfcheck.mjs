@@ -101,6 +101,13 @@ const isLoopbackIssuer =
     parsedIssuer.hostname === "localhost" ||
     parsedIssuer.hostname === "[::1]");
 
+if (parsedIssuer.protocol !== "https:" && !isLoopbackIssuer) {
+  console.error(
+    `拒绝非 Loopback 的明文或非 HTTPS --issuer 地址: ${args.issuer}（仅 localhost / 127.0.0.1 / [::1] 允许 http://，其余环境必须使用 https://）`,
+  );
+  process.exit(2);
+}
+
 const clientId =
   typeof args["client-id"] === "string" && args["client-id"].trim()
     ? args["client-id"].trim()
@@ -703,12 +710,18 @@ async function checkCorsPreflight() {
       "与 issuer 同源，浏览器请求无需跨源 CORS 放行",
       corsRemediation,
     );
+    record(
+      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${normalizedOrigin}）`,
+      true,
+      "与 issuer 同源，浏览器写请求无需跨源 CORS 放行",
+      corsRemediation,
+    );
     return;
   }
 
-  const targetUrl = withClientIdQuery(`${issuer}/platform/branding`);
+  const brandingUrl = withClientIdQuery(`${issuer}/platform/branding`);
   try {
-    const response = await fetch(targetUrl, {
+    const response = await fetch(brandingUrl, {
       method: "OPTIONS",
       headers: {
         origin: normalizedOrigin,
@@ -735,6 +748,50 @@ async function checkCorsPreflight() {
   } catch (error) {
     record(
       `CORS OPTIONS 预检放行校验（Origin: ${normalizedOrigin}）`,
+      false,
+      error.message,
+      corsRemediation,
+    );
+  }
+
+  // 对跨源写端点 /sign-in/email 发送 POST 预检，防止网关仅对只读 GET 放行 CORS 导致假阳性
+  const signInUrl = withClientIdQuery(`${issuer}/sign-in/email`);
+  try {
+    const response = await fetch(signInUrl, {
+      method: "OPTIONS",
+      headers: {
+        origin: normalizedOrigin,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "Content-Type, X-Idp-Client-Id",
+      },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+
+    const acao = response.headers.get("access-control-allow-origin");
+    const acac = response.headers.get("access-control-allow-credentials");
+    const acam = response.headers.get("access-control-allow-methods");
+    const statusOk = response.status === 200 || response.status === 204;
+    const originMatched = acao === normalizedOrigin && acao !== "*";
+    const credsOk = String(acac || "").toLowerCase() === "true";
+    const methodAllowed =
+      !acam ||
+      acam
+        .toUpperCase()
+        .split(",")
+        .map((m) => m.trim())
+        .includes("POST");
+
+    record(
+      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${normalizedOrigin}）`,
+      statusOk && originMatched && credsOk && methodAllowed,
+      statusOk && originMatched && credsOk && methodAllowed
+        ? `HTTP ${response.status}, ACAO=${acao}, ACAC=${acac}, ACAM=${acam ?? "default"}`
+        : `HTTP ${response.status}, ACAO=${acao ?? "缺失"}, ACAC=${acac ?? "缺失"}, ACAM=${acam ?? "缺失"}`,
+      corsRemediation,
+    );
+  } catch (error) {
+    record(
+      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${normalizedOrigin}）`,
       false,
       error.message,
       corsRemediation,

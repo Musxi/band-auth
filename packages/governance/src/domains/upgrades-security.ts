@@ -353,6 +353,7 @@ export interface VerifiedOidcClaims {
   sha?: string;
   jti?: string;
   ref?: string;
+  event_name?: string;
   exp?: number;
   nbf?: number;
 }

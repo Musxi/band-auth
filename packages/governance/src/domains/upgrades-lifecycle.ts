@@ -76,6 +76,23 @@ export function buildUpgradeLifecycleEndpoints(options: GovernancePluginOptions)
             );
           }
 
+          if (claims.ref !== "refs/heads/main") {
+            throw new AppError(
+              "forbidden",
+              `OIDC ref (${claims.ref || "missing"}) 必须为 refs/heads/main`,
+            );
+          }
+          if (
+            claims.event_name !== undefined &&
+            claims.event_name !== null &&
+            claims.event_name !== "workflow_dispatch"
+          ) {
+            throw new AppError(
+              "forbidden",
+              `OIDC event_name (${String(claims.event_name)}) 不被允许，仅允许 workflow_dispatch`,
+            );
+          }
+
           const jti = typeof claims.jti === "string" ? claims.jti.trim() : "";
           if (!jti) {
             throw new AppError("unauthorized", "OIDC 令牌缺少防重放 jti 声明");
@@ -118,27 +135,39 @@ export function buildUpgradeLifecycleEndpoints(options: GovernancePluginOptions)
             typeof body.branchName === "string" && body.branchName.trim()
               ? body.branchName.trim()
               : run.branchName;
-          const headSha =
+          const triggerSha =
             (typeof claims.sha === "string" && claims.sha.trim()) ||
             (typeof body.headSha === "string" && body.headSha.trim()) ||
-            run.headSha ||
             null;
+          const prHeadSha =
+            typeof body.prHeadSha === "string" && body.prHeadSha.trim()
+              ? body.prHeadSha.trim()
+              : null;
           const workflowRunId =
             (claims.run_id !== undefined && String(claims.run_id).trim()) ||
             (body.workflowRunId !== undefined && String(body.workflowRunId).trim()) ||
             run.workflowRunId ||
             null;
 
-          if (run.headSha && claims.sha && run.headSha !== claims.sha && run.status === "releasing") {
-            throw new AppError("conflict", "发布阶段的 head_sha 与审批版本不一致，拒绝同步");
-          }
+          // releasing 阶段不再拿 main 触发 commit (claims.sha) 与 PR headSha 强行比等，
+          // 改为通过 expectedHeadSha 核验远端 PR 最新提交与审批锁定对象一致
+          const expectedHeadSha = run.status === "releasing" ? run.headSha || null : null;
 
-          // Worker 主动向 GitHub API 核验远端 PR 与 Check Runs
+          // Worker 主动向 GitHub API 核验远端 Action Run、PR 双 SHA 与 Check Runs
           const activeVerify = await activelyVerifyWithGithubApi(
-            { workflowRunId, headSha, prNumber },
+            {
+              workflowRunId,
+              triggerSha,
+              prHeadSha,
+              expectedHeadSha,
+              prNumber,
+            },
             options,
           );
           if (!activeVerify.verified) {
+            if (run.status === "releasing" && activeVerify.reason?.includes("审批锁定 headSha")) {
+              throw new AppError("conflict", activeVerify.reason);
+            }
             throw new AppError("forbidden", activeVerify.reason || "GitHub API 主动核验失败");
           }
 
@@ -227,6 +256,14 @@ export function buildUpgradeLifecycleEndpoints(options: GovernancePluginOptions)
             if (!workflowRef.startsWith(releasePrefix)) {
               throw new AppError("forbidden", "仅 upgrade-release 工作流可将任务标记为 released");
             }
+            if (prNumber && activeVerify.prState !== undefined) {
+              if (activeVerify.prState === "open" || !activeVerify.prMerged) {
+                throw new AppError(
+                  "conflict",
+                  `PR #${prNumber} 尚未合并 (state=${activeVerify.prState}, merged=${Boolean(activeVerify.prMerged)})，拒绝标记为 released`,
+                );
+              }
+            }
             nextStatus = "released";
           } else if (requestedStatus === "awaiting_approval") {
             nextStatus = allPassed ? "awaiting_approval" : "failed";
@@ -245,7 +282,7 @@ export function buildUpgradeLifecycleEndpoints(options: GovernancePluginOptions)
 
           const usedJtis = [...parseJtiList(run.oidcJtiUsed), jti].slice(-50);
           const now = new Date();
-          const finalSha = activeVerify.headSha || headSha;
+          const finalSha = activeVerify.headSha || prHeadSha || run.headSha || triggerSha;
           const finalPrUrl = activeVerify.prUrl || prUrl;
 
           await adapter.update({

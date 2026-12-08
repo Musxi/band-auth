@@ -169,6 +169,9 @@ jobs:
             fs.writeFileSync("/tmp/schema_diff.sql", diffSql, "utf8");
           '
 
+      - name: Install Playwright Chromium for E2E gate
+        run: pnpm exec playwright install --with-deps chromium
+
       - name: Run 8 mandatory verification gates
         id: gates
         run: |
@@ -235,6 +238,7 @@ jobs:
           fi
           echo "pr_number=$PR_NUM" >> "$GITHUB_OUTPUT"
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "pr_head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Sync verification status to Admin Control Plane via OIDC JWT
         if: always() && inputs.run_id != '' && vars.IDP_CONTROL_URL != ''
@@ -257,6 +261,7 @@ jobs:
               prUrl: "${{ steps.pr.outputs.pr_url }}" || undefined,
               workflowRunId: "${{ github.run_id }}",
               headSha: "${{ github.sha }}",
+              prHeadSha: "${{ steps.pr.outputs.pr_head_sha }}" || undefined,
               checks,
               schemaDiffSql: diffSql,
             }));

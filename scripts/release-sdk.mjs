@@ -1,5 +1,5 @@
 // @band-auth/* SDK 统一发版打包脚本：
-// - --version <semver>  校验并统一更新 sdks/*/package.json 版本号
+// - --version <semver>  校验版本与全仓基线版本一致性（严禁单独改写 sdks/*/package.json）
 // - --dry-run           仅校验包配置并输出预览摘要（不写盘、不打包、不发布）
 // - --skip-build        跳过打包前的默认 pnpm build + check-sdk.mjs 预检（用于刚完成 build 的流水线）
 // - 默认（无参数）      先执行 pnpm build 与 check-sdk.mjs，再重建 dist-sdk/、打包 8 个 .tgz 并核验 tarball 内容
@@ -220,12 +220,57 @@ function buildChangelog(packages, targetVersion) {
   return lines.join("\n");
 }
 
+function readBaselineVersion() {
+  const rootPkgPath = join(repoRoot, "package.json");
+  const versionTsPath = join(repoRoot, "packages/contracts/src/version.ts");
+  const rootVersion = existsSync(rootPkgPath)
+    ? JSON.parse(readFileSync(rootPkgPath, "utf8")).version
+    : null;
+  const versionTsRaw = existsSync(versionTsPath)
+    ? readFileSync(versionTsPath, "utf8")
+    : "";
+  const appVersionMatch = /export const APP_VERSION = "([^"]+)";/.exec(versionTsRaw);
+  const appVersion = appVersionMatch ? appVersionMatch[1] : null;
+  const rootFilePath = join(repoRoot, "VERSION");
+  const rootFileVersion = existsSync(rootFilePath)
+    ? readFileSync(rootFilePath, "utf8").trim()
+    : null;
+
+  const baseline = rootFileVersion || appVersion || rootVersion;
+  if (!baseline || !SEMVER_RE.test(baseline)) {
+    throw new Error("无法读取合法的全仓统一基线版本号，请先检查 packages/contracts/src/version.ts 与 package.json");
+  }
+  if (rootVersion && appVersion && rootVersion !== appVersion) {
+    throw new Error(
+      `package.json (${rootVersion}) 与 packages/contracts/src/version.ts (${appVersion}) 不一致，请先运行 node scripts/bump-version.mjs --check`,
+    );
+  }
+  return baseline;
+}
+
 function main() {
   const { version, dryRun, publish, skipBuild, tag } = parseArgs(
     process.argv.slice(2),
   );
+  const baselineVersion = readBaselineVersion();
+  if (version && version !== baselineVersion) {
+    console.error(
+      `[release-sdk] 错误：传入的 --version ${version} 与全仓统一基线版本 (${baselineVersion}) 不一致。严禁单独改写 sdks/*/package.json 破坏 18 个工作区版本号一致性，请改用: node scripts/bump-version.mjs --set ${version}`,
+    );
+    process.exit(1);
+  }
+
   const packages = readSdkPackages();
   validateMetadata(packages);
+
+  for (const item of packages) {
+    if (item.pkg.version !== baselineVersion) {
+      console.error(
+        `[release-sdk] 错误：${item.pkg.name} 当前版本 (${item.pkg.version}) 与全仓基线 (${baselineVersion}) 不一致，请先运行: node scripts/bump-version.mjs --check`,
+      );
+      process.exit(1);
+    }
+  }
 
   if (dryRun) {
     console.log("[release-sdk] DRY-RUN 预览摘要（未修改版本、未写入 dist-sdk/、未执行发布）：");
@@ -237,18 +282,6 @@ function main() {
     }
     console.log("[release-sdk] DRY-RUN 校验通过");
     return;
-  }
-
-  if (version) {
-    for (const item of packages) {
-      item.pkg.version = version;
-      writeFileSync(
-        item.pkgJsonPath,
-        `${JSON.stringify(item.pkg, null, 2)}\n`,
-        "utf8",
-      );
-      console.log(`[release-sdk] 已更新 ${item.pkg.name} -> ${version}`);
-    }
   }
 
   if (!skipBuild) {

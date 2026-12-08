@@ -169,33 +169,36 @@ export function SitePolicyTab({
         <div className="space-y-1.5">
           <div className="text-xs font-medium text-muted-foreground">站点登录方式</div>
           <div className="rounded-md border border-border">
-            {[
-              "email_password",
-              "username_password",
-              "passkey",
-              "social_google",
-              "social_github",
-              "wechat_qr",
-            ].map((method) => {
-              const allowed = siteDetail.platformPolicy.loginMethods.includes(method);
-              return (
-                <div
-                  key={method}
-                  className="flex items-center justify-between border-b border-border px-3 py-2 text-xs last:border-0"
-                >
-                  <div className="flex items-center gap-2">
-                    <span>{LOGIN_METHOD_LABELS[method] ?? method}</span>
-                    {!allowed && <Badge variant="secondary">平台未开放</Badge>}
+            {(() => {
+              const allMethods = Object.keys(LOGIN_METHOD_LABELS);
+              // 平台已开放的登录方式优先排前，未开放的置灰并排在后面
+              const orderedMethods = [
+                ...allMethods.filter((m) => siteDetail.platformPolicy.loginMethods.includes(m)),
+                ...allMethods.filter((m) => !siteDetail.platformPolicy.loginMethods.includes(m)),
+              ];
+              return orderedMethods.map((method) => {
+                const allowed = siteDetail.platformPolicy.loginMethods.includes(method);
+                return (
+                  <div
+                    key={method}
+                    className={`flex items-center justify-between border-b border-border px-3 py-2 text-xs last:border-0 ${!allowed ? "opacity-60" : ""}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className={!allowed ? "text-muted-foreground" : undefined}>
+                        {LOGIN_METHOD_LABELS[method] ?? method}
+                      </span>
+                      {!allowed && <Badge variant="secondary">平台未开放</Badge>}
+                    </div>
+                    <Switch
+                      checked={sitePolicyMethods.includes(method)}
+                      disabled={!allowed || !canWriteSites}
+                      aria-label={`站点登录方式 ${method}`}
+                      onCheckedChange={(checked) => onToggleMethod(method, checked)}
+                    />
                   </div>
-                  <Switch
-                    checked={sitePolicyMethods.includes(method)}
-                    disabled={!allowed || !canWriteSites}
-                    aria-label={`站点登录方式 ${method}`}
-                    onCheckedChange={(checked) => onToggleMethod(method, checked)}
-                  />
-                </div>
-              );
-            })}
+                );
+              });
+            })()}
           </div>
         </div>
 
@@ -209,7 +212,7 @@ export function SitePolicyTab({
                 <Label htmlFor="sp-claim-org" className="text-xs font-medium text-foreground">
                   透出当前组织身份（<code className="font-mono">includeOrgClaims</code>）
                 </Label>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   开启后在 <code className="font-mono">id_token</code> 与{" "}
                   <code className="font-mono">/oauth2/userinfo</code> 中按确定性规则自动附带{" "}
                   <code className="font-mono">org_id</code> /{" "}
@@ -233,7 +236,7 @@ export function SitePolicyTab({
                 <Label htmlFor="sp-claim-site" className="text-xs font-medium text-foreground">
                   透出站点自定义 Claim（<code className="font-mono">includeSiteClaims</code>）
                 </Label>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   开启后自动将「站点声明」中配置的{" "}
                   <code className="font-mono">cidUserSiteClaim</code> 键值写入{" "}
                   <code className="font-mono">id_token</code> 与{" "}

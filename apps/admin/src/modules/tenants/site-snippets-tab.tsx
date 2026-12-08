@@ -381,26 +381,26 @@ app.all(
       <div className="space-y-2 rounded-md border border-border bg-[var(--surface-header)] p-3">
         <div className="grid gap-2 sm:grid-cols-3">
           <div>
-            <div className="text-[11px] text-muted-foreground">自动预填 Issuer</div>
+            <div className="text-xs text-muted-foreground">自动预填 Issuer</div>
             <div className="truncate font-mono text-xs text-foreground" title={issuer}>
               {issuer}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-muted-foreground">Client ID</div>
+            <div className="text-xs text-muted-foreground">Client ID</div>
             <div className="truncate font-mono text-xs text-foreground" title={site.clientId}>
               {site.clientId}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-muted-foreground">Redirect URI</div>
+            <div className="text-xs text-muted-foreground">Redirect URI</div>
             <div className="truncate font-mono text-xs text-foreground" title={redirectUri}>
               {redirectUri}
             </div>
           </div>
         </div>
 
-        <div className="flex items-start gap-2 rounded-md border border-[var(--status-warning)]/35 bg-[var(--status-warning-soft)] px-2.5 py-2 text-[11px] leading-relaxed text-foreground">
+        <div className="flex items-start gap-2 rounded-md border border-[var(--status-warning)]/35 bg-[var(--status-warning-soft)] px-2.5 py-2 text-xs leading-relaxed text-foreground">
           <ShieldCheck
             className="mt-0.5 size-3.5 shrink-0 text-[var(--status-warning)]"
             aria-hidden="true"
@@ -466,7 +466,7 @@ app.all(
           </Button>
         </div>
 
-        <div className="rounded border border-border/70 bg-[var(--surface-header)] px-2.5 py-1.5 text-[11px] text-muted-foreground">
+        <div className="rounded border border-border/70 bg-[var(--surface-header)] px-2.5 py-1.5 text-xs text-muted-foreground">
           {active.tip}
         </div>
 

@@ -322,7 +322,7 @@ export function BrandingEditorPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-medium text-foreground">一键视觉主题预设</div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     仅更新主色、圆角、主题模式与自定义 CSS，不会覆盖已填的品牌名称、Logo、文案、法律链接与加载配置。
                   </p>
                 </div>
@@ -361,7 +361,7 @@ export function BrandingEditorPanel({
                           {preset.borderRadius} · {preset.darkMode}
                         </span>
                       </div>
-                      <p className="mt-1 line-clamp-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
                         {preset.description}
                       </p>
                     </button>
@@ -447,7 +447,7 @@ export function BrandingEditorPanel({
                         }`}
                       >
                         <div className="text-xs font-medium">{opt.label}</div>
-                        <div className="mt-0.5 text-[11px] opacity-75">{opt.hint}</div>
+                        <div className="mt-0.5 text-xs opacity-75">{opt.hint}</div>
                       </button>
                     );
                   })}
@@ -469,7 +469,7 @@ export function BrandingEditorPanel({
                   disabled={formDisabled}
                 />
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="text-[11px] text-muted-foreground">推荐自然文案：</span>
+                  <span className="text-xs text-muted-foreground">推荐自然文案：</span>
                   {RECOMMENDED_LOADING_MESSAGES.map((sample) => (
                     <button
                       key={sample}
@@ -496,7 +496,7 @@ export function BrandingEditorPanel({
               <div className="flex items-center justify-between rounded-md border border-border/70 bg-background px-3 py-2">
                 <div className="space-y-0.5">
                   <Label htmlFor="branding-loading-top-progress" className="text-xs font-medium">显示顶部 2.5px 品牌进度条</Label>
-                  <p className="text-[11px] text-muted-foreground">开启后在加载期间顶部展示细微主色进度线。</p>
+                  <p className="text-xs text-muted-foreground">开启后在加载期间顶部展示细微主色进度线。</p>
                 </div>
                 <Switch
                   id="branding-loading-top-progress"

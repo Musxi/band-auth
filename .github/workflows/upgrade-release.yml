@@ -67,12 +67,10 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Re-verify guardrails and non-destructive migration gates on main
+      - name: Re-verify full verification and workerd integration tests on main
         run: |
           pnpm install --frozen-lockfile
-          node scripts/check-guardrails.mjs
-          node scripts/check-migration.mjs
-          pnpm build && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs
+          pnpm run verify && pnpm run test:idp
 
       - name: Render Wrangler production config
         env:
@@ -89,7 +87,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DB_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME || vars.CLOUDFLARE_D1_DB_NAME || 'band_auth' }}
+          DB_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME || vars.CLOUDFLARE_D1_DB_NAME || 'idp-db' }}
         run: |
           BOOKMARK=$(pnpm --filter @idp/worker exec wrangler d1 time-travel info "${DB_NAME}" -c wrangler.deploy.jsonc --json | node -e '
             const raw = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -103,7 +101,7 @@ jobs:
           CI: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DB_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME || vars.CLOUDFLARE_D1_DB_NAME || 'band_auth' }}
+          DB_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME || vars.CLOUDFLARE_D1_DB_NAME || 'idp-db' }}
         run: |
           pnpm --filter @idp/worker exec wrangler d1 migrations apply "${DB_NAME}" -c wrangler.deploy.jsonc --remote
 
@@ -154,7 +152,7 @@ jobs:
           CI: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DB_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME || vars.CLOUDFLARE_D1_DB_NAME || 'band_auth' }}
+          DB_NAME: ${{ vars.DEPLOY_D1_DATABASE_NAME || vars.CLOUDFLARE_D1_DB_NAME || 'idp-db' }}
         run: |
           echo "::warning::Release failed! Rolling back Worker immediately and printing D1 bookmark ${{ steps.d1_bookmark.outputs.bookmark }}"
           pnpm --filter @idp/worker exec wrangler rollback --yes -c wrangler.deploy.jsonc || true
