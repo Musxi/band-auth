@@ -5,6 +5,7 @@ import type { SessionPayload } from "@band-auth/js";
 import { Button } from "@idp/ui/atoms";
 import { useBandAuth, useSession } from "./auth-context.js";
 import { cn, resolveSlotClassName } from "./class-names.js";
+import { broadcastAuthLifecycleEvent } from "./lifecycle-channel.js";
 import { navigateSafely, sanitizeNavigationUrl } from "./safe-url.js";
 import { compactOutlineButtonStyle } from "./styles.js";
 import type { AccountSwitcherProps } from "./types.js";
@@ -52,6 +53,10 @@ export function AccountSwitcher({
     try {
       const next = await client.setActiveSession({ sessionToken: token });
       await refreshSession();
+      broadcastAuthLifecycleEvent({
+        type: "AUTH_ACCOUNT_SWITCHED",
+        sub: next?.user?.id ?? item.user?.id,
+      });
       await onAccountSwitch?.(next);
     } finally {
       setBusyToken(null);

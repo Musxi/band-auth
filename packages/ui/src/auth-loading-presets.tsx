@@ -269,7 +269,7 @@ export function AppShellSkeleton({
             <header data-sk="shell-header" className={cn(FLEX_ROW, "h-14 border-b border-border bg-card px-4")}><Box cls="h-4 w-32" /><Box cls="h-8 w-24" /></header>
             <div data-sk="shell-content" className="mx-auto w-full max-w-7xl space-y-4 p-4">
               <div data-sk="shell-toolbar" className={FLEX_ROW}><Box cls="h-4 w-32" /><Box cls="h-8 w-24" /></div>
-              <div data-sk="shell-grid" className="grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} data-sk="shell-card" className={cn("h-32", ANI, CARD_BOX)} />)}</div>
+              <div data-sk="shell-grid" className="grid grid-cols-1 gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} data-sk="shell-card" className={cn("h-32", ANI, CARD_BOX)} />)}</div>
               <div data-sk="shell-panel" className={cn("h-64", ANI, CARD_BOX)} />
             </div>
           </div>

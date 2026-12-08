@@ -3,6 +3,7 @@ import { CardDescription, CardHeader, CardTitle } from "@idp/ui/atoms";
 import { useBandAuth, useBranding } from "../auth-context.js";
 import { cn, type BandAuthClassNameSlot } from "../class-names.js";
 import { sanitizeNavigationUrl } from "../safe-url.js";
+import { resolveEffectiveDarkTheme } from "../theme-mode.js";
 
 /**
  * 安全提取品牌名的首个完整 Unicode 字符（兼容中文与代理对字符，默认回退 "A"）。
@@ -12,33 +13,6 @@ export function extractCardBrandInitial(brandName?: string | null): string {
   const first = trimmed ? Array.from(trimmed)[0] : "";
   if (!first) return "A";
   return /^[a-z]$/.test(first) ? first.toUpperCase() : first;
-}
-
-function hasDarkClassToken(className?: string | null): boolean {
-  if (!className) return false;
-  return className.split(/\s+/).includes("dark");
-}
-
-function detectCardDarkMode(
-  darkMode?: "auto" | "light" | "dark",
-  classTokens?: readonly (string | undefined)[],
-  hostEl?: HTMLElement | null,
-): boolean {
-  if (darkMode === "dark") return true;
-  if (darkMode === "light") return false;
-  if (classTokens?.some((token) => hasDarkClassToken(token))) return true;
-  if (hostEl && typeof hostEl.closest === "function" && hostEl.closest(".dark")) {
-    return true;
-  }
-  if (typeof document !== "undefined") {
-    const root = document.documentElement;
-    if (root.classList.contains("dark")) return true;
-    if (root.classList.contains("light")) return false;
-  }
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  }
-  return false;
 }
 
 export interface AuthCardHeaderProps {
@@ -69,7 +43,7 @@ export function AuthCardHeader({
   const rootSlotClass = auth.classNames?.root;
 
   const [isDark, setIsDark] = useState<boolean>(() =>
-    detectCardDarkMode(darkMode, [appearanceClass, rootSlotClass]),
+    resolveEffectiveDarkTheme({ darkMode, classTokens: [appearanceClass, rootSlotClass] }),
   );
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
 
@@ -88,7 +62,13 @@ export function AuthCardHeader({
 
   useEffect(() => {
     const update = () => {
-      setIsDark(detectCardDarkMode(darkMode, [appearanceClass, rootSlotClass], brandRef.current));
+      setIsDark(
+        resolveEffectiveDarkTheme({
+          darkMode,
+          classTokens: [appearanceClass, rootSlotClass],
+          hostEl: brandRef.current,
+        }),
+      );
     };
     update();
     const observer =
@@ -98,14 +78,8 @@ export function AuthCardHeader({
     if (observer && typeof document !== "undefined") {
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     }
-    const mql =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-color-scheme: dark)")
-        : null;
-    mql?.addEventListener?.("change", update);
     return () => {
       observer?.disconnect();
-      mql?.removeEventListener?.("change", update);
     };
   }, [darkMode, appearanceClass, rootSlotClass]);
 

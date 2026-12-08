@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type JSX } from "react";
+import { useEffect, useRef, useState, type FormEvent, type JSX } from "react";
 import type { SsoDiscoverResponse } from "@band-auth/js";
 import { Button, Input, Label } from "@idp/ui/atoms";
 import { Building2 } from "lucide-react";
@@ -7,10 +7,18 @@ import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-name
 import { formatMessage } from "../i18n.js";
 import { navigateSafely } from "../safe-url.js";
 import { alertErrorStyle, alertInfoStyle, inputStyle, outlineButtonStyle } from "../styles.js";
+import {
+  buildPopupOAuthCallbackUrl,
+  closeOAuthPopupSafely,
+  navigateAndMonitorOAuthPopup,
+  openOAuthPopupWindow,
+} from "./oauth-popup.js";
 
 export interface SsoDiscoveryProps {
   defaultEmail?: string;
   callbackURL?: string;
+  oauthPopup?: boolean;
+  bffBasePath?: string;
   onError?: (error: Error) => void;
   className?: string;
   classNames?: BandAuthClassNames;
@@ -22,6 +30,8 @@ export interface SsoDiscoveryProps {
 export function SsoDiscovery({
   defaultEmail = "",
   callbackURL,
+  oauthPopup = false,
+  bffBasePath,
   onError,
   className,
   classNames,
@@ -35,6 +45,9 @@ export function SsoDiscovery({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const stopMonitorRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => stopMonitorRef.current?.(), []);
 
   if (!capabilities.sso) return null;
 
@@ -44,10 +57,21 @@ export function SsoDiscovery({
   async function handleDiscover(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !email.trim()) return;
-    setBusy(true);
     setError("");
     setNotice("");
     setMatched(null);
+    let popup: Window | null = null;
+    if (oauthPopup) {
+      try {
+        popup = openOAuthPopupWindow(t.oauthPopupBlocked);
+      } catch (err) {
+        const errObj = err instanceof Error ? err : new Error(String(err));
+        setError(errObj.message);
+        onError?.(errObj);
+        return;
+      }
+    }
+    setBusy(true);
 
     try {
       const res = await client.sso.discover({
@@ -55,24 +79,37 @@ export function SsoDiscovery({
         ...(clientId ? { clientId } : {}),
       });
       if (!res.matched || !res.providerId) {
+        closeOAuthPopupSafely(popup);
         setNotice(t.ssoNotMatched);
         setBusy(false);
         return;
       }
       setMatched(res);
+      const targetCallback = oauthPopup
+        ? buildPopupOAuthCallbackUrl({ callbackURL, bffBasePath })
+        : callbackURL;
       const signInRes = await client.sso.signIn({
         providerId: res.providerId,
         email: email.trim(),
-        ...(callbackURL ? { callbackURL } : {}),
+        ...(targetCallback ? { callbackURL: targetCallback } : {}),
       });
+      if (signInRes.url && oauthPopup && popup) {
+        stopMonitorRef.current?.();
+        stopMonitorRef.current = navigateAndMonitorOAuthPopup(popup, signInRes.url, () => {
+          setBusy(false);
+        });
+        return;
+      }
       if (signInRes.url && typeof window !== "undefined") {
         if (!navigateSafely(signInRes.url, undefined, { allowExternalHttp: true })) {
           throw new Error("Blocked unsafe SSO redirect URL");
         }
         return;
       }
+      closeOAuthPopupSafely(popup);
       setBusy(false);
     } catch (err) {
+      closeOAuthPopupSafely(popup);
       const errObj = err instanceof Error ? err : new Error(String(err));
       setError(errObj.message || localization.common.unknownError);
       setBusy(false);

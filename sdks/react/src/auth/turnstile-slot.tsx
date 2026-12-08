@@ -62,11 +62,12 @@ export function TurnstileSlot({
       });
     };
 
+    let script: HTMLScriptElement | null = null;
     if (win.turnstile) {
       mountWidget();
     } else {
       const scriptId = "band-auth-turnstile-script";
-      let script = document.getElementById(scriptId) as HTMLScriptElement | null;
+      script = document.getElementById(scriptId) as HTMLScriptElement | null;
       if (!script) {
         script = document.createElement("script");
         script.id = scriptId;
@@ -76,12 +77,10 @@ export function TurnstileSlot({
         document.head.appendChild(script);
       }
       script.addEventListener("load", mountWidget);
-      return () => {
-        script?.removeEventListener("load", mountWidget);
-      };
     }
 
     return () => {
+      script?.removeEventListener("load", mountWidget);
       if (widgetIdRef.current && win.turnstile?.remove) {
         win.turnstile.remove(widgetIdRef.current);
         widgetIdRef.current = null;

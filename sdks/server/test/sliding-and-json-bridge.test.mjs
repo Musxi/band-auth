@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  buildProxyRequestHeaders,
+  buildUpstreamProxyHeaders,
   createBandAuthHandlers,
   d1SessionStore,
   hasSessionCookie,
   memorySessionStore,
   parseCookies,
+  rewriteUpstreamSetCookie,
   serializeSessionCookiePayload,
   signCookiePayload,
 } from "../dist/index.js";
@@ -28,8 +31,8 @@ const edPublicJwk = {
   use: "sig",
 };
 
-async function signJwt(payload) {
-  const head = b64u(JSON.stringify({ alg: "EdDSA", typ: "JWT", kid: "chg05-ed-1" }));
+async function signJwt(payload, headerOverrides = {}) {
+  const head = b64u(JSON.stringify({ alg: "EdDSA", typ: "JWT", kid: "chg05-ed-1", ...headerOverrides }));
   const body = b64u(JSON.stringify(payload));
   const sig = await crypto.subtle.sign(
     { name: "Ed25519" },
@@ -497,4 +500,190 @@ test("d1SessionStore 支持 absoluteExpiresAt 读写并向后兼容缺列存量�
   const loadedLegacy = await d1Legacy.get("d1-legacy-1");
   assert.equal(loadedLegacy?.sub, "u2");
   assert.equal(loadedLegacy?.absoluteExpiresAt, undefined);
+});
+
+test("P0-5 + P1-10: backchannel jti 存储降级吊销、未知异常 HTTP 500、callback HTML 302 与时钟注入", async () => {
+  let fakeNow = Date.now();
+  const nowFn = () => fakeNow;
+
+  // 1) memorySessionStore 注入时钟判定过期与 handler 透传 config.now
+  const mem = memorySessionStore(nowFn);
+  await mem.set({
+    id: "mem_1",
+    sub: "u_mem",
+    claims: { sub: "u_mem" },
+    createdAt: fakeNow,
+    expiresAt: fakeNow + 10_000,
+  });
+  await mem.markJtiSeen("jti_1", fakeNow + 5_000);
+  assert.equal((await mem.get("mem_1"))?.id, "mem_1");
+  assert.equal(await mem.isJtiSeen("jti_1"), true);
+
+  fakeNow += 6_000;
+  assert.equal(await mem.isJtiSeen("jti_1"), false, "超过注入时钟后 jti 应失效");
+  assert.equal((await mem.get("mem_1"))?.id, "mem_1");
+  fakeNow += 5_000;
+  assert.equal(await mem.get("mem_1"), null, "超过注入时钟后会话应过期");
+
+  // 2) backchannel: isJtiSeen 与 markJtiSeen 同时故障时降级放行以保障 revokeBySid 执行
+  const baseStore = memorySessionStore(nowFn);
+  await baseStore.set({
+    id: "sess_bc_1",
+    sub: "sub_bc_1",
+    sid: "sid_bc_1",
+    claims: { sub: "sub_bc_1" },
+    createdAt: fakeNow,
+    expiresAt: fakeNow + 60_000,
+  });
+  const faultyJtiStore = {
+    ...baseStore,
+    async isJtiSeen() { throw new Error("jti read failure"); },
+    async markJtiSeen() { throw new Error("jti write failure"); },
+  };
+  const bcAuth = createBandAuthHandlers({
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    redirectUri: REDIRECT_URI,
+    cookieSecret: COOKIE_SECRET,
+    sessionStore: faultyJtiStore,
+    jwks: { keys: [edPublicJwk] },
+    now: nowFn,
+  });
+  const logoutToken = await signJwt(
+    {
+      iss: ISSUER,
+      aud: CLIENT_ID,
+      sub: "sub_bc_1",
+      sid: "sid_bc_1",
+      jti: "jti_err_1",
+      iat: Math.floor(fakeNow / 1000),
+      exp: Math.floor(fakeNow / 1000) + 120,
+      events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+    },
+    { typ: "logout+jwt" },
+  );
+  const bcRes = await bcAuth.handler(
+    new Request("https://app.example.test/api/auth/backchannel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ logout_token: logoutToken }),
+    }),
+  );
+  assert.equal(bcRes.status, 200);
+  assert.equal((await bcRes.json()).revoked, 1);
+  assert.equal(await baseStore.get("sess_bc_1"), null, "即使 jti 存储双故障，revokeBySid 仍必须生效");
+
+  // 3) 顶层 handler 未知非 BandAuthServerError 异常返回 HTTP 500
+  const crashAuth = createBandAuthHandlers({
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    redirectUri: REDIRECT_URI,
+    cookieSecret: COOKIE_SECRET,
+    sessionStore: {
+      ...baseStore,
+      async get() { throw new Error("unexpected database outage"); },
+    },
+    now: nowFn,
+  });
+  const crashCookie = await signCookiePayload(
+    serializeSessionCookiePayload("any_sid", fakeNow + 60_000),
+    COOKIE_SECRET,
+    "session",
+  );
+  const crashRes = await crashAuth.handler(
+    new Request("https://app.example.test/api/auth/session", {
+      headers: { cookie: `ba_session=${encodeURIComponent(crashCookie)}` },
+    }),
+  );
+  assert.equal(crashRes.status, 500);
+  assert.equal((await crashRes.json()).error, "auth_handler_error");
+
+  // 4) callback 失败分流：errorRedirectUri 或 Accept: text/html 返回 302 + ?auth_error= 清理 pending；JSON 请求保持 JSON
+  const htmlErrAuth = createBandAuthHandlers({
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    redirectUri: REDIRECT_URI,
+    cookieSecret: COOKIE_SECRET,
+    errorRedirectUri: "/auth/error",
+    now: nowFn,
+  });
+  const htmlCbRes = await htmlErrAuth.handler(
+    new Request("https://app.example.test/api/auth/callback?error=access_denied", {
+      headers: { accept: "text/html,application/xhtml+xml" },
+    }),
+  );
+  assert.equal(htmlCbRes.status, 302);
+  assert.equal(htmlCbRes.headers.get("location"), "/auth/error?auth_error=access_denied");
+  assert.match(htmlCbRes.headers.get("set-cookie") ?? "", /ba_oidc_pending=.*Max-Age=0/);
+
+  const jsonCbRes = await htmlErrAuth.handler(
+    new Request("https://app.example.test/api/auth/callback?error=access_denied&format=json"),
+  );
+  assert.equal(jsonCbRes.status, 401);
+  assert.equal((await jsonCbRes.json()).error, "access_denied");
+});
+
+test("P1-11: 默认严格遵守 RFC 6265bis 保留 __Secure-/__Host- 前缀，仅 Loopback HTTP 显式开关双向映射", () => {
+  assert.equal(buildUpstreamProxyHeaders, buildProxyRequestHeaders);
+
+  const upstreamHeaders = new Headers();
+  upstreamHeaders.append("set-cookie", "__Secure-ba_sid=tok1; Domain=auth.example.test; Path=/; HttpOnly; Secure; SameSite=None");
+  upstreamHeaders.append("set-cookie", "__Host-ba_csrf=csrf1; Path=/; HttpOnly; Secure");
+
+  // 1) 默认关闭：即使 !isHttps + localhost，也不剥离 __Secure-/__Host- 前缀与 Secure 标志
+  const defaultRes = rewriteUpstreamSetCookie(upstreamHeaders, false, { host: "localhost:3000" });
+  const defaultCookies = defaultRes.getSetCookie();
+  assert.match(defaultCookies[0], /^__Secure-ba_sid=tok1;/);
+  assert.match(defaultCookies[0], /\bSecure\b/);
+  assert.match(defaultCookies[1], /^__Host-ba_csrf=csrf1;/);
+  assert.match(defaultCookies[1], /\bSecure\b/);
+
+  // 默认关闭时，请求侧伪造的 __ba_dev_sec_ 绝不会被映射成 __Secure-（防 Cookie Smuggling）
+  const prodReqHeaders = buildUpstreamProxyHeaders(
+    { cookie: "__ba_dev_sec_ba_sid=forged; normal=ok" },
+    new URL("http://app.prod.test/api/auth/session"),
+  );
+  assert.equal(prodReqHeaders.get("cookie"), "__ba_dev_sec_ba_sid=forged; normal=ok");
+
+  // 2) 开启 allowInsecureLocalhostPrefixRewrite 但 Host 非 Loopback（生产域）：物理阻断映射
+  const nonLoopbackRes = rewriteUpstreamSetCookie(upstreamHeaders, false, {
+    host: "app.prod.test",
+    allowInsecureLocalhostPrefixRewrite: true,
+  });
+  assert.match(nonLoopbackRes.getSetCookie()[0], /^__Secure-ba_sid=tok1;/);
+  const nonLoopbackReq = buildUpstreamProxyHeaders(
+    { cookie: "__ba_dev_sec_ba_sid=forged" },
+    new URL("http://app.prod.test/api/auth/session"),
+    { allowInsecureLocalhostPrefixRewrite: true },
+  );
+  assert.equal(nonLoopbackReq.get("cookie"), "__ba_dev_sec_ba_sid=forged");
+
+  // 3) 开启 allowInsecureLocalhostPrefixRewrite 且 isHttps=true：不执行降级映射
+  const httpsLocalRes = rewriteUpstreamSetCookie(upstreamHeaders, true, {
+    host: "localhost:3000",
+    allowInsecureLocalhostPrefixRewrite: true,
+  });
+  assert.match(httpsLocalRes.getSetCookie()[0], /^__Secure-ba_sid=tok1;/);
+
+  // 4) 开启 allowInsecureLocalhostPrefixRewrite 且 Loopback + !isHttps：安全双向映射
+  for (const loopbackHost of ["localhost:3000", "127.0.0.1:8787", "[::1]:3000"]) {
+    const devRes = rewriteUpstreamSetCookie(upstreamHeaders, false, {
+      host: loopbackHost,
+      allowInsecureLocalhostPrefixRewrite: true,
+    });
+    const devCookies = devRes.getSetCookie();
+    assert.match(devCookies[0], /^__ba_dev_sec_ba_sid=tok1;/);
+    assert.doesNotMatch(devCookies[0], /\bSecure\b/);
+    assert.match(devCookies[1], /^__ba_dev_host_ba_csrf=csrf1;/);
+
+    const devReq = buildUpstreamProxyHeaders(
+      { cookie: "__ba_dev_sec_ba_sid=tok1; __ba_dev_host_ba_csrf=csrf1; plain=1" },
+      new URL(`http://${loopbackHost}/api/auth/session`),
+      { allowInsecureLocalhostPrefixRewrite: true },
+    );
+    assert.equal(devReq.get("cookie"), "__Secure-ba_sid=tok1; __Host-ba_csrf=csrf1; plain=1");
+  }
 });

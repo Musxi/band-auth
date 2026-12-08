@@ -62,7 +62,7 @@ function parseEvent(raw: unknown): AuthLifecycleEvent | null {
 export function broadcastAuthLifecycleEvent(input: BroadcastAuthLifecycleInput | AuthLifecycleEventType): AuthLifecycleEvent {
   const n = typeof input === "string" ? { type: input } : input;
   const payload: AuthLifecycleEvent = { type: n.type, tabId: getAuthLifecycleTabId(), ts: Date.now(), sub: optStr(n.sub), reason: optStr(n.reason) };
-  localListeners.forEach((fn) => { try { fn(payload); } catch {} });
+  localListeners.forEach((fn) => { try { fn(payload); } catch { /* 单个本地监听器异常不得阻断其余订阅者与跨标签广播 */ } });
   try {
     if (typeof BroadcastChannel !== "undefined") {
       const ch = new BroadcastChannel(AUTH_LIFECYCLE_CHANNEL_NAME);
@@ -70,8 +70,8 @@ export function broadcastAuthLifecycleEvent(input: BroadcastAuthLifecycleInput |
       ch.close();
       return payload;
     }
-  } catch {}
-  try { window?.localStorage.setItem(AUTH_LIFECYCLE_CHANNEL_NAME, JSON.stringify(payload)); } catch {}
+  } catch { /* BroadcastChannel 在受限上下文抛错时降级至 localStorage storage 事件 */ }
+  try { window?.localStorage.setItem(AUTH_LIFECYCLE_CHANNEL_NAME, JSON.stringify(payload)); } catch { /* 隐私模式或禁用 localStorage 时静默跳过持久化广播 */ }
   return payload;
 }
 
@@ -98,7 +98,7 @@ export function useAuthLifecycleChannel(options: UseAuthLifecycleChannelOptions)
       }
     } catch { ch = null; }
     const onStorage = (e: StorageEvent) => {
-      if (e.key === AUTH_LIFECYCLE_CHANNEL_NAME && e.newValue) try { dispatch(JSON.parse(e.newValue)); } catch {}
+      if (e.key === AUTH_LIFECYCLE_CHANNEL_NAME && e.newValue) try { dispatch(JSON.parse(e.newValue)); } catch { /* 忽略格式损坏的跨标签 storage 载荷 */ }
     };
     const hasWin = typeof window !== "undefined";
     if (!ch && hasWin) window.addEventListener("storage", onStorage);

@@ -4,6 +4,7 @@
     "noEmit": false,
     "declaration": true,
     "declarationMap": false,
+    "removeComments": true,
     "outDir": "./dist",
     "rootDir": "./src"
   },

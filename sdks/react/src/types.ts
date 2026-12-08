@@ -210,6 +210,10 @@ export interface SignInProps {
   hideHeader?: boolean;
   /** 隐藏卡片底部法律协议栏（外层壳层/弹窗已渲染时使用，避免重复） */
   hideLegalLinks?: boolean;
+  /** 是否在弹窗保草稿模式下通过 Popup 窗口发起社交/SSO 认证 */
+  oauthPopup?: boolean;
+  /** BFF 路由前缀（配合 oauthPopup 走同源顶层回调种 Cookie） */
+  bffBasePath?: string;
   className?: string;
   classNames?: BandAuthClassNames;
 }

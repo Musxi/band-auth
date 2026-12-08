@@ -162,6 +162,8 @@ export const enUS: BandAuthLocalization = {
     sessionExpiredTitle: "Session expired",
     sessionExpiredSubtitle: "Your unsaved changes are preserved on this page.",
     sessionRecoveredNotice: "Session restored. Your draft is intact — please submit again.",
+    oauthPopupBlocked: "Sign-in popup was blocked. Please allow popups for this site and try again.",
+    sessionAccountChangedNotice: "The signed-in account has changed. Automatic draft submission was paused — please verify your account or switch back before continuing.",
   },
   userButton: {
     signIn: "Sign in",

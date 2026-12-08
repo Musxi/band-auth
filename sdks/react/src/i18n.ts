@@ -175,6 +175,8 @@ export interface BandAuthLocalization {
     sessionExpiredTitle: string;
     sessionExpiredSubtitle: string;
     sessionRecoveredNotice: string;
+    oauthPopupBlocked: string;
+    sessionAccountChangedNotice: string;
   };
   userButton: {
     signIn: string;

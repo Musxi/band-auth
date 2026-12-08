@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
 } from "react";
@@ -15,9 +16,12 @@ import {
   type PublicLoginMethodsResponse,
   type SessionPayload,
 } from "@band-auth/js";
+import { completeOAuthPopupIfPresent } from "./auth/oauth-popup.js";
 import { cn } from "./class-names.js";
 import { resolveLocalization } from "./i18n.js";
+import { broadcastAuthLifecycleEvent, useAuthLifecycleChannel } from "./lifecycle-channel.js";
 import { resolveThemeCssVariables } from "./styles.js";
+import { resolveBaThemeAttribute, resolveEffectiveDarkTheme } from "./theme-mode.js";
 import type {
   BandAuthContextValue,
   BandAuthProviderProps,
@@ -28,18 +32,6 @@ import type {
 } from "./types.js";
 
 const BandAuthContext = createContext<BandAuthContextValue | null>(null);
-
-function detectDarkTheme(): boolean {
-  if (typeof document !== "undefined") {
-    const root = document.documentElement;
-    if (root.classList.contains("dark")) return true;
-    if (root.classList.contains("light")) return false;
-  }
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  }
-  return false;
-}
 
 /**
  * 嵌入式身份认证上下文 Provider：
@@ -143,11 +135,30 @@ export function BandAuthProvider({
   );
 
   const signOut = useCallback(async () => {
+    const prevSub = session?.user?.id;
     await client.signOut();
     setSession(null);
     setSessionLoaded(true);
+    broadcastAuthLifecycleEvent({ type: "AUTH_LOGOUT", sub: prevSub });
     void syncLastLoginMethod();
-  }, [client, syncLastLoginMethod]);
+  }, [client, session?.user?.id, syncLastLoginMethod]);
+
+  useEffect(() => {
+    completeOAuthPopupIfPresent();
+  }, []);
+
+  useAuthLifecycleChannel({
+    onLogout: () => {
+      setSession(null);
+      setSessionLoaded(true);
+    },
+    onLogin: () => {
+      void refreshSession();
+    },
+    onAccountSwitched: () => {
+      void refreshSession();
+    },
+  });
 
   useEffect(() => {
     if (!autoLoad) return;
@@ -164,26 +175,32 @@ export function BandAuthProvider({
     void syncLastLoginMethod();
   }, [syncLastLoginMethod]);
 
-  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(detectDarkTheme);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const darkMode = branding?.branding?.darkMode;
+  const baTheme = resolveBaThemeAttribute(darkMode);
+  const classTokens = useMemo(
+    () => [appearance?.className, classNames?.root] as const,
+    [appearance?.className, classNames?.root],
+  );
+  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() =>
+    resolveEffectiveDarkTheme({ darkMode, classTokens }),
+  );
 
   useEffect(() => {
-    const update = () => setIsDarkTheme(detectDarkTheme());
+    const update = () =>
+      setIsDarkTheme(resolveEffectiveDarkTheme({ darkMode, classTokens, hostEl: rootRef.current }));
     update();
     const observer =
       typeof document !== "undefined" && typeof MutationObserver !== "undefined"
         ? new MutationObserver(update)
         : null;
-    observer?.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    const mql =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-color-scheme: dark)")
-        : null;
-    mql?.addEventListener?.("change", update);
+    if (observer && typeof document !== "undefined") {
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    }
     return () => {
       observer?.disconnect();
-      mql?.removeEventListener?.("change", update);
     };
-  }, []);
+  }, [darkMode, classTokens]);
 
   const cssVariables = useMemo(
     () => resolveThemeCssVariables(branding, appearance, isDarkTheme),
@@ -250,8 +267,10 @@ export function BandAuthProvider({
   return (
     <BandAuthContext.Provider value={value}>
       <div
+        ref={rootRef}
         data-band-auth-provider=""
         data-idp-provider=""
+        data-ba-theme={baTheme}
         data-tenant-neutral={isTenantNeutral ? "" : undefined}
         className={cn("band-auth", appearance?.className, classNames?.root)}
         style={hasCssVariables ? (cssVariables as CSSProperties) : undefined}

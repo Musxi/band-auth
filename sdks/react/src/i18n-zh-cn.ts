@@ -162,6 +162,8 @@ export const zhCN: BandAuthLocalization = {
     sessionExpiredTitle: "登录状态已过期，请重新验证以继续",
     sessionExpiredSubtitle: "当前页面填写的草稿已安全保留，验证后即可继续操作",
     sessionRecoveredNotice: "身份已恢复，草稿完好保留，请再次点击提交保存",
+    oauthPopupBlocked: "登录弹窗已被浏览器拦截，请允许当前站点弹出窗口后重试",
+    sessionAccountChangedNotice: "检测到当前登录账号已变更为其他用户，已阻止自动沿用原账号草稿。请核对身份或切换回原账号后再操作。",
   },
   userButton: {
     signIn: "登录",

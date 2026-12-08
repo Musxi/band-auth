@@ -1,16 +1,24 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
-import { useMemo, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { Badge, Button } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
 import { navigateSafely } from "../safe-url.js";
-import { outlineButtonStyle } from "../styles.js";
+import { alertErrorStyle, outlineButtonStyle } from "../styles.js";
+import {
+  buildPopupOAuthCallbackUrl,
+  closeOAuthPopupSafely,
+  navigateAndMonitorOAuthPopup,
+  openOAuthPopupWindow,
+} from "./oauth-popup.js";
 import { renderProviderIcon } from "./provider-icons.js";
 
 export interface ProviderButtonsProps {
   callbackURL?: string;
+  oauthPopup?: boolean;
+  bffBasePath?: string;
   disabled?: boolean;
   lastUsedProvider?: string | null;
   onError?: (error: Error) => void;
@@ -29,6 +37,8 @@ function resolveDefaultCallbackUrl(explicit?: string): string {
  */
 export function ProviderButtons({
   callbackURL,
+  oauthPopup = false,
+  bffBasePath,
   disabled,
   lastUsedProvider,
   onError,
@@ -45,6 +55,10 @@ export function ProviderButtons({
   const lastLoginMethod = lastUsedProvider !== undefined ? lastUsedProvider : contextLastLoginMethod;
   const capabilities = useCapabilities();
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
+  const [popupError, setPopupError] = useState("");
+  const stopMonitorRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => stopMonitorRef.current?.(), []);
 
   const socialProviders = useMemo(
     () => (loginMethods?.socialProviders ?? []).filter((item) => item.enabled),
@@ -73,20 +87,45 @@ export function ProviderButtons({
 
   async function handleProviderClick(providerId: string) {
     if (busyProvider || disabled) return;
+    setPopupError("");
+    let popup: Window | null = null;
+    if (oauthPopup) {
+      try {
+        popup = openOAuthPopupWindow(localization.auth.oauthPopupBlocked);
+      } catch (err) {
+        const e = err instanceof Error ? err : new Error(String(err));
+        setPopupError(e.message);
+        onError?.(e);
+        return;
+      }
+    }
     setBusyProvider(providerId);
     try {
+      const targetCallback = oauthPopup
+        ? buildPopupOAuthCallbackUrl({ callbackURL, bffBasePath })
+        : resolveDefaultCallbackUrl(callbackURL);
       const url = await client.getSocialSignInUrl({
         provider: providerId,
-        callbackURL: resolveDefaultCallbackUrl(callbackURL),
+        callbackURL: targetCallback,
       });
+      if (oauthPopup && popup) {
+        stopMonitorRef.current?.();
+        stopMonitorRef.current = navigateAndMonitorOAuthPopup(popup, url, () => {
+          setBusyProvider(null);
+        });
+        return;
+      }
       if (typeof window !== "undefined") {
         if (!navigateSafely(url, undefined, { allowExternalHttp: true })) {
           throw new Error("Blocked unsafe OAuth redirect URL");
         }
       }
     } catch (err) {
+      closeOAuthPopupSafely(popup);
       setBusyProvider(null);
-      onError?.(err instanceof Error ? err : new Error(String(err)));
+      const e = err instanceof Error ? err : new Error(String(err));
+      setPopupError(e.message);
+      onError?.(e);
     }
   }
 
@@ -168,6 +207,11 @@ export function ProviderButtons({
           </Button>
         );
       })}
+      {popupError && !onError && (
+        <div role="alert" style={{ ...alertErrorStyle, gridColumn: "1 / -1" }}>
+          {popupError}
+        </div>
+      )}
     </div>
   );
 }

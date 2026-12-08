@@ -18,3 +18,30 @@ export function formatIsoDateTime(value: string | null | undefined): string {
     hour12: false,
   });
 }
+
+let bodyScrollLockCount = 0;
+let savedBodyOverflow: string | null = null;
+
+/**
+ * 获取 body 滚动锁（基于模块级引用计数，支持嵌套弹窗关闭时不提前解锁）。
+ */
+export function acquireBodyScrollLock(): () => void {
+  if (typeof document === "undefined" || !document.body) {
+    return () => {};
+  }
+  if (bodyScrollLockCount === 0) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  bodyScrollLockCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    bodyScrollLockCount = Math.max(0, bodyScrollLockCount - 1);
+    if (bodyScrollLockCount === 0) {
+      document.body.style.overflow = savedBodyOverflow ?? "";
+      savedBodyOverflow = null;
+    }
+  };
+}

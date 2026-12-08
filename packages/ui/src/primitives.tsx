@@ -1,6 +1,6 @@
 import React from "react";
 import { AlertCircle, CheckCircle2, Clock, RefreshCw, ShieldCheck, X } from "lucide-react";
-import { cn } from "./utils.ts";
+import { acquireBodyScrollLock, cn } from "./utils.ts";
 
 export interface MetadataItem {
   label: string;
@@ -333,8 +333,7 @@ export function Modal({
   React.useEffect(() => {
     if (!open || typeof document === "undefined") return;
     const prevFocused = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScrollLock = acquireBodyScrollLock();
 
     const container = dialogRef.current;
     if (container && !container.contains(document.activeElement)) {
@@ -370,7 +369,7 @@ export function Modal({
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       prevFocused?.focus?.();
     };
   }, [open]);

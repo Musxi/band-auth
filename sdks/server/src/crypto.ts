@@ -282,12 +282,29 @@ export interface ProxyRequestHeadersOptions {
   rewriteOrigin?: string;
   /** 由服务端无条件覆盖的额外请求头 */
   extraHeaders?: Record<string, string>;
+  /** 仅用于本地非 HTTPS Loopback 开发还原 `__Secure-` / `__Host-` 前缀，默认 false */
+  allowInsecureLocalhostPrefixRewrite?: boolean;
 }
 
 export interface RewriteSetCookieOptions {
   /** 归一化后的 Cookie Path，默认 `/` */
   cookiePath?: string;
+  /** 当前请求 Host（用于校验是否确属 Loopback） */
+  host?: string;
+  /** 仅在明确开启且 Host 确属 Loopback 且 `!isHttps` 时重写 `__Secure-` / `__Host-` 前缀，默认 false */
+  allowInsecureLocalhostPrefixRewrite?: boolean;
 }
+
+const COOKIE_PREFIX_MAP = [
+  ["__Secure-", "__ba_dev_sec_"],
+  ["__Host-", "__ba_dev_host_"],
+] as const;
+
+const isLoopbackHost = (h?: string) =>
+  /^(?:localhost|127\.0\.0\.1|\[::1\]|::1)(?::\d+)?$/i.test(h?.trim() ?? "");
+
+const hasProtectedPrefix = (n: string) =>
+  n.startsWith("__Secure-") || n.startsWith("__Host-");
 
 const HOP_HEADERS = new Set([
   "connection",
@@ -402,10 +419,33 @@ export function buildProxyRequestHeaders(
   if (options.extraHeaders) {
     for (const [k, v] of Object.entries(options.extraHeaders)) headers.set(k, v);
   }
+  const rawCookie =
+    reqUrl.protocol !== "https:" && options.allowInsecureLocalhostPrefixRewrite && isLoopbackHost(reqUrl.hostname)
+      ? headers.get("cookie")
+      : null;
+  if (rawCookie) {
+    const remapped = rawCookie
+      .split(";")
+      .map((part) => {
+        const eq = part.indexOf("=");
+        if (eq <= 0) return part.trim();
+        const name = part.slice(0, eq).trim();
+        const val = part.slice(eq + 1).trim();
+        for (const [orig, dev] of COOKIE_PREFIX_MAP) {
+          if (name.startsWith(dev)) return `${orig}${name.slice(dev.length)}=${val}`;
+        }
+        return `${name}=${val}`;
+      })
+      .filter(Boolean)
+      .join("; ");
+    if (remapped) headers.set("cookie", remapped);
+  }
   return headers;
 }
 
-/** 归一化 Set-Cookie：剥离 Domain/Path 并按协议调整 Secure/SameSite */
+export const buildUpstreamProxyHeaders = buildProxyRequestHeaders;
+
+/** 归一化 Set-Cookie：剥离 Domain/Path 并按协议调整 Secure/SameSite；默认保留 `__Secure-`/`__Host-` 前缀 */
 export function rewriteUpstreamSetCookie(
   upstreamHeaders: Headers,
   isHttps: boolean,
@@ -422,16 +462,30 @@ export function rewriteUpstreamSetCookie(
   if (setCookies.length === 0) return resHeaders;
 
   const cookiePath = options.cookiePath?.trim() || "/";
+  const allowRewrite = !isHttps && Boolean(options.allowInsecureLocalhostPrefixRewrite) && isLoopbackHost(options.host);
   resHeaders.delete("set-cookie");
   for (const rawCookie of setCookies) {
     const parts = rawCookie.split(";").map((p) => p.trim()).filter(Boolean);
     if (parts.length === 0) continue;
-    const [nameValue, ...attrs] = parts;
+    const [rawNV, ...attrs] = parts;
+    const eq = rawNV!.indexOf("=");
+    let nameValue = rawNV!;
+    let protectedPrefix = eq > 0 && hasProtectedPrefix(rawNV!.slice(0, eq).trim());
+    if (eq > 0 && allowRewrite) {
+      const cName = rawNV!.slice(0, eq).trim();
+      for (const [orig, dev] of COOKIE_PREFIX_MAP) {
+        if (cName.startsWith(orig)) {
+          nameValue = `${dev}${cName.slice(orig.length)}=${rawNV!.slice(eq + 1)}`;
+          protectedPrefix = false;
+          break;
+        }
+      }
+    }
     const nextAttrs: string[] = [];
     for (const attr of attrs) {
       const lower = attr.toLowerCase();
       if (lower.startsWith("domain=") || lower.startsWith("path=")) continue;
-      if (!isHttps && lower === "secure") continue;
+      if (!isHttps && !protectedPrefix && lower === "secure") continue;
       if (!isHttps && lower === "samesite=none") {
         nextAttrs.push("SameSite=Lax");
         continue;

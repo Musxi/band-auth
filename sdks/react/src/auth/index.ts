@@ -31,8 +31,14 @@ export {
   SessionExpiredModal,
   SessionExpiredRecoveryBanner,
   executeSessionRecovery,
+  hasAccountChanged,
   type SessionExpiredModalProps,
 } from "./session-expired-modal.js";
+export {
+  OAUTH_POPUP_QUERY_PARAM,
+  buildPopupOAuthCallbackUrl,
+  completeOAuthPopupIfPresent,
+} from "./oauth-popup.js";
 export { SignInForm, type SignInFormProps, type SignInTab } from "./sign-in-form.js";
 export {
   SignInModal,

@@ -32,6 +32,7 @@ export { SignUp } from "./sign-up.js";
 export { UserButton } from "./user-button.js";
 export { UserProfile } from "./user-profile.js";
 export { pickContrastForeground, resolveAdaptivePrimaryColor, resolveThemeCssVariables } from "./styles.js";
+export { resolveBaThemeAttribute, resolveEffectiveDarkTheme, type BandAuthThemeMode } from "./theme-mode.js";
 export {
   extractSafeOrigin,
   navigateSafely,

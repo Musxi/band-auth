@@ -56,6 +56,8 @@ export interface BandAuthServerConfig {
   /** 是否兼容允许 `GET /logout`（默认 `false`，仅允许 `POST /logout` 防 CSRF） */
   allowGetLogout?: boolean;
   defaultReturnTo?: string;
+  /** 浏览器直达 `/callback` 失败时的 302 错误页地址（附加 `?auth_error=<code>`） */
+  errorRedirectUri?: string;
   /** BFF 服务端会话滑动续期配置 */
   slidingSession?: SlidingSessionConfig;
   /** 可选自定义会话校验钩子 */
@@ -165,9 +167,30 @@ function normPrefix(raw?: string): string {
   return !s ? "" : s.startsWith("/") ? s : `/${s}`;
 }
 
+function resolveErrorRedirectBase(raw: string | undefined, fallbackRel: string, origin: string): string {
+  const trimmed = raw?.trim();
+  if (trimmed) {
+    if (trimmed.startsWith("/")) {
+      const safeRel = sanitizeReturnTo(trimmed, "");
+      if (safeRel) return `${origin}${safeRel}`;
+    } else {
+      try {
+        const u = new URL(trimmed);
+        if ((u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password) {
+          return u.toString();
+        }
+      } catch {
+        /* 无效 errorRedirectUri 格式时降级回站内安全路径 */
+      }
+    }
+  }
+  return `${origin}${fallbackRel}`;
+}
+
 export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHandlers {
   assertCookieSecret(config.cookieSecret);
-  const store = config.sessionStore ?? memorySessionStore();
+  const nowFn = config.now ?? Date.now;
+  const store = config.sessionStore ?? memorySessionStore(nowFn);
   const jwks = config.jwks ?? new JwksCache({ fetchImpl: config.fetch });
   const sName = config.cookieName ?? "ba_session";
   const pName = config.pendingCookieName ?? "ba_oidc_pending";
@@ -175,7 +198,6 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
   const sameSite = config.sameSite ?? "Lax";
   const defReturn = sanitizeReturnTo(config.defaultReturnTo ?? "/", "/");
   const basePath = normPrefix(config.basePath);
-  const nowFn = config.now ?? Date.now;
   const sc = config.slidingSession;
   const slideOn = sc?.enabled !== false;
   const idleMs = Math.max(1, posNum(sc?.idleTtlSec, ttlSec)) * 1000;
@@ -292,17 +314,40 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
       : redirRes(authUrl, [pCookie]);
   };
 
+  const callbackError = (
+    req: Request,
+    url: URL,
+    code: string,
+    message: string,
+    status: number,
+    clearP: string,
+    extra?: Record<string, unknown>,
+    pendingReturnTo?: string | null,
+  ): Response => {
+    const accept = req.headers.get("accept")?.toLowerCase() ?? "";
+    if (!wantsJson(req, url) && (Boolean(config.errorRedirectUri) || accept.includes("text/html"))) {
+      const fallbackRel = pendingReturnTo ? sanitizeReturnTo(pendingReturnTo, defReturn) : defReturn;
+      const target = new URL(resolveErrorRedirectBase(config.errorRedirectUri, fallbackRel, url.origin));
+      target.searchParams.set("auth_error", code);
+      const location = target.origin === url.origin
+        ? `${target.pathname}${target.search}${target.hash}`
+        : target.toString();
+      return redirRes(location, [clearP]);
+    }
+    return errRes(code, message, status, [clearP], extra);
+  };
+
   const callback = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const clearP = serializeCookie(pName, "", cOpts(req, 0));
     const oauthErr = url.searchParams.get("error");
     if (oauthErr) {
       const desc = url.searchParams.get("error_description") ?? "OAuth failed";
-      return errRes(oauthErr, desc, 401, [clearP], { errorDescription: desc });
+      return callbackError(req, url, oauthErr, desc, 401, clearP, { errorDescription: desc });
     }
     const code = url.searchParams.get("code") ?? "";
     const state = url.searchParams.get("state") ?? "";
-    if (!code || !state) return errRes("invalid_request", "Missing code or state", 400, [clearP]);
+    if (!code || !state) return callbackError(req, url, "invalid_request", "Missing code or state", 400, clearP);
 
     const enc = parseCookies(req.headers.get("cookie")).get(pName);
     const raw = enc ? await decryptCookiePayload(enc, config.cookieSecret, "pending") : null;
@@ -312,7 +357,7 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     }
     const now = nowFn();
     if (!pending || pending.exp <= now || !constantTimeEqual(pending.state, state)) {
-      return errRes("invalid_state", "Invalid or expired state", 400, [clearP]);
+      return callbackError(req, url, "invalid_state", "Invalid or expired state", 400, clearP, undefined, pending?.returnTo);
     }
 
     let tokens;
@@ -327,7 +372,7 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
       });
     } catch (e) {
       const eCode = e && typeof e === "object" && "code" in e && typeof e.code === "string" ? e.code : "callback_failed";
-      return errRes(eCode, e instanceof Error ? e.message : "Callback failed", 400, [clearP]);
+      return callbackError(req, url, eCode, e instanceof Error ? e.message : "Callback failed", 400, clearP, undefined, pending.returnTo);
     }
 
     const id = randomToken(32);
@@ -416,8 +461,14 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     } catch (e) {
       return errRes("invalid_logout_token", e instanceof Error ? e.message : "Invalid logout_token", 400);
     }
-    if (store.isJtiSeen && (await store.isJtiSeen(claims.jti))) {
-      return jsonRes({ ok: true, idempotent: true, revoked: 0 });
+    if (store.isJtiSeen) {
+      try {
+        if (await store.isJtiSeen(claims.jti)) {
+          return jsonRes({ ok: true, idempotent: true, revoked: 0 });
+        }
+      } catch {
+        /* jti 去重查询异常时降级放行，确保后续会话吊销仍能执行 */
+      }
     }
     let revoked = 0;
     try {
@@ -430,7 +481,11 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
       return errRes("session_revoke_failed", e instanceof Error ? e.message : "Revoke failed", 500);
     }
     if (store.markJtiSeen) {
-      await store.markJtiSeen(claims.jti, Math.max(Date.now() + 120_000, (claims.exp + 60) * 1000));
+      try {
+        await store.markJtiSeen(claims.jti, Math.max(nowFn() + 120_000, (claims.exp + 60) * 1000));
+      } catch {
+        /* jti 去重写入异常时降级放行，避免掩盖已完成的会话吊销结果 */
+      }
     }
     return jsonRes({ ok: true, revoked });
   };
@@ -470,7 +525,7 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
       return errRes("not_found", `Route not found: ${path}`, 404);
     } catch (e) {
       if (e instanceof BandAuthServerError) return errRes(e.code, e.message, e.status);
-      return errRes("auth_handler_error", e instanceof Error ? e.message : "Auth failed", 400);
+      return errRes("auth_handler_error", e instanceof Error ? e.message : "Auth failed", 500);
     }
   };
 

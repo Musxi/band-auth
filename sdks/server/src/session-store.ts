@@ -54,6 +54,8 @@ export interface D1SessionStoreOptions {
   tableName?: string;
   /** Back-Channel Logout jti 去重表名，默认 `auth_logout_jti` */
   jtiTableName?: string;
+  /** 可选时钟源（默认 Date.now） */
+  now?: () => number;
 }
 
 function assertSafeIdentifier(name: string): string {
@@ -64,11 +66,11 @@ function assertSafeIdentifier(name: string): string {
 const expiredAt = (r: ServerSessionRecord, now: number) =>
   r.expiresAt <= now || (typeof r.absoluteExpiresAt === "number" && r.absoluteExpiresAt <= now);
 
-export function memorySessionStore(): ServerSessionStore {
+export function memorySessionStore(nowFn: () => number = Date.now): ServerSessionStore {
   const sessions = new Map<string, ServerSessionRecord>();
   const seenJtis = new Map<string, number>();
 
-  const sweep = (now = Date.now()) => {
+  const sweep = (now = nowFn()) => {
     let s = 0;
     let j = 0;
     for (const [id, item] of sessions) if (expiredAt(item, now)) { sessions.delete(id); s += 1; }
@@ -80,7 +82,7 @@ export function memorySessionStore(): ServerSessionStore {
     async get(id) {
       const r = sessions.get(id);
       if (!r) return null;
-      if (expiredAt(r, Date.now())) {
+      if (expiredAt(r, nowFn())) {
         sessions.delete(id);
         return null;
       }
@@ -111,7 +113,7 @@ export function memorySessionStore(): ServerSessionStore {
     async isJtiSeen(jti) {
       const exp = seenJtis.get(jti);
       if (!exp) return false;
-      if (exp <= Date.now()) {
+      if (exp <= nowFn()) {
         seenJtis.delete(jti);
         return false;
       }
@@ -121,7 +123,7 @@ export function memorySessionStore(): ServerSessionStore {
       sweep();
       seenJtis.set(jti, exp);
     },
-    async pruneExpired(now = Date.now()) {
+    async pruneExpired(now = nowFn()) {
       return sweep(now);
     },
   };
@@ -134,6 +136,7 @@ export function d1SessionStore(
   const opts = typeof tableNameOrOptions === "string" ? { tableName: tableNameOrOptions } : tableNameOrOptions;
   const table = assertSafeIdentifier(opts.tableName ?? "auth_server_sessions");
   const jtiTable = assertSafeIdentifier(opts.jtiTableName ?? "auth_logout_jti");
+  const nowFn = opts.now ?? Date.now;
   let hasAbs = true;
 
   type Row = {
@@ -169,7 +172,7 @@ export function d1SessionStore(
       );
       if (!row) return null;
       const absExp = row.absoluteExpiresAt != null ? Number(row.absoluteExpiresAt) : undefined;
-      const now = Date.now();
+      const now = nowFn();
       if (Number(row.expiresAt) <= now || (absExp !== undefined && absExp <= now)) {
         await del(table, '"id" = ?', id);
         return null;
@@ -223,7 +226,7 @@ export function d1SessionStore(
         .bind(jti)
         .first<{ jti: string; expiresAt: number }>();
       if (!row) return false;
-      if (Number(row.expiresAt) <= Date.now()) {
+      if (Number(row.expiresAt) <= nowFn()) {
         await del(jtiTable, '"jti" = ?', jti);
         return false;
       }
@@ -237,7 +240,7 @@ export function d1SessionStore(
         .run();
     },
 
-    async pruneExpired(now = Date.now()) {
+    async pruneExpired(now = nowFn()) {
       const s = await del(table, '"expiresAt" <= ?', now);
       const j = await del(jtiTable, '"expiresAt" <= ?', now);
       return { sessions: Number(s.meta?.changes ?? 0), jtis: Number(j.meta?.changes ?? 0) };

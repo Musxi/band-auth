@@ -76,6 +76,7 @@ export declare function StepUpModal(props: {
 }): React.JSX.Element | null;
 export declare function cn(...inputs: unknown[]): string;
 export declare function formatIsoDateTime(value?: string | null): string;
+export declare function acquireBodyScrollLock(): () => void;
 export declare function useProgressiveLoaderState(options: {
   loading: boolean;
   delayMs?: number;
