@@ -63,6 +63,8 @@ interface MockScenario {
   missingProvenance?: boolean;
   renovatePr?: { number: number; url: string; ref: string; sha: string; title: string } | null;
   remoteHeadSha?: string;
+  prState?: string;
+  prMerged?: boolean;
   remoteCheckRuns?: Array<{ name: string; status: string; conclusion: string | null }>;
   dispatches: Array<{ workflow: string; body: Record<string, unknown> }>;
   closedPrs: number[];
@@ -154,7 +156,8 @@ function createMockUpgradeFetch(jwks: unknown, scenario: MockScenario): typeof f
       return new Response(
         JSON.stringify({
           number: prNum,
-          state: "open",
+          state: scenario.prState ?? "open",
+          merged: Boolean(scenario.prMerged),
           html_url: `https://github.com/example-org/idp-platform/pull/${prNum}`,
           head: { sha: scenario.remoteHeadSha || "sha_verified_123" },
         }),
@@ -493,6 +496,7 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
       iss: "https://token.actions.githubusercontent.com",
       repository: "example-org/idp-platform",
       workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
+      ref: "refs/heads/main",
       run_id: "90022",
       sha: "sha_verified_123",
       jti: "jti_bypass_releasing",
@@ -513,6 +517,7 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
       iss: "https://token.actions.githubusercontent.com",
       repository: "example-org/idp-platform",
       workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
+      ref: "refs/heads/main",
       run_id: "9003",
       sha: "sha_verified_123",
       jti: "jti_destructive_1",
@@ -598,6 +603,7 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
       iss: "https://token.actions.githubusercontent.com",
       repository: "example-org/idp-platform",
       workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
+      ref: "refs/heads/main",
       run_id: "9004",
       sha: "sha_verified_123",
       jti: "jti_clean_verify_1",
@@ -670,11 +676,14 @@ describe("P6 管理后台一键升级与自动校验控制面", () => {
     expect(approveBody.run.acknowledgedSchemaDiff).toBe(true);
     expect(scenario.dispatches.at(-1)?.workflow).toBe("upgrade-release.yml");
 
-    // upgrade-release.yml OIDC 回写 released
+    // 模拟 GitHub PR #78 在 upgrade-release.yml 部署前已完成合并，随后 OIDC 回写 released
+    scenario.prState = "closed";
+    scenario.prMerged = true;
     const releaseJwt = await signJwt({
       iss: "https://token.actions.githubusercontent.com",
       repository: "example-org/idp-platform",
       workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-release.yml@refs/heads/main",
+      ref: "refs/heads/main",
       run_id: "9005",
       sha: "sha_verified_123",
       jti: "jti_release_done_1",

@@ -161,6 +161,11 @@ function scopeSelectorList(selectorText: string): string {
 
   for (let i = 0; i < selectorText.length; i += 1) {
     const ch = selectorText[i]!;
+    if (ch === "\\" && i + 1 < selectorText.length) {
+      current += ch + selectorText[i + 1]!;
+      i += 1;
+      continue;
+    }
     if (ch === "(") parenDepth += 1;
     else if (ch === ")" && parenDepth > 0) parenDepth -= 1;
     else if (ch === "[") bracketDepth += 1;
@@ -226,6 +231,11 @@ function splitCssStatements(css: string): string[] {
 
     if (ch === "/" && next === "*") {
       inComment = true;
+      i += 1;
+      continue;
+    }
+
+    if (ch === "\\") {
       i += 1;
       continue;
     }

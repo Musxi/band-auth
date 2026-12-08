@@ -478,7 +478,7 @@ test("TC-FR-B57-mail-api-url: 生产允许 https 自定义网关、非法 http f
   }
 });
 
-test("TC-MAILER-provider-whitelist: resolveMailProvider 大小写/空白宽容与非法值 Fail-Closed", () => {
+test("TC-MAILER-provider-whitelist: resolveMailProvider 大小写/空白宽容与非法值 Fail-Closed", async () => {
   assert.deepEqual([...MAIL_PROVIDERS], ["resend", "brevo", "mailjet", "smtp2go", "webhook"]);
   assert.equal(resolveMailProvider(undefined), "resend");
   assert.equal(resolveMailProvider(""), "resend");
@@ -491,12 +491,19 @@ test("TC-MAILER-provider-whitelist: resolveMailProvider 大小写/空白宽容�
   for (const bad of ["sendgrid", "ses", "postmark", "smtp", "resend x"]) {
     assert.throws(() => resolveMailProvider(bad), /非法 MAIL_PROVIDER/);
   }
-  assert.throws(
-    () => resolveMailer({
-      DB: dummyDb, BETTER_AUTH_SECRET: "12345678901234567890123456789012",
-      BETTER_AUTH_URL: "https://auth.api.band", PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
-      MAIL_PROVIDER: "sendgrid", MAIL_API_KEY: "sg_key",
-    }),
+  // P0-2：错误 MAIL_PROVIDER 不阻塞 createAuth 热路径初始化，但实际发信时必须 Fail-Closed 拒绝
+  const failClosed = resolveMailer({
+    DB: dummyDb, BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+    BETTER_AUTH_URL: "https://auth.api.band", PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+    MAIL_PROVIDER: "sendgrid", MAIL_API_KEY: "sg_key",
+  });
+  await assert.rejects(
+    () =>
+      failClosed.send({
+        to: "alice@example.edu",
+        template: "verify_email",
+        data: { url: "https://auth.api.band/verify?token=t1" },
+      }),
     /非法 MAIL_PROVIDER/,
   );
 });

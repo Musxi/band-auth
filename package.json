@@ -1,7 +1,7 @@
 {
   "name": "idp-platform",
   "version": "1.0.0",
-  "buildVersion": "20261208v1",
+  "buildVersion": "20261209v1",
   "private": true,
   "packageManager": "pnpm@10.15.0",
   "description": "Unified Identity Platform — central OIDC & governance monorepo",
