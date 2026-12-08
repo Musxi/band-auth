@@ -581,13 +581,17 @@ export function createOutboxSinkMailer({
   return sink;
 }
 
-export function createFailClosedMailer(): Mailer {
+export function createFailClosedMailer(reason?: string): Mailer {
+  const detail = typeof reason === "string" ? reason.trim() : "";
+  const errorMessage = detail
+    ? `发信服务未配置（${detail}），无法投递邮件`
+    : "发信服务未配置，无法投递邮件";
   return {
     async send(message: MailMessage): Promise<MailSendResult> {
       if (isSyntheticEmail(message.to)) {
         return { ok: false, skipped: "synthetic" };
       }
-      throw new AppError("internal_error", "发信服务未配置，无法投递邮件");
+      throw new AppError("internal_error", errorMessage);
     },
   };
 }
@@ -627,6 +631,7 @@ export function withMailAudit(mailer: Mailer, hook: MailAuditHook): Mailer {
 
 export {
   MAIL_PROVIDERS,
+  assertSafeMailApiUrl,
   createBrevoMailer,
   createMailjetMailer,
   createResendMailer,

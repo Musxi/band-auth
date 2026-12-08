@@ -237,15 +237,13 @@ export function buildAuthOptions(
         allowDynamicClientRegistration: false,
       }),
     );
-    if (env.PAIRWISE_SECRET?.trim()) {
-      plugins.push(
-        buildPoolSubjectScopePlugin({
-          poolContext,
-          pairwiseSecret: env.PAIRWISE_SECRET,
-          jwtOptions: jwtPluginOptions,
-        }),
-      );
-    }
+    plugins.push(
+      buildPoolSubjectScopePlugin({
+        poolContext,
+        pairwiseSecret: env.PAIRWISE_SECRET?.trim() ?? "",
+        jwtOptions: jwtPluginOptions,
+      }),
+    );
   }
 
   if (capabilities.admin) {

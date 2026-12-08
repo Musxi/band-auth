@@ -3,8 +3,6 @@
  */
 import {
   AppError,
-  isLocalhostHostname,
-  isSafePublicUrl,
   normalizeAppName,
   normalizeTrustedOrigin,
   resolveCrossSubDomainCookieDomain,
@@ -21,6 +19,7 @@ import {
 } from "@idp/contracts";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import {
+  assertSafeMailApiUrl,
   createBrevoMailer,
   createFailClosedMailer,
   createMailjetMailer,
@@ -340,49 +339,31 @@ async function recordMailFailureAudit(
   }
 }
 
+function stripMailHeaderControls(value: string): string {
+  return value.replace(/[\r\n\x00-\x1f\x7f]+/g, "").trim();
+}
+
 function resolveMailApiUrl(
   rawUrl: string | undefined,
   environment: string,
-): { configured: boolean; valid: boolean; url?: string } {
+  required = false,
+): { configured: boolean; valid: boolean; url?: string; errorReason?: string } {
   const trimmed = rawUrl?.trim();
   if (!trimmed) {
-    return { configured: false, valid: true, url: undefined };
+    return required
+      ? { configured: false, valid: false, errorReason: "Webhook 通道缺少 MAIL_API_URL" }
+      : { configured: false, valid: true, url: undefined };
   }
-  let parsed: URL;
   try {
-    parsed = new URL(trimmed);
-  } catch {
-    return { configured: true, valid: false };
+    const safeUrl = assertSafeMailApiUrl(trimmed, { allowHttpLocalhost: environment === "dev" });
+    return { configured: true, valid: true, url: safeUrl };
+  } catch (err) {
+    return {
+      configured: true,
+      valid: false,
+      errorReason: err instanceof Error ? err.message : "邮件 API URL 非法",
+    };
   }
-  if (parsed.username || parsed.password) {
-    return { configured: true, valid: false };
-  }
-  const isDev = environment === "dev";
-  if (parsed.protocol !== "https:" && !(isDev && parsed.protocol === "http:")) {
-    return { configured: true, valid: false };
-  }
-  return { configured: true, valid: true, url: parsed.toString() };
-}
-
-function resolveWebhookMailApiUrl(
-  rawUrl: string | undefined,
-  environment: string,
-): { valid: boolean; url?: string } {
-  const trimmed = rawUrl?.trim();
-  if (!trimmed) return { valid: false };
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return { valid: false };
-  }
-  if (parsed.username || parsed.password) return { valid: false };
-  if (environment === "dev" && isLocalhostHostname(parsed.hostname)) {
-    return parsed.protocol === "http:" || parsed.protocol === "https:"
-      ? { valid: true, url: parsed.toString() }
-      : { valid: false };
-  }
-  return isSafePublicUrl(trimmed) ? { valid: true, url: parsed.toString() } : { valid: false };
 }
 
 /**
@@ -398,7 +379,7 @@ export function isMailerConfigured(env: AuthEnv): boolean {
   }
   const environment = env.ENVIRONMENT ?? "prod";
   if (provider === "webhook") {
-    return resolveWebhookMailApiUrl(env.MAIL_API_URL, environment).valid;
+    return resolveMailApiUrl(env.MAIL_API_URL, environment, true).valid;
   }
   if (!resolveMailApiUrl(env.MAIL_API_URL, environment).valid) {
     return false;
@@ -426,14 +407,14 @@ function buildProviderMailer(
 ): Mailer {
   const environment = env.ENVIRONMENT ?? "prod";
   if (provider === "webhook") {
-    const webhookApi = resolveWebhookMailApiUrl(env.MAIL_API_URL, environment);
+    const webhookApi = resolveMailApiUrl(env.MAIL_API_URL, environment, true);
     const apiKey = env.MAIL_API_KEY?.trim() || undefined;
     return webhookApi.valid && webhookApi.url
       ? createWebhookMailer({ ...commonMailOpts, apiUrl: webhookApi.url, ...(apiKey ? { apiKey } : {}) })
-      : createFailClosedMailer();
+      : createFailClosedMailer(webhookApi.errorReason);
   }
   const mailApi = resolveMailApiUrl(env.MAIL_API_URL, environment);
-  if (!mailApi.valid) return createFailClosedMailer();
+  if (!mailApi.valid) return createFailClosedMailer(mailApi.errorReason);
   const apiUrlOpt = mailApi.url ? { apiUrl: mailApi.url } : {};
   const genericKey = env.MAIL_API_KEY?.trim();
   if (provider === "resend") {
@@ -453,54 +434,62 @@ function buildProviderMailer(
 }
 
 export function resolveMailer(env: AuthEnv, opts?: ResolveMailerOptions): Mailer {
-  const provider = resolveMailProvider(env.MAIL_PROVIDER);
-  const hidePlatformBrand = Boolean(opts?.hidePlatformBrand);
-  const explicitBrand = sanitizeOptionalAppName(opts?.brandName);
-  const explicitApp = sanitizeOptionalAppName(opts?.appName);
-  const fallbackAppName = hidePlatformBrand ? undefined : resolveAppName(env);
-  const effectiveAppName = explicitBrand ?? explicitApp ?? fallbackAppName;
-  const baseUrl = opts?.baseUrl?.trim() || env.BETTER_AUTH_URL;
-  const baseFromEmail =
-    extractEmailAddress(env.MAIL_FROM) ?? resolveDefaultDomainEmail(baseUrl);
-  const allowedOverrideEmail = isAllowedSenderEmail(
-    opts?.mailFromEmail,
-    env,
-    baseFromEmail,
-    opts,
-  )
-    ? opts!.mailFromEmail!.trim().toLowerCase()
-    : undefined;
-  const effectiveFromEmail = allowedOverrideEmail ?? baseFromEmail;
-  const senderDisplayName =
-    sanitizeOptionalAppName(opts?.mailFromName) ??
-    effectiveAppName ??
-    (hidePlatformBrand ? "Account Security" : resolveAppName(env));
-  const useRawEnvMailFrom =
-    Boolean(env.MAIL_FROM?.trim()) &&
-    !opts?.mailFromName &&
-    !allowedOverrideEmail &&
-    !explicitBrand &&
-    !hidePlatformBrand;
-  const defaultFromHeader = useRawEnvMailFrom
-    ? env.MAIL_FROM!.trim()
-    : formatMailFromHeader(senderDisplayName, effectiveFromEmail);
+  let baseMailer: Mailer;
+  try {
+    const hidePlatformBrand = Boolean(opts?.hidePlatformBrand);
+    const explicitBrand = sanitizeOptionalAppName(opts?.brandName);
+    const explicitApp = sanitizeOptionalAppName(opts?.appName);
+    const fallbackAppName = hidePlatformBrand ? undefined : resolveAppName(env);
+    const effectiveAppName = explicitBrand ?? explicitApp ?? fallbackAppName;
+    const baseUrl = opts?.baseUrl?.trim() || env.BETTER_AUTH_URL;
+    const baseFromEmail =
+      extractEmailAddress(env.MAIL_FROM) ?? resolveDefaultDomainEmail(baseUrl);
+    const allowedOverrideEmail = isAllowedSenderEmail(
+      opts?.mailFromEmail,
+      env,
+      baseFromEmail,
+      opts,
+    )
+      ? opts!.mailFromEmail!.trim().toLowerCase()
+      : undefined;
+    const effectiveFromEmail = allowedOverrideEmail ?? baseFromEmail;
+    const senderDisplayName =
+      sanitizeOptionalAppName(opts?.mailFromName) ??
+      effectiveAppName ??
+      (hidePlatformBrand ? "Account Security" : resolveAppName(env));
+    const useRawEnvMailFrom =
+      Boolean(env.MAIL_FROM?.trim()) &&
+      !opts?.mailFromName &&
+      !allowedOverrideEmail &&
+      !explicitBrand &&
+      !hidePlatformBrand;
+    const cleanedRawFrom = useRawEnvMailFrom ? stripMailHeaderControls(env.MAIL_FROM!) : "";
+    const defaultFromHeader = cleanedRawFrom || formatMailFromHeader(senderDisplayName, effectiveFromEmail);
 
-  const baseMailer = env.MAILER
-    ? withBrandContext(env.MAILER, {
+    if (env.MAILER) {
+      baseMailer = withBrandContext(env.MAILER, {
         appName: effectiveAppName,
         brandName: explicitBrand,
         logoUrl: opts?.logoUrl,
         hidePlatformBrand,
         fromName: opts?.mailFromName,
         fromEmail: allowedOverrideEmail,
-      })
-    : buildProviderMailer(provider, env, {
+      });
+    } else {
+      const provider = resolveMailProvider(env.MAIL_PROVIDER);
+      baseMailer = buildProviderMailer(provider, env, {
         from: defaultFromHeader,
         appName: effectiveAppName,
         brandName: explicitBrand,
         logoUrl: opts?.logoUrl,
         hidePlatformBrand,
       });
+    }
+  } catch (err) {
+    // 配置拼写或 URL 非法时不阻塞 createAuth 初始化，延后至实际发信阶段 Fail-Closed 并落审计
+    const reason = err instanceof Error ? err.message : String(err);
+    baseMailer = createFailClosedMailer(reason);
+  }
 
   return withMailAudit(baseMailer, {
     onSendFailure: (info) => recordMailFailureAudit(env.DB, info, opts?.tenantId),

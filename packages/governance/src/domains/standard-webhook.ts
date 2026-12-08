@@ -7,10 +7,18 @@ import {
   assertResolvedPublicHost,
   createCloudflareDohResolver,
   isSafePublicUrl,
+  type PoolContext,
 } from "@idp/contracts";
-import { decryptTotpSecret, encryptTotpSecret, generateRandomId } from "../crypto.ts";
+import {
+  decryptTotpSecret,
+  derivePairwiseSub,
+  encryptTotpSecret,
+  generateRandomId,
+  resolveSectorIdentifier,
+} from "../crypto.ts";
 import { validateOptionalHttpsUrl } from "../policy.ts";
-import type { GovernancePluginOptions } from "../security.ts";
+import { toEpochMs, type GenericAdapter, type GovernancePluginOptions } from "../security.ts";
+import { resolveClientSubject } from "../subject.ts";
 
 const textEncoder = new TextEncoder();
 
@@ -227,4 +235,83 @@ export async function executeSignedWebhookRequest(
       errorReason: err instanceof Error ? err.message : "network_error",
     };
   }
+}
+
+/** 解密 Webhook 主密钥及尚在重叠期内的旧密钥 */
+export async function resolveWebhookSecrets(
+  wh: {
+    secretEnc: string;
+    prevSecretEnc?: string | null;
+    prevSecretExpiresAt?: Date | string | null;
+  },
+  options: GovernancePluginOptions,
+  secretMaterial: string,
+  nowMs = Date.now(),
+): Promise<{ primarySecret: string | null; prevSecret: string | null }> {
+  const primarySecret = await decryptStoredSecret(wh.secretEnc, options, secretMaterial);
+  const prevValid =
+    wh.prevSecretEnc && wh.prevSecretExpiresAt && toEpochMs(wh.prevSecretExpiresAt) > nowMs;
+  const prevSecret = prevValid
+    ? await decryptStoredSecret(wh.prevSecretEnc, options, secretMaterial)
+    : null;
+  return { primarySecret, prevSecret };
+}
+
+/** 按目标 Webhook 所属站点或池内唯一活跃站点派生与 OIDC 一致的 subject */
+export async function resolveWebhookSubForHook(
+  adapter: GenericAdapter,
+  params: {
+    userId: string;
+    poolId: string;
+    tenantId?: string | null;
+    pairwiseSecret?: string | null;
+    poolContext?: PoolContext;
+    getPoolAdapter?: (poolId: string) => GenericAdapter;
+    resolveSubjectForSite?: (target: {
+      siteId: string | null;
+      clientId: string | null;
+    }) => Promise<string | null>;
+  },
+  targetSite: { id: string; clientId: string; tenantId?: string | null } | null,
+): Promise<string | null> {
+  if (params.resolveSubjectForSite) {
+    return params.resolveSubjectForSite({
+      siteId: targetSite?.id ?? null,
+      clientId: targetSite?.clientId ?? null,
+    });
+  }
+  const secret = params.pairwiseSecret?.trim() || "";
+  if (targetSite?.clientId) {
+    const resolved = await resolveClientSubject(adapter, {
+      userId: params.userId,
+      clientId: targetSite.clientId,
+      pairwiseSecret: secret,
+      poolContext: params.poolContext,
+      getPoolAdapter: params.getPoolAdapter,
+    });
+    return resolved.sub;
+  }
+  if (!secret) return params.userId;
+  const poolRow = await adapter
+    .findOne<{ slug?: string | null; tenantId?: string | null }>({
+      model: "cidUserPool",
+      where: [{ field: "id", value: params.poolId }],
+    })
+    .catch(() => null);
+  const effTenantId = params.tenantId ?? poolRow?.tenantId ?? null;
+  const tenantRow = effTenantId
+    ? await adapter
+        .findOne<{ slug?: string | null }>({
+          model: "cidTenant",
+          where: [{ field: "id", value: effTenantId }],
+        })
+        .catch(() => null)
+    : null;
+  const sector = resolveSectorIdentifier({
+    tenantSlug: tenantRow?.slug ?? params.poolContext?.tenantSlug,
+    poolSlug: poolRow?.slug ?? params.poolContext?.poolSlug,
+    redirectUri: params.poolContext?.baseURL || "https://localhost/callback",
+    subScope: "pool",
+  });
+  return derivePairwiseSub(params.userId, sector, secret);
 }

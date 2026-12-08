@@ -3,7 +3,10 @@ import { AppError, type TombstoneIdentifierType } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import { computeTombstoneHmac, isSyntheticEmailAddress } from "../crypto.ts";
 import {
-  enqueueUserSecurityEvents, getTombstoneSecret, revokeUserAccessTokens, revokeUserSessionsInD1,
+  enqueueUserSecurityEvents,
+  finalizeUserBanEffects,
+  getTombstoneSecret,
+  revokeUserAccessTokens,
 } from "../lifecycle.ts";
 import {
   canAccessTenant, getClientIp, resolveActorAccess, resolveAuthenticatedSession,
@@ -13,6 +16,11 @@ import {
   errorResponse, getAdapter, getAppSecret, getPairwiseSecret, getRequestHeaders, jsonResponse,
   readJsonBody, readParam, readQueryParam, requireAdminWrite, resolveTargetPoolAdapter, type PoolRow,
 } from "./shared.ts";
+import {
+  applyUserBanState,
+  findTargetUserRow,
+  resolvePoolTenantId,
+} from "./user-helpers.ts";
 
 const MAX_BAN_EXPIRES_SECONDS = 10 * 365 * 24 * 3600;
 
@@ -258,21 +266,7 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           }
 
           const adapter = getAdapter(ctx);
-          let targetUser = await adapter.findOne<{
-            id: string;
-            role?: string | null;
-            poolId?: string | null;
-          }>({
-            model: "user",
-            where: [{ field: "id", value: userId }],
-          });
-          if (!targetUser && options.db) {
-            const res = await options.db
-              .prepare(`SELECT "id", "role", "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
-              .bind(userId)
-              .all<{ id: string; role?: string | null; poolId?: string | null }>();
-            targetUser = res.results?.[0] ?? null;
-          }
+          const targetUser = await findTargetUserRow(adapter, options, userId, true);
           if (!targetUser) {
             throw new AppError("not_found", "目标用户不存在");
           }
@@ -298,52 +292,29 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
             banExpires = new Date(now.getTime() + Math.floor(body.banExpiresIn) * 1000);
           }
 
+          const effectivePoolId = targetUser.poolId ?? options.poolContext?.poolId ?? null;
           const poolAdapter = resolveTargetPoolAdapter(options, adapter, targetUser.poolId);
-          const crossPoolNoFactory = Boolean(
-            !options.getPoolAdapter &&
-              options.db &&
-              targetUser.poolId &&
-              options.poolContext &&
-              targetUser.poolId !== options.poolContext.poolId,
-          );
-          if (crossPoolNoFactory && options.db) {
-            await options.db
-              .prepare(
-                `UPDATE "user" SET "banned" = 1, "banReason" = ?, "banExpires" = ?, "updatedAt" = ? WHERE "id" = ?`,
-              )
-              .bind(reason, banExpires ? banExpires.toISOString() : null, now.toISOString(), userId)
-              .run?.();
-          } else {
-            await poolAdapter.update({
-              model: "user",
-              where: [{ field: "id", value: userId }],
-              update: { banned: true, banReason: reason, banExpires, updatedAt: now },
-            });
-          }
-
-          let revokedSessions = 0;
-          if (crossPoolNoFactory && options.db) {
-            const delRes = await options.db
-              .prepare(`DELETE FROM "session" WHERE "userId" = ?`)
-              .bind(userId)
-              .run?.();
-            revokedSessions = delRes?.meta?.changes ?? 0;
-            await options.db
-              .prepare(`UPDATE "oauthAccessToken" SET "revoked" = ? WHERE "userId" = ?`)
-              .bind(now.toISOString(), userId)
-              .run?.();
-          } else {
-            revokedSessions = await revokeUserSessionsInD1(poolAdapter, userId);
-            await revokeUserAccessTokens(poolAdapter, userId);
-          }
-          const outboxIds = await enqueueUserSecurityEvents(adapter, {
+          const crossPoolNoFactory = await applyUserBanState(
+            options,
+            poolAdapter,
             userId,
-            eventType: "account_banned",
+            targetUser.poolId,
+            { banned: true, reason, banExpires, now },
+          );
+
+          const effectiveTenantId = await resolvePoolTenantId(adapter, options, effectivePoolId);
+          const { revokedSessions, outboxIds } = await finalizeUserBanEffects(adapter, {
+            userId,
+            poolId: effectivePoolId,
+            tenantId: effectiveTenantId,
+            reason,
             pairwiseSecret: getPairwiseSecret(options),
-            poolId: targetUser.poolId ?? options.poolContext?.poolId ?? null,
             poolContext: options.poolContext,
             getPoolAdapter: options.getPoolAdapter,
-            reason,
+            poolAdapter,
+            db: options.db,
+            crossPoolNoFactory,
+            now,
           });
 
           await writeAuditLog(adapter, {
@@ -403,41 +374,17 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           }
 
           const adapter = getAdapter(ctx);
-          let targetUser = await adapter.findOne<{ id: string; poolId?: string | null }>({
-            model: "user",
-            where: [{ field: "id", value: userId }],
-          });
-          if (!targetUser && options.db) {
-            const res = await options.db
-              .prepare(`SELECT "id", "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
-              .bind(userId)
-              .all<{ id: string; poolId?: string | null }>();
-            targetUser = res.results?.[0] ?? null;
-          }
+          const targetUser = await findTargetUserRow(adapter, options, userId, true);
           if (!targetUser) throw new AppError("not_found", "目标用户不存在");
 
           const now = new Date();
           const poolAdapter = resolveTargetPoolAdapter(options, adapter, targetUser.poolId);
-          if (
-            !options.getPoolAdapter &&
-            options.db &&
-            targetUser.poolId &&
-            options.poolContext &&
-            targetUser.poolId !== options.poolContext.poolId
-          ) {
-            await options.db
-              .prepare(
-                `UPDATE "user" SET "banned" = 0, "banReason" = NULL, "banExpires" = NULL, "updatedAt" = ? WHERE "id" = ?`,
-              )
-              .bind(now.toISOString(), userId)
-              .run?.();
-          } else {
-            await poolAdapter.update({
-              model: "user",
-              where: [{ field: "id", value: userId }],
-              update: { banned: false, banReason: null, banExpires: null, updatedAt: now },
-            });
-          }
+          await applyUserBanState(options, poolAdapter, userId, targetUser.poolId, {
+            banned: false,
+            reason: null,
+            banExpires: null,
+            now,
+          });
 
           await writeAuditLog(adapter, {
             actorId: actor.userId,
@@ -499,24 +446,13 @@ export function buildUserGovernanceEndpoints(options: GovernancePluginOptions = 
           });
 
           const adapter = getAdapter(ctx);
-          const [adapterUser, tenant] = await Promise.all([
-            adapter.findOne<{ id: string; poolId?: string | null }>({
-              model: "user",
-              where: [{ field: "id", value: userId }],
-            }),
+          const [targetUser, tenant] = await Promise.all([
+            findTargetUserRow(adapter, options, userId, actor.isPlatformAdmin),
             adapter.findOne<{ id: string; name: string }>({
               model: "cidTenant",
               where: [{ field: "id", value: tenantId }],
             }),
           ]);
-          let targetUser = adapterUser;
-          if (!targetUser && options.db && actor.isPlatformAdmin) {
-            const res = await options.db
-              .prepare(`SELECT "id", "poolId" FROM "user" WHERE "id" = ? LIMIT 1`)
-              .bind(userId)
-              .all<{ id: string; poolId?: string | null }>();
-            targetUser = res.results?.[0] ?? null;
-          }
           if (!targetUser) throw new AppError("not_found", "目标用户不存在");
           if (!tenant) throw new AppError("not_found", "目标租户不存在");
 

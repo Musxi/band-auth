@@ -177,6 +177,7 @@ export {
   enqueueUserSecurityEvents,
   ensureTenantMembership,
   executePermanentUserDeletion,
+  finalizeUserBanEffects,
   getTombstoneSecret,
   isEmailAllowedByDomains,
   isIdentifierTombstoned,

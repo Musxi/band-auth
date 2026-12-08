@@ -8,6 +8,7 @@ import type {
   TombstoneIdentifierType,
 } from "@idp/contracts";
 import { writeAuditLog } from "./audit.ts";
+import { enqueueTenantWebhookEvents } from "./domains/tenant-webhooks.ts";
 import {
   computeTombstoneHmac,
   isSyntheticEmailAddress,
@@ -452,10 +453,70 @@ export async function revokeUserAccessTokens(
   });
 }
 
+/** 统一执行用户全局封禁后的会话吊销、Back-Channel Logout 与租户 Standard Webhooks 入队 */
+export async function finalizeUserBanEffects(
+  adapter: GenericAdapter,
+  params: {
+    userId: string;
+    poolId?: string | null;
+    tenantId?: string | null;
+    reason: string;
+    pairwiseSecret: string;
+    poolContext?: PoolContext;
+    getPoolAdapter?: (poolId: string) => GenericAdapter;
+    poolAdapter: GenericAdapter;
+    db?: GovernancePluginOptions["db"];
+    crossPoolNoFactory?: boolean;
+    now?: Date;
+  },
+): Promise<{ revokedSessions: number; outboxIds: string[] }> {
+  const now = params.now ?? new Date();
+  let revokedSessions = 0;
+  if (params.crossPoolNoFactory && params.db) {
+    const delRes = await params.db
+      .prepare(`DELETE FROM "session" WHERE "userId" = ?`)
+      .bind(params.userId)
+      .run?.();
+    revokedSessions = delRes?.meta?.changes ?? 0;
+    await params.db
+      .prepare(`UPDATE "oauthAccessToken" SET "revoked" = ? WHERE "userId" = ?`)
+      .bind(now.toISOString(), params.userId)
+      .run?.();
+  } else {
+    revokedSessions = await revokeUserSessionsInD1(params.poolAdapter, params.userId);
+    await revokeUserAccessTokens(params.poolAdapter, params.userId);
+  }
+
+  const outboxIds = await enqueueUserSecurityEvents(adapter, {
+    userId: params.userId,
+    eventType: "account_banned",
+    pairwiseSecret: params.pairwiseSecret,
+    poolId: params.poolId ?? null,
+    poolContext: params.poolContext,
+    getPoolAdapter: params.getPoolAdapter,
+    reason: params.reason,
+  });
+
+  await enqueueTenantWebhookEvents(adapter, {
+    poolId: params.poolId ?? null,
+    tenantId: params.tenantId ?? null,
+    eventType: "user.banned",
+    userId: params.userId,
+    pairwiseSecret: params.pairwiseSecret,
+    poolContext: params.poolContext,
+    getPoolAdapter: params.getPoolAdapter,
+    payload: { reason: params.reason },
+  }).catch(() => {
+    // 租户 Webhook 入队异常不阻断管理员封禁主流程
+  });
+
+  return { revokedSessions, outboxIds };
+}
+
 /**
  * 执行单个用户的永久注销（冷静期到期由 Cron 调用，FR-B09）：
  * 1. 收集用户多标识符（真实 email / phone / wechat unionid）写入 365 天 HMAC 墓碑；
- * 2. 向全部已授权站点入队 `account_deleted` outbox（预派生 pairwise sub，省略 sid）；
+ * 2. 向全部已授权站点入队 `account_deleted` outbox（预派生 pairwise sub，省略 sid），并触发租户 `user.deleted` Webhook；
  * 3. 踢全部 D1 会话与撤销 access tokens；
  * 4. 永久删除 `user` 记录（外键级联清理 session/account/consent/deletionRequest）；
  * 5. 发送注销完成通知（非阻塞，失败写审计）并写不可篡改审计日志。
@@ -467,6 +528,7 @@ export async function executePermanentUserDeletion(
     tombstoneSecret: string;
     pairwiseSecret: string;
     poolId?: string | null;
+    tenantId?: string | null;
     poolContext?: PoolContext;
     getPoolAdapter?: (poolId: string) => GenericAdapter;
     reason?: string | null;
@@ -567,7 +629,8 @@ export async function executePermanentUserDeletion(
     if (written && !tombstoneTypes.includes(extra.type)) tombstoneTypes.push(extra.type);
   }
 
-  // 2. 在删 user 之前预派生 sub 并入队 account_deleted outbox（省略 sid）
+  // 2. 在删 user 之前预派生 sub 并入队 account_deleted outbox（省略 sid）与租户 user.deleted Webhook
+  const deletionReason = params.reason || "cooling_off_expired";
   const outboxIds = await enqueueUserSecurityEvents(adapter, {
     userId: user.id,
     eventType: "account_deleted",
@@ -575,7 +638,23 @@ export async function executePermanentUserDeletion(
     poolId: effectivePoolId,
     poolContext: params.poolContext,
     getPoolAdapter: params.getPoolAdapter,
-    reason: params.reason || "cooling_off_expired",
+    reason: deletionReason,
+  });
+  await enqueueTenantWebhookEvents(adapter, {
+    poolId: effectivePoolId,
+    tenantId:
+      params.tenantId ??
+      (params.poolContext?.tenantId && params.poolContext.tenantId !== "platform"
+        ? params.poolContext.tenantId
+        : null),
+    eventType: "user.deleted",
+    userId: user.id,
+    pairwiseSecret: params.pairwiseSecret,
+    poolContext: params.poolContext,
+    getPoolAdapter: params.getPoolAdapter,
+    payload: { reason: deletionReason },
+  }).catch(() => {
+    // 租户 Webhook 入队异常不阻断永久删号流程
   });
 
   // 3. 撤销全部会话与访问令牌

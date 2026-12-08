@@ -1,6 +1,7 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
-AppError
+  AppError,
+  OIDC_RESERVED_CLAIMS,
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import {
@@ -51,8 +52,7 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
           if (!/^[a-z][a-z0-9_]{1,48}$/.test(claimName)) {
             throw new AppError("invalid_request", "claimName 必须为小写字母开头的字母/数字/下划线（2~49 字符）");
           }
-          const RESERVED = new Set(["sub", "iss", "aud", "exp", "iat", "nonce", "user_id", "email", "email_verified"]);
-          if (RESERVED.has(claimName)) {
+          if (OIDC_RESERVED_CLAIMS.has(claimName)) {
             throw new AppError("invalid_request", `claimName "${claimName}" 为协议保留字段`);
           }
 

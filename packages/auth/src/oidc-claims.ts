@@ -150,21 +150,32 @@ async function resolveActiveOrganizationId(
   userId: string,
   preferredSessionId?: string | null,
 ): Promise<string | null> {
+  const nowMs = Date.now();
+  if (preferredSessionId && preferredSessionId.trim()) {
+    // 严格只点查当前授权绑定的会话，严禁回退扫描其他设备会话导致跨设备串 org_id
+    const bound = await adapter.findOne<SessionRow & { userId?: string | null }>({
+      model: "session",
+      where: [{ field: "id", value: preferredSessionId.trim() }],
+    });
+    if (
+      !bound ||
+      (bound.userId && bound.userId !== userId) ||
+      parseTimestampMs(bound.expiresAt) <= nowMs
+    ) {
+      return null;
+    }
+    return typeof bound.activeOrganizationId === "string" && bound.activeOrganizationId.trim()
+      ? bound.activeOrganizationId.trim()
+      : null;
+  }
+
   const sessions = await adapter.findMany<SessionRow>({
     model: "session",
     where: [{ field: "userId", value: userId }],
     limit: 50,
   });
-  const nowMs = Date.now();
   const validSessions = sessions.filter((s) => parseTimestampMs(s.expiresAt) > nowMs);
   if (validSessions.length === 0) return null;
-
-  if (preferredSessionId) {
-    const bound = validSessions.find((s) => s.id === preferredSessionId);
-    if (bound && typeof bound.activeOrganizationId === "string" && bound.activeOrganizationId.trim()) {
-      return bound.activeOrganizationId.trim();
-    }
-  }
 
   const withActiveOrg = validSessions
     .filter((s) => typeof s.activeOrganizationId === "string" && s.activeOrganizationId.trim().length > 0)
@@ -274,17 +285,16 @@ async function resolveSiteCustomClaims(
 }
 
 /**
- * 解析当前 clientId + userId 在 OIDC 出口应注入的额外 Claims。
- * 若策略均未启用或无任何可注入字段，返回 null（避免不必要的 JWT 重签）。
+ * 分离解析当前 clientId + userId 的站点自定义 Claims 与组织 Claims，便于出口层二次隔离保留字段。
  */
-export async function resolveOidcExtraClaims(
+export async function resolveOidcExtraClaimsBundle(
   adapter: OidcClaimsAdapter,
   params: {
     clientId: string;
     userId: string;
     sessionId?: string | null;
   },
-): Promise<Record<string, unknown> | null> {
+): Promise<{ siteClaims: Record<string, unknown>; orgClaims: Record<string, unknown> } | null> {
   const policy = await loadEffectiveClientClaimPolicy(adapter, params.clientId);
   if (!policy.includeOrgClaims && !policy.includeSiteClaims) {
     return null;
@@ -299,9 +309,28 @@ export async function resolveOidcExtraClaims(
       : Promise.resolve<Record<string, unknown>>({}),
   ]);
 
-  const merged: Record<string, unknown> = {
-    ...siteClaims,
-    ...orgClaims,
+  if (Object.keys(siteClaims).length === 0 && Object.keys(orgClaims).length === 0) {
+    return null;
+  }
+  return { siteClaims, orgClaims };
+}
+
+/**
+ * 解析当前 clientId + userId 在 OIDC 出口应注入的额外 Claims。
+ * 若策略均未启用或无任何可注入字段，返回 null（避免不必要的 JWT 重签）。
+ */
+export async function resolveOidcExtraClaims(
+  adapter: OidcClaimsAdapter,
+  params: {
+    clientId: string;
+    userId: string;
+    sessionId?: string | null;
+  },
+): Promise<Record<string, unknown> | null> {
+  const bundle = await resolveOidcExtraClaimsBundle(adapter, params);
+  if (!bundle) return null;
+  return {
+    ...bundle.siteClaims,
+    ...bundle.orgClaims,
   };
-  return Object.keys(merged).length > 0 ? merged : null;
 }

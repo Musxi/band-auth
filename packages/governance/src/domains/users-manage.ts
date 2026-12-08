@@ -543,8 +543,6 @@ export function buildUserManageEndpoints(options: GovernancePluginOptions = {}) 
             authCtx,
             actor,
             targetUser,
-            targetPool,
-            targetTenant,
             targetPoolId,
             targetTenantId,
             targetAccess,
@@ -564,13 +562,6 @@ export function buildUserManageEndpoints(options: GovernancePluginOptions = {}) 
           }
 
           const pairwiseSecret = getPairwiseSecret(options);
-          const sector = resolveSectorIdentifier({
-            tenantSlug: targetTenant?.slug ?? options.poolContext?.tenantSlug,
-            poolSlug: targetPool?.slug ?? options.poolContext?.poolSlug,
-            redirectUri: options.poolContext?.baseURL || options.baseUrl || "https://localhost/callback",
-            subScope: "pool",
-          });
-          const webhookSub = await derivePairwiseSub(userId, sector, pairwiseSecret);
 
           const effectiveGetPoolAdapter =
             options.getPoolAdapter ??
@@ -608,6 +599,7 @@ export function buildUserManageEndpoints(options: GovernancePluginOptions = {}) 
             tombstoneSecret: getTombstoneSecret(options, getAppSecret(ctx, options)),
             pairwiseSecret,
             poolId: targetPoolId,
+            tenantId: targetTenantId,
             poolContext: options.poolContext,
             getPoolAdapter: effectiveGetPoolAdapter,
             reason,
@@ -617,13 +609,6 @@ export function buildUserManageEndpoints(options: GovernancePluginOptions = {}) 
           if (!result.deleted) {
             throw new AppError("not_found", "目标用户不存在");
           }
-
-          await enqueueTenantWebhookEvents(adapter, {
-            poolId: targetPoolId,
-            tenantId: targetTenantId,
-            eventType: "user.deleted",
-            payload: { sub: webhookSub, reason },
-          }).catch(() => {});
 
           await writeAuditLog(adapter, {
             actorId: actor.userId,

@@ -8,7 +8,12 @@
  * - smtp2go: SMTP2GO Email Send API v3（免费 1,000 封/月）
  * - webhook: 自定义 HTTP Webhook 邮件中继（支持 Bearer 鉴权与 Idempotency-Key）
  */
-import { AppError, sanitizeOptionalAppName } from "@idp/contracts";
+import {
+  AppError,
+  isLocalhostHostname,
+  isSafePublicUrl,
+  sanitizeOptionalAppName,
+} from "@idp/contracts";
 import {
   formatMailFromHeader,
   isSyntheticEmail,
@@ -124,6 +129,93 @@ function extractDisplayNameFromHeader(rawFrom: string): string | undefined {
   return sanitizeOptionalAppName(display);
 }
 
+const MAIL_REQUEST_TIMEOUT_MS = 8_000;
+const MAX_ERROR_BODY_BYTES = 65_536;
+
+function stripControlChars(value: string): string {
+  return value.replace(/[\r\n\x00-\x1f\x7f]+/g, "").trim();
+}
+
+function encodeUtf8Base64(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
+/**
+ * 校验出站邮件服务 API URL 安全性（复用 @idp/contracts 的 isSafePublicUrl）：
+ * - 拒绝空串、非 URL 及携带 userinfo（username/password）的地址；
+ * - 默认强制公网 HTTPS（阻断私网/回环/云元数据等 SSRF 目标）；
+ * - 仅当 `allowHttpLocalhost: true` 时放行 localhost / 127.0.0.1 / [::1] 的 http/https 地址。
+ */
+export function assertSafeMailApiUrl(
+  rawUrl: string,
+  options: { allowHttpLocalhost?: boolean } = {},
+): string {
+  const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  if (!trimmed) {
+    throw new AppError("invalid_request", "邮件 API URL 不能为空");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new AppError("invalid_request", "邮件 API URL 格式非法");
+  }
+  if (parsed.username || parsed.password) {
+    throw new AppError("invalid_request", "邮件 API URL 禁止携带凭据");
+  }
+  if (options.allowHttpLocalhost && isLocalhostHostname(parsed.hostname)) {
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+    throw new AppError("invalid_request", "本地邮件 API URL 仅允许 http/https 协议");
+  }
+  if (!isSafePublicUrl(trimmed)) {
+    throw new AppError("invalid_request", "邮件 API URL 必须为公网 HTTPS 地址且禁止私网/回环目标");
+  }
+  return parsed.toString();
+}
+
+async function drainAndCloseResponseBody(
+  response: Response,
+  maxBytes = MAX_ERROR_BODY_BYTES,
+): Promise<void> {
+  const body = response.body;
+  if (!body) return;
+  if (typeof body.getReader !== "function") {
+    await body.cancel?.().catch(() => {
+      // 忽略响应流取消异常，确保释放连接
+    });
+    return;
+  }
+  const reader = body.getReader();
+  let readBytes = 0;
+  try {
+    while (readBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      readBytes += value?.byteLength ?? 0;
+    }
+  } catch {
+    // 忽略错误响应体读取异常，确保释放 Workers 连接槽位
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // 忽略流取消异常
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      // 忽略锁释放异常
+    }
+  }
+}
+
 async function postMailJson(
   fetchImpl: typeof fetch,
   url: string,
@@ -136,11 +228,20 @@ async function postMailJson(
       method: "POST",
       headers,
       body: JSON.stringify(payload),
+      redirect: "manual",
+      signal: AbortSignal.timeout(MAIL_REQUEST_TIMEOUT_MS),
     });
   } catch {
     throw new AppError("internal_error", "邮件服务请求失败");
   }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {
+      // 忽略重定向响应体取消异常
+    });
+    throw new AppError("internal_error", `邮件服务请求被重定向阻断（HTTP ${response.status}）`);
+  }
   if (!response.ok) {
+    await drainAndCloseResponseBody(response);
     throw new AppError("internal_error", `邮件发送失败（HTTP ${response.status}）`);
   }
   return response;
@@ -194,15 +295,20 @@ function createHttpMailerTransport(
             )
           : options.from;
 
+      const cleanFrom = stripControlChars(effectiveFrom) || "no-reply@auth.example.com";
+      const cleanIdempotencyKey = message.idempotencyKey
+        ? stripControlChars(message.idempotencyKey)
+        : "";
+
       return deliver(
         {
           to,
-          from: effectiveFrom,
+          from: cleanFrom,
           fromName: effectiveFromName,
           fromEmail: effectiveFromEmail,
           template: message.template,
           rendered,
-          ...(message.idempotencyKey ? { idempotencyKey: message.idempotencyKey } : {}),
+          ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {}),
         },
         fetchImpl,
       );
@@ -261,7 +367,7 @@ export function createBrevoMailer(options: BrevoMailerOptions): Mailer {
 
 export function createMailjetMailer(options: MailjetMailerOptions): Mailer {
   const apiUrl = options.apiUrl?.trim() || "https://api.mailjet.com/v3.1/send";
-  const basicToken = btoa(`${options.apiKey}:${options.apiSecret}`);
+  const basicToken = encodeUtf8Base64(`${options.apiKey}:${options.apiSecret}`);
   return createHttpMailerTransport(options, async (mail, fetchImpl) => {
     const response = await postMailJson(
       fetchImpl,

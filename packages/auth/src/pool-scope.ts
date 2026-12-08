@@ -13,14 +13,14 @@ import type { BetterAuthPlugin } from "@better-auth/core";
 import { createAuthMiddleware } from "@better-auth/core/api";
 import type { BetterAuthOptions } from "better-auth";
 import { getAdapter } from "better-auth/db/adapter";
-import { signJWT, type JwtOptions } from "better-auth/plugins";
-import { type PoolContext } from "@idp/contracts";
+import { signJWT, type JWSAlgorithms, type JwtOptions } from "better-auth/plugins";
+import { OIDC_RESERVED_CLAIMS, type PoolContext } from "@idp/contracts";
 import {
   computeSubjectForClient,
   sha256Base64Url,
   type GovernancePluginOptions,
 } from "@idp/governance";
-import { resolveOidcExtraClaims } from "./oidc-claims.ts";
+import { resolveOidcExtraClaimsBundle } from "./oidc-claims.ts";
 
 export type ScopedGovernanceAdapter = NonNullable<
   GovernancePluginOptions["getPoolAdapter"]
@@ -455,11 +455,35 @@ export function createPoolAdapterGetter(
   };
 }
 
-function decodeJwtPayloadUnsafe(token: string): Record<string, unknown> | null {
-  const parts = token.split(".");
-  if (parts.length !== 3 || !parts[1]) return null;
+const ALLOWED_ORG_CLAIM_KEYS = new Set<string>([
+  "org_id",
+  "org_slug",
+  "org_name",
+  "org_role",
+  "org_ids",
+]);
+const FORBIDDEN_PROTO_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+function buildSafeExtraClaims(
+  bundle: { siteClaims: Record<string, unknown>; orgClaims: Record<string, unknown> } | null,
+): Record<string, unknown> | null {
+  if (!bundle) return null;
+  const safe: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(bundle.siteClaims)) {
+    if (OIDC_RESERVED_CLAIMS.has(key) || FORBIDDEN_PROTO_KEYS.has(key)) continue;
+    safe[key] = value;
+  }
+  for (const [key, value] of Object.entries(bundle.orgClaims)) {
+    if (!ALLOWED_ORG_CLAIM_KEYS.has(key)) continue;
+    safe[key] = value;
+  }
+  return Object.keys(safe).length > 0 ? safe : null;
+}
+
+function decodeJwtSegmentJson(segment?: string): Record<string, unknown> | null {
+  if (!segment) return null;
   try {
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
     const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
@@ -473,6 +497,18 @@ function decodeJwtPayloadUnsafe(token: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+function decodeJwtUnsafe(token: string): {
+  header: Record<string, unknown> | null;
+  payload: Record<string, unknown> | null;
+} {
+  const parts = token.split(".");
+  if (parts.length !== 3) return { header: null, payload: null };
+  return {
+    header: decodeJwtSegmentJson(parts[0]),
+    payload: decodeJwtSegmentJson(parts[1]),
+  };
 }
 
 async function readReturnedJson(
@@ -600,7 +636,7 @@ export function buildPoolSubjectScopePlugin(params: {
             if (typeof data.id_token !== "string" || typeof data.access_token !== "string") {
               return;
             }
-            const payload = decodeJwtPayloadUnsafe(data.id_token);
+            const { header, payload } = decodeJwtUnsafe(data.id_token);
             if (!payload) return;
 
             const adapter = ctx.context.adapter as unknown as ScopedAdapterLookup;
@@ -615,7 +651,7 @@ export function buildPoolSubjectScopePlugin(params: {
             });
             if (!accessRow?.userId || !accessRow.clientId) return;
 
-            const [poolSub, extraClaims] = await Promise.all([
+            const [poolSub, extraBundle] = await Promise.all([
               pairwiseSecret
                 ? resolvePoolPairwiseSubForClient(adapter, {
                     userId: accessRow.userId,
@@ -624,23 +660,34 @@ export function buildPoolSubjectScopePlugin(params: {
                     pairwiseSecret,
                   })
                 : Promise.resolve(null),
-              resolveOidcExtraClaims(adapter, {
+              resolveOidcExtraClaimsBundle(adapter, {
                 clientId: accessRow.clientId,
                 userId: accessRow.userId,
                 sessionId: accessRow.sessionId ?? null,
               }),
             ]);
+            const safeExtraClaims = buildSafeExtraClaims(extraBundle);
             const shouldRewriteSub = Boolean(poolSub && payload.sub !== poolSub);
-            if (!shouldRewriteSub && !extraClaims) return;
+            if (!shouldRewriteSub && !safeExtraClaims) return;
 
+            const signingKeyId =
+              typeof header?.kid === "string" && header.kid.trim() ? header.kid.trim() : undefined;
+            const signingAlgorithm =
+              typeof header?.alg === "string" && header.alg.trim()
+                ? (header.alg.trim() as JWSAlgorithms)
+                : undefined;
+
+            // 先展开 safeExtraClaims 再覆盖原生 payload 与派生 sub，防止自定义 Claim 篡改保留字段
             const nextPayload: Record<string, unknown> = {
+              ...(safeExtraClaims ?? {}),
               ...payload,
-              ...(extraClaims ?? {}),
               ...(shouldRewriteSub && poolSub ? { sub: poolSub } : {}),
             };
             const reSignedIdToken = await signJWT(ctx as never, {
               options: jwtOptions,
               payload: nextPayload,
+              ...(signingKeyId ? { signingKeyId } : {}),
+              ...(signingAlgorithm ? { signingAlgorithm } : {}),
             });
             data.id_token = reSignedIdToken;
             return buildJsonHookResult(ctx, data, response);
@@ -671,7 +718,7 @@ export function buildPoolSubjectScopePlugin(params: {
             });
             if (!accessRow?.userId || !accessRow.clientId) return;
 
-            const [poolSub, extraClaims] = await Promise.all([
+            const [poolSub, extraBundle] = await Promise.all([
               pairwiseSecret
                 ? resolvePoolPairwiseSubForClient(adapter, {
                     userId: accessRow.userId,
@@ -680,18 +727,20 @@ export function buildPoolSubjectScopePlugin(params: {
                     pairwiseSecret,
                   })
                 : Promise.resolve(null),
-              resolveOidcExtraClaims(adapter, {
+              resolveOidcExtraClaimsBundle(adapter, {
                 clientId: accessRow.clientId,
                 userId: accessRow.userId,
                 sessionId: accessRow.sessionId ?? null,
               }),
             ]);
+            const safeExtraClaims = buildSafeExtraClaims(extraBundle);
             const shouldRewriteSub = Boolean(poolSub && data.sub !== poolSub);
-            if (!shouldRewriteSub && !extraClaims) return;
+            if (!shouldRewriteSub && !safeExtraClaims) return;
 
+            // 先展开 safeExtraClaims 再覆盖原生 data 与派生 sub
             const nextData: Record<string, unknown> = {
+              ...(safeExtraClaims ?? {}),
               ...data,
-              ...(extraClaims ?? {}),
               ...(shouldRewriteSub && poolSub ? { sub: poolSub } : {}),
             };
             return buildJsonHookResult(ctx, nextData, response);

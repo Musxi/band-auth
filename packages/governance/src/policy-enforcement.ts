@@ -696,11 +696,13 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             ...(siteUi ? { ui: siteUi } : {}),
           };
 
+          const uncacheableInvalidClient = Boolean(clientId && !matchedSiteId);
           return new Response(JSON.stringify(payload), {
             status: 200,
             headers: {
               "Content-Type": "application/json; charset=utf-8",
               ...NO_STORE_HEADERS,
+              ...(uncacheableInvalidClient ? { "X-Idp-Cacheable": "0" } : {}),
             },
           });
         } catch {

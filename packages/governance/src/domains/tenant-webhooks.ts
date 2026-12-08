@@ -10,6 +10,7 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
   AppError,
+  type PoolContext,
   type TenantWebhookDeliveryDto,
   type TenantWebhookDto,
 } from "@idp/contracts";
@@ -18,7 +19,6 @@ import {
   canAccessTenant,
   getClientIp,
   safeParseJsonArray,
-  toEpochMs,
   toIsoString,
   type GenericAdapter,
   type GovernancePluginOptions,
@@ -40,10 +40,11 @@ import {
   type TenantRow,
 } from "./shared.ts";
 import {
-  decryptStoredSecret,
   encryptStoredSecret,
   executeSignedWebhookRequest,
   generateWebhookSecret,
+  resolveWebhookSecrets,
+  resolveWebhookSubForHook,
   validateOutboundEndpointUrl,
 } from "./standard-webhook.ts";
 
@@ -105,6 +106,14 @@ export async function enqueueTenantWebhookEvents(
     eventType: string;
     clientId?: string | null;
     payload: Record<string, unknown>;
+    userId?: string | null;
+    pairwiseSecret?: string | null;
+    poolContext?: PoolContext;
+    getPoolAdapter?: (poolId: string) => GenericAdapter;
+    resolveSubjectForSite?: (target: {
+      siteId: string | null;
+      clientId: string | null;
+    }) => Promise<string | null>;
   },
 ): Promise<string[]> {
   if (!params.poolId) return [];
@@ -127,9 +136,10 @@ export async function enqueueTenantWebhookEvents(
     resolvedSiteId = siteRow?.id ?? null;
   }
 
+  const hasExplicitSiteScope = Boolean(resolvedSiteId || params.clientId?.trim());
   const matched = hooks.filter((h) => {
     if (h.status !== "active") return false;
-    if (h.siteId) {
+    if (h.siteId && hasExplicitSiteScope) {
       const matchesSite = Boolean(resolvedSiteId && h.siteId === resolvedSiteId);
       const matchesClient = Boolean(params.clientId && h.siteId === params.clientId);
       if (!matchesSite && !matchesClient) return false;
@@ -139,23 +149,83 @@ export async function enqueueTenantWebhookEvents(
   });
   if (matched.length === 0) return [];
 
+  const needsPerSiteSub = Boolean(params.userId || params.resolveSubjectForSite);
+  const poolSites = needsPerSiteSub
+    ? await adapter
+        .findMany<SiteRow>({
+          model: "cidTenantSite",
+          where: [{ field: "poolId", value: params.poolId }],
+          limit: 100,
+        })
+        .catch(() => [] as SiteRow[])
+    : [];
+  const activePoolSites = poolSites.filter((s) => !s.deletedAt && s.status !== "disabled");
+  const soleActiveSite = activePoolSites.length === 1 ? activePoolSites[0]! : null;
+  const subCache = new Map<string, string | null>();
   const now = new Date();
-  const payloadJson = JSON.stringify({
-    event: params.eventType,
-    poolId: params.poolId,
-    tenantId: params.tenantId ?? null,
-    timestamp: now.toISOString(),
-    data: params.payload,
-  });
+  const staticPayloadJson = !needsPerSiteSub
+    ? JSON.stringify({
+        event: params.eventType,
+        poolId: params.poolId,
+        tenantId: params.tenantId ?? null,
+        timestamp: now.toISOString(),
+        data: params.payload,
+      })
+    : "";
 
   const createdIds: string[] = [];
   for (const wh of matched) {
+    let payloadJson = staticPayloadJson;
+    let outboxClientId = params.clientId || wh.siteId || "pool";
+    if (needsPerSiteSub && params.userId) {
+      let targetSite: { id: string; clientId: string; tenantId?: string | null } | null = null;
+      if (wh.siteId) {
+        targetSite =
+          poolSites.find((s) => s.id === wh.siteId || s.clientId === wh.siteId) ??
+          (await adapter
+            .findOne<SiteRow>({ model: "cidTenantSite", where: [{ field: "id", value: wh.siteId }] })
+            .catch(() => null));
+      } else if (params.clientId) {
+        targetSite =
+          poolSites.find((s) => s.clientId === params.clientId) ??
+          ({ id: resolvedSiteId || "", clientId: params.clientId } as SiteRow);
+      } else if (soleActiveSite) {
+        targetSite = soleActiveSite;
+      }
+      if (targetSite?.clientId) outboxClientId = targetSite.clientId;
+      const cacheKey = targetSite?.clientId || "__pool__";
+      let derivedSub = subCache.get(cacheKey);
+      if (derivedSub === undefined) {
+        derivedSub = await resolveWebhookSubForHook(
+          adapter,
+          {
+            userId: params.userId,
+            poolId: params.poolId,
+            tenantId: params.tenantId ?? wh.tenantId,
+            pairwiseSecret: params.pairwiseSecret,
+            poolContext: params.poolContext,
+            getPoolAdapter: params.getPoolAdapter,
+            resolveSubjectForSite: params.resolveSubjectForSite,
+          },
+          targetSite,
+        ).catch(() => null);
+        subCache.set(cacheKey, derivedSub);
+      }
+      const data = derivedSub ? { ...params.payload, sub: derivedSub } : params.payload;
+      payloadJson = JSON.stringify({
+        event: params.eventType,
+        poolId: params.poolId,
+        tenantId: params.tenantId ?? wh.tenantId ?? null,
+        timestamp: now.toISOString(),
+        data,
+      });
+    }
     const row = await adapter
       .create<{ id: string }>({
         model: "cidEventOutbox",
         data: {
           eventType: `webhook:${params.eventType}`,
-          clientId: params.clientId || wh.siteId || "pool",
+          clientId: outboxClientId,
           poolId: wh.poolId,
           webhookId: wh.id,
           payloadJson,
@@ -212,15 +282,10 @@ export async function deliverTenantWebhookEvent(
   }
 
   const secretMaterial = options.appSecret || options.pairwiseSecret || "";
-  const primarySecret = await decryptStoredSecret(wh.secretEnc, options, secretMaterial);
+  const { primarySecret, prevSecret } = await resolveWebhookSecrets(wh, options, secretMaterial, nowMs);
   if (!primarySecret) {
     return { status: "dead_letter", latencyMs: 0, errorReason: "webhook_secret_decrypt_failed" };
   }
-  const prevValid =
-    wh.prevSecretEnc && wh.prevSecretExpiresAt && toEpochMs(wh.prevSecretExpiresAt) > nowMs;
-  const prevSecret = prevValid
-    ? await decryptStoredSecret(wh.prevSecretEnc, options, secretMaterial)
-    : null;
 
   const outcome = await executeSignedWebhookRequest(options, {
     url: wh.url,
@@ -621,15 +686,9 @@ export function buildTenantWebhookEndpoints(options: GovernancePluginOptions = {
           });
 
           const secretMaterial = getAppSecret(ctx, options);
-          const primarySecret = await decryptStoredSecret(wh.secretEnc, options, secretMaterial);
-          if (!primarySecret) throw new AppError("internal_error", "无法解密 Webhook 签名密钥");
-
           const nowMs = Date.now();
-          const prevValid =
-            wh.prevSecretEnc && wh.prevSecretExpiresAt && toEpochMs(wh.prevSecretExpiresAt) > nowMs;
-          const prevSecret = prevValid
-            ? await decryptStoredSecret(wh.prevSecretEnc, options, secretMaterial)
-            : null;
+          const { primarySecret, prevSecret } = await resolveWebhookSecrets(wh, options, secretMaterial, nowMs);
+          if (!primarySecret) throw new AppError("internal_error", "无法解密 Webhook 签名密钥");
 
           const payloadJson = JSON.stringify({
             event: "webhook.test",

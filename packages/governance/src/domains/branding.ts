@@ -500,6 +500,7 @@ export function buildBrandingEndpoints(options: GovernancePluginOptions = {}) {
       "/platform/branding",
       { method: "GET", metadata: { noStore: true } },
       async (ctx) => {
+        let clientLookupFailed = false;
         try {
           const adapter = getAdapter(ctx);
           const poolContext =
@@ -517,10 +518,12 @@ export function buildBrandingEndpoints(options: GovernancePluginOptions = {}) {
               where: [{ field: "clientId", value: clientId }],
             });
             if (!site || site.deletedAt) {
+              clientLookupFailed = true;
               throw new AppError("not_found", "指定 client_id 对应的应用不存在");
             }
             const sitePoolId = site.poolId || PLATFORM_POOL_ID;
             if ((poolContext.mode !== "platform" || Boolean(site.poolId)) && sitePoolId !== poolContext.poolId) {
+              clientLookupFailed = true;
               throw new AppError("pool_mismatch", "当前应用不属于当前用户池，禁止读取品牌配置");
             }
 
@@ -590,9 +593,17 @@ export function buildBrandingEndpoints(options: GovernancePluginOptions = {}) {
             branding,
           };
 
-          return jsonResponse(payload);
+          const res = jsonResponse(payload);
+          if (clientId && !site) {
+            res.headers.set("X-Idp-Cacheable", "0");
+          }
+          return res;
         } catch (err) {
-          return errorResponse(err);
+          const res = errorResponse(err);
+          if (clientLookupFailed) {
+            res.headers.set("X-Idp-Cacheable", "0");
+          }
+          return res;
         }
       },
     ),
