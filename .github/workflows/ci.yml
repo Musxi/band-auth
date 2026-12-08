@@ -59,6 +59,9 @@ jobs:
       - name: Check SDK contracts & gzip budgets
         run: node scripts/check-sdk.mjs
 
+      - name: Check all examples (strict TypeScript)
+        run: node scripts/check-examples.mjs --offline
+
       - name: Assemble Static Assets (portal + /admin/)
         run: node scripts/assemble-assets.mjs
 

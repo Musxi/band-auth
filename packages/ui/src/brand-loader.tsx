@@ -1,107 +1,128 @@
-import { useEffect, useState } from "react";
+import type * as React from "react";
+import { LOADING_GUARDRAILS, type TenantLoadingPreset } from "../../contracts/src/branding.ts";
+import {
+  AuthLoadingBarPreset,
+  AuthLoadingRingPreset,
+  AuthLoadingSkeletonPreset,
+  AuthTimeoutRecoveryCard,
+  useProgressiveLoaderState,
+} from "./auth-loading-presets.tsx";
 import { BandAuthMark } from "./brand-mark.tsx";
 import { cn } from "./utils.ts";
 
 export interface BrandPageLoaderProps {
+  loading?: boolean;
+  preset?: TenantLoadingPreset;
   logoUrl?: string | null;
+  brandName?: string | null;
+  hidePlatformBrand?: boolean;
+  primaryColor?: string | null;
+  primaryForeground?: string | null;
   label?: string;
+  showTopProgress?: boolean;
   delayMs?: number;
+  minDisplayMs?: number;
+  timeoutMs?: number;
+  timeoutMessage?: string;
+  onRetry?: () => void;
+  onDirectLogin?: () => void;
+  directLoginHref?: string;
+  loadingFallback?: React.ReactNode;
   className?: string;
 }
 
-function sanitizeBrandLogoUrl(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return trimmed;
-    }
-  } catch {
-    // 忽略非法品牌图标地址并回退默认图标
-  }
-  return null;
-}
-
 /**
- * 极简品牌级全屏过渡加载器：
- * - `delayMs` 内保持轻量透明背景占位，避免快速跳转闪屏
- * - 超出阈值后淡入顶部 2px 线性进度条与居中呼吸品牌图标，无卡片边框或多余文案
+ * 标准品牌级渐进加载容器：
+ * - 强制执行三道时间护栏（150ms 防闪 / 300ms 防频闪 / 5000ms 慢网超时兜底）
+ * - 支持 `bar` / `skeleton` / `ring` 三套预设与自定义 `loadingFallback` 插槽
+ * - 缺失 `logoUrl` 且 `hidePlatformBrand=true` 时呈现炭蓝首字母几何徽章，绝不回退平台 `BandAuthMark`
  */
 export function BrandPageLoader({
+  loading = true,
+  preset = "bar",
   logoUrl,
-  label = "正在加载",
-  delayMs = 150,
+  brandName,
+  hidePlatformBrand = true,
+  primaryColor,
+  primaryForeground,
+  label = "正在确认登录状态…",
+  showTopProgress = true,
+  delayMs = LOADING_GUARDRAILS.delayMs,
+  minDisplayMs = LOADING_GUARDRAILS.minDisplayMs,
+  timeoutMs = LOADING_GUARDRAILS.timeoutMs,
+  timeoutMessage,
+  onRetry,
+  onDirectLogin,
+  directLoginHref,
+  loadingFallback,
   className,
 }: BrandPageLoaderProps) {
-  const [visible, setVisible] = useState(delayMs <= 0);
-  const [logoFailed, setLogoFailed] = useState(false);
-
-  const safeLogoUrl = sanitizeBrandLogoUrl(logoUrl);
-
-  useEffect(() => {
-    setLogoFailed(false);
-  }, [safeLogoUrl]);
-
-  useEffect(() => {
-    if (delayMs <= 0) {
-      setVisible(true);
-      return;
-    }
-    setVisible(false);
-    const timer = window.setTimeout(() => {
-      setVisible(true);
-    }, delayMs);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [delayMs]);
+  const phase = useProgressiveLoaderState({
+    loading,
+    delayMs,
+    minDisplayMs,
+    timeoutMs,
+  });
 
   return (
     <div
       role="status"
       aria-live="polite"
+      data-slot="brand-page-loader"
+      data-phase={phase}
       className={cn(
-        "relative flex min-h-svh w-full items-center justify-center overflow-hidden bg-background",
+        "relative flex w-full items-center justify-center overflow-hidden bg-background p-4",
+        preset === "ring" ? "min-h-[220px]" : "min-h-svh",
         className,
       )}
     >
       <span className="sr-only">{label}</span>
 
-      {visible && (
-        <>
-          <div
-            aria-hidden="true"
-            className="idp-brand-fade-in pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/10"
-          >
-            <div className="idp-brand-progress-bar h-full w-2/5 rounded-full bg-primary/85" />
-          </div>
+      {phase === "active" &&
+        (loadingFallback ? (
+          <>{loadingFallback}</>
+        ) : preset === "skeleton" ? (
+          <AuthLoadingSkeletonPreset
+            logoUrl={logoUrl}
+            brandName={brandName}
+            hidePlatformBrand={hidePlatformBrand}
+            primaryColor={primaryColor}
+            primaryForeground={primaryForeground}
+            platformFallback={<BandAuthMark size={32} />}
+            message={label}
+            showTopProgress={showTopProgress}
+          />
+        ) : preset === "ring" ? (
+          <AuthLoadingRingPreset
+            logoUrl={logoUrl}
+            brandName={brandName}
+            hidePlatformBrand={hidePlatformBrand}
+            primaryColor={primaryColor}
+            primaryForeground={primaryForeground}
+            platformFallback={<BandAuthMark size={32} />}
+            message={label}
+            showTopProgress={showTopProgress}
+          />
+        ) : (
+          <AuthLoadingBarPreset
+            logoUrl={logoUrl}
+            brandName={brandName}
+            hidePlatformBrand={hidePlatformBrand}
+            primaryColor={primaryColor}
+            primaryForeground={primaryForeground}
+            platformFallback={<BandAuthMark size={40} />}
+            message={label}
+            showTopProgress={showTopProgress}
+          />
+        ))}
 
-          <div
-            aria-hidden="true"
-            className="idp-brand-fade-in relative flex items-center justify-center"
-          >
-            <span className="idp-brand-pulse absolute size-20 rounded-full bg-primary/12 blur-md" />
-            <div className="relative flex size-11 items-center justify-center">
-              {safeLogoUrl && !logoFailed ? (
-                <img
-                  src={safeLogoUrl}
-                  alt={label}
-                  width={40}
-                  height={40}
-                  onError={() => setLogoFailed(true)}
-                  className="size-10 rounded-[8px] object-contain"
-                />
-              ) : (
-                <BandAuthMark size={40} />
-              )}
-            </div>
-          </div>
-        </>
+      {phase === "timeout" && (
+        <AuthTimeoutRecoveryCard
+          message={timeoutMessage}
+          onRetry={onRetry}
+          onDirectLogin={onDirectLogin}
+          directLoginHref={directLoginHref}
+        />
       )}
     </div>
   );

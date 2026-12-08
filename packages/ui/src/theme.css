@@ -26,6 +26,8 @@
   --primary-foreground: #FFFFFF;
   --primary-soft: rgba(29, 78, 216, 0.10);
   --ring: #1D4ED8;
+  --tenant-fallback-primary: #1E293B;
+  --tenant-fallback-primary-fg: #FFFFFF;
   --radius-panel: 8px;
   --radius-control: 6px;
   --radius-badge: 4px;
@@ -90,6 +92,8 @@
   --primary-foreground: #0B1120;
   --primary-soft: rgba(59, 130, 246, 0.10);
   --ring: #3B82F6;
+  --tenant-fallback-primary: #E2E8F0;
+  --tenant-fallback-primary-fg: #0F172A;
   --sidebar: var(--surface-panel);
 }
 

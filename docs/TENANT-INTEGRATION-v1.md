@@ -213,7 +213,7 @@ logout_token=<JWT>
 | 工具 | 位置 | 用途 |
 |---|---|---|
 | 客户端 SDK | `sdks/oidc-client/` | 零依赖，封装授权 URL、换票、ID Token 验签、JWKS 缓存、back-channel 校验 |
-| 接入自检 | `node scripts/tenant-selfcheck.mjs --issuer <issuer>` | 检查 discovery、端点声明、S256、是否误开 refresh_token/public client、JWKS、授权跳转 |
+| 接入自检 | `npx band-auth-selfcheck --issuer <issuer>`（源码仓内亦可用 `node scripts/tenant-selfcheck.mjs --issuer <issuer>`） | 检查 discovery、端点声明、S256、是否误开 refresh_token/public client、JWKS、授权跳转 |
 | 参考 RP | `tests/e2e/reference-rp.mjs` | 可运行的最小接入示例，用于对照实现 |
 
 自检建议在写业务代码之前先跑一遍。它会直接指出「平台侧还没配好」还是「你的回调地址不对」，避免把配置问题误判成代码问题。

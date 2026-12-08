@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OrganizationRecord } from "@band-auth/js";
-import { Button } from "@idp/ui";
+import { Button } from "@idp/ui/atoms";
 import { Building2, Check, ChevronsUpDown, Plus, Settings, User } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

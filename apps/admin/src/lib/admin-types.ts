@@ -85,11 +85,17 @@ export interface AdminMeResponse {
   security: AdminSecurityInfo;
 }
 
+export interface ClaimPolicyConfig {
+  includeOrgClaims?: boolean;
+  includeSiteClaims?: boolean;
+  [key: string]: unknown;
+}
+
 export interface EffectivePolicyData {
   loginMethods: string[];
   requireRealEmail: boolean;
   sessionTtl: number;
-  claimPolicy: Record<string, unknown>;
+  claimPolicy: ClaimPolicyConfig;
   silentSso: SilentSso;
   subScope: SubScope;
   sources: {
@@ -273,13 +279,13 @@ export interface SiteDetailResponse {
   site: SiteItem;
   sitePolicy:
     | (Partial<PlatformPolicyData> & {
-        claimPolicy?: Record<string, unknown>;
+        claimPolicy?: ClaimPolicyConfig | null;
         branding?: Record<string, unknown>;
       })
     | null;
   tenantPolicy:
     | (Partial<PlatformPolicyData> & {
-        claimPolicy?: Record<string, unknown>;
+        claimPolicy?: ClaimPolicyConfig | null;
       })
     | null;
   platformPolicy: PlatformPolicyData;

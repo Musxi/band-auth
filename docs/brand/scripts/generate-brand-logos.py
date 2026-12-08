@@ -52,7 +52,11 @@ class BrandPalette:
 
     @property
     def app_name(self) -> str:
-        return self.display_name or f"Band {self.sub.capitalize()}"
+        if self.display_name:
+            return self.display_name
+        acronyms = {"api", "ai", "kv", "sms", "cdn", "dns", "sdk", "db", "id", "sso"}
+        suffix = self.sub.upper() if self.sub.lower() in acronyms else self.sub.capitalize()
+        return f"Band {suffix}"
 
 
 BUILTIN_PALETTES: dict[str, BrandPalette] = {
@@ -270,11 +274,214 @@ class FontMetrics:
         desc = self.desc_h if desc_override is None else desc_override
         ov = self.overshoot
 
+        if ch == " ":
+            return [], round(H * 0.50, 2)
+
         if ch == ".":
             dot_r = S * 0.56
             w = 2 * dot_r
             dot = circle_cw(x + dot_r, -dot_r + ov * 0.4, dot_r)
             return [dot], w
+
+        # Uppercase cap metrics (Cap Height = 1.40 * x-height, slightly below lowercase ascender 1.50 * x-height)
+        C = round(H * 1.40, 2)
+        S_v = round(S * 1.04, 2)
+        S_h = round(S * 0.90, 2)
+
+        if ch == "B":
+            y_w = -round(C * 0.52, 2)
+            y_top_bot = y_w + S_h * 0.46
+            R_top = (y_top_bot + C) / 2.0
+            cy_top = -C + R_top
+            y_bot_top = y_w - S_h * 0.46
+            R_bot = -y_bot_top / 2.0
+            cy_bot = -R_bot
+            cx_top = x + S_v + round(C * 0.22, 2)
+            cx_bot = x + S_v + round(C * 0.25, 2)
+
+            dx_c = cx_bot - cx_top
+            dy_c = cy_bot - cy_top
+            d_c = math.hypot(dx_c, dy_c)
+            a_c = (R_top * R_top - R_bot * R_bot + d_c * d_c) / (2.0 * d_c)
+            h_c = math.sqrt(max(0.0, R_top * R_top - a_c * a_c))
+            px = cx_top + a_c * dx_c / d_c
+            py = cy_top + a_c * dy_c / d_c
+            jx = px + h_c * dy_c / d_c
+            jy = py - h_c * dx_c / d_c
+
+            outer = (
+                f"M{fmt(x)} {fmt(-C)} "
+                f"H{fmt(cx_top)} "
+                f"A{fmt(R_top)} {fmt(R_top)} 0 0 1 {fmt(jx)} {fmt(jy)} "
+                f"A{fmt(R_bot)} {fmt(R_bot)} 0 0 1 {fmt(cx_bot)} 0 "
+                f"H{fmt(x)} Z"
+            )
+            x_in = x + S_v
+            y1_t = -C + S_h
+            y1_b = y_w - S_h * 0.46
+            r_top = (y1_b - y1_t) / 2.0
+            hole_top = (
+                f"M{fmt(x_in)} {fmt(y1_t)} "
+                f"V{fmt(y1_b)} "
+                f"H{fmt(cx_top)} "
+                f"A{fmt(r_top)} {fmt(r_top)} 0 0 0 {fmt(cx_top)} {fmt(y1_t)} Z"
+            )
+            y2_t = y_w + S_h * 0.46
+            y2_b = -S_h
+            r_bot = (y2_b - y2_t) / 2.0
+            hole_bot = (
+                f"M{fmt(x_in)} {fmt(y2_t)} "
+                f"V{fmt(y2_b)} "
+                f"H{fmt(cx_bot)} "
+                f"A{fmt(r_bot)} {fmt(r_bot)} 0 0 0 {fmt(cx_bot)} {fmt(y2_t)} Z"
+            )
+            w = (cx_bot - x) + R_bot
+            return [outer, hole_top, hole_bot], w
+
+        if ch == "A":
+            apex_w = round(S_v * 1.12, 2)
+            dx_leg = round(C * math.tan(math.radians(15.0)), 2)
+            w = round(apex_w + 2.0 * dx_leg, 2)
+            leg_len = math.hypot(dx_leg, C)
+            sx = round((S_v * 0.96) * leg_len / C, 2)
+            y_bar_bot = -round(C * 0.23, 2)
+            S_bar = round(S_h * 0.92, 2)
+            y_bar_top = y_bar_bot - S_bar
+
+            def x_in_l(yv: float) -> float:
+                return x + sx + (-yv) * dx_leg / C
+
+            def x_in_r(yv: float) -> float:
+                return x + w - sx - (-yv) * dx_leg / C
+
+            y_in_apex = -(w / 2.0 - sx) * C / dx_leg
+            outer = (
+                f"M{fmt(x + dx_leg)} {fmt(-C)} "
+                f"H{fmt(x + w - dx_leg)} "
+                f"L{fmt(x + w)} 0 "
+                f"H{fmt(x + w - sx)} "
+                f"L{fmt(x_in_r(y_bar_bot))} {fmt(y_bar_bot)} "
+                f"H{fmt(x_in_l(y_bar_bot))} "
+                f"L{fmt(x + sx)} 0 "
+                f"H{fmt(x)} Z"
+            )
+            hole = (
+                f"M{fmt(x + w / 2.0)} {fmt(y_in_apex)} "
+                f"L{fmt(x_in_l(y_bar_top))} {fmt(y_bar_top)} "
+                f"H{fmt(x_in_r(y_bar_top))} Z"
+            )
+            return [outer, hole], w
+
+        if ch == "P":
+            y_b = -round(C * 0.41, 2)
+            R_p = (y_b + C) / 2.0
+            flat_p = S_v + round(C * 0.22, 2)
+            cx_p = x + flat_p
+            w = flat_p + R_p
+            outer = (
+                f"M{fmt(x)} {fmt(-C)} "
+                f"H{fmt(cx_p)} "
+                f"A{fmt(R_p)} {fmt(R_p)} 0 0 1 {fmt(cx_p)} {fmt(y_b)} "
+                f"H{fmt(x + S_v)} "
+                f"V0 "
+                f"H{fmt(x)} Z"
+            )
+            y_it = -C + S_h
+            y_ib = y_b - S_h
+            r_p = (y_ib - y_it) / 2.0
+            hole = (
+                f"M{fmt(x + S_v)} {fmt(y_it)} "
+                f"V{fmt(y_ib)} "
+                f"H{fmt(cx_p)} "
+                f"A{fmt(r_p)} {fmt(r_p)} 0 0 0 {fmt(cx_p)} {fmt(y_it)} Z"
+            )
+            return [outer, hole], w
+
+        if ch == "I":
+            return [rect_path(x, -C, S_v, C)], S_v
+
+        if ch == "F":
+            w = round(C * 0.61, 2)
+            w_mid = round(w * 0.88, 2)
+            y_mid_t = -round(C * 0.55, 2)
+            y_mid_b = y_mid_t + round(S_h * 0.94, 2)
+            path = (
+                f"M{fmt(x)} {fmt(-C)} "
+                f"H{fmt(x + w)} "
+                f"V{fmt(-C + S_h)} "
+                f"H{fmt(x + S_v)} "
+                f"V{fmt(y_mid_t)} "
+                f"H{fmt(x + w_mid)} "
+                f"V{fmt(y_mid_b)} "
+                f"H{fmt(x + S_v)} "
+                f"V0 "
+                f"H{fmt(x)} Z"
+            )
+            return [path], w
+
+        if ch == "M":
+            w = round(C * 0.88, 2)
+            S_m = round(S_v * 0.94, 2)
+            shoulder = round(S_v * 1.32, 2)
+            tip_w = round(S_v * 0.82, 2)
+            y_tip_b = -round(C * 0.14, 2)
+            y_tip_t = y_tip_b - round(S_v * 1.35, 2)
+            y_arm = -C + round(S_v * 1.65, 2)
+            path = (
+                f"M{fmt(x)} {fmt(-C)} "
+                f"H{fmt(x + shoulder)} "
+                f"L{fmt(x + w / 2.0)} {fmt(y_tip_t)} "
+                f"L{fmt(x + w - shoulder)} {fmt(-C)} "
+                f"H{fmt(x + w)} "
+                f"V0 "
+                f"H{fmt(x + w - S_m)} "
+                f"V{fmt(y_arm)} "
+                f"L{fmt(x + w / 2.0 + tip_w / 2.0)} {fmt(y_tip_b)} "
+                f"H{fmt(x + w / 2.0 - tip_w / 2.0)} "
+                f"L{fmt(x + S_m)} {fmt(y_arm)} "
+                f"V0 "
+                f"H{fmt(x)} Z"
+            )
+            return [path], w
+
+        if ch == "o":
+            cx = x + R
+            return [circle_cw(cx, cy, R), circle_ccw(cx, cy, r)], 2 * R
+
+        if ch == "c":
+            cx = x + R
+            ang = math.radians(38.0)
+            ox_t, oy_t = cx + R * math.cos(-ang), cy + R * math.sin(-ang)
+            ix_t, iy_t = cx + r * math.cos(-ang), cy + r * math.sin(-ang)
+            ox_b, oy_b = cx + R * math.cos(ang), cy + R * math.sin(ang)
+            ix_b, iy_b = cx + r * math.cos(ang), cy + r * math.sin(ang)
+            path = (
+                f"M{fmt(ox_t)} {fmt(oy_t)} "
+                f"L{fmt(ix_t)} {fmt(iy_t)} "
+                f"A{fmt(r)} {fmt(r)} 0 1 0 {fmt(ix_b)} {fmt(iy_b)} "
+                f"L{fmt(ox_b)} {fmt(oy_b)} "
+                f"A{fmt(R)} {fmt(R)} 0 1 1 {fmt(ox_t)} {fmt(oy_t)} Z"
+            )
+            return [path], round(R + R * math.cos(ang), 2)
+
+        if ch == "r":
+            w = round(R * 1.18, 2)
+            R_r = w
+            r_r = R_r - S
+            cy_r = -H - ov + R_r
+            dy_j = math.sqrt(max(0.0, R_r * R_r - r_r * r_r))
+            y_j = cy_r - dy_j
+            path = (
+                f"M{fmt(x)} {fmt(-H)} "
+                f"H{fmt(x + S)} "
+                f"V{fmt(y_j)} "
+                f"A{fmt(R_r)} {fmt(R_r)} 0 0 1 {fmt(x + w)} {fmt(-H - ov)} "
+                f"V{fmt(-H - ov + S)} "
+                f"A{fmt(r_r)} {fmt(r_r)} 0 0 0 {fmt(x + S)} {fmt(cy_r)} "
+                f"V0 "
+                f"H{fmt(x)} Z"
+            )
+            return [path], w
 
         if ch == "a":
             cx = x + R
@@ -603,29 +810,47 @@ def layout_word_per_char(
     for idx, ch in enumerate(word):
         if idx > 0:
             prev = word[idx - 1]
-            pair_adj = 0.0
-            if prev in ROUND_CHARS and ch in ROUND_CHARS:
-                pair_adj = -tracking * 0.25
-            elif (prev in ROUND_CHARS and ch == "n") or (prev == "n" and ch in ROUND_CHARS):
-                pair_adj = -tracking * 0.12
-            elif prev == "t" and ch == "h":
-                pair_adj = -tracking * 0.15
-            elif prev == "f" and ch == "e":
-                pair_adj = -tracking * 0.35
-            elif prev == "e" and ch == "e":
-                pair_adj = -tracking * 0.22
-            elif prev == "e" and ch == "d":
-                pair_adj = -tracking * 0.20
-            elif prev == "a" and ch == "p":
-                pair_adj = -tracking * 0.12
-            elif prev == "p" and ch == "i":
-                pair_adj = tracking * 0.08
-            elif prev == "u" and ch == "t":
-                pair_adj = -tracking * 0.08
-            elif prev == "." or ch == ".":
-                pair_adj = -tracking * 0.12
-            extra = extra_gaps.get(idx, 0.0) if extra_gaps else 0.0
-            cur_x += tracking + pair_adj + extra
+            if prev == " " or ch == " ":
+                extra = extra_gaps.get(idx, 0.0) if extra_gaps else 0.0
+                cur_x += extra
+            else:
+                pair_adj = 0.0
+                if prev in ROUND_CHARS and ch in ROUND_CHARS:
+                    pair_adj = -tracking * 0.25
+                elif (prev in ROUND_CHARS and ch == "n") or (prev == "n" and ch in ROUND_CHARS):
+                    pair_adj = -tracking * 0.12
+                elif prev == "B" and ch == "a":
+                    pair_adj = -tracking * 0.16
+                elif prev == "A" and ch in ("u", "t"):
+                    pair_adj = -tracking * 0.30
+                elif prev == "A" and ch == "P":
+                    pair_adj = -tracking * 0.18
+                elif prev == "P" and ch == "I":
+                    pair_adj = tracking * 0.04
+                elif prev == "A" and ch == "I":
+                    pair_adj = -tracking * 0.10
+                elif prev == "F" and ch == "e":
+                    pair_adj = -tracking * 0.30
+                elif prev == "M" and ch == "a":
+                    pair_adj = -tracking * 0.10
+                elif prev == "t" and ch == "h":
+                    pair_adj = -tracking * 0.15
+                elif prev == "f" and ch == "e":
+                    pair_adj = -tracking * 0.35
+                elif prev == "e" and ch == "e":
+                    pair_adj = -tracking * 0.22
+                elif prev == "e" and ch == "d":
+                    pair_adj = -tracking * 0.20
+                elif prev == "a" and ch == "p":
+                    pair_adj = -tracking * 0.12
+                elif prev == "p" and ch == "i":
+                    pair_adj = tracking * 0.08
+                elif prev == "u" and ch == "t":
+                    pair_adj = -tracking * 0.08
+                elif prev == "." or ch == ".":
+                    pair_adj = -tracking * 0.12
+                extra = extra_gaps.get(idx, 0.0) if extra_gaps else 0.0
+                cur_x += tracking + pair_adj + extra
 
         asc_ov = asc_overrides.get(idx) if asc_overrides else None
         desc_ov = desc_overrides.get(idx) if desc_overrides else None
@@ -636,58 +861,187 @@ def layout_word_per_char(
     return all_paths, per_char, cur_x
 
 
+DESCENDER_CHARS = set("gjpqy")
+_SYNE_GLYPHS_CACHE: dict | None = None
+
+
+def _load_syne_glyphs() -> dict:
+    """Load pre-extracted Syne Bold 700 normalized glyph paths (cap_height = 1.0)."""
+    global _SYNE_GLYPHS_CACHE
+    if _SYNE_GLYPHS_CACHE is None:
+        glyph_file = Path(__file__).resolve().parent / "syne-bold-glyphs.json"
+        _SYNE_GLYPHS_CACHE = json.loads(glyph_file.read_text(encoding="utf-8"))
+    return _SYNE_GLYPHS_CACHE
+
+
+def _path_bounds(d: str) -> tuple[float, float, float, float]:
+    """Compute exact coordinate bounding box (min_x, min_y, max_x, max_y) of an SVG path."""
+    tokens = re.findall(r"[MLHVQAZ]|-?\d+(?:\.\d+)?", d)
+    xs: list[float] = []
+    ys: list[float] = []
+    i = 0
+    cmd = ""
+    cur_x = 0.0
+    cur_y = 0.0
+    while i < len(tokens):
+        t = tokens[i]
+        if t in ("M", "L", "H", "V", "Q", "A", "Z"):
+            cmd = t
+            i += 1
+            continue
+        if cmd in ("M", "L"):
+            cur_x, cur_y = float(t), float(tokens[i + 1])
+            xs.append(cur_x)
+            ys.append(cur_y)
+            i += 2
+        elif cmd == "Q":
+            x1, y1 = float(t), float(tokens[i + 1])
+            cur_x, cur_y = float(tokens[i + 2]), float(tokens[i + 3])
+            xs.extend((x1, cur_x))
+            ys.extend((y1, cur_y))
+            i += 4
+        elif cmd == "H":
+            cur_x = float(t)
+            xs.append(cur_x)
+            i += 1
+        elif cmd == "V":
+            cur_y = float(t)
+            ys.append(cur_y)
+            i += 1
+        elif cmd == "A":
+            cur_x, cur_y = float(tokens[i + 5]), float(tokens[i + 6])
+            xs.append(cur_x)
+            ys.append(cur_y)
+            i += 7
+        else:
+            i += 1
+    if not xs:
+        return (0.0, 0.0, 0.0, 0.0)
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def syne_layout_word(
+    word: str,
+    target_cap_height: float,
+    tracking_em: float = -0.015,
+) -> tuple[list[str], list[list[str]], tuple[float, float, float, float]]:
+    """
+    Layout a word using Syne Bold 700 pure vector paths at baseline y=0.
+    Returns (all_subpaths, per_char_subpaths, (min_x, min_y, max_x, max_y)).
+    """
+    data = _load_syne_glyphs()
+    glyphs = data["glyphs"]
+    upem = float(data["upem"])
+    cap_h = float(data["cap_h"])
+    tracking_scaled = tracking_em * (upem / cap_h) * target_cap_height
+
+    cursor_x = 0.0
+    all_paths: list[str] = []
+    per_char: list[list[str]] = []
+    min_x, min_y, max_x, max_y = 1e9, 1e9, -1e9, -1e9
+
+    for idx, ch in enumerate(word):
+        g = glyphs.get(ch)
+        if not g:
+            per_char.append([])
+            continue
+        adv = float(g["adv"]) * target_cap_height
+        raw_d = g["d"]
+        if ch == " " or not raw_d:
+            per_char.append([])
+            cursor_x += adv
+            continue
+
+        transformed = translate_path(raw_d, cursor_x, 0.0, target_cap_height)
+        x0, y0, x1, y1 = _path_bounds(transformed)
+        min_x = min(min_x, x0)
+        min_y = min(min_y, y0)
+        max_x = max(max_x, x1)
+        max_y = max(max_y, y1)
+
+        all_paths.append(transformed)
+        per_char.append([transformed])
+        cursor_x += adv
+        if idx < len(word) - 1:
+            cursor_x += tracking_scaled
+
+    if min_x > max_x:
+        min_x = min_y = max_x = max_y = 0.0
+    return all_paths, per_char, (min_x, min_y, max_x, max_y)
+
+
+def syne_fit_in_chamber(
+    word: str,
+    target_cap: float,
+    max_width: float,
+    tracking_em: float,
+    cx: float,
+    cy: float,
+) -> list[str]:
+    """Layout word in Syne Bold 700, shrink proportionally if wider than max_width, and center at (cx, cy)."""
+    paths, _, (x0, y0, x1, y1) = syne_layout_word(word, target_cap, tracking_em)
+    w = x1 - x0
+    if w > max_width and w > 0:
+        scaled_cap = target_cap * (max_width / w)
+        paths, _, (x0, y0, x1, y1) = syne_layout_word(word, scaled_cap, tracking_em)
+    dx = cx - (x0 + x1) / 2.0
+    dy = cy - (y0 + y1) / 2.0
+    return [translate_path(p, dx, dy, 1.0) for p in paths]
+
+
 def compute_badge_geometry(sub: str) -> tuple[str, str, list[str], list[str]]:
     """
-    Build locked soft-V Split Badge geometry on a 256x256 canvas.
-    Returns (outer_d, top_chamber_d, top_text_subpaths, bot_text_subpaths).
+    Build locked upward-concave soft-V Split Badge geometry on a 256x256 canvas:
+    - Top solid colored canopy whose bottom edge indents upward by exact 15 deg (y_side=132, y_tip=106.14, tip_smooth=18)
+    - Reversed 'band' wordmark in top canopy (baseline y=93)
+    - Bottom framed chamber (7.5-unit outer border) rising into the concave arch, bearing sub-product wordmark
+    Returns (outer_d, bottom_chamber_d, top_band_subpaths, bot_sub_subpaths).
     """
     bx_box, by_box, bw_box, bh_box, rx = 24.0, 24.0, 208.0, 208.0, 28.0
     border = 7.5
     cx = bx_box + bw_box / 2.0  # 128.0
     ix = bx_box + border
     iw = bw_box - 2 * border
-    iy = by_box + border
+    by_in = by_box + bh_box - border  # 224.5
     irx = max(0.0, rx - border)
 
-    y_side = 124.0
-    y_tip = 149.0
-    tip_smooth = 18.0
     half_w = iw / 2.0
-    dy = y_tip - y_side
+    y_side = 132.0
+    dy = round(half_w * math.tan(math.radians(15.0)), 2)  # 25.86 (exact 15 deg)
+    y_tip = round(y_side - dy, 2)  # 106.14
+    tip_smooth = 18.0
     leg_len = math.hypot(half_w, dy)
     ux = half_w / leg_len
     uy = dy / leg_len
     d = min(tip_smooth, leg_len * 0.45)
-    p1x, p1y = cx + ux * d, y_tip - uy * d
-    p2x, p2y = cx - ux * d, y_tip - uy * d
+    p1x, p1y = cx + ux * d, y_tip + uy * d
+    p2x, p2y = cx - ux * d, y_tip + uy * d
 
     outer = rect_path(bx_box, by_box, bw_box, bh_box, rx)
-    top_chamber = (
-        f"M{fmt(ix + irx)} {fmt(iy)} "
-        f"H{fmt(ix + iw - irx)} "
-        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix + iw)} {fmt(iy + irx)} "
-        f"V{fmt(y_side)} "
-        f"L{fmt(p1x)} {fmt(p1y)} "
-        f"Q{fmt(cx)} {fmt(y_tip)} {fmt(p2x)} {fmt(p2y)} "
-        f"L{fmt(ix)} {fmt(y_side)} "
-        f"V{fmt(iy + irx)} "
-        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix + irx)} {fmt(iy)} Z"
+    bottom_chamber = (
+        f"M{fmt(ix)} {fmt(y_side)} "
+        f"L{fmt(p2x)} {fmt(p2y)} "
+        f"Q{fmt(cx)} {fmt(y_tip)} {fmt(p1x)} {fmt(p1y)} "
+        f"L{fmt(ix + iw)} {fmt(y_side)} "
+        f"V{fmt(by_in - irx)} "
+        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix + iw - irx)} {fmt(by_in)} "
+        f"H{fmt(ix + irx)} "
+        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix)} {fmt(by_in - irx)} Z"
     )
 
-    m_top = FontMetrics(H=36.0, S=8.2, asc_h=18.0, desc_h=11.0, overshoot=0.9)
-    t_tracking = 5.2 if len(sub) >= 4 else 7.8
-    t_paths, t_w = layout_word(sub, m_top, tracking=t_tracking)
-    tx_x = bx_box + (bw_box - t_w) / 2.0
-    tx_y = 98.0
-    t_subpaths = [translate_path(p, tx_x, tx_y, 1.0) for p in t_paths]
+    # Top solid canopy: reversed 'band' in Syne Bold 700 (lowercase, centered at (128, 69))
+    top_band_subpaths = syne_fit_in_chamber(
+        "band", target_cap=48.0, max_width=140.0, tracking_em=-0.01, cx=128.0, cy=69.0
+    )
 
-    m_bot = FontMetrics(H=36.0, S=9.2, asc_h=17.5, desc_h=11.0, overshoot=0.9)
-    b_paths, b_w = layout_word("band", m_bot, tracking=7.4)
-    bx = bx_box + (bw_box - b_w) / 2.0
-    by = 209.0
-    b_subpaths = [translate_path(p, bx, by, 1.0) for p in b_paths]
+    # Bottom framed chamber: sub-product module ('API', 'AUTH', 'FEED', ... uppercase, centered at (128, 174))
+    sub_upper = sub.upper()
+    sub_cap = 44.0 if len(sub_upper) <= 4 else 38.0
+    bot_sub_subpaths = syne_fit_in_chamber(
+        sub_upper, target_cap=sub_cap, max_width=136.0, tracking_em=-0.01, cx=128.0, cy=174.0
+    )
 
-    return outer, top_chamber, t_subpaths, b_subpaths
+    return outer, bottom_chamber, top_band_subpaths, bot_sub_subpaths
 
 
 def wrap_svg(width: int, height: int, title: str, body: str) -> str:
@@ -706,19 +1060,19 @@ def render_symbol_color(
     sub: str,
     title: str,
     base_color: str,
-    top_bg: str,
-    top_fg: str,
-    bot_fg: str,
+    chamber_bg: str,
+    sub_fg: str,
+    band_fg: str,
 ) -> str:
-    """Render dual-tone soft-V Split Badge SVG (light or dark)."""
-    outer, top_chamber, t_subpaths, b_subpaths = compute_badge_geometry(sub)
-    t_d = " ".join(t_subpaths)
-    b_d = " ".join(b_subpaths)
+    """Render dual-tone soft-V Split Badge SVG (top colored 'band' canopy + bottom framed sub-module)."""
+    outer, bottom_chamber, top_band_subpaths, bot_sub_subpaths = compute_badge_geometry(sub)
+    band_d = " ".join(top_band_subpaths)
+    sub_d = " ".join(bot_sub_subpaths)
     body = (
         f'  <path fill="{base_color}" d="{outer}"/>\n'
-        f'  <path fill="{top_bg}" d="{top_chamber}"/>\n'
-        f'  <path fill="{top_fg}" fill-rule="evenodd" d="{t_d}"/>\n'
-        f'  <path fill="{bot_fg}" fill-rule="evenodd" d="{b_d}"/>'
+        f'  <path fill="{chamber_bg}" d="{bottom_chamber}"/>\n'
+        f'  <path fill="{band_fg}" d="{band_d}"/>\n'
+        f'  <path fill="{sub_fg}" d="{sub_d}"/>'
     )
     return wrap_svg(256, 256, title, body)
 
@@ -726,12 +1080,16 @@ def render_symbol_color(
 def render_symbol_mono(sub: str, title: str, fill_color: str) -> str:
     """
     Render true-transparent monochrome soft-V Split Badge.
-    All subpaths (outer, top_chamber, top_text, bot_text) are unified into a SINGLE
-    <path fill="..." fill-rule="evenodd"> so negative space is genuinely transparent.
+    Top canopy + 'band' + bottom_chamber use fill-rule="evenodd" for true knockout;
+    lower-chamber uppercase sub-module uses nonzero to preserve font stroke overlaps cleanly.
     """
-    outer, top_chamber, t_subpaths, b_subpaths = compute_badge_geometry(sub)
-    combined = " ".join([outer, top_chamber] + t_subpaths + b_subpaths)
-    body = f'  <path fill="{fill_color}" fill-rule="evenodd" d="{combined}"/>'
+    outer, bottom_chamber, top_band_subpaths, bot_sub_subpaths = compute_badge_geometry(sub)
+    frame_combined = " ".join([outer, bottom_chamber] + top_band_subpaths)
+    sub_combined = " ".join(bot_sub_subpaths)
+    body = (
+        f'  <path fill="{fill_color}" fill-rule="evenodd" d="{frame_combined}"/>\n'
+        f'  <path fill="{fill_color}" d="{sub_combined}"/>'
+    )
     return wrap_svg(256, 256, title, body)
 
 
@@ -741,63 +1099,80 @@ def render_horizontal_lockup(
     title: str,
 ) -> tuple[str, int, int]:
     """
-    Render adaptive-width x 256 horizontal lockup:
-    Left: 256x256 colored badge.
-    Right: pure geometric <path> lowercase domain ('api.band', 'auth.api.band', etc.).
+    Render adaptive-width x 256 horizontal combination lockup:
+    Left: 256x256 standard dual-chamber badge (top colored 'band' canopy + bottom framed uppercase sub-module).
+    Right: pure Syne Bold 700 <path> lockup ('band API', 'band AUTH', 'band FEED', ...).
     """
-    outer, top_chamber, t_subpaths, b_subpaths = compute_badge_geometry(palette.sub)
-    t_d = " ".join(t_subpaths)
-    b_d = " ".join(b_subpaths)
+    outer, bottom_chamber, top_band_subpaths, bot_sub_subpaths = compute_badge_geometry(palette.sub)
+    band_d = " ".join(top_band_subpaths)
+    sub_d = " ".join(bot_sub_subpaths)
 
     if theme == "light":
         base_c = palette.light_base
-        top_bg = palette.light_top_bg
-        top_fg = palette.light_top_fg
-        bot_fg = palette.light_bot_fg
-        sub_fg = palette.light_base
-        dom_fg = palette.light_domain_fg
+        cabin_bg = palette.light_top_bg
+        band_fg = palette.light_bot_fg
+        sub_fg = palette.light_top_fg
+        band_word_fg = palette.light_base
+        sub_word_fg = palette.light_domain_fg
     elif theme == "dark":
         base_c = palette.dark_base
-        top_bg = palette.dark_top_bg
-        top_fg = palette.dark_top_fg
-        bot_fg = palette.dark_bot_fg
+        cabin_bg = palette.dark_top_bg
+        band_fg = palette.dark_bot_fg
         sub_fg = palette.dark_top_fg
-        dom_fg = palette.dark_domain_fg
+        band_word_fg = palette.dark_top_fg
+        sub_word_fg = palette.dark_domain_fg
     else:
         raise ValueError(f"Unsupported theme: {theme}")
 
-    # Right wordmark typography matched to badge visual center (y=128)
-    m_word = FontMetrics(H=64.0, S=13.6, asc_h=32.0, desc_h=20.0, overshoot=1.4)
-    _, per_char, word_w = layout_word_per_char(palette.domain, m_word, tracking=11.0)
+    # Right wordmark typography: lowercase 'band' + uppercase sub ('band API', 'band AUTH', 'band FEED') in Syne Bold 700
+    display_label = f"band {palette.sub.upper()}"
+    _, per_char, (bx0, by0, bx1, by1) = syne_layout_word(
+        display_label, target_cap_height=88.0, tracking_em=-0.02
+    )
 
-    start_x = 270.0  # 232 (badge right) + 38 gap
-    baseline_y = 162.0  # optically centered against [24..232] badge box
-    right_margin = 24.0  # mirrors left margin 24.0 of badge
-    width = int(round(start_x + word_w + right_margin))
+    start_x = 284.0  # 232 (badge right) + 52 clear gap (25% of badge width)
+    dx = start_x - bx0
+    dy = 128.0 - (by0 + by1) / 2.0  # optically centered against [24..232] badge box
+    right_margin = 28.0
+    width = int(round(start_x + (bx1 - bx0) + right_margin))
     height = 256
 
-    split_idx = len(palette.sub)
-    sub_paths = [
-        translate_path(p, start_x, baseline_y, 1.0)
-        for ch_paths in per_char[:split_idx]
+    if " " in display_label:
+        space_idx = display_label.index(" ")
+        prefix_chars = per_char[:space_idx]
+        suffix_chars = per_char[space_idx + 1 :]
+    else:
+        prefix_chars = []
+        suffix_chars = per_char
+
+    prefix_paths = [
+        translate_path(p, dx, dy, 1.0)
+        for ch_paths in prefix_chars
         for p in ch_paths
     ]
-    dom_paths = [
-        translate_path(p, start_x, baseline_y, 1.0)
-        for ch_paths in per_char[split_idx:]
+    suffix_paths = [
+        translate_path(p, dx, dy, 1.0)
+        for ch_paths in suffix_chars
         for p in ch_paths
     ]
 
-    sub_d = " ".join(sub_paths)
-    dom_d = " ".join(dom_paths)
+    prefix_d = " ".join(prefix_paths)
+    suffix_d = " ".join(suffix_paths)
 
-    body = (
-        f'  <path fill="{base_c}" d="{outer}"/>\n'
-        f'  <path fill="{top_bg}" d="{top_chamber}"/>\n'
-        f'  <path fill="{top_fg}" fill-rule="evenodd" d="{t_d}"/>\n'
-        f'  <path fill="{bot_fg}" fill-rule="evenodd" d="{b_d}"/>\n'
-        f'  <path fill="{sub_fg}" fill-rule="evenodd" d="{sub_d}"/>\n'
-        f'  <path fill="{dom_fg}" fill-rule="evenodd" d="{dom_d}"/>'
+    word_lines = []
+    if prefix_d:
+        word_lines.append(f'  <path fill="{band_word_fg}" d="{prefix_d}"/>')
+    if suffix_d:
+        word_lines.append(f'  <path fill="{sub_word_fg}" d="{suffix_d}"/>')
+
+    body = "\n".join(
+        [
+            f'  <path fill="{base_c}" d="{outer}"/>',
+            f'  <path fill="{cabin_bg}" d="{bottom_chamber}"/>',
+            f'  <path fill="{band_fg}" d="{band_d}"/>',
+            f'  <path fill="{sub_fg}" d="{sub_d}"/>',
+            *word_lines,
+        ]
     )
     return wrap_svg(width, height, title, body), width, height
 
@@ -817,7 +1192,7 @@ def _small_quarter_arc(ox: float, oy: float, r_in: float, r_out: float) -> str:
 def _small_micro_icon(sub: str) -> tuple[str, str | None]:
     """
     Build a bold pure-geometry micro-icon (stroke/cell >= 18-22 units on 256x256)
-    centered in the enlarged white upper chamber (center ~ (128, 98)).
+    centered in the enlarged lower chamber (optical center ~ (128, 155)).
     Returns (combined_d, fill_rule_or_None).
     """
     if sub == "api":
@@ -826,7 +1201,7 @@ def _small_micro_icon(sub: str) -> tuple[str, str | None]:
         gap = 16.0
         rx = 8.0
         x0 = 128.0 - tile - gap / 2.0  # 84
-        y0 = 98.0 - tile - gap / 2.0   # 54
+        y0 = 154.0 - tile - gap / 2.0  # 110 (y: 110..198)
         cells = [
             rect_path(x0, y0, tile, tile, rx),
             rect_path(x0 + tile + gap, y0, tile, tile, rx),
@@ -838,10 +1213,10 @@ def _small_micro_icon(sub: str) -> tuple[str, str | None]:
     if sub == "auth":
         # Bold padlock silhouette with true evenodd shackle opening and keyhole cutouts
         cx = 128.0
-        cy_arch = 78.0
+        cy_arch = 136.0  # shackle top at y=106, clear of V-tip y~96
         r_out = 30.0
         r_in = 12.0  # 18-unit bold shackle thickness
-        bx, by, bw, bh, brx = 84.0, 92.0, 88.0, 56.0, 12.0
+        bx, by, bw, bh, brx = 84.0, 150.0, 88.0, 54.0, 12.0  # body y: 150..204
         outer = (
             f"M{fmt(bx + brx)} {fmt(by)} "
             f"H{fmt(cx - r_out)} "
@@ -864,21 +1239,21 @@ def _small_micro_icon(sub: str) -> tuple[str, str | None]:
             f"V{fmt(by)} Z"
         )
         # Bold keyhole (r=9 circle merged with 10-unit stem)
-        ky = 114.0
+        ky = 171.0
         kr = 9.0
         stem_half = 5.0
         kdy = math.sqrt(kr * kr - stem_half * stem_half)
         keyhole = (
             f"M{fmt(cx - stem_half)} {fmt(ky + kdy)} "
             f"A{fmt(kr)} {fmt(kr)} 0 1 1 {fmt(cx + stem_half)} {fmt(ky + kdy)} "
-            f"V136 "
+            f"V192 "
             f"H{fmt(cx - stem_half)} Z"
         )
         return " ".join([outer, shackle_hole, keyhole]), "evenodd"
 
     if sub == "feed":
         # Bottom-left origin dot + 2 concentric 90-degree broadcast arcs (pure closed paths)
-        ox, oy = 95.0, 131.0
+        ox, oy = 95.0, 188.0  # dot bottom at y=199, outer arc top at y=111
         dot = circle_cw(ox, oy, 11.0)
         arc1 = _small_quarter_arc(ox, oy, 26.0, 44.0)
         arc2 = _small_quarter_arc(ox, oy, 59.0, 77.0)
@@ -886,7 +1261,7 @@ def _small_micro_icon(sub: str) -> tuple[str, str | None]:
 
     if sub == "ai":
         # Bold 4-pointed geometric spark with central diamond cutout
-        cx, cy = 128.0, 98.0
+        cx, cy = 128.0, 155.0
         r_outer, r_mid = 44.0, 16.0
         outer = (
             f"M{fmt(cx)} {fmt(cy - r_outer)} "
@@ -905,99 +1280,97 @@ def _small_micro_icon(sub: str) -> tuple[str, str | None]:
 
     if sub == "mail":
         # Bold rounded envelope with thick V-flap cutout
-        outer = rect_path(84.0, 64.0, 88.0, 68.0, 10.0)
-        flap = "M96 76 H160 L128 102 Z"
+        outer = rect_path(84.0, 121.0, 88.0, 68.0, 10.0)
+        flap = "M96 133 H160 L128 159 Z"
         return f"{outer} {flap}", "evenodd"
 
     if sub == "pay":
         # Bold payment card with horizontal magnetic-band cutout
-        outer = rect_path(84.0, 66.0, 88.0, 64.0, 10.0)
-        slot = rect_path(84.0, 82.0, 88.0, 18.0, 0.0)
+        outer = rect_path(84.0, 123.0, 88.0, 64.0, 10.0)
+        slot = rect_path(84.0, 139.0, 88.0, 18.0, 0.0)
         return f"{outer} {slot}", "evenodd"
 
     # Generic fallback: bold concentric ring (stroke = 22 units)
-    outer = circle_cw(128.0, 98.0, 42.0)
-    inner = circle_ccw(128.0, 98.0, 20.0)
+    outer = circle_cw(128.0, 155.0, 42.0)
+    inner = circle_ccw(128.0, 155.0, 20.0)
     return f"{outer} {inner}", "evenodd"
 
 
 def compute_small_badge_geometry(sub: str) -> tuple[str, str, str, str, str | None]:
     """
-    Build simplified small-size Favicon master geometry on a 256x256 canvas:
+    Build simplified small-size Favicon / Glyph master geometry on a 256x256 canvas:
     - Rounded outer box (208x208, rx=34) with thicker border=12
-    - Enlarged soft-V split top chamber (y_side=146, y_tip=174, tip_smooth=18)
-    - Pure solid bottom chamber (no tiny 'band' text)
-    - Bold geometric micro-icon centered in upper white chamber
-    Returns (white_backing_d, outer_d, top_chamber_d, icon_d, icon_fill_rule).
+    - Compact solid colored upward-concave soft-V canopy (y_side=94, y_tip=69.35, exact 15 deg, no tiny 'band' text)
+    - Enlarged framed bottom chamber rising into the concave arch, housing bold geometric micro-icon
+    Returns (lower_backing_d, outer_d, bottom_chamber_d, icon_d, icon_fill_rule).
     """
     bx_box, by_box, bw_box, bh_box, rx = 24.0, 24.0, 208.0, 208.0, 34.0
     border = 12.0
     cx = bx_box + bw_box / 2.0  # 128.0
     ix = bx_box + border
     iw = bw_box - 2 * border
-    iy = by_box + border
+    by_in = by_box + bh_box - border  # 220.0
     irx = max(0.0, rx - border)
 
-    y_side = 146.0
-    y_tip = 174.0
-    tip_smooth = 18.0
     half_w = iw / 2.0
-    dy = y_tip - y_side
+    y_side = 94.0
+    dy = round(half_w * math.tan(math.radians(15.0)), 2)  # 24.65 (exact 15 deg)
+    y_tip = round(y_side - dy, 2)  # 69.35
+    tip_smooth = 18.0
     leg_len = math.hypot(half_w, dy)
     ux = half_w / leg_len
     uy = dy / leg_len
     d = min(tip_smooth, leg_len * 0.45)
-    p1x, p1y = cx + ux * d, y_tip - uy * d
-    p2x, p2y = cx - ux * d, y_tip - uy * d
+    p1x, p1y = cx + ux * d, y_tip + uy * d
+    p2x, p2y = cx - ux * d, y_tip + uy * d
 
     outer = rect_path(bx_box, by_box, bw_box, bh_box, rx)
-    top_chamber = (
-        f"M{fmt(ix + irx)} {fmt(iy)} "
-        f"H{fmt(ix + iw - irx)} "
-        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix + iw)} {fmt(iy + irx)} "
-        f"V{fmt(y_side)} "
-        f"L{fmt(p1x)} {fmt(p1y)} "
-        f"Q{fmt(cx)} {fmt(y_tip)} {fmt(p2x)} {fmt(p2y)} "
-        f"L{fmt(ix)} {fmt(y_side)} "
-        f"V{fmt(iy + irx)} "
-        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix + irx)} {fmt(iy)} Z"
+    bottom_chamber = (
+        f"M{fmt(ix)} {fmt(y_side)} "
+        f"L{fmt(p2x)} {fmt(p2y)} "
+        f"Q{fmt(cx)} {fmt(y_tip)} {fmt(p1x)} {fmt(p1y)} "
+        f"L{fmt(ix + iw)} {fmt(y_side)} "
+        f"V{fmt(by_in - irx)} "
+        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix + iw - irx)} {fmt(by_in)} "
+        f"H{fmt(ix + irx)} "
+        f"A{fmt(irx)} {fmt(irx)} 0 0 1 {fmt(ix)} {fmt(by_in - irx)} Z"
     )
-    # White backing sits behind the colored frame+cutout so there is zero edge fringing and zero white-knockout
-    white_backing = rect_path(28.0, 28.0, 200.0, 152.0, 30.0)
+    # Lower chamber backing sits strictly inside the 12-unit outer frame and covers concave y_tip=69.35
+    lower_backing = rect_path(28.0, 56.0, 200.0, 172.0, 30.0)
     icon_d, icon_rule = _small_micro_icon(sub)
-    return white_backing, outer, top_chamber, icon_d, icon_rule
+    return lower_backing, outer, bottom_chamber, icon_d, icon_rule
 
 
 def render_symbol_small(palette: BrandPalette, title: str | None = None) -> str:
-    """Render simplified small-size Favicon master SVG (zero <text>, zero strokes, single <title>)."""
-    white_back, outer, top_chamber, icon_d, icon_rule = compute_small_badge_geometry(palette.sub)
+    """Render simplified small-size Favicon / Glyph master SVG (zero <text>, zero strokes, single <title>)."""
+    lower_back, outer, bottom_chamber, icon_d, icon_rule = compute_small_badge_geometry(palette.sub)
     rule_attr = f' fill-rule="{icon_rule}"' if icon_rule else ""
     body = (
-        f'  <path fill="{palette.light_top_bg}" d="{white_back}"/>\n'
-        f'  <path fill="{palette.light_base}" fill-rule="evenodd" d="{outer} {top_chamber}"/>\n'
+        f'  <path fill="{palette.light_top_bg}" d="{lower_back}"/>\n'
+        f'  <path fill="{palette.light_base}" fill-rule="evenodd" d="{outer} {bottom_chamber}"/>\n'
         f'  <path fill="{palette.light_base}"{rule_attr} d="{icon_d}"/>'
     )
-    return wrap_svg(256, 256, title or f"{palette.domain} symbol (small)", body)
+    return wrap_svg(256, 256, title or f"{palette.app_name} symbol (small)", body)
 
 
 def render_favicon_svg(palette: BrandPalette) -> str:
     """Render tight 256x256 web/favicon.svg (~2% margin) from symbol-small geometry with single <title>."""
-    white_back, outer, top_chamber, icon_d, icon_rule = compute_small_badge_geometry(palette.sub)
+    lower_back, outer, bottom_chamber, icon_d, icon_rule = compute_small_badge_geometry(palette.sub)
     scale = (256.0 * (1.0 - 2.0 * 0.02)) / 208.0  # 245.76 / 208.0
     dx = 128.0 - 128.0 * scale
     dy = 128.0 - 128.0 * scale
 
-    wb_t = translate_path(white_back, dx, dy, scale)
+    lb_t = translate_path(lower_back, dx, dy, scale)
     outer_t = translate_path(outer, dx, dy, scale)
-    tc_t = translate_path(top_chamber, dx, dy, scale)
+    bc_t = translate_path(bottom_chamber, dx, dy, scale)
     icon_t = translate_path(icon_d, dx, dy, scale)
     rule_attr = f' fill-rule="{icon_rule}"' if icon_rule else ""
     body = (
-        f'  <path fill="{palette.light_top_bg}" d="{wb_t}"/>\n'
-        f'  <path fill="{palette.light_base}" fill-rule="evenodd" d="{outer_t} {tc_t}"/>\n'
+        f'  <path fill="{palette.light_top_bg}" d="{lb_t}"/>\n'
+        f'  <path fill="{palette.light_base}" fill-rule="evenodd" d="{outer_t} {bc_t}"/>\n'
         f'  <path fill="{palette.light_base}"{rule_attr} d="{icon_t}"/>'
     )
-    return wrap_svg(256, 256, f"{palette.domain} favicon", body)
+    return wrap_svg(256, 256, f"{palette.app_name} favicon", body)
 
 
 def _render_svg_to_png(svg_markup: str, png_path: Path, size: int) -> None:
@@ -1067,20 +1440,20 @@ def _write_ico(png_paths: list[Path], ico_path: Path) -> None:
 
 def _render_symbol_light_on_tile(palette: BrandPalette, target_fraction: float, bg: str = "#F3F5F9") -> str:
     """Wrap standard symbol-light geometry centered on a 256x256 opaque tile for large PWA/touch icons."""
-    outer, top_chamber, t_subpaths, b_subpaths = compute_badge_geometry(palette.sub)
-    t_d = " ".join(t_subpaths)
-    b_d = " ".join(b_subpaths)
+    outer, bottom_chamber, top_band_subpaths, bot_sub_subpaths = compute_badge_geometry(palette.sub)
+    band_d = " ".join(top_band_subpaths)
+    sub_d = " ".join(bot_sub_subpaths)
     scale = (256.0 * target_fraction) / 208.0
     dx = 128.0 - 128.0 * scale
     dy = 128.0 - 128.0 * scale
     body = (
         f'  <rect width="256" height="256" fill="{bg}"/>\n'
         f'  <path fill="{palette.light_base}" d="{translate_path(outer, dx, dy, scale)}"/>\n'
-        f'  <path fill="{palette.light_top_bg}" d="{translate_path(top_chamber, dx, dy, scale)}"/>\n'
-        f'  <path fill="{palette.light_top_fg}" fill-rule="evenodd" d="{translate_path(t_d, dx, dy, scale)}"/>\n'
-        f'  <path fill="{palette.light_bot_fg}" fill-rule="evenodd" d="{translate_path(b_d, dx, dy, scale)}"/>'
+        f'  <path fill="{palette.light_top_bg}" d="{translate_path(bottom_chamber, dx, dy, scale)}"/>\n'
+        f'  <path fill="{palette.light_bot_fg}" fill-rule="evenodd" d="{translate_path(band_d, dx, dy, scale)}"/>\n'
+        f'  <path fill="{palette.light_top_fg}" fill-rule="evenodd" d="{translate_path(sub_d, dx, dy, scale)}"/>'
     )
-    return wrap_svg(256, 256, f"{palette.domain} app icon", body)
+    return wrap_svg(256, 256, f"{palette.app_name} app icon", body)
 
 
 def generate_web_icons_for_palette(palette: BrandPalette, out_root: Path) -> list[Path]:
@@ -1165,7 +1538,7 @@ def generate_for_palette(palette: BrandPalette, out_root: Path) -> list[Path]:
     files: dict[str, str] = {
         "symbol-light.svg": render_symbol_color(
             palette.sub,
-            f"{palette.domain} symbol (light)",
+            f"{palette.app_name} symbol (light)",
             palette.light_base,
             palette.light_top_bg,
             palette.light_top_fg,
@@ -1173,7 +1546,7 @@ def generate_for_palette(palette: BrandPalette, out_root: Path) -> list[Path]:
         ),
         "symbol-dark.svg": render_symbol_color(
             palette.sub,
-            f"{palette.domain} symbol (dark)",
+            f"{palette.app_name} symbol (dark)",
             palette.dark_base,
             palette.dark_top_bg,
             palette.dark_top_fg,
@@ -1181,25 +1554,25 @@ def generate_for_palette(palette: BrandPalette, out_root: Path) -> list[Path]:
         ),
         "symbol-black.svg": render_symbol_mono(
             palette.sub,
-            f"{palette.domain} symbol (monochrome black)",
+            f"{palette.app_name} symbol (monochrome black)",
             "#000000",
         ),
         "symbol-white.svg": render_symbol_mono(
             palette.sub,
-            f"{palette.domain} symbol (monochrome white)",
+            f"{palette.app_name} symbol (monochrome white)",
             "#FFFFFF",
         ),
         "symbol-mono.svg": render_symbol_mono(
             palette.sub,
-            f"{palette.domain} symbol (monochrome brand)",
+            f"{palette.app_name} symbol (monochrome brand)",
             palette.light_base,
         ),
         "symbol-small.svg": render_symbol_small(palette),
         "horizontal-light.svg": render_horizontal_lockup(
-            palette, "light", f"{palette.domain} horizontal logo (light)"
+            palette, "light", f"{palette.app_name} horizontal logo (light)"
         )[0],
         "horizontal-dark.svg": render_horizontal_lockup(
-            palette, "dark", f"{palette.domain} horizontal logo (dark)"
+            palette, "dark", f"{palette.app_name} horizontal logo (dark)"
         )[0],
     }
 
@@ -1231,7 +1604,8 @@ def build_showcase_html(palettes: list[BrandPalette], out_root: Path) -> str:
               <div class="phead">
                 <div class="ptitle">
                   <span class="dot" style="background:{pal.light_base}"></span>
-                  <strong>{pal.domain}</strong>
+                  <strong>{pal.app_name}</strong>
+                  <code>{pal.domain}</code>
                   <code>/{sub}/</code>
                 </div>
                 <div class="tokens">
@@ -1447,10 +1821,10 @@ def build_showcase_html(palettes: list[BrandPalette], out_root: Path) -> str:
 <body>
   <header class="hdr">
     <div>
-      <h1>api.band — 正式纯矢量 Logo 资产总览（Scheme 4）</h1>
-      <p>定制柔角 V 折线双色徽章 · 零 &lt;text&gt; · 单色真透明 fill-rule=&quot;evenodd&quot; 镂空 · 横版自适应锁标</p>
+      <h1>Band 产品家族 — 正式纯矢量 Logo 资产总览（Scheme 4 · V2）</h1>
+      <p>上彩底反白 band 向上凹入顶盖 + 下舱子项目双色徽章 · 横版锁标 Band 跟随主色（零重复字） · 零 &lt;text&gt; · 单色真透明 evenodd 镂空</p>
     </div>
-    <div class="meta-pill">api / auth / feed · 2x Showcase</div>
+    <div class="meta-pill">Band API / Band Auth / Band Feed · 2x Showcase</div>
   </header>
   {"".join(cards)}
 </body>

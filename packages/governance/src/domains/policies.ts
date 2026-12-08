@@ -1,7 +1,14 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
-AppError,normalizeSubScope,type LoginMethod,type PlatformPolicy,type SilentSso,
-type SubScope
+AppError,
+normalizeSiteClaimPolicy,
+normalizeSubScope,
+resolveEffectiveSiteClaimPolicy,
+type EffectiveSitePolicy,
+type LoginMethod,
+type PlatformPolicy,
+type SilentSso,
+type SubScope,
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import {
@@ -48,6 +55,40 @@ const LOGIN_METHOD_CAPABILITY_MAP: Partial<
   username_password: { capKey: "username", label: "用户名密码登录（username_password）" },
   wechat_qr: { capKey: "wechatQr", label: "微信扫码登录（wechat_qr）" },
 };
+
+function parseClaimPolicyInputJson(raw: unknown): string | null {
+  if (raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new AppError("invalid_request", "claimPolicy 必须为对象");
+  }
+  const record = raw as Record<string, unknown>;
+  if (record.includeOrgClaims !== undefined && typeof record.includeOrgClaims !== "boolean") {
+    throw new AppError("invalid_request", "claimPolicy.includeOrgClaims 必须为布尔值");
+  }
+  if (record.includeSiteClaims !== undefined && typeof record.includeSiteClaims !== "boolean") {
+    throw new AppError("invalid_request", "claimPolicy.includeSiteClaims 必须为布尔值");
+  }
+  const normalized = normalizeSiteClaimPolicy(record);
+  return normalized ? JSON.stringify(normalized) : null;
+}
+
+function withResolvedClaimPolicy(
+  effectivePolicy: EffectiveSitePolicy,
+  tenantClaimPolicy?: unknown,
+  siteClaimPolicy?: unknown,
+): EffectiveSitePolicy {
+  const resolved = resolveEffectiveSiteClaimPolicy({
+    tenant: tenantClaimPolicy,
+    site: siteClaimPolicy,
+  });
+  return {
+    ...effectivePolicy,
+    claimPolicy: {
+      ...effectivePolicy.claimPolicy,
+      ...resolved,
+    },
+  };
+}
 
 /**
  * 平台策略防呆校验：
@@ -316,13 +357,17 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             }),
           ]);
           const tenantPolicy = mapTenantPolicyRow(row);
-          return jsonResponse({
-            tenantId,
-            policy: tenantPolicy,
-            effectivePolicy: resolveEffectivePolicy({
+          const effectivePolicy = withResolvedClaimPolicy(
+            resolveEffectivePolicy({
               platform: platformPolicy,
               tenant: tenantPolicy,
             }),
+            tenantPolicy?.claimPolicy,
+          );
+          return jsonResponse({
+            tenantId,
+            policy: tenantPolicy,
+            effectivePolicy,
           });
         } catch (err) {
           return errorResponse(err);
@@ -425,13 +470,8 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           }
 
           let claimPolicyJson = existing?.claimPolicyJson ?? null;
-          if (body.claimPolicy === null) {
-            claimPolicyJson = null;
-          } else if (body.claimPolicy !== undefined) {
-            if (typeof body.claimPolicy !== "object" || Array.isArray(body.claimPolicy)) {
-              throw new AppError("invalid_request", "claimPolicy 必须为对象");
-            }
-            claimPolicyJson = JSON.stringify(body.claimPolicy);
+          if (body.claimPolicy !== undefined) {
+            claimPolicyJson = parseClaimPolicyInputJson(body.claimPolicy);
           }
 
           let silentSso = existing?.silentSso ?? platformPolicy.silentSso;
@@ -493,10 +533,14 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
               });
             }
           }
-          const effectivePolicy = resolveEffectivePolicy({
-            platform: platformPolicy,
-            tenant: mapTenantPolicyRow(saved),
-          });
+          const mappedSavedTenant = mapTenantPolicyRow(saved);
+          const effectivePolicy = withResolvedClaimPolicy(
+            resolveEffectivePolicy({
+              platform: platformPolicy,
+              tenant: mappedSavedTenant,
+            }),
+            mappedSavedTenant?.claimPolicy,
+          );
 
           await writeAuditLog(adapter, {
             actorId: actor.userId,
@@ -510,6 +554,7 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
               loginMethods: loginMethodsJson ? JSON.parse(loginMethodsJson) : null,
               requireRealEmail,
               sessionTtl,
+              claimPolicy: claimPolicyJson ? JSON.parse(claimPolicyJson) : null,
               silentSso,
               subScope,
             },
@@ -518,7 +563,7 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
 
           return jsonResponse({
             tenantId,
-            policy: mapTenantPolicyRow(saved),
+            policy: mappedSavedTenant,
             effectivePolicy,
           });
         } catch (err) {
@@ -549,12 +594,18 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             throw new AppError("forbidden", "无权查看该站点策略");
           }
 
+          const tenantPolicy = mapTenantPolicyRow(bundle.tenantPolicyRow);
+          const sitePolicy = mapSitePolicyRow(bundle.sitePolicyRow);
           return jsonResponse({
             siteId: bundle.site.id,
             platformPolicy: bundle.platformPolicy,
-            tenantPolicy: mapTenantPolicyRow(bundle.tenantPolicyRow),
-            sitePolicy: mapSitePolicyRow(bundle.sitePolicyRow),
-            effectivePolicy: bundle.effectivePolicy,
+            tenantPolicy,
+            sitePolicy,
+            effectivePolicy: withResolvedClaimPolicy(
+              bundle.effectivePolicy,
+              tenantPolicy?.claimPolicy,
+              sitePolicy?.claimPolicy,
+            ),
           });
         } catch (err) {
           return errorResponse(err);
@@ -643,13 +694,8 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           }
 
           let claimPolicyJson = existing?.claimPolicyJson ?? null;
-          if (body.claimPolicy === null) {
-            claimPolicyJson = null;
-          } else if (body.claimPolicy !== undefined) {
-            if (typeof body.claimPolicy !== "object" || Array.isArray(body.claimPolicy)) {
-              throw new AppError("invalid_request", "claimPolicy 必须为对象");
-            }
-            claimPolicyJson = JSON.stringify(body.claimPolicy);
+          if (body.claimPolicy !== undefined) {
+            claimPolicyJson = parseClaimPolicyInputJson(body.claimPolicy);
           }
 
           let silentSso: string | null = existing?.silentSso ?? null;
@@ -706,6 +752,14 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             actor.userId,
           );
 
+          const refreshedTenantPolicy = mapTenantPolicyRow(refreshed.tenantPolicyRow);
+          const refreshedSitePolicy = mapSitePolicyRow(refreshed.sitePolicyRow);
+          const effectivePolicy = withResolvedClaimPolicy(
+            refreshed.effectivePolicy,
+            refreshedTenantPolicy?.claimPolicy,
+            refreshedSitePolicy?.claimPolicy,
+          );
+
           await writeAuditLog(adapter, {
             actorId: actor.userId,
             actorRole: actor.effectiveRole,
@@ -716,16 +770,16 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             targetId: bundle.site.id,
             result: "success",
             snapshot: {
-              sitePolicy: mapSitePolicyRow(refreshed.sitePolicyRow),
-              effectivePolicy: refreshed.effectivePolicy,
+              sitePolicy: refreshedSitePolicy,
+              effectivePolicy,
             },
             ipAddress: getClientIp(getRequestHeaders(ctx)),
           });
 
           return jsonResponse({
             siteId: bundle.site.id,
-            sitePolicy: mapSitePolicyRow(refreshed.sitePolicyRow),
-            effectivePolicy: refreshed.effectivePolicy,
+            sitePolicy: refreshedSitePolicy,
+            effectivePolicy,
           });
         } catch (err) {
           return errorResponse(err);

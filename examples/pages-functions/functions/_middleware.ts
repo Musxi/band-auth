@@ -14,7 +14,7 @@ export interface Env extends PagesEnvLike {
  * - 命中 `/api/auth/*` 时自动分发至 5 路由认证处理器（含 `backchannel` 按 `sid` 精确吊销）；
  * - 其他请求注入 `context.data.authSession` 后放行至页面或函数。
  */
-export const onRequest = createPagesAuthMiddleware<Env>((env) => {
+export const onRequest = createPagesAuthMiddleware<Env>((env: Env) => {
   const origin = env.APP_ORIGIN.replace(/\/+$/u, "");
   return {
     issuer: env.OIDC_ISSUER,
@@ -24,5 +24,7 @@ export const onRequest = createPagesAuthMiddleware<Env>((env) => {
     postLogoutRedirectUri: `${origin}/`,
     cookieSecret: env.COOKIE_SECRET,
     basePath: "/api/auth",
+    appendLoggedOutParam: true,
+    slidingSession: { enabled: true },
   };
 });

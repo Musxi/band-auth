@@ -2,20 +2,9 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { ApiKeyRecord, OrganizationRecord } from "@band-auth/js";
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  MetadataRow,
-  Modal,
-  StatePanel,
-  StatusText,
-  formatIsoDateTime,
-} from "@idp/ui";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@idp/ui/atoms";
+import { MetadataRow, Modal, StatePanel, StatusText } from "@idp/ui/primitives";
+import { formatIsoDateTime } from "@idp/ui/utils";
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

@@ -1,10 +1,14 @@
 import React, { Suspense, lazy, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
-import { BandAuthProvider, type BandAuthLocalizationOverrides } from "@band-auth/react";
+import {
+  BandAuthProvider,
+  type BandAuthLocalizationOverrides,
+  type BandAuthProviderProps,
+} from "@band-auth/react";
 import "@band-auth/react/styles.css";
-import { StatePanel } from "@idp/ui";
 import "./index.css";
 import { ImpersonationBanner } from "./components/impersonation-banner";
+import { PortalBrandLoader } from "./components/portal-brand-loader";
 import AccountPage from "./account-page";
 import HomePage from "./home-page";
 import LoginPage from "./login-page";
@@ -30,12 +34,57 @@ const PORTAL_LOCALIZATION: BandAuthLocalizationOverrides = {
   },
 };
 
+interface PortalBootstrapPayload {
+  branding?: BandAuthProviderProps["initialBranding"] | null;
+  loginMethods?: BandAuthProviderProps["initialLoginMethods"] | null;
+}
+
+function parseClientIdFromOAuthQuery(rawQuery: string): string | undefined {
+  let candidate = rawQuery.trim();
+  if (!candidate) return undefined;
+  const extract = (text: string): string | undefined => {
+    const qIdx = text.indexOf("?");
+    const qs = qIdx >= 0 ? text.slice(qIdx + 1) : text;
+    if (!qs) return undefined;
+    const p = new URLSearchParams(qs);
+    return p.get("client_id")?.trim() || p.get("clientId")?.trim() || undefined;
+  };
+  const direct = extract(candidate);
+  if (direct) return direct;
+  if (/%[0-9a-fA-F]{2}/.test(candidate)) {
+    try {
+      candidate = decodeURIComponent(candidate);
+      return extract(candidate);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 function getClientIdFromQuery(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const params = new URLSearchParams(window.location.search);
-  const raw = params.get("client_id")?.trim() || params.get("clientId")?.trim();
-  return raw || undefined;
+  const direct = params.get("client_id")?.trim() || params.get("clientId")?.trim();
+  if (direct) return direct;
+  const oauthQuery = params.get("oauth_query");
+  return oauthQuery ? parseClientIdFromOAuthQuery(oauthQuery) : undefined;
 }
+
+function readBootstrapPayload(): PortalBootstrapPayload | null {
+  if (typeof document === "undefined") return null;
+  const el = document.getElementById("__BAND_AUTH_BOOTSTRAP__");
+  const raw = el?.textContent?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as PortalBootstrapPayload;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+const INITIAL_BOOTSTRAP = readBootstrapPayload();
 
 function PortalProviderRoot({ children }: { children: ReactNode }) {
   const clientId = getClientIdFromQuery();
@@ -43,6 +92,8 @@ function PortalProviderRoot({ children }: { children: ReactNode }) {
     <BandAuthProvider
       baseUrl={getAuthBaseUrl()}
       clientId={clientId}
+      initialBranding={INITIAL_BOOTSTRAP?.branding ?? undefined}
+      initialLoginMethods={INITIAL_BOOTSTRAP?.loginMethods ?? undefined}
       localization={PORTAL_LOCALIZATION}
       navigate={(url) => {
         safeNavigate(url);
@@ -88,10 +139,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <ImpersonationBanner />
       <Suspense
         fallback={
-          <main className="min-h-svh bg-background px-4 py-12">
-            <div className="mx-auto max-w-md">
-              <StatePanel mode="loading" skeletonRows={3} />
-            </div>
+          <main className="min-h-svh bg-background">
+            <PortalBrandLoader />
           </main>
         }
       >

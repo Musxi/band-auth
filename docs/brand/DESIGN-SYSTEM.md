@@ -1,48 +1,78 @@
-# `api.band` 家族权威设计规范（Precision Modular — 方案 4）
+# Band 产品家族（`api.band`）权威设计规范（Precision Modular — 方案 4）
 
-> **版本**：v1.1 · **适用范围**：`api.band` 家族全系产品（`auth.api.band` / `feed.api.band` 及未来扩展子品牌）
+> **版本**：v1.3 · **适用范围**：Band 产品家族全系应用（**Band API** / **Band Auth** / **Band Feed** 及未来扩展子项目）
 > **Token 唯一真源**：[`docs/brand/tokens.css`](./tokens.css)（通过 `scripts/sync-design-tokens.mjs` 同步至 `@idp/ui` 与 `@band-auth/react`）
 > **组件注册表真源**：[`packages/ui/registry.json`](../../packages/ui/registry.json) → 静态分发产物 [`docs/brand/registry/index.json`](./registry/index.json)
 > **架构基线**：Radix UI + Tailwind CSS v4 + `class-variance-authority` (`cva`) + `lucide-react`
 
 ---
 
-## 1. 品牌架构与 Logo 家族规范
+## 1. 品牌架构、项目名纪律与 Logo 家族规范
 
-### 1.1 域名体系与中文定位
+### 1.1 命名层级分离：正式项目名（主展示）vs 访问域名（网络入口）
 
-`api.band` 定位为**群 / 模块化开发者能力矩阵（All Primitives in Band）**——以精密、克制、工程级的一致体验，为开发者提供可自由组合的基础能力模块：
+`api.band` 家族定位为**群 / 模块化开发者能力矩阵（All Primitives in Band）**。为确保视觉识别、代码仓库与产品心智高度统一，全系严格执行**「正式项目名」与「访问域名」职责分离纪律**：
 
-| 域名 / 子品牌 | 中文 / 英文定位 | 品牌主色家族 | 当前状态 |
-| --- | --- | --- | --- |
-| `api.band` | 群总品牌 · 开发者能力矩阵 | 钴蓝（Cobalt Blue） | 核心母品牌 |
-| `auth.api.band` | **Band Auth** · 多租户统一认证与账户中心 | 深海青（Teal） | 已落地 |
-| `feed.api.band` | **Band Feed** · 结构化信息流与订阅聚合 | 陶土橙（Burnt Orange） | 已落地 |
-| `ai.api.band` | Band AI · 智能推理与网关能力 | 紫靛（Violet） | 预留槽位 |
-| `mail.api.band` | Band Mail · 事务性与触达邮件通道 | 天青（Sky Blue） | 预留槽位 |
-| `pay.api.band` | Band Pay · 计费与订阅结算原语 | 翡翠（Emerald） | 预留槽位 |
+1. **正式项目名（Display Brand Name — 唯一主视觉展示口径）**：
+   - 统一遵循 **`Band <Module>`** 命名语法（母品牌词 `Band` 固定在前，能力模块词固定在后；缩写词如 `API`、`AI` 全大写，其余模块词如 `Auth`、`Feed`、`Mail`、`Pay` 首字母大写 Title Case）。
+   - **适用范围**：Logo 方形徽章上下阅读顺序、横版锁标右侧字标（Wordmark）、应用顶栏/侧栏品牌区、HTML `<title>` 与 PWA `site.webmanifest`、GitHub 仓库名（`band-auth` / `band-feed`）及 SDK 包命名（`@band-auth/*`）。
+2. **访问域名（Access Domain — 仅作网络地址与页脚技术归属）**：
+   - 统一遵循 `<sub>.api.band`（根站 `api.band`）。
+   - **适用范围**：仅限浏览器 URL、API Endpoint 配置、技术接入文档及页脚版权归属补充说明，**严禁将域名字符串直接作为产品横版 Logo 字标展示**。
 
-### 1.2 Logo 几何结构与资产路径
+| 正式项目名（唯一展示名） | 访问域名 | 中文 / 英文定位 | 品牌主色家族 | 当前状态 |
+| --- | --- | --- | --- | --- |
+| **Band API** | `api.band` | 群总品牌 · 开发者能力矩阵入口 | 钴蓝（Cobalt Blue） | 核心母品牌 |
+| **Band Auth** | `auth.api.band` | 多租户统一认证与账户中心 | 深海青（Teal） | 已落地 |
+| **Band Feed** | `feed.api.band` | 结构化信息流与订阅聚合中台 | 陶土橙（Burnt Orange） | 已落地 |
+| **Band AI** | `ai.api.band` | 智能推理与网关能力 | 紫靛（Violet） | 预留槽位 |
+| **Band Mail** | `mail.api.band` | 事务性与触达邮件通道 | 天青（Sky Blue） | 预留槽位 |
+| **Band Pay** | `pay.api.band` | 计费与订阅结算原语 | 翡翠（Emerald） | 预留槽位 |
 
-- **几何结构**：定制几何**「柔角 V 折线双色分舱徽章」**——整体为圆角方形双色徽章（`256×256` 画布内 `208×208, rx=28, border=7.5`），中间由**柔角 V 形折线分界**（左右边起点 `y=124`，中线柔角谷尖 `y=149, tip_smooth=18`）分为上下双舱：**上半舱**放可变子域名（`api` / `auth` / `feed`），**下半舱**放固定 `band`；横版锁标（`horizontal-{light,dark}.svg`）在徽章右侧配纯 `<path>` 轮廓小写全域名（`api.band` / `auth.api.band` / `feed.api.band`）。
-- **小尺寸专用简化母版（`symbol-small.svg`）**：`16px–32px` 浏览器 Favicon 与极小角标必须使用各子品牌专用简化小尺寸矢量母版 `symbol-small.svg`（导出至 `web/favicon.*`）。该母版保留圆角方形外框与柔角 V 双色分舱结构，去掉小尺寸下易糊的 `band` 细字并在上半舱置入高辨识度粗几何微标：`api` 为 **2×2 精密圆角方块阵列**、`auth` 为**粗线条实心镂空挂锁**、`feed` 为**左下原点 + 两道同心广播弧**；而 `≥48px` 及 `180/192/512px` PWA 图标继续使用完整 `symbol-light.svg`。
-- **资产与脚本位置**：
-  - 矢量与位图资产目录：`docs/brand/logos/api/`、`docs/brand/logos/auth/`、`docs/brand/logos/feed/`（各含完整徽章/横版锁标、`symbol-small.svg`、独立 Web Favicon 包 `docs/brand/logos/{api,auth,feed}/web/` 与家族总览图 `docs/brand/logos/brand-showcase.png`）
-  - 唯一参数化生成脚本：`docs/brand/scripts/generate-brand-logos.py`
+### 1.2 Logo 几何结构、双母版分工与资产路径
+
+全系 Logo 采用定制几何**「上彩顶盖 + 精确 `15°` 向上凹入柔角倒 V 折线双舱徽章」**体系，所有官方矢量资产均为 100% 纯闭合 `<path>` 几何轮廓（零 `<text>` 标签、零未展开 `stroke`、单色版采用单路径 `fill-rule="evenodd"` 真透明镂空）：
+
+1. **标准双舱文字母版（`symbol-{light,dark,black,white,mono}.svg` — 用于 `≥ 32px` 独立方形徽章与 `≥ 48px` 应用图标）**：
+   - **外框与稳重兜底**：`256×256` 画布内 `(24, 24)` 起点的 `208×208` 圆角方形（`rx=28`），四周保留 **`border=7.5`** 闭合品牌色粗外框，确保在纯白/浅灰页面上下半浅色舱底盘稳固、绝不漂浮。
+   - **向上凹入的 `15°` 柔角倒 V 分界**：上方实心色块底边由左右内壁 `y=132` 以精确 **`15.0°`** 倾角向中心**向上凹入**至柔角拱顶 `y=106.14`（柔角平滑半径 `tip_smooth=18`），下方白/暗舱向上嵌接，上下视觉高度比保持均衡、绝不头重脚轻：
+     - **上半舱（实心品牌色顶盖 Header Canopy）**：实心品牌主色填充 + 居中反白**全小写 `band`**（`Syne Bold 700` 纯 `<path>` 转曲，光学居中于 `(128, 69)`）；
+     - **下半舱（边框兜底模块舱）**：浅色 `#FFFFFF`（暗黑 `#0B1120`）舱底 + 品牌色**全大写模块名 `API` / `AUTH` / `FEED`**（`Syne Bold 700` 纯 `<path>` 转曲，光学居中于 `(128, 174)`，浅色填主色、暗黑填高对比亮阶 `#93C5FD` / `#5EEAD4` / `#FDBA74`）。
+   - **阅读动线与大小写纪律**：从上往下自然读作 **`band API` / `band AUTH` / `band FEED`**，与横版组合锁标保持 **100% 大小写统一**（母品牌 `band` 全小写，子模块 `API` / `AUTH` / `FEED` 全大写）。
+2. **浏览器标签图标与极小尺寸专用图形母版（`symbol-small.svg` — 专用于浏览器标签页 Favicon 及 `< 32px` 极小角标）**：
+   - **同构「上彩下浅」凹顶骨架**：`256×256` 画布内 `208×208`（`rx=34, border=12`），上方保留无文字的紧凑实心品牌色 **`15.0°` 向上凹入柔角倒 V 顶楣**（左右起点 `y=94`，中线拱顶 `y=69.35, tip_smooth=18`），保证大小尺寸图标拥有完全一致的「彩顶凹弧 + 白舱」上下明暗记忆；
+   - **高辨识度粗几何微标**：在宽敞的下半舱光学中心 `(128, 155)` 置入粗线条（`≥ 18–22` 单位）纯几何图形：
+     - **Band API**（`api`）：**2×2 精密圆角模块阵列**
+     - **Band Auth**（`auth`）：**`evenodd` 真镂空粗线条实心挂锁**
+     - **Band Feed**（`feed`）：**左下原点 + 两道同心广播弧**
+3. **横版组合锁标（`horizontal-{light,dark}.svg` 与 `<BrandLogo />`）—— 双舱徽章成套锁标与主色前缀规范**：
+   - **左侧图形标**：在横版组合锁标中，左侧固定采用**标准双舱文字徽章（`standard` 母版：`symbol-light` / `symbol-dark`）**，与右侧字标形成完整的成套识别。
+   - **右侧项目名字标（`Syne Bold 700` 同源纯 `<path>` + `52px` 呼吸间距）**：
+     - **字标字体与零字体依赖**：统一采用开源商用字体 **`Syne Bold 700`**（SIL OFL 1.1）转曲为纯闭合 `<path>` 轮廓；静态 SVG（`horizontal-{light,dark}.svg`）与 React 组件 `<BrandLogo />` 共享完全同源的 `<path>` 数据，**零运行时字体加载依赖**，确保跨系统、跨宿主像素级一致。
+     - **严格大小写规范**：全系 Logo（双舱徽章与横版锁标统一）展示为 **`band API`**、**`band AUTH`**、**`band FEED`**（母品牌词 **`band`** 固定全小写；子模块词 **`API` / `AUTH` / `FEED` / `AI` / `MAIL` / `PAY`** 固定全大写）。
+     - **双色归属与净空间距**：左侧标准双舱徽章（右缘 `232`）与右侧字标起点（`284`）之间固定保持 **`52` 单位净空（约徽章内宽的 `25%`）**；其中前缀 **`band` 跟随当前品牌主色**（浅色 `#1D4ED8` / `#0F766E` / `#C2410C`，暗黑态采用高对比亮阶 `#93C5FD` / `#5EEAD4` / `#FDBA74`），后缀子项目词 **`API` / `AUTH` / `FEED`** 采用中性主文字色（浅色 `#0F172A` / 暗黑 `#FFFFFF`）。
+4. **子组件 / 开源运行体衍生双行锁标（`agent-horizontal-{light,dark}.svg` — S4 模块词正下方等宽对齐规则）**：
+   - **禁止另造第四级方形徽章**：附属开源运行体或工具子组件（如 `Band Feed Agent`、未来的 `CLI` / `Gateway` 等）不单独创建写有 `band / AGENT` 的方形双舱标（避免 5+ 字母挤压变形及跨产品同名组件撞车），左侧永远复用所属主产品的标准双舱文字徽章。
+   - **同宽双行几何对仗（保持 `1129×256` 标准总画布不变）**：将上行主产品字标 `band <SUB>` 整体上移 `-28` 单位（顶部与徽章上舱自然呼应），下行子组件大写词（如 **`A G E N T`**，采用 `0.50x` 字高、纯 `Syne Bold 700` `nonzero` 闭合 `<path>`，浅色填次级灰 `#5B677A`、暗黑填 `#94A3B8`）**精确对准上方 `<SUB>` 模块词（如 `FEED` 的 `F` 左缘至 `D` 右缘 `x=698.68..1100.51`）做左右起止等宽字距排布**，在视觉与语义上自然构成 `band` + `[FEED / AGENT]`；在无旁字独立方形/拓扑小节点场景下，使用 `symbol-mono.svg` 单色镂空线框版区分“本地透明开源运行体”与“云端实心主平台”。
+5. **资产、字形真源与生成脚本位置**：
+   - 矢量与位图资产目录：`docs/brand/logos/api/`、`docs/brand/logos/auth/`、`docs/brand/logos/feed/`（各含 8 个正式 SVG、独立 Web/PWA 图标包 `docs/brand/logos/{api,auth,feed}/web/` 与家族 2x 高清总览图 `docs/brand/logos/brand-showcase.png`）
+   - 唯一参数化生成脚本与字形真源：`docs/brand/scripts/generate-brand-logos.py`、`docs/brand/scripts/syne-bold-glyphs.json`
+   - 跨项目组件调用入口：`@idp/ui`（`BrandMark` / `BrandLogo`）或 shadcn 兼容注册表 [`docs/brand/registry/brand-mark.json`](./registry/brand-mark.json)
 
 ### 1.3 最小尺寸、安全留白与禁止事项
 
-| 场景 | 最小尺寸与资产选用 | 安全留白（Clear Space） |
+| 场景 | 最小尺寸与母版选用 | 安全留白（Clear Space） |
 | --- | --- | --- |
-| 浏览器 Favicon / 极小角标（`16px–32px`） | `16px × 16px`（必须使用各子品牌专用简化矢量母版 `symbol-small.svg` 及导出的 `web/favicon.*`，禁止直接缩小含文字的 `symbol-light.svg`） | 徽章内切画布预留 ≥ `2%` 边缘视觉缓冲 |
-| 大尺寸应用图标 / PWA 图标（`≥48px`） | `48px` / `180px` / `192px` / `512px`（继续使用完整 `symbol-light.svg`，保留 `<sub>` / `band` 双舱字标） | `maskable-512.png` 主体图形 100% 落入中心安全圆内 |
-| 应用顶栏 / 侧栏导航锁标 | 徽章高度 ≥ `24px`（横向锁标高度 ≥ `24px`） | 四周净空保护区 ≥ 徽章宽度 `0.25x`（`25%`） |
+| 浏览器 Favicon / 紧凑侧栏角标（`< 32px`） | `16px × 16px`（必须使用图形母版 `symbol-small.svg` 及导出的 `web/favicon.*`，`<BrandMark size={20..28} />` 自动切换，禁止直接缩小含文字的双舱徽章） | `web/favicon.svg` 内切画布预留 `2%` 边缘视觉缓冲 |
+| 独立品牌徽章 / 登录卡片头标 / PWA 图标（`≥ 32px` / `≥ 48px`） | 登录头标 `32px–44px`、PWA 图标 `180px` / `192px` / `512px`（独立无旁字出现时使用完整双舱母版 `symbol-light.svg` / `symbol-dark.svg`，呈现上 `band` 下 `<sub>`） | `maskable-512.png` 主体图形按 `54%` 缩放 100% 落入中心 `40%` 半径安全圆内 |
+| 应用顶栏 / 页头横版组合锁标（`BrandLogo`） | 组合高度 `≥ 24px`（左侧固定搭配标准双舱徽章 + 右侧 `band API` / `band AUTH` / `band FEED`） | 四周净空保护区 ≥ 徽章宽度 `0.25x`（`25%`） |
 
 **严格禁止事项**：
-1. **禁止改动比例或畸变拉伸**：不得修改柔角 V 分界折线坐标、圆角半径、双舱比例与锁标字距比例。
-2. **禁止在单色资产中使用「假白遮罩」（White Fake Knockout）**：`black` / `white` / `mono` 单色 SVG 必须通过真实路径布尔差集或纯色描边/填充实现，严禁在深/浅图形上叠加白色背景块来冒充镂空。
-3. **禁止在 SVG 中直接使用 `<text>` 标签**：所有文字锁标必须由生成脚本转曲为精确 `<path>` 轮廓，防止跨系统字体缺失导致版式偏移。
-4. **禁止将品牌主色徽章替换为非规范渐变或霓虹高饱和发光效果**。
+1. **禁止语序倒置或用域名冒充横版字标**：严禁使用旧版「上子模块、下彩底 `band`」的倒置徽章；严禁在横版锁标右侧展示 `*.api.band` 域名替代 `band <SUB>` 字标。
+2. **禁止改动比例或畸变拉伸**：不得擅自修改 `15°` 柔角 V 分界折线坐标、圆角半径、`46.5 : 53.5` 上下舱比例与锁标词距比例。
+3. **禁止在单色资产中使用「假白遮罩」（White Fake Knockout）**：`symbol-black.svg` / `symbol-white.svg` / `symbol-mono.svg` 单色 SVG 必须通过单条 `<path fill-rule="evenodd">` 真实布尔镂空实现，严禁在深/浅图形上叠加白色背景块冒充镂空。
+4. **禁止在独立 SVG 资产中直接使用 `<text>` 标签**：所有 SVG 文字锁标必须由 `generate-brand-logos.py` 转曲为精确闭合 `<path>` 轮廓，防止跨系统字体缺失导致版式偏移。
+5. **禁止将品牌主色徽章替换为非规范渐变或霓虹高饱和发光效果**。
 
 ---
 
@@ -216,7 +246,7 @@
 | **上下文操作菜单 / 账户下拉** | `DropdownMenu` | `dropdown-menu` | 承载表格行更多操作、顶栏账户菜单、主题切换等；遵循 `8px` 面板与 `6px` 选项圆角 | 严禁直接 `import @radix-ui/react-dropdown-menu` |
 | **结构化数据表格** | `Table`、`TableHeader`、`TableBody`、`TableRow`、`TableHead`、`TableCell` | `table` | L3 表头（`bg-[var(--surface-header)]`）+ L2 数据行，ID/时间/数量列配 `font-mono tabular-nums` | 严禁手写无边框/无滚动容器的裸 `<table>` 导致窄屏横向撑爆页面；严禁用半透明 `bg-muted/*` 替代标准 L3 表头 `bg-[var(--surface-header)]` |
 | **表单输入、选择、开关与提示** | `Label`、`Input`、`Textarea`、`Select`、`Switch`、`Checkbox`、`Button`、`Tooltip`、`Separator` | `atoms` / `select` / `switch` / `checkbox` / `textarea` / `tooltip` / `separator` | 真实 `<Label htmlFor>` 绑定；控件边框强制 `--border-input`（`≥ 3:1`）；桌面同行控件统一 `40px` 等高；移动端 `min-h-[44px]` + `text-[16px]` | 严禁仅用 `placeholder` 代替 `<Label>`；严禁用 `--border-hairline` 做输入框边框；严禁把 `Switch` 替代提交按钮或直接 `import @radix-ui/react-(switch\|select\|checkbox\|tooltip\|separator)` |
-| **品牌标识与多子品牌锁标** | `BrandMark`、`BrandLogo`（及向后兼容别名 `BandAuthMark`、`BandAuthLogo`） | `brand-mark` | 通过 `sub="api" \| "auth" \| "feed"` 参数化渲染；`< 32px` 自动切换 `symbol-small` 简化矢量母版，`≥ 32px` 渲染双舱柔角 V 母版，全路径 `<path>` 无 `<text>` | 严禁在业务组件内复制内联 SVG 字符串或拼接硬编码子品牌域名；严禁在 `< 32px` 缩小含文字的完整徽章 |
+| **品牌标识与项目名组合锁标** | `BrandMark`、`BrandLogo`（及向后兼容别名 `BandAuthMark`、`BandAuthLogo`） | `brand-mark` | 通过 `sub="api" \| "auth" \| "feed"` 参数化渲染：`BrandMark` 在 `≥ 32px` 渲染「上彩底向上凹入反白 `band` + 下舱子模块」双舱母版、`< 32px` 自动切换「上彩凹顶 V 楣 + 几何微标」简化母版；`BrandLogo` 渲染「左图形母版 + 右正式项目名 `Band API` / `Band Auth` / `Band Feed`（`Band` 跟随品牌主色）」零重复字组合锁标 | 严禁在业务组件内手写内联 SVG、使用旧版下彩上白倒置语序或凸出方向反向、用 `*.api.band` 域名替代正式项目名字标或在 `< 32px` 强缩含文字徽章 |
 | **空态、错误重试与加载态** | `BrandPageLoader`（全屏首屏）、`StatePanel`（区块加载/空态/错误）、`Skeleton`（细粒度骨架） | `brand-loader` / `primitives` / `skeleton` | 全屏路由/认证切换用 `BrandPageLoader`（默认 `150ms` 延迟防闪屏）；列表与面板用 `StatePanel` 提供明确引导或原地重试按钮 | 严禁白屏无反馈、纯文本“无数据”无引导，或滥用大面积全屏旋转菊花遮挡局部刷新 |
 
 ### 6.2 组件工程红线（由 CI 门禁自动校验）

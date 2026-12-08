@@ -19,11 +19,12 @@
 
 - `GET /api/auth/oidc/start`：生成 PKCE（S256）、`state`、`nonce` 并 302 跳转至 `<issuer>/oauth2/authorize`；
 - `GET /api/auth/oidc/callback`：校验 `state`，用 `code` + `code_verifier` 换票，验签并校验 ID Token claims，以 `claims.sub` 建立本地会话；
-- `GET /api/auth/oidc/logout`：清除本地会话，302 跳转 `<issuer>/oauth2/end-session`；
+- `POST /api/auth/oidc/logout`：校验同源（检查 `Sec-Fetch-Site` 与 `Origin`，拒绝 `GET` 与跨站 CSRF 触发），支持从表单、JSON 或查询参数读取 `id_token_hint`，清除本地会话并 302 跳转 `<issuer>/oauth2/end-session`；
 - `POST /api/auth/oidc/backchannel`：校验 `logout_token`（`typ=logout+jwt`、事件 URI、防重放 `jti`），按 `sid` 或 `sub` 吊销本地会话。
 
 ## 接入前自检
 
 ```bash
-node ../../scripts/tenant-selfcheck.mjs --issuer https://auth.example.com
+npx band-auth-selfcheck --issuer https://auth.example.com
+# 源码仓内亦可运行：node ../../scripts/tenant-selfcheck.mjs --issuer https://auth.example.com
 ```

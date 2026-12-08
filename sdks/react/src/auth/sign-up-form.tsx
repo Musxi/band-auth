@@ -1,17 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useState, type FormEvent, type JSX } from "react";
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-} from "@idp/ui";
+import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
 import { useBandAuth, useBranding } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
@@ -25,6 +15,7 @@ import {
   primaryButtonStyle,
 } from "../styles.js";
 import type { SignUpProps } from "../types.js";
+import { AuthCardHeader } from "./auth-card-brand.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
 
 /**
@@ -78,16 +69,9 @@ export function SignUpForm({
   if (!isSignupOpen) {
     return (
       <Card data-idp-signup="" data-signup-enabled="false" className={slot("card", className)} style={cardStyle}>
-        <CardHeader className={slot("header")}>
-          <CardTitle className={slot("title")} style={{ margin: "0 0 0.375rem", fontSize: "1.125rem", fontWeight: 600 }}>
-            {t.disabledTitle}
-          </CardTitle>
-          <CardDescription className={slot("description")} style={{ margin: 0, fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
-            {t.disabledDescription}
-          </CardDescription>
-        </CardHeader>
+        <AuthCardHeader title={t.disabledTitle} description={t.disabledDescription} slot={slot} />
         {safeSignInHref && (
-          <CardFooter className={slot("footer")} style={{ marginTop: "1rem" }}>
+          <CardFooter className={cn("ba-card-footer", slot("footer"))} style={{ marginTop: "1rem", justifyContent: "center" }}>
             <a
               href={safeSignInHref}
               onClick={
@@ -177,16 +161,7 @@ export function SignUpForm({
 
   return (
     <Card data-idp-signup="" data-signup-enabled="true" className={slot("card", className)} style={cardStyle}>
-      {!hideHeader && (
-        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-            {title}
-          </CardTitle>
-          <CardDescription className={slot("description")} style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
-            {subtitle}
-          </CardDescription>
-        </CardHeader>
-      )}
+      {!hideHeader && <AuthCardHeader title={title} description={subtitle} slot={slot} />}
 
       <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {registeredEmail ? (

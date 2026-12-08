@@ -31,6 +31,13 @@ export type LoginMethod =
 export type PoolMode = "platform" | "custom_domain" | "path_fallback";
 export type LoginUiMode = "hosted" | "embedded" | "custom";
 export type BrandingDarkMode = "auto" | "light" | "dark";
+export type TenantLoadingPreset = "bar" | "skeleton" | "ring";
+
+export interface TenantLoadingConfig {
+  preset: TenantLoadingPreset;
+  message?: string | null;
+  showTopProgress: boolean;
+}
 
 export interface BrandingCopy {
   loginTitle?: string;
@@ -57,6 +64,7 @@ export interface BrandingConfig {
   customCss?: string | null;
   copy?: BrandingCopy | null;
   legalLinks?: BrandingLegalLinks | null;
+  loading?: TenantLoadingConfig | null;
   mailFromName?: string | null;
   mailFromEmail?: string | null;
   hidePlatformBrand: boolean;
@@ -121,6 +129,8 @@ export interface PublicLoginMethodsResponse {
   }>;
   turnstileSiteKey?: string | null;
   oneTapClientId?: string | null;
+  otpExpiresInSec?: number;
+  otpResendCooldownSec?: number;
   ui?: {
     mode: LoginUiMode;
     customLoginUrl: string | null;
@@ -321,6 +331,7 @@ export interface SignUpWithEmailInput {
 export interface SendEmailOtpInput {
   email: string;
   type?: "sign-in" | "email-verification" | "forget-password";
+  captchaToken?: string;
 }
 
 export interface VerifyEmailOtpInput {
@@ -333,6 +344,7 @@ export interface SendMagicLinkInput {
   email: string;
   callbackURL?: string;
   name?: string;
+  captchaToken?: string;
 }
 
 export interface RequestPasswordResetInput {

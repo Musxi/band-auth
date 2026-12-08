@@ -47,9 +47,24 @@ cd apps/idp
 npx wrangler secret put BETTER_AUTH_SECRET        # 32+ 字节高熵密钥
 npx wrangler secret put PAIRWISE_SECRET           # OIDC pairwise sub HMAC 密钥（切换会使全部站点 sub 改变）
 npx wrangler secret put TOMBSTONE_SECRET          # 墓碑多标识符 HMAC 密钥
-npx wrangler secret put RESEND_API_KEY            # Resend 事务邮件密钥（未配将 Fail-Closed 拒绝发信）
+npx wrangler secret put RESEND_API_KEY            # 默认 resend 通道密钥（未配且未切其他 MAIL_PROVIDER 时 Fail-Closed 拒绝发信）
+# 如切换至其他免费邮件通道（brevo / mailjet / smtp2go / webhook），改配 MAIL_API_KEY（mailjet 另配 MAIL_API_SECRET）
 npx wrangler secret put UPGRADE_GITHUB_TOKEN      # （可选）最小权限令牌，仅用于后台触发 upgrade-verify/release 与读取 PR/CheckRuns
 ```
+
+#### 多通道免费事务邮件配置（Workers Free 纯 `fetch` 零依赖）
+
+为避免单一邮件提供商免费日上限卡住验证或自部署项目，`@idp/mailer` 内置 5 种零外部依赖、纯 `fetch` 的事务邮件通道，通过 `MAIL_PROVIDER`（`vars`，默认 `resend`，非法值 Fail-Closed 抛错）切换：
+
+| `MAIL_PROVIDER` | 免费档参考配额 | 必填环境变量 | 可选环境变量与说明 |
+|---|---|---|---|
+| `resend`（默认） | 3,000 封/月、100 封/天 | `RESEND_API_KEY`（或回退 `MAIL_API_KEY`） | `MAIL_API_URL`（可选，自定义 Resend 兼容 HTTPS 网关，dev 允许 HTTP）、`MAIL_FROM` |
+| `brevo` | 300 封/天 | `MAIL_API_KEY` | `MAIL_FROM`、`MAIL_API_URL`（可选代理覆盖） |
+| `mailjet` | 200 封/天、6,000 封/月 | `MAIL_API_KEY` + `MAIL_API_SECRET` | `MAIL_FROM`（两密钥缺任一即 Fail-Closed） |
+| `smtp2go` | 1,000 封/月 | `MAIL_API_KEY` | `MAIL_FROM` |
+| `webhook` | 自定义中继（自建 VPS / Worker / 内部网关） | `MAIL_API_URL`（非 dev 强制公网 HTTPS 并拒绝内网/回环 IP；dev 允许 `localhost`） | `MAIL_API_KEY`（可选，以 `Authorization: Bearer` 透传）、`MAIL_FROM` |
+
+> 说明：所有通道均共享同一套安全底线——合成邮箱（`@no-reply.idp.internal`）零发信直接跳过，网络异常或非 2xx 严格 Fail-Closed 并记录脱敏审计日志。
 
 按需配置的能力密钥（仅在开启对应功能时添加）：
 - Turnstile：`TURNSTILE_SITE_KEY`（`vars`）、`TURNSTILE_SECRET_KEY`（`secret`）
@@ -77,8 +92,9 @@ npx wrangler secret put UPGRADE_GITHUB_TOKEN      # （可选）最小权限令�
 
 > 说明：
 > - 显式关闭 `phoneNumber: false` 后，短信登录路由自动不可用，且后台「平台策略与通道」及服务端 `PUT /platform/policy` 均会自动防呆拦截误开启 `phone_otp`；
-> - `emailOtp`、`magicLink` 依赖 Resend 事务邮件通道（`RESEND_API_KEY` + `MAIL_FROM`），可在后台「基础消息通道健康状态」中实时确认通道就绪情况；
-> - `adminImpersonation`（受控管理员冒充，强制 TOTP Step-Up 与审计留痕）可按运维需要置为 `true` 或保持 `false`。
+> - `emailOtp`、`magicLink` 依赖事务邮件通道（默认 Resend `RESEND_API_KEY`，或通过 `MAIL_PROVIDER` 切换为 `brevo` / `mailjet` / `smtp2go` / `webhook` 并配齐对应密钥与 `MAIL_FROM`），可在后台「基础消息通道健康状态」中实时确认通道就绪情况；
+> - `adminImpersonation`（受控管理员冒充，强制 TOTP Step-Up 与审计留痕）可按运维需要置为 `true` 或保持 `false`；
+> - **OIDC 站点 `claimPolicy`（按需开启，零额外迁移）**：各站点或租户策略中的 `claimPolicy` 默认关闭以保持零额外 D1 查询开销；按需配置 `includeOrgClaims: true` 可在 `id_token` 与 `/oauth2/userinfo` 自动透出当前池内的组织身份（`org_id` / `org_slug` / `org_name` / `org_role` / `org_ids`，多组织未激活时不盲猜），配置 `includeSiteClaims: true` 可透出站点自定义用户 Claim（自动跳过 OIDC 保留字段）。
 
 ### 4. 应用 D1 迁移、构建并部署
 

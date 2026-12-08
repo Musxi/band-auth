@@ -6,6 +6,7 @@ import { type SubScope } from "@idp/contracts";
 import {
   adminApi,
   type AdminMeResponse,
+  type ClaimPolicyConfig,
   type PlatformPolicyData,
   type SiteDetailResponse,
   type SiteItem,
@@ -278,17 +279,27 @@ export function TenantsModule({
     }
   }
 
-  async function handleSaveSitePolicy(clearOverrides = false) {
+  async function handleSaveSitePolicy(
+    clearOverrides = false,
+    claimPolicy?: ClaimPolicyConfig | null,
+  ) {
     if (!siteDetail) return;
     setSavingSitePolicy(true);
     setError("");
     try {
       const payload = clearOverrides
-        ? { loginMethods: null, silentSso: null, subScope: null, requireRealEmail: null }
+        ? {
+            loginMethods: null,
+            silentSso: null,
+            subScope: null,
+            requireRealEmail: null,
+            claimPolicy: null,
+          }
         : {
             loginMethods: sitePolicyMethods,
             silentSso: sitePolicySilentSso || null,
             subScope: sitePolicySubScope || null,
+            ...(claimPolicy !== undefined ? { claimPolicy } : {}),
           };
       await adminApi.updateSitePolicy(siteDetail.site.id, payload);
       setNotice(
@@ -492,7 +503,7 @@ export function TenantsModule({
             checked ? [...new Set([...prev, method])] : prev.filter((m) => m !== method),
           );
         }}
-        onSaveSitePolicy={(clear) => void handleSaveSitePolicy(clear)}
+        onSaveSitePolicy={(clear, claimPolicy) => void handleSaveSitePolicy(clear, claimPolicy)}
         onSiteSaved={(msg) => void handleSiteDetailUpdated(msg)}
         onSecurityRefresh={onSecurityRefresh}
         onCopyRotated={async () => {

@@ -27,6 +27,7 @@ export function AuthView({
   forgotPasswordUrl,
   allowSignup,
   hideHeader,
+  hideLegalLinks,
   onSuccess,
   onError,
   className,
@@ -130,6 +131,7 @@ export function AuthView({
       signUpUrl={signUpUrl}
       onSignUpClick={signUpUrl ? undefined : () => switchView("sign-up")}
       hideHeader={hideHeader}
+      hideLegalLinks={hideLegalLinks}
       onSuccess={onSuccess}
       onError={onError}
       className={className}

@@ -2,7 +2,7 @@
 
 import { useState, type JSX } from "react";
 import type { UserPasskeyItem } from "@band-auth/js";
-import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";

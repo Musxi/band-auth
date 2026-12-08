@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, transformWithEsbuild, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { dirname, resolve } from "node:path";
@@ -172,10 +172,29 @@ function bandAuthCssIsolationPlugin(): Plugin {
   return {
     name: "band-auth-css-isolation",
     enforce: "post",
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       for (const [fileName, item] of Object.entries(bundle)) {
         if (item.type === "chunk" && fileName === "styles.js") {
           delete bundle[fileName];
+          continue;
+        }
+        if (item.type === "chunk") {
+          const transformed = await transformWithEsbuild(item.code, fileName, {
+            loader: "js",
+            minifyWhitespace: true,
+            minifySyntax: true,
+            minifyIdentifiers: false,
+            legalComments: "inline",
+          });
+          let code = transformed.code;
+          if (
+            (fileName === "index.js" || fileName === "admin/index.js") &&
+            !code.startsWith('"use client";') &&
+            !code.startsWith("'use client';")
+          ) {
+            code = `"use client";\n${code}`;
+          }
+          item.code = code;
           continue;
         }
         if (item.type === "asset" && fileName.endsWith(".css")) {
@@ -190,9 +209,11 @@ function bandAuthCssIsolationPlugin(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), bandAuthCssIsolationPlugin()],
   resolve: {
-    alias: {
-      "@idp/ui": resolve(currentDir, "../../packages/ui/src/index.ts"),
-    },
+    alias: [
+      { find: /^@idp\/ui\/utils(?:\.ts)?$/, replacement: resolve(currentDir, "../../packages/ui/src/utils.ts") },
+      { find: /^@idp\/ui\/(.+?)(?:\.tsx)?$/, replacement: resolve(currentDir, "../../packages/ui/src/$1.tsx") },
+      { find: "@idp/ui", replacement: resolve(currentDir, "../../packages/ui/src/index.ts") },
+    ],
   },
   build: {
     emptyOutDir: false,

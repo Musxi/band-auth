@@ -12,6 +12,8 @@ import { createAuthEndpoint, NO_STORE_HEADERS } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
 import {
   AppError,
+  DEFAULT_OTP_EXPIRES_IN_SEC,
+  DEFAULT_OTP_RESEND_COOLDOWN_SEC,
   PLATFORM_POOL_ID,
   normalizeAppName,
   normalizeSubScope,
@@ -684,6 +686,8 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
               enabled: capabilities.captcha !== false && Boolean(options.turnstileSiteKey),
               siteKey: capabilities.captcha !== false ? (options.turnstileSiteKey ?? null) : null,
             },
+            otpExpiresInSec: DEFAULT_OTP_EXPIRES_IN_SEC,
+            otpResendCooldownSec: DEFAULT_OTP_RESEND_COOLDOWN_SEC,
             ...(ssoDomains.length > 0 ? { ssoDomains } : {}),
             turnstileSiteKey:
               capabilities.captcha !== false ? (options.turnstileSiteKey ?? null) : null,

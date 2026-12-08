@@ -1,7 +1,8 @@
 // SDK 打包契约与 gzip 产物体积门禁：
 // 1. 校验全部 8 个 @band-auth/* 包的 type="module"、sideEffects、exports 映射、files 声明及对应产物/声明/SQL/README 文件存在性；
 // 2. 扫描全部 sdks/*/dist/**（.js 与 .d.ts）严禁残留内部工作区引用 (@idp/)；
-// 3. 使用 zlib.gzipSync(..., { level: 9 }) 按字节数 (KB = 1024) 强制校验 gzip 体积上限。
+// 3. 使用 zlib.gzipSync(..., { level: 9 }) 按字节数 (KB = 1024) 强制校验 gzip 体积上限；
+// 4. 校验文档、Admin 代码生成器与 examples 中引用的 SDK 导出符号、useSession() 解构字段及 .env 环境变量一致性。
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,33 +42,24 @@ function collectExportTargets(value, out = []) {
   return out;
 }
 
-function collectJsFiles(dirPath) {
+function collectFiles(dirPath, matchFn, skipDirs = new Set()) {
   if (!existsSync(dirPath)) return [];
   const results = [];
   for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+    if (skipDirs.has(entry.name)) continue;
     const full = join(dirPath, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectJsFiles(full));
-    } else if (entry.name.endsWith(".js")) {
+      results.push(...collectFiles(full, matchFn, skipDirs));
+    } else if (matchFn(entry.name)) {
       results.push(full);
     }
   }
   return results.sort();
 }
 
-function collectDistArtifacts(dirPath) {
-  if (!existsSync(dirPath)) return [];
-  const results = [];
-  for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
-    const full = join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...collectDistArtifacts(full));
-    } else if (entry.name.endsWith(".js") || entry.name.endsWith(".d.ts")) {
-      results.push(full);
-    }
-  }
-  return results.sort();
-}
+const isJsFile = (name) => name.endsWith(".js");
+const isDistArtifact = (name) => name.endsWith(".js") || name.endsWith(".d.ts");
+const isTsSource = (name) => name.endsWith(".ts") || name.endsWith(".tsx");
 
 function measureGzipBytes(filePaths) {
   let rawBytes = 0;
@@ -170,7 +162,7 @@ for (const dir of SDK_DIRS) {
 
   // 校验构建产物 dist/** (.js / .d.ts) 严禁残留 @idp/* 内部引用
   if (dir !== "oidc-client") {
-    const artifacts = collectDistArtifacts(join(pkgRoot, "dist"));
+    const artifacts = collectFiles(join(pkgRoot, "dist"), isDistArtifact);
     const leakedRefs = [];
     const IDP_LEAK_RE = /from\s+["']@idp\/|import\s*\(\s*["']@idp\//;
     for (const artifactPath of artifacts) {
@@ -193,7 +185,7 @@ for (const dir of SDK_DIRS) {
 
 // 2. Gzip (level=9) 产物体积预算强校验（1 KB = 1024 B）
 const reactChunksDir = join(repoRoot, "sdks/react/dist/chunks");
-const reactChunks = collectJsFiles(reactChunksDir);
+const reactChunks = collectFiles(reactChunksDir, isJsFile);
 
 const BUDGETS = [
   {
@@ -203,7 +195,7 @@ const BUDGETS = [
   },
   {
     label: "@band-auth/js (dist/*.js)",
-    files: () => collectJsFiles(join(repoRoot, "sdks/js/dist")),
+    files: () => collectFiles(join(repoRoot, "sdks/js/dist"), isJsFile),
     maxKb: 15,
   },
   {
@@ -229,7 +221,7 @@ const BUDGETS = [
   },
   {
     label: "@band-auth/server (dist/*.js)",
-    files: () => collectJsFiles(join(repoRoot, "sdks/server/dist")),
+    files: () => collectFiles(join(repoRoot, "sdks/server/dist"), isJsFile),
     maxKb: 15,
   },
   {
@@ -277,8 +269,265 @@ for (const budget of BUDGETS) {
   );
 }
 
+// 3. 文档 / 代码生成器 / 示例 SDK 导出符号、UseSessionResult 字段与 .env 一致性门禁
+const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+const SKIP_SCAN_DIRS = new Set(["node_modules", "dist"]);
+
+const SDK_DTS_ENTRIES = {
+  "@band-auth/oidc-client": existsSync(join(repoRoot, "sdks/oidc-client/dist/index.d.ts"))
+    ? join(repoRoot, "sdks/oidc-client/dist/index.d.ts")
+    : join(repoRoot, "sdks/oidc-client/src/index.d.ts"),
+  "@band-auth/js": join(repoRoot, "sdks/js/dist/index.d.ts"),
+  "@band-auth/react": join(repoRoot, "sdks/react/dist/index.d.ts"),
+  "@band-auth/react/admin": join(repoRoot, "sdks/react/dist/admin/index.d.ts"),
+  "@band-auth/server": join(repoRoot, "sdks/server/dist/index.d.ts"),
+  "@band-auth/astro": join(repoRoot, "sdks/astro/dist/index.d.ts"),
+  "@band-auth/hono": join(repoRoot, "sdks/hono/dist/index.d.ts"),
+  "@band-auth/pages": join(repoRoot, "sdks/pages/dist/index.d.ts"),
+  "@band-auth/next": join(repoRoot, "sdks/next/dist/index.d.ts"),
+};
+
+function resolveDtsTarget(fromFile, specifier) {
+  if (!specifier.startsWith(".")) return SDK_DTS_ENTRIES[specifier] ?? null;
+  const baseDir = dirname(fromFile);
+  const candidates = specifier.endsWith(".js")
+    ? [resolve(baseDir, `${specifier.slice(0, -3)}.d.ts`), resolve(baseDir, `${specifier.slice(0, -3)}/index.d.ts`)]
+    : specifier.endsWith(".d.ts")
+      ? [resolve(baseDir, specifier)]
+      : [resolve(baseDir, `${specifier}.d.ts`), resolve(baseDir, specifier, "index.d.ts")];
+  return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+function extractDtsExports(entryPath, visited = new Set()) {
+  const symbols = new Set();
+  const absPath = resolve(entryPath);
+  if (visited.has(absPath) || !existsSync(absPath)) return symbols;
+  visited.add(absPath);
+
+  const code = stripComments(readFileSync(absPath, "utf8"));
+  let match;
+  const starRe = /\bexport\s+\*\s+from\s+["']([^"']+)["']/g;
+  while ((match = starRe.exec(code)) !== null) {
+    const target = resolveDtsTarget(absPath, match[1]);
+    if (target) for (const sym of extractDtsExports(target, visited)) symbols.add(sym);
+  }
+  const braceRe = /\bexport\s+(?:type\s+)?\{([^}]*)\}(?:\s*from\s*["'][^"']+["'])?/g;
+  while ((match = braceRe.exec(code)) !== null) {
+    for (const rawItem of match[1].split(",")) {
+      const cleaned = rawItem.trim().replace(/^type\s+/, "").trim();
+      if (!cleaned) continue;
+      const alias = cleaned.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+      if (alias) symbols.add(alias[2]);
+      else if (/^[A-Za-z_$][\w$]*$/.test(cleaned)) symbols.add(cleaned);
+    }
+  }
+  const declRe = /\bexport\s+(?:declare\s+)?(?:abstract\s+)?(?:function|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/g;
+  while ((match = declRe.exec(code)) !== null) symbols.add(match[1]);
+  return symbols;
+}
+
+function extractUseSessionFields(typesPath) {
+  const fields = new Set();
+  if (!existsSync(typesPath)) return fields;
+  const code = stripComments(readFileSync(typesPath, "utf8"));
+  const iface = code.match(/\bexport\s+interface\s+UseSessionResult\s*\{([\s\S]*?)\n\}/);
+  if (!iface) return fields;
+  for (const line of iface[1].split(/\r?\n/)) {
+    const prop = line.trim().match(/^([A-Za-z_$][\w$]*)\??\s*:/);
+    if (prop) fields.add(prop[1]);
+  }
+  return fields;
+}
+
+function skipQuoted(text, startIdx, quote) {
+  for (let i = startIdx + 1; i < text.length; i += 1) {
+    if (text[i] === "\\") i += 1;
+    else if (text[i] === quote) return i;
+  }
+  return text.length - 1;
+}
+
+function skipTemplateLiteral(text, startIdx) {
+  for (let i = startIdx + 1; i < text.length; i += 1) {
+    if (text[i] === "\\") i += 1;
+    else if (text[i] === "$" && text[i + 1] === "{") {
+      const endExpr = scanBalancedDelimiter(text, i + 1, "{", "}");
+      if (endExpr === -1) return text.length - 1;
+      i = endExpr;
+    } else if (text[i] === "`") return i;
+  }
+  return text.length - 1;
+}
+
+function scanBalancedDelimiter(text, startIdx, openChar, closeChar) {
+  let depth = 0;
+  for (let i = startIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "'" || ch === "\"") i = skipQuoted(text, i, ch);
+    else if (ch === "`") i = skipTemplateLiteral(text, i);
+    else if (ch === "/" && text[i + 1] === "/") {
+      const nl = text.indexOf("\n", i + 2);
+      i = nl === -1 ? text.length : nl;
+    } else if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 1;
+    } else if (ch === openChar) depth += 1;
+    else if (ch === closeChar && --depth === 0) return i;
+  }
+  return -1;
+}
+
+function verifyDocsAndExamples() {
+  const exportSymbolMap = {};
+  const missingDts = [];
+  for (const [pkgName, entryPath] of Object.entries(SDK_DTS_ENTRIES)) {
+    if (!existsSync(entryPath)) missingDts.push(`${pkgName} (${relative(repoRoot, entryPath)})`);
+    else exportSymbolMap[pkgName] = extractDtsExports(entryPath);
+  }
+  record(
+    missingDts.length === 0 && Object.values(exportSymbolMap).every((s) => s.size > 0),
+    "SDK .d.ts 导出符号表解析",
+    missingDts.length ? `缺失类型声明: ${missingDts.join(", ")}` : `${Object.keys(exportSymbolMap).length} 个入口解析完成`,
+  );
+
+  const useSessionFields = extractUseSessionFields(join(repoRoot, "sdks/react/src/types.ts"));
+  record(
+    useSessionFields.size > 0,
+    "UseSessionResult 字段集合解析",
+    useSessionFields.size > 0 ? [...useSessionFields].join(", ") : "未能提取 UseSessionResult 字段",
+  );
+
+  const targets = [
+    "apps/admin/src/modules/tenants/site-snippets-tab.tsx",
+    "docs/TENANT-INTEGRATION-GUIDE.md",
+    "docs/TENANT-AUTH-LIFECYCLE.md",
+    "docs/SERVER-SDK.md",
+    "docs/ADMIN-WIDGETS.md",
+    "docs/USER-MANAGEMENT-UI-GUIDE.md",
+    "docs/WEBHOOKS.md",
+    "docs/SMS-GATEWAY.md",
+    "docs/HEADLESS-API.md",
+    "docs/TENANT-INTEGRATION-v1.md",
+    ...SDK_DIRS.map((dir) => `sdks/${dir}/README.md`),
+    ...collectFiles(join(repoRoot, "examples"), isTsSource, SKIP_SCAN_DIRS).map((abs) => relative(repoRoot, abs)),
+  ];
+
+  const symbolErrors = [];
+  const hookErrors = [];
+  const missingTargets = [];
+  let importCount = 0;
+  let hookCount = 0;
+
+  for (const relPath of targets) {
+    const fullPath = join(repoRoot, relPath);
+    if (!existsSync(fullPath)) {
+      missingTargets.push(relPath);
+      continue;
+    }
+    const content = readFileSync(fullPath, "utf8");
+    let match;
+    const importRe = /\bimport\s+(?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]*)\}\s*from\s*["'](@band-auth\/[^"']+)["']/g;
+    while ((match = importRe.exec(content)) !== null) {
+      const exportsSet = exportSymbolMap[match[2]];
+      if (!exportsSet) {
+        symbolErrors.push(`${relPath}: 未知入口 ${match[2]}`);
+        continue;
+      }
+      for (const rawSpec of match[1].split(",")) {
+        const cleaned = rawSpec.trim().replace(/^type\s+/, "").trim();
+        if (!cleaned) continue;
+        const importedName = cleaned.split(/\s+as\s+/)[0].trim();
+        importCount += 1;
+        if (!exportsSet.has(importedName)) symbolErrors.push(`${relPath}: ${match[2]} 未导出 "${importedName}"`);
+      }
+    }
+    const useSessionRe = /\b(?:const|let|var)\s+\{([^}]*)\}\s*=\s*useSession\s*\([^)]*\)/g;
+    while ((match = useSessionRe.exec(content)) !== null) {
+      for (const rawItem of match[1].split(",")) {
+        const item = rawItem.trim();
+        if (!item || item.startsWith("...")) continue;
+        const fieldName = item.split(/\s*=\s*/)[0].trim().split(/\s*:\s*/)[0].trim();
+        hookCount += 1;
+        if (!useSessionFields.has(fieldName)) hookErrors.push(`${relPath}: useSession() 不存在字段 "${fieldName}"`);
+      }
+    }
+  }
+
+  record(
+    missingTargets.length === 0 && symbolErrors.length === 0,
+    `文档/生成器/示例 @band-auth/* 具名导入校验 (${importCount} symbols, ${targets.length} files)`,
+    missingTargets.length ? `缺失目标文件: ${missingTargets.join(", ")}` : symbolErrors.length ? symbolErrors.join("; ") : "all valid",
+  );
+  record(
+    hookErrors.length === 0,
+    `文档/生成器/示例 useSession() 解构字段校验 (${hookCount} fields)`,
+    hookErrors.length ? hookErrors.join("; ") : "all valid",
+  );
+}
+
+function verifySiteSnippetsEnv() {
+  const source = readFileSync(join(repoRoot, "apps/admin/src/modules/tenants/site-snippets-tab.tsx"), "utf8");
+  const envErrors = [];
+  const modes = ["hosted", "modal", "embedded", "headless"];
+  let envRefCount = 0;
+
+  for (const kind of modes) {
+    const kindMatch = new RegExp(`\\b${kind}\\s*:\\s*\\{`).exec(source);
+    if (!kindMatch) {
+      envErrors.push(`未找到形态 "${kind}" 定义`);
+      continue;
+    }
+    const blockStart = kindMatch.index + kindMatch[0].length - 1;
+    const blockEnd = scanBalancedDelimiter(source, blockStart, "{", "}");
+    if (blockEnd === -1) {
+      envErrors.push(`形态 "${kind}" 对象边界解析失败`);
+      continue;
+    }
+    const blockText = source.slice(blockStart, blockEnd + 1);
+    const envField = /\benvTemplate\s*:\s*/.exec(blockText);
+    const codeField = /\bcode\s*:\s*`/.exec(blockText);
+    if (!envField || !codeField) {
+      envErrors.push(`形态 "${kind}" 缺少 envTemplate 或 code 字段`);
+      continue;
+    }
+
+    const envStart = envField.index + envField[0].length;
+    let envRaw = "";
+    if (blockText[envStart] === "[") {
+      const arrEnd = scanBalancedDelimiter(blockText, envStart, "[", "]");
+      if (arrEnd !== -1) envRaw = blockText.slice(envStart, arrEnd + 1);
+    } else if (blockText[envStart] === "`") {
+      envRaw = blockText.slice(envStart, skipTemplateLiteral(blockText, envStart) + 1);
+    }
+
+    const declaredVars = new Set();
+    let m;
+    const envDeclRe = /(?:^|[\n"`])\s*([A-Z][A-Z0-9_]*)=/g;
+    while ((m = envDeclRe.exec(envRaw)) !== null) declaredVars.add(m[1]);
+
+    const codeStart = codeField.index + codeField[0].length - 1;
+    const codeBody = blockText.slice(codeStart + 1, skipTemplateLiteral(blockText, codeStart));
+    const procEnvRe = /\bprocess\.env\.([A-Z][A-Z0-9_]*)\b/g;
+    while ((m = procEnvRe.exec(codeBody)) !== null) {
+      envRefCount += 1;
+      if (!declaredVars.has(m[1])) {
+        envErrors.push(`形态 "${kind}" code 引用了 process.env.${m[1]}，但 envTemplate 未声明 ${m[1]}`);
+      }
+    }
+  }
+
+  record(
+    envErrors.length === 0,
+    `Admin 代码生成器 .env 与示例代码环境变量一致性 (${modes.length} modes, ${envRefCount} refs)`,
+    envErrors.length ? envErrors.join("; ") : "all consistent",
+  );
+}
+
+verifyDocsAndExamples();
+verifySiteSnippetsEnv();
+
 if (failures.length > 0) {
   console.error(`[sdk] FAIL — ${failures.length} 项 SDK 校验未通过`);
   process.exit(1);
 }
-console.log("[sdk] OK — 全部 8 个 @band-auth/* 包契约与 gzip 体积预算校验通过");
+console.log("[sdk] OK — 全部 8 个 @band-auth/* 包契约、gzip 体积预算及文档/生成器一致性校验通过");

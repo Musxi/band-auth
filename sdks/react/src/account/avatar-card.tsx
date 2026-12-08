@@ -1,7 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import type { JSX } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui/atoms";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { panelBodyStyle, panelCardStyle, panelHeaderStyle } from "../styles.js";

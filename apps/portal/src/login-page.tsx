@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { AuthView, useBandAuth, useSession } from "@band-auth/react";
-import { BrandPageLoader } from "@idp/ui";
 import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
+import { PortalBrandLoader } from "@/components/portal-brand-loader";
 import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
 import { resolvePostLoginUrl } from "@/lib/auth-api";
 import { useBranding } from "@/lib/branding";
@@ -67,7 +67,15 @@ export default function LoginPage() {
   if (shouldAutoRedirectAuthenticated) {
     return (
       <main className="min-h-svh bg-background">
-        <BrandPageLoader logoUrl={branding.logoUrl} label="正在跳转" />
+        <PortalBrandLoader label="正在跳转" />
+      </main>
+    );
+  }
+
+  if (!branding.loaded || !loginMethods) {
+    return (
+      <main className="min-h-svh bg-background">
+        <PortalBrandLoader />
       </main>
     );
   }
@@ -104,40 +112,42 @@ export default function LoginPage() {
           )}
           <p>
             继续登录即代表你知晓并同意{" "}
-            {termsUrl ? (
-              <a
-                href={termsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-4 hover:text-foreground"
-              >
-                服务条款
-              </a>
+            {termsUrl || privacyUrl ? (
+              <>
+                {termsUrl && (
+                  <a
+                    href={termsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-6 items-center underline underline-offset-4 hover:text-foreground"
+                  >
+                    服务条款
+                  </a>
+                )}
+                {termsUrl && privacyUrl && " · "}
+                {privacyUrl && (
+                  <a
+                    href={privacyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-6 items-center underline underline-offset-4 hover:text-foreground"
+                  >
+                    隐私政策
+                  </a>
+                )}
+              </>
             ) : (
               <button
                 type="button"
                 aria-expanded={showTerms}
                 onClick={() => setShowTerms((v) => !v)}
-                className="underline underline-offset-4 hover:text-foreground"
+                className="inline-flex min-h-6 items-center underline underline-offset-4 hover:text-foreground"
               >
                 服务说明与隐私原则
               </button>
             )}
-            {privacyUrl && (
-              <>
-                {" · "}
-                <a
-                  href={privacyUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline underline-offset-4 hover:text-foreground"
-                >
-                  隐私政策
-                </a>
-              </>
-            )}
           </p>
-          {showTerms && !termsUrl && (
+          {showTerms && !termsUrl && !privacyUrl && (
             <div className="rounded-[8px] border border-border bg-card p-3 text-left text-xs leading-relaxed text-muted-foreground">
               {brandName} 仅提供账号认证服务，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
             </div>
@@ -158,6 +168,7 @@ export default function LoginPage() {
       <AuthView
         view="sign-in"
         hideHeader
+        hideLegalLinks
         oauthQuery={oauthQuery}
         callbackURL={resolvePostLoginUrl()}
         signUpUrl={signUpUrl}

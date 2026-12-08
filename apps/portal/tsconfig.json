@@ -31,6 +31,12 @@
       ],
       "@idp/ui": [
         "../../packages/ui/src/index.ts"
+      ],
+      "@idp/ui/utils": [
+        "../../packages/ui/src/utils.ts"
+      ],
+      "@idp/ui/*": [
+        "../../packages/ui/src/*.tsx"
       ]
     }
   },

@@ -1,7 +1,7 @@
 {
   "name": "@band-auth/hono",
   "version": "1.0.0",
-  "buildVersion": "20261207v1",
+  "buildVersion": "20261208v1",
   "description": "Hono 轻量化服务端认证适配器（中间件、路由挂载与同域 authProxy）。",
   "type": "module",
   "sideEffects": false,

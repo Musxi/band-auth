@@ -12,14 +12,7 @@ export default function ForgotPasswordPage() {
   const resetPasswordUrl = `${typeof window !== "undefined" ? window.location.origin : ""}${withPortalPrefix(PORTAL_ROUTES.resetPassword)}`;
 
   return (
-    <AuthShell
-      title="找回密码"
-      footer={
-        <a href={loginUrl} className="underline-offset-4 hover:text-foreground hover:underline">
-          返回登录页
-        </a>
-      }
-    >
+    <AuthShell title="找回密码">
       <AuthView
         view="forgot-password"
         hideHeader

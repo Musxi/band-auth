@@ -7,7 +7,7 @@ import type {
   SessionRecord,
   UserPasskeyItem,
 } from "@band-auth/js";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities, useSession } from "../auth-context.js";
 import { AnonymousUpgradeBanner } from "../auth/anonymous-upgrade.js";
 import { cn, resolveSlotClassName } from "../class-names.js";

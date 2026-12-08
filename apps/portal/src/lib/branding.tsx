@@ -5,16 +5,26 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useBandAuth } from "@band-auth/react";
-import type {
-  BrandingResponseDto,
-  TenantBrandingCopy,
-  TenantBrandingLegalLinks,
+import { useBandAuth, pickContrastForeground, resolveAdaptivePrimaryColor } from "@band-auth/react";
+import { BandAuthMark } from "@idp/ui";
+import {
+  TENANT_FALLBACK_PRIMARY_DARK,
+  TENANT_FALLBACK_PRIMARY_FG_DARK,
+  TENANT_FALLBACK_PRIMARY_FG_LIGHT,
+  TENANT_FALLBACK_PRIMARY_LIGHT,
+  buildBrandMonogramSvg,
+  extractBrandInitial,
+  normalizeTenantLoadingConfig,
+  toSvgDataUri,
+  type BrandingResponseDto,
+  type TenantBrandingCopy,
+  type TenantBrandingLegalLinks,
+  type TenantLoadingConfig,
 } from "@idp/contracts";
 import { APP_HOST, APP_NAME } from "./app-config.ts";
 import { AUTH_BASE_URL } from "./http.ts";
 import { isSafeNavigateUrl } from "./safe-navigate.ts";
-import { resolveEffectiveDarkMode, subscribeThemePreference } from "./theme-mode.ts";
+import { readStoredThemePreference, subscribeThemePreference } from "./theme-mode.ts";
 
 const CUSTOM_STYLE_ELEMENT_ID = "idp-tenant-custom-css";
 const FAVICON_LINK_ELEMENT_ID = "idp-tenant-favicon";
@@ -34,6 +44,7 @@ export interface BrandingContextValue {
   subtitleHost: string | null;
   copy: TenantBrandingCopy;
   legalLinks: TenantBrandingLegalLinks;
+  loading: TenantLoadingConfig;
 }
 
 function isSafeBrandAssetUrl(raw: string | null | undefined): string | null {
@@ -66,38 +77,132 @@ function computeContrastForegroundForHex(hex: string): string | null {
   return luminance > 0.62 ? "#0f172a" : "#f8fafc";
 }
 
-function resolveDarkActive(mode: "auto" | "light" | "dark" | undefined): boolean {
-  return resolveEffectiveDarkMode(mode);
+function resolveDarkActive(
+  mode: "auto" | "light" | "dark" | undefined,
+  root: HTMLElement | null = typeof document !== "undefined" ? document.documentElement : null,
+): boolean {
+  if (mode === "light") return false;
+  if (mode === "dark") return true;
+  const stored = readStoredThemePreference();
+  if (stored === "dark") return true;
+  if (stored === "light") return false;
+  if (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+  ) {
+    return true;
+  }
+  return Boolean(root?.classList.contains("dark"));
 }
 
-export function applyBrandingTheme(dto: BrandingResponseDto | null): () => void {
+function setOrClearBrandingColor(
+  root: HTMLElement,
+  rawColor: string | null | undefined,
+  isDark: boolean,
+  hidePlatformBrand: boolean,
+) {
+  if (rawColor && SAFE_COLOR_RE.test(rawColor.trim())) {
+    const color = resolveAdaptivePrimaryColor(rawColor.trim(), isDark);
+    root.removeAttribute("data-brand");
+    root.style.setProperty("--primary", color);
+    root.style.setProperty("--ring", color);
+    root.style.setProperty("--idp-primary", color);
+    root.style.setProperty("--idp-ring", color);
+    if (color.startsWith("#")) {
+      const fg = pickContrastForeground(color);
+      root.style.setProperty("--primary-foreground", fg);
+      root.style.setProperty("--idp-primary-foreground", fg);
+    } else {
+      const fg = computeContrastForegroundForHex("#0F766E") ?? "#f8fafc";
+      root.style.setProperty("--primary-foreground", fg);
+      root.style.setProperty("--idp-primary-foreground", fg);
+    }
+    return;
+  }
+
+  if (hidePlatformBrand) {
+    const fallbackPrimary = isDark ? TENANT_FALLBACK_PRIMARY_DARK : TENANT_FALLBACK_PRIMARY_LIGHT;
+    const fallbackFg = isDark ? TENANT_FALLBACK_PRIMARY_FG_DARK : TENANT_FALLBACK_PRIMARY_FG_LIGHT;
+    root.removeAttribute("data-brand");
+    root.style.setProperty("--primary", fallbackPrimary);
+    root.style.setProperty("--primary-foreground", fallbackFg);
+    root.style.setProperty("--ring", fallbackPrimary);
+    root.style.setProperty("--idp-primary", fallbackPrimary);
+    root.style.setProperty("--idp-primary-foreground", fallbackFg);
+    root.style.setProperty("--idp-ring", fallbackPrimary);
+    return;
+  }
+
+  root.setAttribute("data-brand", "auth");
+  root.style.removeProperty("--primary");
+  root.style.removeProperty("--primary-foreground");
+  root.style.removeProperty("--ring");
+  root.style.removeProperty("--idp-primary");
+  root.style.removeProperty("--idp-primary-foreground");
+  root.style.removeProperty("--idp-ring");
+}
+
+function replaceDocumentFavicon(href: string, type?: string) {
+  const existingLinks = document.head.querySelectorAll(
+    'link[rel*="icon"], link[rel="apple-touch-icon"]',
+  );
+  existingLinks.forEach((node) => node.remove());
+
+  const linkEl = document.createElement("link");
+  linkEl.id = FAVICON_LINK_ELEMENT_ID;
+  linkEl.rel = "icon";
+  if (type) linkEl.type = type;
+  linkEl.href = href;
+  document.head.appendChild(linkEl);
+}
+
+export function applyBrandingTheme(
+  dto: BrandingResponseDto | null,
+  onDarkChange?: (isDark: boolean) => void,
+): () => void {
   if (typeof document === "undefined") return () => {};
   const root = document.documentElement;
   const cfg = dto?.branding;
-
-  if (cfg?.primaryColor && SAFE_COLOR_RE.test(cfg.primaryColor.trim())) {
-    const color = cfg.primaryColor.trim();
-    root.style.setProperty("--primary", color);
-    if (color.startsWith("#")) {
-      const fg = computeContrastForegroundForHex(color);
-      if (fg) root.style.setProperty("--primary-foreground", fg);
-    }
-  } else {
-    root.style.removeProperty("--primary");
-    root.style.removeProperty("--primary-foreground");
-  }
+  const hidePlatformBrand = dto ? Boolean(cfg?.hidePlatformBrand) : true;
 
   if (cfg?.borderRadius && SAFE_RADIUS_RE.test(cfg.borderRadius.trim())) {
-    root.style.setProperty("--radius", cfg.borderRadius.trim());
+    const radius = cfg.borderRadius.trim();
+    root.style.setProperty("--radius", radius);
+    root.style.setProperty("--idp-radius", radius);
   } else {
     root.style.removeProperty("--radius");
+    root.style.removeProperty("--idp-radius");
   }
 
+  let lastAppliedDark: boolean | null = null;
+  const syncBrandingForDark = (active: boolean, toggleClass: boolean) => {
+    lastAppliedDark = active;
+    if (toggleClass && root.classList.contains("dark") !== active) {
+      root.classList.toggle("dark", active);
+    }
+    setOrClearBrandingColor(root, cfg?.primaryColor, active, hidePlatformBrand);
+    onDarkChange?.(active);
+  };
+
   const updateDarkClass = () => {
-    const active = resolveDarkActive(cfg?.darkMode);
-    root.classList.toggle("dark", active);
+    const active = resolveDarkActive(cfg?.darkMode, root);
+    syncBrandingForDark(active, true);
   };
   updateDarkClass();
+
+  let observer: MutationObserver | null = null;
+  if (typeof MutationObserver !== "undefined") {
+    observer = new MutationObserver(() => {
+      const active = root.classList.contains("dark");
+      if (lastAppliedDark === active) return;
+      syncBrandingForDark(active, false);
+    });
+    observer.observe(root, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  }
 
   let cleanupMedia: (() => void) | null = null;
   if ((!cfg?.darkMode || cfg.darkMode === "auto") && typeof window.matchMedia === "function") {
@@ -119,20 +224,34 @@ export function applyBrandingTheme(dto: BrandingResponseDto | null): () => void 
     existingStyle.remove();
   }
 
-  const safeFavicon = isSafeBrandAssetUrl(cfg?.faviconUrl);
-  const existingFavicon = document.getElementById(FAVICON_LINK_ELEMENT_ID);
-  if (safeFavicon) {
-    const linkEl =
-      existingFavicon instanceof HTMLLinkElement ? existingFavicon : document.createElement("link");
-    linkEl.id = FAVICON_LINK_ELEMENT_ID;
-    linkEl.rel = "icon";
-    linkEl.href = safeFavicon;
-    if (!linkEl.parentNode) document.head.appendChild(linkEl);
-  } else if (existingFavicon) {
-    existingFavicon.remove();
+  if (dto) {
+    const safeFavicon = isSafeBrandAssetUrl(cfg?.faviconUrl);
+    const safeLogo = isSafeBrandAssetUrl(cfg?.logoUrl);
+    if (safeFavicon) {
+      replaceDocumentFavicon(safeFavicon);
+    } else if (safeLogo) {
+      replaceDocumentFavicon(safeLogo);
+    } else if (hidePlatformBrand) {
+      const brandLabel =
+        cfg?.brandName?.trim() || dto.client?.displayName?.trim() || dto.tenantSlug || "A";
+      const bg =
+        cfg?.primaryColor && SAFE_COLOR_RE.test(cfg.primaryColor.trim())
+          ? cfg.primaryColor.trim()
+          : TENANT_FALLBACK_PRIMARY_LIGHT;
+      const fg = bg.startsWith("#") ? pickContrastForeground(bg) : TENANT_FALLBACK_PRIMARY_FG_LIGHT;
+      const svg = buildBrandMonogramSvg({
+        initial: extractBrandInitial(brandLabel),
+        bgColor: bg,
+        fgColor: fg,
+      });
+      replaceDocumentFavicon(toSvgDataUri(svg), "image/svg+xml");
+    } else {
+      replaceDocumentFavicon("/favicon.svg", "image/svg+xml");
+    }
   }
 
   return () => {
+    observer?.disconnect();
     cleanupMedia?.();
     cleanupThemePref();
   };
@@ -166,14 +285,18 @@ function buildContextValue(
     typeof window !== "undefined" &&
     /^\/t\/[^/]+/.test(window.location.pathname);
 
-  const hidePlatformBrand = data
-    ? Boolean(data.branding.hidePlatformBrand)
-    : inFallbackPath;
+  const hidePlatformBrand = !loaded
+    ? true
+    : data
+      ? Boolean(data.branding.hidePlatformBrand)
+      : inFallbackPath;
 
   const rawBrandName = data?.branding.brandName?.trim() || data?.client?.displayName?.trim() || "";
-  const brandName = hidePlatformBrand
-    ? rawBrandName || data?.tenantSlug || "认证中心"
-    : rawBrandName || APP_NAME;
+  const brandName = !loaded
+    ? ""
+    : hidePlatformBrand
+      ? rawBrandName || data?.tenantSlug || "认证中心"
+      : rawBrandName || APP_NAME;
 
   const lightLogo = isSafeBrandAssetUrl(data?.branding.logoUrl);
   const darkLogo = isSafeBrandAssetUrl(data?.branding.darkLogoUrl);
@@ -197,6 +320,7 @@ function buildContextValue(
       ...(rawTerms ? { termsUrl: rawTerms } : {}),
       ...(rawPrivacy ? { privacyUrl: rawPrivacy } : {}),
     },
+    loading: normalizeTenantLoadingConfig(data?.branding.loading),
   };
 }
 
@@ -211,29 +335,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   const [isDark, setIsDark] = useState(() => resolveDarkActive("auto"));
 
   useEffect(() => {
-    const cleanup = applyBrandingTheme(data);
-    setIsDark(resolveDarkActive(data?.branding.darkMode));
-
-    let mqlCleanup: (() => void) | null = null;
-    if (
-      (!data?.branding.darkMode || data.branding.darkMode === "auto") &&
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function"
-    ) {
-      const mql = window.matchMedia("(prefers-color-scheme: dark)");
-      const listener = () => setIsDark(resolveDarkActive(data?.branding.darkMode));
-      mql.addEventListener?.("change", listener);
-      mqlCleanup = () => mql.removeEventListener?.("change", listener);
-    }
-    const prefCleanup = subscribeThemePreference(() => {
-      setIsDark(resolveDarkActive(data?.branding.darkMode));
-    });
-
-    return () => {
-      cleanup();
-      mqlCleanup?.();
-      prefCleanup();
-    };
+    return applyBrandingTheme(data, setIsDark);
   }, [data]);
 
   const value = buildContextValue(loaded, data, isDark);
@@ -243,4 +345,55 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
 
 export function useBranding(): BrandingContextValue {
   return useContext(BrandingContext);
+}
+
+/**
+ * 门户统一品牌标识渲染：自定义 Logo > 白标首字母中性徽章（严禁泄露 BandAuthMark） > 平台 BandAuthMark。
+ */
+export function PortalBrandBadge({
+  size = 44,
+  icon,
+}: {
+  size?: number;
+  icon?: ReactNode;
+}) {
+  const branding = useBranding();
+
+  if (icon) {
+    return (
+      <div
+        style={{ width: size, height: size }}
+        className="flex shrink-0 items-center justify-center rounded-[8px] border border-border bg-card text-primary"
+      >
+        {icon}
+      </div>
+    );
+  }
+
+  if (branding.logoUrl) {
+    return (
+      <img
+        src={branding.logoUrl}
+        alt={branding.brandName}
+        style={{ maxHeight: size }}
+        className="max-w-[200px] shrink-0 object-contain"
+      />
+    );
+  }
+
+  if (branding.hidePlatformBrand) {
+    const initial = extractBrandInitial(branding.brandName);
+    return (
+      <div
+        role="img"
+        aria-label={branding.brandName}
+        style={{ width: size, height: size, fontSize: Math.max(14, Math.round(size * 0.44)) }}
+        className="flex shrink-0 items-center justify-center rounded-[8px] bg-primary font-semibold tracking-tight text-primary-foreground shadow-sm select-none"
+      >
+        {initial}
+      </div>
+    );
+  }
+
+  return <BandAuthMark size={size} />;
 }

@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type JSX } from "react";
 import type { SsoDiscoverResponse } from "@band-auth/js";
-import { Button, Input, Label } from "@idp/ui";
+import { Button, Input, Label } from "@idp/ui/atoms";
 import { Building2 } from "lucide-react";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

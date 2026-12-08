@@ -20,6 +20,7 @@ import {
   sha256Base64Url,
   type GovernancePluginOptions,
 } from "@idp/governance";
+import { resolveOidcExtraClaims } from "./oidc-claims.ts";
 
 export type ScopedGovernanceAdapter = NonNullable<
   GovernancePluginOptions["getPoolAdapter"]
@@ -593,7 +594,6 @@ export function buildPoolSubjectScopePlugin(params: {
         {
           matcher: (ctx) => ctx.path === "/oauth2/token",
           handler: createAuthMiddleware(async (ctx) => {
-            if (!pairwiseSecret) return;
             const parsed = await readReturnedJson(ctx.context.returned);
             if (!parsed) return;
             const { data, response } = parsed;
@@ -605,26 +605,42 @@ export function buildPoolSubjectScopePlugin(params: {
 
             const adapter = ctx.context.adapter as unknown as ScopedAdapterLookup;
             const tokenHash = await sha256Base64Url(data.access_token);
-            const accessRow = await adapter.findOne<{ userId?: string | null; clientId: string }>({
+            const accessRow = await adapter.findOne<{
+              userId?: string | null;
+              clientId: string;
+              sessionId?: string | null;
+            }>({
               model: "oauthAccessToken",
               where: [{ field: "token", value: tokenHash }],
             });
             if (!accessRow?.userId || !accessRow.clientId) return;
 
-            const poolSub = await resolvePoolPairwiseSubForClient(adapter, {
-              userId: accessRow.userId,
-              clientId: accessRow.clientId,
-              poolContext,
-              pairwiseSecret,
-            });
-            if (!poolSub || payload.sub === poolSub) return;
+            const [poolSub, extraClaims] = await Promise.all([
+              pairwiseSecret
+                ? resolvePoolPairwiseSubForClient(adapter, {
+                    userId: accessRow.userId,
+                    clientId: accessRow.clientId,
+                    poolContext,
+                    pairwiseSecret,
+                  })
+                : Promise.resolve(null),
+              resolveOidcExtraClaims(adapter, {
+                clientId: accessRow.clientId,
+                userId: accessRow.userId,
+                sessionId: accessRow.sessionId ?? null,
+              }),
+            ]);
+            const shouldRewriteSub = Boolean(poolSub && payload.sub !== poolSub);
+            if (!shouldRewriteSub && !extraClaims) return;
 
+            const nextPayload: Record<string, unknown> = {
+              ...payload,
+              ...(extraClaims ?? {}),
+              ...(shouldRewriteSub && poolSub ? { sub: poolSub } : {}),
+            };
             const reSignedIdToken = await signJWT(ctx as never, {
               options: jwtOptions,
-              payload: {
-                ...payload,
-                sub: poolSub,
-              },
+              payload: nextPayload,
             });
             data.id_token = reSignedIdToken;
             return buildJsonHookResult(ctx, data, response);
@@ -633,7 +649,6 @@ export function buildPoolSubjectScopePlugin(params: {
         {
           matcher: (ctx) => ctx.path === "/oauth2/userinfo",
           handler: createAuthMiddleware(async (ctx) => {
-            if (!pairwiseSecret) return;
             const parsed = await readReturnedJson(ctx.context.returned);
             if (!parsed) return;
             const { data, response } = parsed;
@@ -646,22 +661,40 @@ export function buildPoolSubjectScopePlugin(params: {
 
             const adapter = ctx.context.adapter as unknown as ScopedAdapterLookup;
             const tokenHash = await sha256Base64Url(rawToken);
-            const accessRow = await adapter.findOne<{ userId?: string | null; clientId: string }>({
+            const accessRow = await adapter.findOne<{
+              userId?: string | null;
+              clientId: string;
+              sessionId?: string | null;
+            }>({
               model: "oauthAccessToken",
               where: [{ field: "token", value: tokenHash }],
             });
             if (!accessRow?.userId || !accessRow.clientId) return;
 
-            const poolSub = await resolvePoolPairwiseSubForClient(adapter, {
-              userId: accessRow.userId,
-              clientId: accessRow.clientId,
-              poolContext,
-              pairwiseSecret,
-            });
-            if (!poolSub || data.sub === poolSub) return;
+            const [poolSub, extraClaims] = await Promise.all([
+              pairwiseSecret
+                ? resolvePoolPairwiseSubForClient(adapter, {
+                    userId: accessRow.userId,
+                    clientId: accessRow.clientId,
+                    poolContext,
+                    pairwiseSecret,
+                  })
+                : Promise.resolve(null),
+              resolveOidcExtraClaims(adapter, {
+                clientId: accessRow.clientId,
+                userId: accessRow.userId,
+                sessionId: accessRow.sessionId ?? null,
+              }),
+            ]);
+            const shouldRewriteSub = Boolean(poolSub && data.sub !== poolSub);
+            if (!shouldRewriteSub && !extraClaims) return;
 
-            data.sub = poolSub;
-            return buildJsonHookResult(ctx, data, response);
+            const nextData: Record<string, unknown> = {
+              ...data,
+              ...(extraClaims ?? {}),
+              ...(shouldRewriteSub && poolSub ? { sub: poolSub } : {}),
+            };
+            return buildJsonHookResult(ctx, nextData, response);
           }),
         },
         {

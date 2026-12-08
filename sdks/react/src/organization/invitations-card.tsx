@@ -7,20 +7,9 @@ import type {
   OrganizationRoleRecord,
   OrganizationTeamRecord,
 } from "@band-auth/js";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  Modal,
-  StatePanel,
-  StatusText,
-  formatIsoDateTime,
-} from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@idp/ui/atoms";
+import { Modal, StatePanel, StatusText } from "@idp/ui/primitives";
+import { formatIsoDateTime } from "@idp/ui/utils";
 import { MailPlus, XCircle } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

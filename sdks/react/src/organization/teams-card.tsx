@@ -7,18 +7,8 @@ import type {
   OrganizationTeamMemberRecord,
   OrganizationTeamRecord,
 } from "@band-auth/js";
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  Modal,
-  StatePanel,
-  StatusText,
-} from "@idp/ui";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@idp/ui/atoms";
+import { Modal, StatePanel, StatusText } from "@idp/ui/primitives";
 import { Pencil, Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

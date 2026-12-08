@@ -15,6 +15,8 @@ export const bandAuthConfig: BandAuthServerConfig = {
   postLogoutRedirectUri: `${appOrigin}/`,
   cookieSecret: getEnv("COOKIE_SECRET", "replace_with_32_char_hmac_secret_key"),
   basePath: "/api/auth",
+  appendLoggedOutParam: true,
+  slidingSession: { enabled: true },
 };
 
 /** 跨中间件与 API Route 共享的认证处理器单例，避免内存会话存储双份隔离 */

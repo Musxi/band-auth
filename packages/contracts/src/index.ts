@@ -385,6 +385,11 @@ export interface SocialProviderStatusItem {
   enabled: boolean;
 }
 
+/** OTP 验证码默认有效期（秒，与 @idp/auth 插件 expiresIn 对齐） */
+export const DEFAULT_OTP_EXPIRES_IN_SEC = 300;
+/** OTP 验证码默认重发冷却时间（秒） */
+export const DEFAULT_OTP_RESEND_COOLDOWN_SEC = 60;
+
 export interface PublicLoginMethodsResponse {
   clientId: string | null;
   siteName: string | null;
@@ -404,6 +409,8 @@ export interface PublicLoginMethodsResponse {
     enabled: boolean;
     siteKey: string | null;
   };
+  otpExpiresInSec: number;
+  otpResendCooldownSec: number;
   ssoDomains?: Array<{
     providerId: string;
     displayName?: string;
@@ -558,11 +565,43 @@ export {
   type M2mScope, type SmsGatewayConfigDto, type SsoDiscoveryResultDto,
   type TenantWebhookDeliveryDto, type TenantWebhookDto, type WidgetScope, type WidgetTokenResponseDto,
 } from "./m2m-and-widgets.ts";
-export type {
-  BrandingResponseDto, SiteUiConfigInfo, TenantBrandingConfig, TenantBrandingCopy,
-  TenantBrandingDarkMode, TenantBrandingLegalLinks, TenantBrandingPatch, TenantDomainDto,
-  TenantDomainKind, TenantDomainStatus, TenantDomainVerificationRecord,
+export {
+  DEFAULT_TENANT_LOADING_CONFIG,
+  LOADING_GUARDRAILS,
+  TENANT_FALLBACK_PRIMARY_DARK,
+  TENANT_FALLBACK_PRIMARY_FG_DARK,
+  TENANT_FALLBACK_PRIMARY_FG_LIGHT,
+  TENANT_FALLBACK_PRIMARY_LIGHT,
+  buildBrandMonogramSvg,
+  extractBrandInitial,
+  isTenantLoadingPreset,
+  normalizeTenantLoadingConfig,
+  resolveEffectiveBrandIdentity,
+  sanitizeTenantLoadingMessage,
+  toSvgDataUri,
+  type BrandingResponseDto,
+  type EffectiveBrandIdentity,
+  type SiteUiConfigInfo,
+  type TenantBrandingConfig,
+  type TenantBrandingCopy,
+  type TenantBrandingDarkMode,
+  type TenantBrandingLegalLinks,
+  type TenantBrandingPatch,
+  type TenantDomainDto,
+  type TenantDomainKind,
+  type TenantDomainStatus,
+  type TenantDomainVerificationRecord,
+  type TenantLoadingConfig,
+  type TenantLoadingConfigPatch,
+  type TenantLoadingPreset,
 } from "./branding.ts";
+export {
+  OIDC_RESERVED_CLAIMS,
+  normalizeSiteClaimPolicy,
+  resolveEffectiveSiteClaimPolicy,
+  type EffectiveSiteClaimPolicy,
+  type SiteClaimPolicy,
+} from "./claim-policy.ts";
 export {
   APP_VERSION, BUILD_VERSION, DISPLAY_VERSION, GIT_TAG, DOCKER_TAG, DOCKER_FLOATING_TAG,
   parseSemver, compareSemver, parseBuildVersion, compareBuildVersion, computeNextBuildVersion,

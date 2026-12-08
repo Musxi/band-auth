@@ -162,7 +162,7 @@
       "name": "brand-mark",
       "type": "registry:ui",
       "title": "多子品牌矢量标识（BrandMark / BrandLogo / BandAuthMark / BandAuthLogo）",
-      "description": "api.band 家族纯 path 双舱徽章与参数化横版锁标，支持 api/auth/feed 三子品牌、浅色/暗黑自动切换以及 <32px 自动切换 symbol-small 简化母版。",
+      "description": "Band 产品家族纯 path 双舱徽章与项目名横版组合锁标：独立徽章采用上彩底 15° 向上凹入反白 band + 下舱子模块（<32px 自动切换上彩凹顶 V 楣 + 几何图形母版），横版锁标采用左图形母版 + 右正式项目名（Band 跟随品牌主色 + 中性色子项目名）零重复字排版。",
       "registryDependencies": [
         "api-band-tokens",
         "utils"
@@ -176,25 +176,56 @@
       ],
       "meta": {
         "scenarios": [
-          "侧栏顶部、认证页头与浏览器导航栏展示子品牌徽章（BrandMark）",
-          "页头或门户横幅展示图标与域名锁标组合（BrandLogo）"
+          "侧栏顶部、认证卡片头部与浏览器导航栏展示独立子品牌徽章（BrandMark）",
+          "应用顶栏、门户页头或横幅展示图形徽章与正式项目名组合锁标（BrandLogo：Band API / Band Auth / Band Feed）"
         ],
         "antiPatterns": [
-          "禁止在业务代码中手写内联 SVG 路径或在 <32px 场景强行缩放含细小文字的完整双舱徽章",
-          "禁止在非品牌文档源码中硬编码耦合子品牌域名字符串"
+          "禁止在业务代码中手写内联 SVG 路径、使用旧版下彩上白倒置语序或在 <32px 场景强行缩放含文字的双舱徽章",
+          "禁止在横版锁标右侧用 *.api.band 域名替代正式项目名 Band <Sub>，或同时堆叠含字徽章与同名字标造成文字重复"
         ]
       },
       "registryUrl": "./brand-mark.json"
     },
     {
-      "name": "brand-loader",
+      "name": "auth-loading-presets",
       "type": "registry:ui",
-      "title": "品牌级全屏过渡加载器（BrandPageLoader）",
-      "description": "带延迟防闪烁机制（默认 150ms）的极简顶部进度条与居中呼吸品牌图标全屏过渡组件。",
+      "title": "渐进加载预设与壳层占位组件（AuthHeaderSlot / AppShellSkeleton / useProgressiveLoaderState）",
+      "description": "统一时间护栏状态机（150ms 防闪 / 300ms 防频闪 / 5000ms 超时兜底）、bar/skeleton/ring 三套租户加载预设、炭蓝首字母兜底微标、顶栏防 CLS 微骨架与工作台同构骨架屏。",
       "registryDependencies": [
         "api-band-tokens",
         "utils",
         "brand-mark"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/auth-loading-presets.tsx",
+          "type": "registry:ui",
+          "target": "components/ui/auth-loading-presets.tsx"
+        }
+      ],
+      "meta": {
+        "scenarios": [
+          "公开内容站顶栏右上角防布局偏移（CLS）微骨架占位（AuthHeaderSlot）",
+          "管理台与 SaaS 工作台会话核验期间的 1:1 同构骨架屏（AppShellSkeleton）",
+          "弹窗或托管认证场景按租户配置呈现 bar / skeleton / ring 预设及 5s 慢网恢复卡片"
+        ],
+        "antiPatterns": [
+          "禁止在加载态展示 AuthGate、Session、OIDC 等技术术语或全屏遮罩阻塞公开内容阅读",
+          "禁止缺失租户 Logo 时默认回退绿色平台徽章，应使用炭蓝首字母几何徽章"
+        ]
+      },
+      "registryUrl": "./auth-loading-presets.json"
+    },
+    {
+      "name": "brand-loader",
+      "type": "registry:ui",
+      "title": "品牌级渐进加载容器（BrandPageLoader）",
+      "description": "带 150ms/300ms/5000ms 三道时间护栏的品牌级渐进加载容器，支持 bar/skeleton/ring 预设、自定义 loadingFallback 插槽与炭蓝首字母几何徽章兜底。",
+      "registryDependencies": [
+        "api-band-tokens",
+        "utils",
+        "brand-mark",
+        "auth-loading-presets"
       ],
       "files": [
         {
@@ -205,10 +236,10 @@
       ],
       "meta": {
         "scenarios": [
-          "路由切换、会话校验与首屏鉴权期间的全屏加载占位"
+          "路由切换、会话校验与首屏鉴权期间的全屏或局部渐进加载占位"
         ],
         "antiPatterns": [
-          "禁止在局部卡片刷新时使用全屏 BrandPageLoader，应改用 Skeleton 或 StatePanel"
+          "禁止在局部卡片或内容站顶栏刷新时使用全屏 BrandPageLoader，应改用 AuthHeaderSlot 或 Skeleton"
         ]
       },
       "registryUrl": "./brand-loader.json"

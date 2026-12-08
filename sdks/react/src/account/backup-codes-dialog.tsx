@@ -1,7 +1,8 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useState, type JSX } from "react";
-import { Button, Input, Modal } from "@idp/ui";
+import { Button, Input } from "@idp/ui/atoms";
+import { Modal } from "@idp/ui/primitives";
 import { useBandAuth } from "../auth-context.js";
 import { inputStyle, outlineButtonStyle, primaryButtonStyle } from "../styles.js";
 

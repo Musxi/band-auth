@@ -11,13 +11,22 @@ import {
   rewriteUpstreamSetCookie,
   type BandAuthHandlers,
   type BandAuthServerConfig,
-  type ServerSessionRecord,
 } from "@band-auth/server";
 
 export interface HonoContextLike {
   req: { raw: Request };
   set(key: string, value: unknown): void;
   get?(key: string): unknown;
+  header?(name: string, value: string, options?: { append?: boolean }): void;
+  res?: Response;
+}
+
+export interface HonoAuthMiddlewareOptions {
+  sessionKey?: string;
+  /** 需要登录保护的路径前缀或正则（未登录时首字节 302 直跳登录） */
+  protectedPaths?: readonly (string | RegExp)[];
+  /** 未登录直跳起点，默认 `/api/auth/start` */
+  loginPath?: string;
 }
 
 export interface HonoAppLike {
@@ -49,16 +58,36 @@ function resolveHandlers(input: BandAuthServerConfig | BandAuthHandlers): BandAu
   return "handler" in input ? input : createBandAuthHandlers(input);
 }
 
-/** 创建 Hono 会话注入中间件，通过 `c.set("authSession", session)` 挂载当前会话。 */
+const isProtected = (p: string, pats?: readonly (string | RegExp)[]) =>
+  Boolean(pats?.some((x) => (typeof x === "string" ? p === x || p.startsWith(x.endsWith("/") ? x : `${x}/`) : x.test(p))));
+
 export function createHonoAuthMiddleware(
   configOrHandlers: BandAuthServerConfig | BandAuthHandlers,
-  sessionKey = "authSession",
+  sessionKeyOrOptions: string | HonoAuthMiddlewareOptions = "authSession",
 ): HonoMiddleware {
   const auth = resolveHandlers(configOrHandlers);
+  const opts: HonoAuthMiddlewareOptions =
+    typeof sessionKeyOrOptions === "string" ? { sessionKey: sessionKeyOrOptions } : sessionKeyOrOptions;
+  const sessionKey = opts.sessionKey ?? "authSession";
   return async (c, next) => {
-    const session: ServerSessionRecord | null = await auth.getSession(c.req.raw);
+    const { session, setCookie } = await auth.resolveSession(c.req.raw);
     c.set(sessionKey, session);
+    const reqUrl = new URL(c.req.raw.url);
+    if (!session && isProtected(reqUrl.pathname, opts.protectedPaths)) {
+      const loc = new URL(opts.loginPath ?? "/api/auth/start", reqUrl.origin);
+      loc.searchParams.set("return_to", `${reqUrl.pathname}${reqUrl.search}`);
+      return new Response(null, { status: 302, headers: { location: loc.toString(), "cache-control": "no-store" } });
+    }
     await next();
+    if (setCookie) {
+      if (typeof c.header === "function") {
+        c.header("Set-Cookie", setCookie, { append: true });
+      } else if (c.res instanceof Response) {
+        const h = new Headers(c.res.headers);
+        h.append("set-cookie", setCookie);
+        c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers: h });
+      }
+    }
   };
 }
 

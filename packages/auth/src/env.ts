@@ -3,6 +3,8 @@
  */
 import {
   AppError,
+  isLocalhostHostname,
+  isSafePublicUrl,
   normalizeAppName,
   normalizeTrustedOrigin,
   resolveCrossSubDomainCookieDomain,
@@ -19,11 +21,17 @@ import {
 } from "@idp/contracts";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import {
+  createBrevoMailer,
   createFailClosedMailer,
+  createMailjetMailer,
   createResendMailer,
+  createSmtp2goMailer,
+  createWebhookMailer,
   formatMailFromHeader,
   isValidSenderEmail,
+  resolveMailProvider,
   withMailAudit,
+  type MailProvider,
   type Mailer,
 } from "@idp/mailer";
 import {
@@ -69,9 +77,15 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   MAIL_ALLOWED_FROM_DOMAINS?: string;
   /** OIDC pairwise subject 的 HMAC 密钥，换值会使所有 sub 失效 */
   PAIRWISE_SECRET: string;
+  /** 事务邮件通道提供商（默认 "resend"；支持 "resend" | "brevo" | "mailjet" | "smtp2go" | "webhook"，非法值 Fail-Closed 抛错） */
+  MAIL_PROVIDER?: MailProvider | string;
   /** Resend API 密钥；未配置且未注入 MAILER 时触发 fail closed */
   RESEND_API_KEY?: string;
-  /** 自定义 Resend 兼容发信 HTTP API 地址（如自建 VPS mail-gateway；生产仅允许 https://，dev 允许 http://） */
+  /** 通用邮件通道 API 密钥（resend 回退使用，brevo / mailjet / smtp2go 必填，webhook 可选 Bearer 鉴权） */
+  MAIL_API_KEY?: string;
+  /** 邮件通道辅助密钥（mailjet 必填，与 MAIL_API_KEY 组成 Basic Auth） */
+  MAIL_API_SECRET?: string;
+  /** 自定义发信 HTTP API 地址（Resend 兼容网关或 Webhook 中继；非 dev 仅允许 HTTPS，webhook 额外拒绝私网地址） */
   MAIL_API_URL?: string;
   /** 事务邮件发件人地址 */
   MAIL_FROM?: string;
@@ -350,7 +364,96 @@ function resolveMailApiUrl(
   return { configured: true, valid: true, url: parsed.toString() };
 }
 
+function resolveWebhookMailApiUrl(
+  rawUrl: string | undefined,
+  environment: string,
+): { valid: boolean; url?: string } {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return { valid: false };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false };
+  }
+  if (parsed.username || parsed.password) return { valid: false };
+  if (environment === "dev" && isLocalhostHostname(parsed.hostname)) {
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? { valid: true, url: parsed.toString() }
+      : { valid: false };
+  }
+  return isSafePublicUrl(trimmed) ? { valid: true, url: parsed.toString() } : { valid: false };
+}
+
+/**
+ * 事务邮件通道就绪状态单一事实源（与 buildProviderMailer 100% 同源对齐，非法 MAIL_PROVIDER 静默返回 false）。
+ */
+export function isMailerConfigured(env: AuthEnv): boolean {
+  if (Boolean(env.MAILER)) return true;
+  let provider: MailProvider;
+  try {
+    provider = resolveMailProvider(env.MAIL_PROVIDER);
+  } catch {
+    return false;
+  }
+  const environment = env.ENVIRONMENT ?? "prod";
+  if (provider === "webhook") {
+    return resolveWebhookMailApiUrl(env.MAIL_API_URL, environment).valid;
+  }
+  if (!resolveMailApiUrl(env.MAIL_API_URL, environment).valid) {
+    return false;
+  }
+  const genericKey = env.MAIL_API_KEY?.trim();
+  if (provider === "resend") {
+    return Boolean(env.RESEND_API_KEY?.trim() || genericKey);
+  }
+  if (provider === "brevo" || provider === "smtp2go") {
+    return Boolean(genericKey);
+  }
+  return Boolean(genericKey && env.MAIL_API_SECRET?.trim());
+}
+
+function buildProviderMailer(
+  provider: MailProvider,
+  env: AuthEnv,
+  commonMailOpts: {
+    from: string;
+    appName?: string;
+    brandName?: string;
+    logoUrl?: string | null;
+    hidePlatformBrand: boolean;
+  },
+): Mailer {
+  const environment = env.ENVIRONMENT ?? "prod";
+  if (provider === "webhook") {
+    const webhookApi = resolveWebhookMailApiUrl(env.MAIL_API_URL, environment);
+    const apiKey = env.MAIL_API_KEY?.trim() || undefined;
+    return webhookApi.valid && webhookApi.url
+      ? createWebhookMailer({ ...commonMailOpts, apiUrl: webhookApi.url, ...(apiKey ? { apiKey } : {}) })
+      : createFailClosedMailer();
+  }
+  const mailApi = resolveMailApiUrl(env.MAIL_API_URL, environment);
+  if (!mailApi.valid) return createFailClosedMailer();
+  const apiUrlOpt = mailApi.url ? { apiUrl: mailApi.url } : {};
+  const genericKey = env.MAIL_API_KEY?.trim();
+  if (provider === "resend") {
+    const apiKey = env.RESEND_API_KEY?.trim() || genericKey;
+    return apiKey ? createResendMailer({ ...commonMailOpts, apiKey, ...apiUrlOpt }) : createFailClosedMailer();
+  }
+  if (provider === "brevo") {
+    return genericKey ? createBrevoMailer({ ...commonMailOpts, apiKey: genericKey, ...apiUrlOpt }) : createFailClosedMailer();
+  }
+  if (provider === "smtp2go") {
+    return genericKey ? createSmtp2goMailer({ ...commonMailOpts, apiKey: genericKey, ...apiUrlOpt }) : createFailClosedMailer();
+  }
+  const apiSecret = env.MAIL_API_SECRET?.trim();
+  return genericKey && apiSecret
+    ? createMailjetMailer({ ...commonMailOpts, apiKey: genericKey, apiSecret, ...apiUrlOpt })
+    : createFailClosedMailer();
+}
+
 export function resolveMailer(env: AuthEnv, opts?: ResolveMailerOptions): Mailer {
+  const provider = resolveMailProvider(env.MAIL_PROVIDER);
   const hidePlatformBrand = Boolean(opts?.hidePlatformBrand);
   const explicitBrand = sanitizeOptionalAppName(opts?.brandName);
   const explicitApp = sanitizeOptionalAppName(opts?.appName);
@@ -382,33 +485,22 @@ export function resolveMailer(env: AuthEnv, opts?: ResolveMailerOptions): Mailer
     ? env.MAIL_FROM!.trim()
     : formatMailFromHeader(senderDisplayName, effectiveFromEmail);
 
-  let baseMailer: Mailer;
-  if (env.MAILER) {
-    baseMailer = withBrandContext(env.MAILER, {
-      appName: effectiveAppName,
-      brandName: explicitBrand,
-      logoUrl: opts?.logoUrl,
-      hidePlatformBrand,
-      fromName: opts?.mailFromName,
-      fromEmail: allowedOverrideEmail,
-    });
-  } else {
-    const apiKey = env.RESEND_API_KEY?.trim();
-    const mailApi = resolveMailApiUrl(env.MAIL_API_URL, env.ENVIRONMENT ?? "prod");
-    if (apiKey && mailApi.valid) {
-      baseMailer = createResendMailer({
-        apiKey,
+  const baseMailer = env.MAILER
+    ? withBrandContext(env.MAILER, {
+        appName: effectiveAppName,
+        brandName: explicitBrand,
+        logoUrl: opts?.logoUrl,
+        hidePlatformBrand,
+        fromName: opts?.mailFromName,
+        fromEmail: allowedOverrideEmail,
+      })
+    : buildProviderMailer(provider, env, {
         from: defaultFromHeader,
         appName: effectiveAppName,
         brandName: explicitBrand,
         logoUrl: opts?.logoUrl,
         hidePlatformBrand,
-        ...(mailApi.url ? { apiUrl: mailApi.url } : {}),
       });
-    } else {
-      baseMailer = createFailClosedMailer();
-    }
-  }
 
   return withMailAudit(baseMailer, {
     onSendFailure: (info) => recordMailFailureAudit(env.DB, info, opts?.tenantId),

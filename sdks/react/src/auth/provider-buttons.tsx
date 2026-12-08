@@ -1,16 +1,18 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useMemo, useState, type JSX } from "react";
-import { Badge, Button } from "@idp/ui";
+import { Badge, Button } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
 import { navigateSafely } from "../safe-url.js";
 import { outlineButtonStyle } from "../styles.js";
+import { renderProviderIcon } from "./provider-icons.js";
 
 export interface ProviderButtonsProps {
   callbackURL?: string;
   disabled?: boolean;
+  lastUsedProvider?: string | null;
   onError?: (error: Error) => void;
   className?: string;
   classNames?: BandAuthClassNames;
@@ -28,6 +30,7 @@ function resolveDefaultCallbackUrl(explicit?: string): string {
 export function ProviderButtons({
   callbackURL,
   disabled,
+  lastUsedProvider,
   onError,
   className,
   classNames,
@@ -35,10 +38,11 @@ export function ProviderButtons({
   const {
     client,
     loginMethods,
-    lastLoginMethod,
+    lastLoginMethod: contextLastLoginMethod,
     localization,
     classNames: providerClassNames,
   } = useBandAuth();
+  const lastLoginMethod = lastUsedProvider !== undefined ? lastUsedProvider : contextLastLoginMethod;
   const capabilities = useCapabilities();
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
 
@@ -48,9 +52,24 @@ export function ProviderButtons({
   );
   const wechatEnabled = capabilities.wechatQr;
 
-  if ((!capabilities.socialProviders || socialProviders.length === 0) && !wechatEnabled) {
+  const activeSocialProviders = capabilities.socialProviders ? socialProviders : [];
+  const totalCount = (wechatEnabled ? 1 : 0) + activeSocialProviders.length;
+
+  if (totalCount === 0) {
     return null;
   }
+
+  const wechatLastUsed = Boolean(
+    wechatEnabled && capabilities.lastLoginMethod && lastLoginMethod === "wechat",
+  );
+  const hasAnyLastUsedBadge =
+    wechatLastUsed ||
+    activeSocialProviders.some(
+      (btn) =>
+        Boolean(capabilities.lastLoginMethod) &&
+        (lastLoginMethod === btn.id || lastLoginMethod === btn.methodKey),
+    );
+  const gridCols: 1 | 2 = totalCount >= 2 && !hasAnyLastUsedBadge ? 2 : 1;
 
   async function handleProviderClick(providerId: string) {
     if (busyProvider || disabled) return;
@@ -72,15 +91,30 @@ export function ProviderButtons({
   }
 
   const slotButtonClass = cn(
-    "ba:w-full ba:justify-center ba:gap-2",
+    "ba-provider-btn ba:w-full ba:justify-center ba:gap-2",
     resolveSlotClassName("outlineButton", undefined, providerClassNames, classNames),
     resolveSlotClassName("button", undefined, providerClassNames, classNames),
   );
+  const compactDualColButtonStyle = {
+    ...outlineButtonStyle,
+    padding: "0.25rem 0.625rem",
+    fontSize: "0.8125rem",
+    height: "auto",
+    minHeight: "var(--band-control-height, 40px)",
+    minWidth: 0,
+  };
+  const isTrailingOddFullWidth = (buttonIndex: number) =>
+    gridCols === 2 && totalCount % 2 === 1 && buttonIndex === totalCount - 1;
+  const resolveButtonStyle = (buttonIndex: number) =>
+    gridCols === 2 && !isTrailingOddFullWidth(buttonIndex)
+      ? compactDualColButtonStyle
+      : outlineButtonStyle;
 
   return (
     <div
       data-band-auth-providers=""
-      className={cn("ba:grid ba:gap-2", className)}
+      data-cols={String(gridCols)}
+      className={cn("ba-providers-grid ba:grid ba:gap-2", className)}
       style={{ display: "grid", gap: "0.5rem" }}
     >
       {wechatEnabled && (
@@ -89,11 +123,13 @@ export function ProviderButtons({
           variant="outline"
           disabled={Boolean(busyProvider) || disabled}
           onClick={() => void handleProviderClick("wechat")}
+          data-provider="wechat"
           className={slotButtonClass}
-          style={outlineButtonStyle}
+          style={resolveButtonStyle(0)}
         >
+          {renderProviderIcon("wechat")}
           <span>{localization.signIn.wechatButton}</span>
-          {capabilities.lastLoginMethod && lastLoginMethod === "wechat" && (
+          {wechatLastUsed && (
             <Badge
               variant="secondary"
               className={resolveSlotClassName("badge", "ba:ml-1 ba:text-[10px]", providerClassNames, classNames)}
@@ -103,33 +139,35 @@ export function ProviderButtons({
           )}
         </Button>
       )}
-      {capabilities.socialProviders &&
-        socialProviders.map((btn) => {
-          const isLastUsed =
-            capabilities.lastLoginMethod &&
-            (lastLoginMethod === btn.id || lastLoginMethod === btn.methodKey);
-          return (
-            <Button
-              key={btn.id}
-              type="button"
-              variant="outline"
-              disabled={Boolean(busyProvider) || disabled}
-              onClick={() => void handleProviderClick(btn.id)}
-              className={slotButtonClass}
-              style={outlineButtonStyle}
-            >
-              <span>{formatMessage(localization.signIn.socialButton, { provider: btn.label })}</span>
-              {isLastUsed && (
-                <Badge
-                  variant="secondary"
-                  className={resolveSlotClassName("badge", "ba:ml-1 ba:text-[10px]", providerClassNames, classNames)}
-                >
-                  {localization.signIn.lastUsedBadge}
-                </Badge>
-              )}
-            </Button>
-          );
-        })}
+      {activeSocialProviders.map((btn, index) => {
+        const buttonIndex = (wechatEnabled ? 1 : 0) + index;
+        const isLastUsed =
+          Boolean(capabilities.lastLoginMethod) &&
+          (lastLoginMethod === btn.id || lastLoginMethod === btn.methodKey);
+        return (
+          <Button
+            key={btn.id}
+            type="button"
+            variant="outline"
+            disabled={Boolean(busyProvider) || disabled}
+            onClick={() => void handleProviderClick(btn.id)}
+            data-provider={btn.id}
+            className={slotButtonClass}
+            style={resolveButtonStyle(buttonIndex)}
+          >
+            {renderProviderIcon(btn.id)}
+            <span>{formatMessage(localization.signIn.socialButton, { provider: btn.label })}</span>
+            {isLastUsed && (
+              <Badge
+                variant="secondary"
+                className={resolveSlotClassName("badge", "ba:ml-1 ba:text-[10px]", providerClassNames, classNames)}
+              >
+                {localization.signIn.lastUsedBadge}
+              </Badge>
+            )}
+          </Button>
+        );
+      })}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   buildProxyRequestHeaders,
   buildSafeProxyTarget,
   createBandAuthHandlers,
+  hasSessionCookie,
   jsonResponse,
   parseCookies,
   parseSessionCookiePayload,
@@ -28,6 +29,8 @@ export interface NextMiddlewareOptions {
   next?: () => Response;
   /** 可选在线会话校验回调（如查数据库/Redis 确认 sid 未被吊销） */
   verifySession?: (sessionId: string, req: Request) => Promise<boolean>;
+  /** 可选服务端 handlers/配置：启用完整的在线校验与 BFF 滑动续期 `Set-Cookie` 透传 */
+  handlers?: BandAuthHandlers | BandAuthServerConfig;
 }
 
 export interface NextAuthProxyOptions {
@@ -40,66 +43,58 @@ export interface NextAuthProxyOptions {
   fetch?: typeof fetch;
 }
 
-function isProtectedPath(pathname: string, patterns: readonly (string | RegExp)[]): boolean {
-  for (const pat of patterns) {
-    if (typeof pat === "string") {
-      if (pathname === pat || pathname.startsWith(pat.endsWith("/") ? pat : `${pat}/`)) {
-        return true;
-      }
-    } else if (pat.test(pathname)) {
-      return true;
-    }
-  }
-  return false;
-}
+const isProtectedPath = (p: string, pats: readonly (string | RegExp)[]) =>
+  pats.some((x) => (typeof x === "string" ? p === x || p.startsWith(x.endsWith("/") ? x : `${x}/`) : x.test(p)));
+
+const redirectLogin = (reqUrl: URL, loginPath: string) => {
+  const loc = new URL(loginPath, reqUrl.origin);
+  loc.searchParams.set("return_to", `${reqUrl.pathname}${reqUrl.search}`);
+  return new Response(null, { status: 302, headers: { location: loc.toString(), "cache-control": "no-store" } });
+};
 
 function resolveHandlers(input: BandAuthServerConfig | BandAuthHandlers): BandAuthHandlers {
   return "handler" in input ? input : createBandAuthHandlers(input);
 }
 
-/**
- * 创建 Next.js Edge Middleware：校验 HttpOnly 会话 Cookie 签名，拦截未登录访问受保护路径。
- */
 export function createNextMiddleware(
   options: NextMiddlewareOptions,
 ): (req: Request) => Promise<Response> {
   const cookieName = options.cookieName ?? "ba_session";
   const loginPath = options.loginPath ?? "/api/auth/start";
   const protectedPaths = options.protectedPaths ?? [];
+  const auth = options.handlers ? resolveHandlers(options.handlers) : null;
   const nextResponse =
     options.next ??
-    (() =>
-      new Response(null, {
-        status: 200,
-        headers: { "x-middleware-next": "1" },
-      }));
+    (() => new Response(null, { status: 200, headers: { "x-middleware-next": "1" } }));
 
   return async (req: Request) => {
     const reqUrl = new URL(req.url);
-    if (!isProtectedPath(reqUrl.pathname, protectedPaths)) {
-      return nextResponse();
+    const isProtected = isProtectedPath(reqUrl.pathname, protectedPaths);
+
+    if (auth) {
+      if (!isProtected && !hasSessionCookie(req, cookieName)) return nextResponse();
+      const { session, setCookie } = await auth.resolveSession(req);
+      if (isProtected && !session) return redirectLogin(reqUrl, loginPath);
+      const res = nextResponse();
+      if (!setCookie) return res;
+      try { res.headers.append("set-cookie", setCookie); return res; } catch {
+        const h = new Headers(res.headers);
+        h.append("set-cookie", setCookie);
+        return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+      }
     }
-    const cookies = parseCookies(req.headers.get("cookie"));
-    const signed = cookies.get(cookieName);
+
+    if (!isProtected) return nextResponse();
+    const signed = parseCookies(req.headers.get("cookie")).get(cookieName);
     const verified = signed ? await verifyCookiePayload(signed, options.cookieSecret, "session") : null;
     const parsed = verified ? parseSessionCookiePayload(verified) : null;
     if (parsed && parsed.exp > Date.now()) {
       const sessionValid = options.verifySession
         ? await options.verifySession(parsed.sid, req).catch(() => false)
         : true;
-      if (sessionValid) {
-        return nextResponse();
-      }
+      if (sessionValid) return nextResponse();
     }
-    const loginUrl = new URL(loginPath, reqUrl.origin);
-    loginUrl.searchParams.set("return_to", `${reqUrl.pathname}${reqUrl.search}`);
-    return new Response(null, {
-      status: 302,
-      headers: {
-        location: loginUrl.toString(),
-        "cache-control": "no-store",
-      },
-    });
+    return redirectLogin(reqUrl, loginPath);
   };
 }
 

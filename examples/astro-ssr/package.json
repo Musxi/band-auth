@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@band-auth/astro": "file:../../sdks/astro",
     "@band-auth/server": "file:../../sdks/server"

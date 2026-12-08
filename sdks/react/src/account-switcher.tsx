@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type JSX } from "react";
 import type { SessionPayload } from "@band-auth/js";
-import { Button } from "@idp/ui";
+import { Button } from "@idp/ui/atoms";
 import { useBandAuth, useSession } from "./auth-context.js";
 import { cn, resolveSlotClassName } from "./class-names.js";
 import { navigateSafely, sanitizeNavigationUrl } from "./safe-url.js";

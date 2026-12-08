@@ -1,7 +1,7 @@
 {
   "name": "@band-auth/server",
   "version": "1.0.0",
-  "buildVersion": "20261207v1",
+  "buildVersion": "20261208v1",
   "description": "Web 标准服务端认证 SDK：OIDC 会话路由处理器、D1/内存会话存储、M2M 管理客户端、Widget Token 签发、Standard Webhooks 与自定义短信网关验签。",
   "type": "module",
   "sideEffects": false,
@@ -13,9 +13,13 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "band-auth-selfcheck": "./bin/band-auth-selfcheck.mjs"
+  },
   "files": [
     "dist",
     "sql",
+    "bin",
     "README.md"
   ],
   "scripts": {

@@ -2,10 +2,10 @@
 
 面向浏览器与无头应用的轻量身份认证 SDK（Experience API、Account API 与组织/API Key/设备/SSO 插件模块），纯 ESM + 完整 TypeScript 类型声明，零运行时第三方依赖。
 
-## 安装与构建
+## 安装
 
 ```bash
-pnpm --filter @band-auth/js build
+pnpm add @band-auth/js
 ```
 
 ## 快速开始

@@ -9,7 +9,7 @@ import {
  */
 const replayMap = new Map<string, number>();
 const replayStore: WebhookReplayStore = {
-  has(id) {
+  has(id: string) {
     const exp = replayMap.get(id);
     if (!exp) return false;
     if (exp <= Date.now()) {
@@ -18,7 +18,7 @@ const replayStore: WebhookReplayStore = {
     }
     return true;
   },
-  add(id, ttlSec = 600) {
+  add(id: string, ttlSec = 600) {
     const now = Date.now();
     for (const [k, exp] of replayMap) {
       if (exp <= now) replayMap.delete(k);

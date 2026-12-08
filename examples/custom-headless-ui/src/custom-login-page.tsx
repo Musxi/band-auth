@@ -1,9 +1,16 @@
 /**
- * 档位 ③（完全自建登录 UI）参考页面：
+ * 形态 D（完全自建 Headless UI）参考页面：
  * 1. 使用 @band-auth/js 的 createIdpClient 读取用户池品牌与生效登录方式；
  * 2. 处理邮箱密码登录与 2FA TOTP 二次验证；
- * 3. 当 URL 携带 OIDC 跳转下发的 `oauth_query` 时，登录完成后调用
- *    client.continueOAuthAuthorization(oauthQuery) 完成授权码签发与回调跳转。
+ * 3. 当 URL 携带 IdP 重定向下发的**已签名** `oauth_query`（含 `sig=`）时，登录完成后调用
+ *    `client.continueOAuthAuthorization(oauthQuery)` 完成授权码签发与回调跳转。
+ *
+ * ⚠️ 区分「已签名 oauth_query」与「BFF JSON 换票桥（/start?format=json）」：
+ * - 已签名 `oauth_query`：由 IdP `/oauth2/authorize` 302 重定向到本自建登录页时附带，含服务端 HMAC `sig=` 签名，
+ *   可安全传给 `client.continueOAuthAuthorization(oauthQuery)`（POST `/oauth2/continue`）；
+ * - BFF JSON 换票桥：若走站内弹窗/不跳页模式调用 BFF `/api/auth/start?format=json`，切勿把其返回的未签名 `oauthQuery`
+ *   直接发往 `/oauth2/continue`（会报 `invalid_signature`），而应由浏览器带 `credentials: "include"` 与
+ *   `Accept: application/json` 请求 `GET authorizeUrl` 直接取回带 `code` 的回调地址，再交由 BFF `/api/auth/callback?format=json` 换票。
  */
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
@@ -61,6 +68,8 @@ export default function CustomLoginPage() {
 
   async function finishLoginAndContinueOAuth() {
     if (oauthQuery) {
+      // 仅对 IdP 重定向携带的已签名 oauth_query 调用 /oauth2/continue；
+      // 若需 BFF JSON 换票桥（/start?format=json），请改为请求 GET authorizeUrl 再回调 /api/auth/callback?format=json。
       const next = await client.continueOAuthAuthorization(oauthQuery);
       const targetUrl = next.url ?? next.uri;
       if (targetUrl && isSafeHttpUrl(targetUrl)) {

@@ -2,7 +2,7 @@
 
 import { useState, type JSX } from "react";
 import type { AuthSessionResult } from "@band-auth/js";
-import { Badge, Button } from "@idp/ui";
+import { Badge, Button } from "@idp/ui/atoms";
 import { KeyRound } from "lucide-react";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

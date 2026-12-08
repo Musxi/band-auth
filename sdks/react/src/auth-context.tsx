@@ -29,6 +29,18 @@ import type {
 
 const BandAuthContext = createContext<BandAuthContextValue | null>(null);
 
+function detectDarkTheme(): boolean {
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    if (root.classList.contains("dark")) return true;
+    if (root.classList.contains("light")) return false;
+  }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  return false;
+}
+
 /**
  * 嵌入式身份认证上下文 Provider：
  * 自动加载 branding、loginMethods 与 session，支持 session / console / widget 三态传输模式，
@@ -51,26 +63,16 @@ export function BandAuthProvider({
   initialBranding,
   initialLoginMethods,
   autoLoad = true,
+  loadingFallback,
 }: BandAuthProviderProps) {
   const client = useMemo<BandAuthClient>(() => {
     if (externalClient) return externalClient;
-    if (transport) {
-      const resolvedClientId =
-        clientId ?? (transport.kind === "session" ? transport.clientId : undefined);
-      return createBandAuthClient({
-        transport,
-        ...(resolvedClientId ? { clientId: resolvedClientId } : {}),
-        ...(cookiePrefix ? { cookiePrefix } : {}),
-      });
-    }
-    if (!baseUrl) {
-      throw new Error("<BandAuthProvider> 必须提供 client、transport 或 baseUrl 属性");
-    }
-    return createBandAuthClient({
-      baseUrl,
-      ...(clientId ? { clientId } : {}),
-      ...(cookiePrefix ? { cookiePrefix } : {}),
-    });
+    if (!transport && !baseUrl) throw new Error("client, transport, or baseUrl required");
+    const cfg: Record<string, unknown> = transport ? { transport } : { baseUrl: baseUrl! };
+    const resolvedId = clientId ?? (transport?.kind === "session" ? transport.clientId : undefined);
+    if (resolvedId) cfg.clientId = resolvedId;
+    if (cookiePrefix) cfg.cookiePrefix = cookiePrefix;
+    return createBandAuthClient(cfg as unknown as Parameters<typeof createBandAuthClient>[0]);
   }, [externalClient, transport, baseUrl, clientId, cookiePrefix]);
 
   const effectiveClientId =
@@ -108,45 +110,37 @@ export function BandAuthProvider({
     }
   }, [client, loginMethods?.lastLoginMethodEnabled]);
 
-  const refreshSession = useCallback(async () => {
+  const loadResource = async <T,>(
+    fn: () => Promise<T>,
+    setData: (v: T) => void,
+    setLoaded: (b: boolean) => void,
+    after?: () => void,
+  ) => {
     try {
-      const next = await client.getSession();
-      setSession(next);
-      setSessionLoaded(true);
-      void syncLastLoginMethod();
+      const next = await fn();
+      setData(next);
+      setLoaded(true);
+      after?.();
       return next;
     } catch (err) {
-      setSessionLoaded(true);
+      setLoaded(true);
       setError(err instanceof Error ? err : new Error(String(err)));
       return null;
     }
-  }, [client, syncLastLoginMethod]);
+  };
 
-  const refreshBranding = useCallback(async () => {
-    try {
-      const next = await client.getBranding(effectiveClientId);
-      setBranding(next);
-      setBrandingLoaded(true);
-      return next;
-    } catch (err) {
-      setBrandingLoaded(true);
-      setError(err instanceof Error ? err : new Error(String(err)));
-      return null;
-    }
-  }, [client, effectiveClientId]);
-
-  const refreshLoginMethods = useCallback(async () => {
-    try {
-      const next = await client.getLoginMethods(effectiveClientId);
-      setLoginMethods(next);
-      setLoginMethodsLoaded(true);
-      return next;
-    } catch (err) {
-      setLoginMethodsLoaded(true);
-      setError(err instanceof Error ? err : new Error(String(err)));
-      return null;
-    }
-  }, [client, effectiveClientId]);
+  const refreshSession = useCallback(
+    () => loadResource(() => client.getSession(), setSession, setSessionLoaded, () => void syncLastLoginMethod()),
+    [client, syncLastLoginMethod],
+  );
+  const refreshBranding = useCallback(
+    () => loadResource(() => client.getBranding(effectiveClientId), setBranding, setBrandingLoaded),
+    [client, effectiveClientId],
+  );
+  const refreshLoginMethods = useCallback(
+    () => loadResource(() => client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded),
+    [client, effectiveClientId],
+  );
 
   const signOut = useCallback(async () => {
     await client.signOut();
@@ -158,80 +152,42 @@ export function BandAuthProvider({
   useEffect(() => {
     if (!autoLoad) return;
     let active = true;
-
-    const loadAll = async () => {
-      const tasks: Promise<unknown>[] = [];
-      if (initialBranding === undefined) {
-        tasks.push(
-          client
-            .getBranding(effectiveClientId)
-            .then((res) => {
-              if (active) {
-                setBranding(res);
-                setBrandingLoaded(true);
-              }
-            })
-            .catch(() => {
-              if (active) setBrandingLoaded(true);
-            }),
-        );
-      }
-      if (initialLoginMethods === undefined) {
-        tasks.push(
-          client
-            .getLoginMethods(effectiveClientId)
-            .then((res) => {
-              if (active) {
-                setLoginMethods(res);
-                setLoginMethodsLoaded(true);
-              }
-            })
-            .catch(() => {
-              if (active) setLoginMethodsLoaded(true);
-            }),
-        );
-      }
-      if (initialSession === undefined) {
-        tasks.push(
-          client
-            .getSession()
-            .then((res) => {
-              if (active) {
-                setSession(res);
-                setSessionLoaded(true);
-              }
-            })
-            .catch(() => {
-              if (active) setSessionLoaded(true);
-            }),
-        );
-      }
-      await Promise.all(tasks);
-    };
-
-    void loadAll();
-    return () => {
-      active = false;
-    };
+    const run = <T,>(p: Promise<T>, onOk: (v: T) => void, onDone: (b: boolean) => void) =>
+      void p.then((res) => { if (active) { onOk(res); onDone(true); } }, () => { if (active) onDone(true); });
+    if (initialBranding === undefined) run(client.getBranding(effectiveClientId), setBranding, setBrandingLoaded);
+    if (initialLoginMethods === undefined) run(client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded);
+    if (initialSession === undefined) run(client.getSession(), setSession, setSessionLoaded);
+    return () => { active = false; };
   }, [autoLoad, client, effectiveClientId, initialBranding, initialLoginMethods, initialSession]);
 
   useEffect(() => {
-    if (!loginMethods?.lastLoginMethodEnabled || typeof document === "undefined") return;
-    let active = true;
-    void client
-      .getLastLoginMethod()
-      .then((method) => {
-        if (active) setLastLoginMethod(method ?? null);
-      })
-      .catch(() => {});
+    void syncLastLoginMethod();
+  }, [syncLastLoginMethod]);
+
+  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(detectDarkTheme);
+
+  useEffect(() => {
+    const update = () => setIsDarkTheme(detectDarkTheme());
+    update();
+    const observer =
+      typeof document !== "undefined" && typeof MutationObserver !== "undefined"
+        ? new MutationObserver(update)
+        : null;
+    observer?.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    const mql =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    mql?.addEventListener?.("change", update);
     return () => {
-      active = false;
+      observer?.disconnect();
+      mql?.removeEventListener?.("change", update);
     };
-  }, [client, loginMethods?.lastLoginMethodEnabled]);
+  }, []);
 
   const cssVariables = useMemo(
-    () => resolveThemeCssVariables(branding, appearance),
-    [branding, appearance],
+    () => resolveThemeCssVariables(branding, appearance, isDarkTheme),
+    [branding, appearance, isDarkTheme],
   );
 
   // 主题 CSS 变量全部挂载在 .band-auth 容器（见下方 style={cssVariables}），避免污染宿主 :root 与暗色模式
@@ -255,6 +211,7 @@ export function BandAuthProvider({
       localization,
       classNames,
       navigate,
+      loadingFallback,
       error,
       refreshSession,
       refreshBranding,
@@ -278,6 +235,7 @@ export function BandAuthProvider({
       localization,
       classNames,
       navigate,
+      loadingFallback,
       error,
       refreshSession,
       refreshBranding,
@@ -287,12 +245,14 @@ export function BandAuthProvider({
   );
 
   const hasCssVariables = Object.keys(cssVariables).length > 0;
+  const isTenantNeutral = Boolean(branding?.branding?.hidePlatformBrand);
 
   return (
     <BandAuthContext.Provider value={value}>
       <div
         data-band-auth-provider=""
         data-idp-provider=""
+        data-tenant-neutral={isTenantNeutral ? "" : undefined}
         className={cn("band-auth", appearance?.className, classNames?.root)}
         style={hasCssVariables ? (cssVariables as CSSProperties) : undefined}
       >
@@ -311,7 +271,7 @@ export const IdpAuthProvider = BandAuthProvider;
 export function useBandAuth(): BandAuthContextValue {
   const ctx = useContext(BandAuthContext);
   if (!ctx) {
-    throw new Error("useBandAuth() / useIdpAuth() 必须在 <BandAuthProvider> / <IdpAuthProvider> 内部使用");
+    throw new Error("Need BandAuthProvider / IdpAuthProvider");
   }
   return ctx;
 }
@@ -344,8 +304,9 @@ export function useBranding(): UseBrandingResult {
   const ctx = useBandAuth();
   return useMemo(() => {
     const data = ctx.branding;
+    const b = data?.branding;
     const brandName =
-      data?.branding?.brandName?.trim() ||
+      b?.brandName?.trim() ||
       data?.client?.displayName?.trim() ||
       ctx.loginMethods?.appName ||
       "Identity";
@@ -353,11 +314,12 @@ export function useBranding(): UseBrandingResult {
       loaded: ctx.brandingLoaded,
       data,
       brandName,
-      logoUrl: data?.branding?.logoUrl ?? null,
+      logoUrl: b?.logoUrl ?? null,
       signupEnabled: Boolean(data?.signupEnabled),
-      primaryColor: data?.branding?.primaryColor ?? null,
-      borderRadius: data?.branding?.borderRadius ?? null,
-      hidePlatformBrand: Boolean(data?.branding?.hidePlatformBrand),
+      primaryColor: b?.primaryColor ?? null,
+      borderRadius: b?.borderRadius ?? null,
+      hidePlatformBrand: Boolean(b?.hidePlatformBrand),
+      loading: b?.loading ?? undefined,
       refresh: ctx.refreshBranding,
     };
   }, [ctx.branding, ctx.brandingLoaded, ctx.loginMethods, ctx.refreshBranding]);
@@ -379,46 +341,48 @@ export function useCapabilities(): UseCapabilitiesResult {
       | null;
     const effectiveMethods: readonly LoginMethod[] = lm?.effectiveMethods ?? [];
     const ssoDomains: SsoDomainInfo[] = (lm?.ssoDomains ?? []).map((item) => {
-      const normalizedDomains = Array.isArray(item.domains)
-        ? item.domains
-        : item.domain
-          ? [item.domain]
-          : [];
-      const fallbackDomain = item.domain ?? normalizedDomains[0];
-      return {
-        ...item,
-        domains: normalizedDomains,
-        ...(fallbackDomain ? { domain: fallbackDomain } : {}),
-      };
+      const domains = Array.isArray(item.domains) ? item.domains : item.domain ? [item.domain] : [];
+      const domain = item.domain ?? domains[0];
+      const out: SsoDomainInfo = { ...item, domains };
+      if (domain) out.domain = domain;
+      return out;
     });
     const caps = lm?.capabilities;
     const ov = ctx.capabilitiesOverride;
+    const has = (m: LoginMethod) => effectiveMethods.includes(m);
+    const capOn = (k: string) => caps?.[k] !== false;
 
-    return {
+    const result: UseCapabilitiesResult = {
       loaded: ctx.loginMethodsLoaded,
       effectiveMethods,
-      emailPassword: ov?.emailPassword ?? (effectiveMethods.length === 0 || effectiveMethods.includes("email_password")),
-      username: ov?.username ?? effectiveMethods.includes("username_password"),
-      phoneNumber: ov?.phoneNumber ?? (caps?.phoneNumber !== false && effectiveMethods.includes("phone_otp")),
-      emailOtp: ov?.emailOtp ?? effectiveMethods.includes("email_otp"),
-      magicLink: ov?.magicLink ?? effectiveMethods.includes("magic_link"),
-      passkey: ov?.passkey ?? (caps?.passkey !== false && effectiveMethods.includes("passkey")),
-      wechatQr: ov?.wechatQr ?? Boolean(lm?.wechat?.enabled),
-      socialProviders: ov?.socialProviders ?? (lm?.socialProviders ?? []).some((s) => s.enabled),
-      anonymous: ov?.anonymous ?? Boolean(lm?.anonymousEnabled),
-      oneTap: ov?.oneTap ?? Boolean(lm?.oneTapEnabled),
-      oneTapClientId: ov?.oneTapClientId ?? lm?.oneTapClientId ?? null,
-      lastLoginMethod: ov?.lastLoginMethod ?? Boolean(lm?.lastLoginMethodEnabled),
-      captcha: ov?.captcha ?? Boolean(lm?.turnstile?.enabled),
-      turnstileSiteKey: ov?.turnstileSiteKey ?? lm?.turnstile?.siteKey ?? lm?.turnstileSiteKey ?? null,
-      sso: ov?.sso ?? (caps?.sso !== false && ssoDomains.length > 0),
-      ssoDomains: ov?.ssoDomains ?? ssoDomains,
-      organization: ov?.organization ?? (caps?.organization !== false),
-      apiKey: ov?.apiKey ?? (caps?.apiKey !== false),
-      deviceAuthorization: ov?.deviceAuthorization ?? (caps?.deviceAuthorization !== false),
-      twoFactor: ov?.twoFactor ?? (caps?.twoFactor !== false),
-      signupEnabled: ov?.signupEnabled ?? Boolean(ctx.branding?.signupEnabled),
+      emailPassword: effectiveMethods.length === 0 || has("email_password"),
+      username: has("username_password"),
+      phoneNumber: capOn("phoneNumber") && has("phone_otp"),
+      emailOtp: has("email_otp"),
+      magicLink: has("magic_link"),
+      passkey: capOn("passkey") && has("passkey"),
+      wechatQr: Boolean(lm?.wechat?.enabled),
+      socialProviders: (lm?.socialProviders ?? []).some((s) => s.enabled),
+      anonymous: Boolean(lm?.anonymousEnabled),
+      oneTap: Boolean(lm?.oneTapEnabled),
+      oneTapClientId: lm?.oneTapClientId ?? null,
+      lastLoginMethod: Boolean(lm?.lastLoginMethodEnabled),
+      captcha: Boolean(lm?.turnstile?.enabled),
+      turnstileSiteKey: lm?.turnstile?.siteKey ?? lm?.turnstileSiteKey ?? null,
+      sso: capOn("sso") && ssoDomains.length > 0,
+      ssoDomains,
+      organization: capOn("organization"),
+      apiKey: capOn("apiKey"),
+      deviceAuthorization: capOn("deviceAuthorization"),
+      twoFactor: capOn("twoFactor"),
+      signupEnabled: Boolean(ctx.branding?.signupEnabled),
     };
+    if (ov) {
+      for (const [k, v] of Object.entries(ov)) {
+        if (v !== undefined) (result as unknown as Record<string, unknown>)[k] = v;
+      }
+    }
+    return result;
   }, [ctx.loginMethods, ctx.loginMethodsLoaded, ctx.branding, ctx.capabilitiesOverride]);
 }
 

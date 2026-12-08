@@ -18,7 +18,9 @@
       "@band-auth/react/admin": ["../../sdks/react/src/admin/index.ts"],
       "@band-auth/react/styles.css": ["../../sdks/react/src/styles/band-auth.css"],
       "@band-auth/js": ["../../sdks/js/src/index.ts"],
-      "@idp/ui": ["../../packages/ui/src/index.ts"]
+      "@idp/ui": ["../../packages/ui/src/index.ts"],
+      "@idp/ui/utils": ["../../packages/ui/src/utils.ts"],
+      "@idp/ui/*": ["../../packages/ui/src/*.tsx"]
     }
   },
   "include": ["src", "vite.config.ts"]

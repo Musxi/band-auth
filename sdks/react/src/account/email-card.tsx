@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
 import type { AccountProfileResponse } from "@band-auth/js";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui/atoms";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import {

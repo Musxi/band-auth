@@ -5,20 +5,9 @@ import type {
   OrganizationInvitationRecord,
   OrganizationMemberRecord,
 } from "@band-auth/js";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-  MetadataRow,
-  StatePanel,
-  StatusText,
-  formatIsoDateTime,
-} from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@idp/ui/atoms";
+import { MetadataRow, StatePanel, StatusText } from "@idp/ui/primitives";
+import { formatIsoDateTime } from "@idp/ui/utils";
 import { Building2, Check, LogIn, X } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

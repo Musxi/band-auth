@@ -75,6 +75,8 @@ function buildAuthConfig(env: WorkerEnv): BandAuthServerConfig {
     basePath: "/api/auth",
     jwks: sharedJwks,
     sessionStore: env.DB ? d1SessionStore(env.DB) : fallbackStore,
+    appendLoggedOutParam: true,
+    slidingSession: { enabled: true },
   };
 }
 

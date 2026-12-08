@@ -15,7 +15,9 @@
     "isolatedModules": true,
     "paths": {
       "@band-auth/js": ["../js/src/index.ts"],
-      "@idp/ui": ["../../packages/ui/src/index.ts"]
+      "@idp/ui": ["../../packages/ui/src/index.ts"],
+      "@idp/ui/utils": ["../../packages/ui/src/utils.ts"],
+      "@idp/ui/*": ["../../packages/ui/src/*.tsx"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]

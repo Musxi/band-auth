@@ -14,9 +14,11 @@ import type {
 import type { BandAuthClassNames } from "./class-names.js";
 import type {
   BandAuthLocale,
-  BandAuthLocalization,
   BandAuthLocalizationOverrides,
+  BandAuthResolvedLocalization,
 } from "./i18n.js";
+
+export type TenantLoadingConfig = NonNullable<BrandingResponse["branding"]["loading"]>;
 
 export type { BandAuthTransport };
 
@@ -103,6 +105,8 @@ export interface BandAuthProviderProps {
   initialLoginMethods?: PublicLoginMethodsResponse | null;
   /** 是否在挂载时自动拉取 branding、loginMethods 与 session（默认 true） */
   autoLoad?: boolean;
+  /** 策略或会话加载超过 150ms 时的自定义加载占位插槽 */
+  loadingFallback?: ReactNode;
 }
 
 /** `BandAuthProviderProps` 的向后兼容别名 */
@@ -123,9 +127,10 @@ export interface BandAuthContextValue {
   lastLoginMethod: string | null;
   appearance?: BandAuthAppearance;
   locale: BandAuthLocale;
-  localization: BandAuthLocalization;
+  localization: BandAuthResolvedLocalization;
   classNames?: BandAuthClassNames;
   navigate?: (url: string) => void;
+  loadingFallback?: ReactNode;
   error: Error | null;
   refreshSession: () => Promise<SessionPayload | null>;
   refreshBranding: () => Promise<BrandingResponse | null>;
@@ -154,7 +159,32 @@ export interface UseBrandingResult {
   primaryColor: string | null;
   borderRadius: string | null;
   hidePlatformBrand: boolean;
+  loading?: TenantLoadingConfig;
   refresh: () => Promise<BrandingResponse | null>;
+}
+
+export interface AuthHeaderSlotProps {
+  loading?: boolean;
+  authenticated?: boolean;
+  signedInFallback?: ReactNode;
+  signedOutFallback?: ReactNode;
+  width?: number | string;
+  height?: number | string;
+  label?: string;
+  className?: string;
+}
+
+export interface AppShellSkeletonProps {
+  label?: string;
+  showTopProgress?: boolean;
+  delayMs?: number;
+  minDisplayMs?: number;
+  timeoutMs?: number;
+  timeoutMessage?: string;
+  onRetry?: () => void;
+  onDirectLogin?: () => void;
+  directLoginHref?: string;
+  className?: string;
 }
 
 export interface SignInSuccessPayload {
@@ -178,6 +208,8 @@ export interface SignInProps {
   onSignUpClick?: () => void;
   /** 隐藏卡片内置 Logo 与标题（外层页面壳层已展示标题时使用，避免重复） */
   hideHeader?: boolean;
+  /** 隐藏卡片底部法律协议栏（外层壳层/弹窗已渲染时使用，避免重复） */
+  hideLegalLinks?: boolean;
   className?: string;
   classNames?: BandAuthClassNames;
 }
@@ -229,6 +261,8 @@ export interface AuthViewProps {
   allowSignup?: boolean;
   /** 隐藏内嵌表单卡片内置标题（外层页面壳层已展示标题时使用） */
   hideHeader?: boolean;
+  /** 隐藏内嵌登录卡片底部法律协议栏（外层壳层已渲染时使用，避免重复） */
+  hideLegalLinks?: boolean;
   onSuccess?: (payload: SignInSuccessPayload | SignUpSuccessPayload | { verified?: boolean }) => void | Promise<void>;
   onError?: (error: Error) => void;
   className?: string;

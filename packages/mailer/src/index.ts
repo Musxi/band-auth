@@ -4,7 +4,7 @@
  * 职责：
  * - 统一拦截合成邮箱（@no-reply.idp.internal），保证零发信、不进外部 provider；
  * - 提供 10 类标准事务邮件模板（中英双语 + HTML / 纯文本，严格 HTML 转义，正文严禁包含明文密码）；
- * - 生产走 Resend HTTP API（Workers 原生 fetch），开发/测试走 OutboxSink，未配置时 fail closed；
+ * - 生产支持多通道纯 fetch HTTP 适配器（Resend / Brevo / Mailjet / SMTP2GO / Webhook），开发/测试走 OutboxSink，未配置时 fail closed；
  * - 支持 withMailAudit 包装：发信失败严格 fail closed 并落不可篡改审计。
  */
 import { AppError, normalizeAppName, sanitizeOptionalAppName } from "@idp/contracts";
@@ -450,25 +450,14 @@ export function renderMailTemplate(
   }
 }
 
-export interface ResendMailerOptions {
-  apiKey: string;
-  from: string;
-  appName?: string;
-  brandName?: string;
-  logoUrl?: string | null;
-  hidePlatformBrand?: boolean;
-  fetchImpl?: typeof fetch;
-  apiUrl?: string;
-}
-
-interface MailBrandingDefaults {
+export interface MailBrandingDefaults {
   defaultAppName?: string;
   defaultBrandName?: string;
   defaultLogoUrl?: string | null;
   hidePlatformBrand?: boolean;
 }
 
-function resolveMailDataWithBranding(
+export function resolveMailDataWithBranding(
   data: MailTemplateData,
   defaults: MailBrandingDefaults,
 ): MailTemplateData {
@@ -494,89 +483,6 @@ function resolveMailDataWithBranding(
     nextData.hidePlatformBrand = defaults.hidePlatformBrand;
   }
   return nextData;
-}
-
-function extractEmailFromHeader(rawFrom: string): string | null {
-  const match = rawFrom.match(/<([^>]+)>/);
-  const candidate = match?.[1] ?? rawFrom;
-  return isValidSenderEmail(candidate) ? sanitizeHeaderText(candidate).toLowerCase() : null;
-}
-
-export function createResendMailer(options: ResendMailerOptions): Mailer {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const apiUrl = options.apiUrl ?? "https://api.resend.com/emails";
-  const brandingDefaults: MailBrandingDefaults = {
-    defaultAppName: sanitizeOptionalAppName(options.appName),
-    defaultBrandName: sanitizeOptionalAppName(options.brandName),
-    defaultLogoUrl: options.logoUrl,
-    hidePlatformBrand: options.hidePlatformBrand,
-  };
-  const fallbackFromEmail = extractEmailFromHeader(options.from) ?? "no-reply@auth.example.com";
-
-  return {
-    async send(message: MailMessage): Promise<MailSendResult> {
-      const to = message.to.trim();
-      if (isSyntheticEmail(to)) {
-        return { ok: false, skipped: "synthetic" };
-      }
-      if (!to) {
-        throw new AppError("invalid_request", "收件人邮箱不能为空");
-      }
-
-      const effectiveData = resolveMailDataWithBranding(message.data, brandingDefaults);
-      const rendered = renderMailTemplate(
-        message.template,
-        effectiveData,
-        message.locale,
-      );
-      const overrideFromName = sanitizeOptionalAppName(
-        message.fromName ?? effectiveData.fromName,
-      );
-      const overrideFromEmail = message.fromEmail ?? effectiveData.fromEmail;
-      const effectiveFrom =
-        overrideFromName || isValidSenderEmail(overrideFromEmail)
-          ? formatMailFromHeader(
-              overrideFromName ||
-                effectiveData.brandName ||
-                effectiveData.appName ||
-                "Account Security",
-              isValidSenderEmail(overrideFromEmail) ? overrideFromEmail : fallbackFromEmail,
-            )
-          : options.from;
-
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${options.apiKey}`,
-        "Content-Type": "application/json",
-      };
-      if (message.idempotencyKey) {
-        headers["Idempotency-Key"] = message.idempotencyKey;
-      }
-
-      let response: Response;
-      try {
-        response = await fetchImpl(apiUrl, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            from: effectiveFrom,
-            to: [to],
-            subject: rendered.subject,
-            text: rendered.text,
-            html: rendered.html,
-          }),
-        });
-      } catch {
-        throw new AppError("internal_error", "邮件服务请求失败");
-      }
-
-      if (!response.ok) {
-        throw new AppError("internal_error", `邮件发送失败（HTTP ${response.status}）`);
-      }
-
-      const body = (await response.json().catch(() => null)) as { id?: string } | null;
-      return { ok: true, id: body?.id ?? "resend-accepted" };
-    },
-  };
 }
 
 export interface OutboxMailEntry {
@@ -718,3 +624,20 @@ export function withMailAudit(mailer: Mailer, hook: MailAuditHook): Mailer {
     },
   };
 }
+
+export {
+  MAIL_PROVIDERS,
+  createBrevoMailer,
+  createMailjetMailer,
+  createResendMailer,
+  createSmtp2goMailer,
+  createWebhookMailer,
+  resolveMailProvider,
+  type BrevoMailerOptions,
+  type HttpMailerBaseOptions,
+  type MailProvider,
+  type MailjetMailerOptions,
+  type ResendMailerOptions,
+  type Smtp2goMailerOptions,
+  type WebhookMailerOptions,
+} from "./providers.ts";

@@ -398,7 +398,15 @@ export function buildAuthOptions(
           ...(env.ENVIRONMENT === "dev" && env.TURNSTILE_VERIFY_URL?.trim()
             ? { siteVerifyURLOverride: env.TURNSTILE_VERIFY_URL.trim() }
             : {}),
-          endpoints: ["/sign-up/email", "/sign-in/email", "/sign-in/username", "/request-password-reset"],
+          endpoints: [
+            "/sign-up/email",
+            "/sign-in/email",
+            "/sign-in/username",
+            "/request-password-reset",
+            "/email-otp/send-verification-otp",
+            "/phone-number/send-otp",
+            "/sign-in/magic-link",
+          ],
         }),
       );
     }
@@ -600,6 +608,7 @@ export {
   LOCKED_BETTER_AUTH_VERSION,
   OAUTH_GRANT_TYPES,
   OAUTH_SCOPES,
+  isMailerConfigured,
   resolveAppName,
   resolveDeploymentContext,
   resolveMailer,

@@ -76,3 +76,70 @@ export declare function StepUpModal(props: {
 }): React.JSX.Element | null;
 export declare function cn(...inputs: unknown[]): string;
 export declare function formatIsoDateTime(value?: string | null): string;
+export declare function useProgressiveLoaderState(options: {
+  loading: boolean;
+  delayMs?: number;
+  minDisplayMs?: number;
+  timeoutMs?: number;
+}): "hidden" | "active" | "timeout";
+export declare function AuthLoadingBarPreset(props: {
+  logoUrl?: string | null;
+  brandName?: string | null;
+  hidePlatformBrand?: boolean;
+  primaryColor?: string | null;
+  primaryForeground?: string | null;
+  message?: string | null;
+  showTopProgress?: boolean;
+  className?: string;
+}): React.JSX.Element;
+export declare function AuthLoadingSkeletonPreset(props: {
+  logoUrl?: string | null;
+  brandName?: string | null;
+  hidePlatformBrand?: boolean;
+  primaryColor?: string | null;
+  primaryForeground?: string | null;
+  message?: string | null;
+  showTopProgress?: boolean;
+  className?: string;
+}): React.JSX.Element;
+export declare function AuthLoadingRingPreset(props: {
+  logoUrl?: string | null;
+  brandName?: string | null;
+  hidePlatformBrand?: boolean;
+  primaryColor?: string | null;
+  primaryForeground?: string | null;
+  message?: string | null;
+  showTopProgress?: boolean;
+  className?: string;
+}): React.JSX.Element;
+export declare function AuthTimeoutRecoveryCard(props: {
+  message?: string;
+  retryLabel?: string;
+  directLoginLabel?: string;
+  onRetry?: () => void;
+  onDirectLogin?: () => void;
+  directLoginHref?: string;
+  className?: string;
+}): React.JSX.Element;
+export declare function AuthHeaderSlot(props: {
+  loading?: boolean;
+  authenticated?: boolean;
+  signedInFallback?: React.ReactNode;
+  signedOutFallback?: React.ReactNode;
+  width?: number | string;
+  height?: number | string;
+  label?: string;
+  className?: string;
+}): React.JSX.Element;
+export declare function AppShellSkeleton(props: {
+  label?: string;
+  showTopProgress?: boolean;
+  delayMs?: number;
+  minDisplayMs?: number;
+  timeoutMs?: number;
+  timeoutMessage?: string;
+  onRetry?: () => void;
+  onDirectLogin?: () => void;
+  directLoginHref?: string;
+  className?: string;
+}): React.JSX.Element;

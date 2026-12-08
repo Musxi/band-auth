@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 import type { AccountAuthorizedSite } from "@band-auth/js";
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@idp/ui";
+import { Button, Card, CardContent, CardHeader, CardTitle } from "@idp/ui/atoms";
 import { useBandAuth } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { formatMessage } from "../i18n.js";

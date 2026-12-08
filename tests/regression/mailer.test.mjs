@@ -3,15 +3,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  MAIL_PROVIDERS,
   MAIL_TEMPLATES,
+  createBrevoMailer,
   createFailClosedMailer,
+  createMailjetMailer,
   createOutboxSinkMailer,
   createResendMailer,
+  createSmtp2goMailer,
+  createWebhookMailer,
   isSyntheticEmail,
   renderMailTemplate,
+  resolveMailProvider,
   withMailAudit,
 } from "../../packages/mailer/src/index.ts";
-import { buildAuthOptions, resolveAppName, resolveMailer } from "../../packages/auth/src/index.ts";
+import {
+  buildAuthOptions,
+  isMailerConfigured,
+  resolveAppName,
+  resolveMailer,
+} from "../../packages/auth/src/index.ts";
+import { computePublicEnvFingerprint } from "../../apps/idp/src/public-cache.ts";
 
 const dummyDb = {
   batch: async () => [],
@@ -464,4 +476,338 @@ test("TC-FR-B57-mail-api-url: 生产允许 https 自定义网关、非法 http f
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("TC-MAILER-provider-whitelist: resolveMailProvider 大小写/空白宽容与非法值 Fail-Closed", () => {
+  assert.deepEqual([...MAIL_PROVIDERS], ["resend", "brevo", "mailjet", "smtp2go", "webhook"]);
+  assert.equal(resolveMailProvider(undefined), "resend");
+  assert.equal(resolveMailProvider(""), "resend");
+  assert.equal(resolveMailProvider("   \t "), "resend");
+  assert.equal(resolveMailProvider("RESEND"), "resend");
+  assert.equal(resolveMailProvider("  Brevo  "), "brevo");
+  assert.equal(resolveMailProvider("MailJet"), "mailjet");
+  assert.equal(resolveMailProvider("SMTP2GO"), "smtp2go");
+  assert.equal(resolveMailProvider("  webhook "), "webhook");
+  for (const bad of ["sendgrid", "ses", "postmark", "smtp", "resend x"]) {
+    assert.throws(() => resolveMailProvider(bad), /非法 MAIL_PROVIDER/);
+  }
+  assert.throws(
+    () => resolveMailer({
+      DB: dummyDb, BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+      BETTER_AUTH_URL: "https://auth.api.band", PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+      MAIL_PROVIDER: "sendgrid", MAIL_API_KEY: "sg_key",
+    }),
+    /非法 MAIL_PROVIDER/,
+  );
+});
+
+test("TC-MAILER-multi-providers: 5 种 Provider 请求载荷/Header、合成邮箱零调用与 HTTP 500 Fail-Closed", async () => {
+  const capture = (status, respBody) => {
+    let req = null;
+    const fetchImpl = async (url, init) => {
+      req = { url: String(url), method: init?.method, headers: init?.headers, body: JSON.parse(String(init?.body ?? "{}")) };
+      return new Response(typeof respBody === "string" ? respBody : JSON.stringify(respBody), { status });
+    };
+    return { fetchImpl, get: () => req };
+  };
+
+  // 1. Brevo
+  const brevoCap = capture(201, { messageId: "<brevo_1@smtp>" });
+  const brevoMailer = createBrevoMailer({
+    apiKey: "xkeysib-secret-token", from: "Acme Auth <no-reply@acme.example.com>", brandName: "Acme Auth", fetchImpl: brevoCap.fetchImpl,
+  });
+  assert.deepEqual(
+    await brevoMailer.send({ to: "alice@example.edu", template: "verify_email", locale: "en-US", data: { url: "https://auth.example.com/verify?token=b1", userName: "Alice" } }),
+    { ok: true, id: "<brevo_1@smtp>" },
+  );
+  assert.equal(brevoCap.get().url, "https://api.brevo.com/v3/smtp/email");
+  assert.equal(brevoCap.get().headers["api-key"], "xkeysib-secret-token");
+  assert.deepEqual(brevoCap.get().body.sender, { name: "Acme Auth", email: "no-reply@acme.example.com" });
+  assert.deepEqual(brevoCap.get().body.to, [{ email: "alice@example.edu" }]);
+  assert.match(brevoCap.get().body.subject, /Verify your Acme Auth email/);
+  assert.match(brevoCap.get().body.textContent, /token=b1/);
+  assert.match(brevoCap.get().body.htmlContent, /Acme Auth/);
+
+  // 2. Mailjet
+  const mjCap = capture(200, { Messages: [{ Status: "success", To: [{ MessageUUID: "mj-uuid-42" }] }] });
+  const mjMailer = createMailjetMailer({
+    apiKey: "mj_pub_key", apiSecret: "mj_priv_secret", from: '"Acme Inc." <no-reply@acme.example.com>', fetchImpl: mjCap.fetchImpl,
+  });
+  assert.deepEqual(
+    await mjMailer.send({ to: "bob@example.edu", template: "two_factor_otp", data: { code: "246810", brandName: "Acme Inc." } }),
+    { ok: true, id: "mj-uuid-42" },
+  );
+  assert.equal(mjCap.get().url, "https://api.mailjet.com/v3.1/send");
+  assert.equal(mjCap.get().headers.Authorization, `Basic ${btoa("mj_pub_key:mj_priv_secret")}`);
+  assert.deepEqual(mjCap.get().body.Messages[0].From, { Email: "no-reply@acme.example.com", Name: "Acme Inc." });
+  assert.deepEqual(mjCap.get().body.Messages[0].To, [{ Email: "bob@example.edu" }]);
+  assert.match(mjCap.get().body.Messages[0].TextPart, /246810/);
+  assert.match(mjCap.get().body.Messages[0].HTMLPart, /246810/);
+
+  // 3. SMTP2GO
+  const s2gCap = capture(200, { request_id: "req_1", data: { succeeded: 1, email_id: "em_99" } });
+  const s2gMailer = createSmtp2goMailer({
+    apiKey: "api-smtp2go-secret", from: "Band Auth <no-reply@auth.example.com>", fetchImpl: s2gCap.fetchImpl,
+  });
+  assert.deepEqual(
+    await s2gMailer.send({ to: "carol@example.edu", template: "reset_password", data: { url: "https://auth.example.com/reset?token=s1" } }),
+    { ok: true, id: "em_99" },
+  );
+  assert.equal(s2gCap.get().url, "https://api.smtp2go.com/v3/email/send");
+  assert.equal(s2gCap.get().body.api_key, "api-smtp2go-secret");
+  assert.equal(s2gCap.get().body.sender, "Band Auth <no-reply@auth.example.com>");
+  assert.deepEqual(s2gCap.get().body.to, ["carol@example.edu"]);
+  assert.match(s2gCap.get().body.text_body, /token=s1/);
+  assert.match(s2gCap.get().body.html_body, /token=s1/);
+
+  // 4. Webhook（带/不带 Bearer 与 Idempotency-Key）
+  const whCap = capture(200, { id: "wh_msg_7" });
+  const whMailer = createWebhookMailer({
+    apiUrl: "https://relay.example.org/v1/mail", apiKey: "wh_bearer_secret",
+    from: "Portal Mail <no-reply@portal.example.org>", brandName: "Portal Mail", fetchImpl: whCap.fetchImpl,
+  });
+  assert.deepEqual(
+    await whMailer.send({ to: "dave@example.edu", template: "verify_email", locale: "zh-CN", idempotencyKey: "idem-wh-1", data: { url: "https://portal.example.org/verify?token=w1" } }),
+    { ok: true, id: "wh_msg_7" },
+  );
+  assert.equal(whCap.get().url, "https://relay.example.org/v1/mail");
+  assert.equal(whCap.get().headers.Authorization, "Bearer wh_bearer_secret");
+  assert.equal(whCap.get().headers["Idempotency-Key"], "idem-wh-1");
+  assert.equal(whCap.get().body.from, "Portal Mail <no-reply@portal.example.org>");
+  assert.equal(whCap.get().body.fromName, "Portal Mail");
+  assert.equal(whCap.get().body.fromEmail, "no-reply@portal.example.org");
+  assert.equal(whCap.get().body.to, "dave@example.edu");
+  assert.equal(whCap.get().body.template, "verify_email");
+  assert.equal(whCap.get().body.locale, "zh-CN");
+  assert.match(whCap.get().body.subject, /Portal Mail/);
+  assert.match(whCap.get().body.text, /w1/);
+  assert.match(whCap.get().body.html, /w1/);
+
+  let anonHeaders = null;
+  const anonWh = createWebhookMailer({
+    apiUrl: "https://relay.example.org/v1/mail", from: "Portal Mail <no-reply@portal.example.org>",
+    fetchImpl: async (_u, init) => { anonHeaders = init?.headers; return new Response(null, { status: 204 }); },
+  });
+  assert.deepEqual(await anonWh.send({ to: "erin@example.edu", template: "password_changed_notice", data: {} }), { ok: true, id: "webhook-accepted" });
+  assert.equal("Authorization" in anonHeaders, false);
+
+  // 5. 5 种适配器统一防呆：合成邮箱零调用、空收件人拦截、HTTP 500 & 网络异常 Fail-Closed 不泄密
+  const factories = [
+    (fetchImpl) => createResendMailer({ apiKey: "secret_resend_leak", from: "App <no-reply@example.com>", fetchImpl }),
+    (fetchImpl) => createBrevoMailer({ apiKey: "secret_brevo_leak", from: "App <no-reply@example.com>", fetchImpl }),
+    (fetchImpl) => createMailjetMailer({ apiKey: "secret_mj_k", apiSecret: "secret_mj_s", from: "App <no-reply@example.com>", fetchImpl }),
+    (fetchImpl) => createSmtp2goMailer({ apiKey: "secret_s2g_leak", from: "App <no-reply@example.com>", fetchImpl }),
+    (fetchImpl) => createWebhookMailer({ apiUrl: "https://relay.example.org/mail", apiKey: "secret_wh_leak", from: "App <no-reply@example.com>", fetchImpl }),
+  ];
+  for (const build of factories) {
+    let calls = 0;
+    const okM = build(async () => { calls++; return new Response("{}", { status: 200 }); });
+    assert.deepEqual(await okM.send({ to: "u99@no-reply.idp.internal", template: "password_changed_notice", data: {} }), { ok: false, skipped: "synthetic" });
+    await assert.rejects(() => okM.send({ to: "   ", template: "password_changed_notice", data: {} }), /收件人邮箱不能为空/);
+    assert.equal(calls, 0);
+
+    const err500 = build(async () => new Response("upstream secret_leak", { status: 500 }));
+    await assert.rejects(() => err500.send({ to: "real@example.edu", template: "password_changed_notice", data: {} }), (e) => {
+      assert.match(String(e.message), /邮件发送失败（HTTP 500）/);
+      assert.equal(String(e.message).includes("secret_"), false);
+      return true;
+    });
+
+    const netErr = build(async () => { throw new Error("socket reset secret_leak"); });
+    await assert.rejects(() => netErr.send({ to: "real@example.edu", template: "password_changed_notice", data: {} }), (e) => {
+      assert.match(String(e.message), /邮件服务请求失败/);
+      assert.equal(String(e.message).includes("secret_"), false);
+      return true;
+    });
+  }
+});
+
+test("TC-MAILER-resolve-env: resolveMailer 多通道环境变量分流、向后兼容与 Webhook SSRF 守卫", async () => {
+  const baseEnv = {
+    DB: dummyDb, BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+    BETTER_AUTH_URL: "https://auth.api.band", PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456", ENVIRONMENT: "prod",
+  };
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: init?.headers, body: JSON.parse(String(init?.body ?? "{}")) });
+    return new Response(JSON.stringify({ id: "ok_1", messageId: "ok_1" }), { status: 200 });
+  };
+  const notice = (to) => ({ to, template: "password_changed_notice", data: {} });
+
+  try {
+    // 1. Resend 回退读取 MAIL_API_KEY
+    await resolveMailer({ ...baseEnv, MAIL_API_KEY: "re_via_generic" }).send(notice("a@example.edu"));
+    assert.equal(calls.at(-1).url, "https://api.resend.com/emails");
+    assert.equal(calls.at(-1).headers.Authorization, "Bearer re_via_generic");
+
+    // 2. Brevo 分流 + 缺密钥 Fail-Closed
+    await resolveMailer({ ...baseEnv, MAIL_PROVIDER: "BREVO", MAIL_API_KEY: "brevo_k1" }).send(notice("b@example.edu"));
+    assert.equal(calls.at(-1).url, "https://api.brevo.com/v3/smtp/email");
+    assert.equal(calls.at(-1).headers["api-key"], "brevo_k1");
+    await assert.rejects(() => resolveMailer({ ...baseEnv, MAIL_PROVIDER: "brevo", RESEND_API_KEY: "re_ignored" }).send(notice("b@example.edu")), /发信服务未配置/);
+
+    // 3. SMTP2GO 分流 + 缺密钥 Fail-Closed
+    await resolveMailer({ ...baseEnv, MAIL_PROVIDER: "smtp2go", MAIL_API_KEY: "s2g_k1" }).send(notice("c@example.edu"));
+    assert.equal(calls.at(-1).url, "https://api.smtp2go.com/v3/email/send");
+    assert.equal(calls.at(-1).body.api_key, "s2g_k1");
+    await assert.rejects(() => resolveMailer({ ...baseEnv, MAIL_PROVIDER: "smtp2go" }).send(notice("c@example.edu")), /发信服务未配置/);
+
+    // 4. Mailjet 分流（需同时有 MAIL_API_KEY 与 MAIL_API_SECRET）
+    await resolveMailer({ ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_KEY: "mj_k1", MAIL_API_SECRET: "mj_s1" }).send(notice("d@example.edu"));
+    assert.equal(calls.at(-1).url, "https://api.mailjet.com/v3.1/send");
+    assert.equal(calls.at(-1).headers.Authorization, `Basic ${btoa("mj_k1:mj_s1")}`);
+    for (const partial of [{ MAIL_API_KEY: "mj_only_key" }, { MAIL_API_SECRET: "mj_only_secret" }]) {
+      await assert.rejects(() => resolveMailer({ ...baseEnv, MAIL_PROVIDER: "mailjet", ...partial }).send(notice("d@example.edu")), /发信服务未配置/);
+    }
+
+    // 5. Webhook：prod 放行公网 HTTPS，拦截缺失/HTTP/内网与回环；dev 仅放行 localhost
+    await resolveMailer({ ...baseEnv, MAIL_PROVIDER: "webhook", MAIL_API_URL: "https://relay.example.org/mail", MAIL_API_KEY: "wh_tok" }).send(notice("e@example.edu"));
+    assert.equal(calls.at(-1).url, "https://relay.example.org/mail");
+    assert.equal(calls.at(-1).headers.Authorization, "Bearer wh_tok");
+
+    for (const badUrl of [
+      undefined, "http://relay.example.org/mail", "https://127.0.0.1/mail", "https://10.0.0.1/mail",
+      "https://169.254.169.254/latest/meta-data", "https://[::1]/mail", "https://localhost/mail", "https://user:pass@relay.example.org/mail",
+    ]) {
+      await assert.rejects(() => resolveMailer({ ...baseEnv, MAIL_PROVIDER: "webhook", MAIL_API_URL: badUrl }).send(notice("e@example.edu")), /发信服务未配置/);
+    }
+
+    await resolveMailer({ ...baseEnv, ENVIRONMENT: "dev", MAIL_PROVIDER: "webhook", MAIL_API_URL: "http://127.0.0.1:4100/webhook-mail" }).send(notice("f@example.edu"));
+    assert.equal(calls.at(-1).url, "http://127.0.0.1:4100/webhook-mail");
+    await assert.rejects(
+      () => resolveMailer({ ...baseEnv, ENVIRONMENT: "dev", MAIL_PROVIDER: "webhook", MAIL_API_URL: "http://169.254.169.254/latest/meta-data" }).send(notice("f@example.edu")),
+      /发信服务未配置/,
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("TC-MAILER-ssot-configured: isMailerConfigured 5 通道探测与边缘缓存指纹一致性", () => {
+  const baseEnv = {
+    DB: dummyDb,
+    BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+    BETTER_AUTH_URL: "https://auth.api.band",
+    PAIRWISE_SECRET: "abcdefghijklmnopqrstuvwxyz123456",
+    ENVIRONMENT: "prod",
+  };
+
+  // 0. 显式注入 MAILER 实例（测试/运行期覆盖）始终为 true（即使 MAIL_PROVIDER 非法也不受影响）
+  const sink = createOutboxSinkMailer();
+  assert.equal(isMailerConfigured({ ...baseEnv, MAILER: sink }), true);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAILER: sink, MAIL_PROVIDER: "invalid_provider" }), true);
+
+  // 1. resend（默认通道 + 显式 resend）：支持 RESEND_API_KEY 与 MAIL_API_KEY 回退，校验 MAIL_API_URL
+  assert.equal(isMailerConfigured({ ...baseEnv }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, RESEND_API_KEY: "   " }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, RESEND_API_KEY: "re_live_1" }), true);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_API_KEY: "re_fallback_1" }), true);
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "resend", RESEND_API_KEY: "re_live_1", MAIL_API_URL: "http://api.resend.com" }),
+    false,
+  );
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, ENVIRONMENT: "dev", MAIL_PROVIDER: "resend", RESEND_API_KEY: "re_dev_1", MAIL_API_URL: "http://127.0.0.1:4100/resend" }),
+    true,
+  );
+
+  // 2. brevo：仅认 MAIL_API_KEY，忽略 RESEND_API_KEY，校验可选 MAIL_API_URL
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "brevo" }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "brevo", RESEND_API_KEY: "re_ignored" }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "BREVO", MAIL_API_KEY: "xkeysib-1" }), true);
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "brevo", MAIL_API_KEY: "xkeysib-1", MAIL_API_URL: "http://api.brevo.com/v3/smtp/email" }),
+    false,
+  );
+
+  // 3. smtp2go：仅认 MAIL_API_KEY
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "smtp2go" }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "smtp2go", RESEND_API_KEY: "re_ignored" }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "smtp2go", MAIL_API_KEY: "api-s2g-1" }), true);
+
+  // 4. mailjet：单密钥 false，双密钥（MAIL_API_KEY + MAIL_API_SECRET）true
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "mailjet" }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_KEY: "mj_pub_only" }), false);
+  assert.equal(isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_SECRET: "mj_priv_only" }), false);
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_KEY: "mj_pub", MAIL_API_SECRET: "mj_priv" }),
+    true,
+  );
+
+  // 5. webhook：prod 公网 HTTPS true，HTTP/内网/回环/账密 URL false；dev localhost true（元数据内网仍 false）
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "webhook", MAIL_API_URL: "https://relay.example.org/v1/mail" }),
+    true,
+  );
+  for (const badUrl of [
+    undefined,
+    "   ",
+    "http://relay.example.org/v1/mail",
+    "https://127.0.0.1/mail",
+    "https://10.0.0.1/mail",
+    "https://192.168.1.10/mail",
+    "https://169.254.169.254/latest/meta-data",
+    "https://[::1]/mail",
+    "https://localhost/mail",
+    "https://user:pass@relay.example.org/mail",
+  ]) {
+    assert.equal(
+      isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: "webhook", MAIL_API_URL: badUrl }),
+      false,
+      `expected false for prod webhook url: ${String(badUrl)}`,
+    );
+  }
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, ENVIRONMENT: "dev", MAIL_PROVIDER: "webhook", MAIL_API_URL: "http://localhost:4100/webhook-mail" }),
+    true,
+  );
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, ENVIRONMENT: "dev", MAIL_PROVIDER: "webhook", MAIL_API_URL: "http://127.0.0.1:4100/webhook-mail" }),
+    true,
+  );
+  assert.equal(
+    isMailerConfigured({ ...baseEnv, ENVIRONMENT: "dev", MAIL_PROVIDER: "webhook", MAIL_API_URL: "http://169.254.169.254/latest/meta-data" }),
+    false,
+  );
+
+  // 6. 非法 MAIL_PROVIDER：静默返回 false，绝不抛错搞崩公开缓存或健康探测
+  for (const invalidProvider of ["sendgrid", "ses", "postmark", "unknown"]) {
+    assert.equal(
+      isMailerConfigured({ ...baseEnv, MAIL_PROVIDER: invalidProvider, MAIL_API_KEY: "any_key", RESEND_API_KEY: "any_re" }),
+      false,
+    );
+  }
+
+  // 7. 边缘缓存指纹 computePublicEnvFingerprint 与治理桥接同源识别 m1 / m0
+  const caps = { emailOtp: true, magicLink: true };
+  const fpBrevoReady = computePublicEnvFingerprint(
+    { ...baseEnv, MAIL_PROVIDER: "brevo", MAIL_API_KEY: "xkeysib-ready" },
+    caps,
+  );
+  assert.match(fpBrevoReady, /^t0m1s0g0\|/);
+
+  const fpBrevoMissingKey = computePublicEnvFingerprint(
+    { ...baseEnv, MAIL_PROVIDER: "brevo", RESEND_API_KEY: "re_wrong_channel", MAIL_API_URL: "https://api.brevo.com/v3/smtp/email" },
+    caps,
+  );
+  assert.match(fpBrevoMissingKey, /^t0m0s0g0\|/);
+
+  const fpMailjetHalf = computePublicEnvFingerprint(
+    { ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_KEY: "mj_only_one" },
+    caps,
+  );
+  assert.match(fpMailjetHalf, /^t0m0s0g0\|/);
+
+  const fpMailjetFull = computePublicEnvFingerprint(
+    { ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_KEY: "mj_k", MAIL_API_SECRET: "mj_s" },
+    caps,
+  );
+  assert.match(fpMailjetFull, /^t0m1s0g0\|/);
+
+  const fpInvalidProvider = computePublicEnvFingerprint(
+    { ...baseEnv, MAIL_PROVIDER: "invalid_provider", MAIL_API_KEY: "k", MAIL_API_URL: "https://relay.example.org/mail" },
+    caps,
+  );
+  assert.match(fpInvalidProvider, /^t0m0s0g0\|/);
 });

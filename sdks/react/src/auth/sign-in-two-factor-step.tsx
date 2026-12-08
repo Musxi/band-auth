@@ -1,10 +1,11 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import type { FormEvent, JSX } from "react";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@idp/ui";
+import { Button, Card, CardContent, Input, Label } from "@idp/ui/atoms";
 import { cn, type BandAuthClassNameSlot } from "../class-names.js";
 import type { BandAuthLocalization } from "../i18n.js";
 import { alertErrorStyle, cardStyle, inputStyle, primaryButtonStyle } from "../styles.js";
+import { AuthCardHeader } from "./auth-card-brand.js";
 
 export interface SignInTwoFactorStepProps {
   t: BandAuthLocalization["signIn"];
@@ -14,6 +15,7 @@ export interface SignInTwoFactorStepProps {
   error: string;
   className?: string;
   slot: (name: BandAuthClassNameSlot, base?: string) => string | undefined;
+  showBrand?: boolean;
   onCodeChange: (value: string) => void;
   onToggleMode: () => void;
   onBack: () => void;
@@ -31,6 +33,7 @@ export function SignInTwoFactorStep({
   error,
   className,
   slot,
+  showBrand = true,
   onCodeChange,
   onToggleMode,
   onBack,
@@ -38,14 +41,12 @@ export function SignInTwoFactorStep({
 }: SignInTwoFactorStepProps): JSX.Element {
   return (
     <Card data-idp-signin="" data-step="two-factor" className={slot("card", className)} style={cardStyle}>
-      <CardHeader className={slot("header")}>
-        <CardTitle className={slot("title")} style={{ margin: "0 0 0.25rem", fontSize: "1.125rem", fontWeight: 600 }}>
-          {t.twoFactorTitle}
-        </CardTitle>
-        <CardDescription className={slot("description")} style={{ margin: "0 0 1rem", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}>
-          {twoFactorMode === "totp" ? t.twoFactorTotpHint : t.twoFactorBackupHint}
-        </CardDescription>
-      </CardHeader>
+      <AuthCardHeader
+        title={t.twoFactorTitle}
+        description={twoFactorMode === "totp" ? t.twoFactorTotpHint : t.twoFactorBackupHint}
+        slot={slot}
+        showBrand={showBrand}
+      />
       <CardContent className={slot("content")}>
         <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.75rem" }}>
           <Label className={slot("label")} style={{ display: "grid", gap: "0.25rem", fontSize: "0.8125rem" }}>

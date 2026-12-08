@@ -2,20 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createHttpTransport } from "@band-auth/js";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  MetadataRow,
-  StatusText,
-} from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Input, Label } from "@idp/ui/atoms";
+import { MetadataRow, StatusText } from "@idp/ui/primitives";
 import { CheckCircle2, Laptop, LogIn, ShieldCheck, XCircle } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

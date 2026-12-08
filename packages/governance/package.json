@@ -1,7 +1,7 @@
 {
   "name": "@idp/governance",
   "version": "1.0.0",
-  "buildVersion": "20261207v1",
+  "buildVersion": "20261208v1",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",

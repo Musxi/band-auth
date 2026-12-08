@@ -23,6 +23,12 @@ import {
   type AuthEnv,
 } from "@idp/auth";
 import { applyCorsHeaders, handleCorsPreflight, matchAllowedCorsOrigin } from "./cors.ts";
+import {
+  extractClientIdFromRequestUrl,
+  handleTenantFaviconRequest,
+  injectBrandingIntoPortalHtml,
+  resolveEdgePortalBootstrap,
+} from "./html-branding-injector.ts";
 import { filterTenantOpenApiDocument } from "./openapi-tenant.ts";
 import {
   applyPublicCacheHeaders,
@@ -128,6 +134,38 @@ function isPlatformGovernanceOrDocPath(pathname: string): boolean {
 }
 
 let publicCacheEpoch = 0;
+const TRACKED_EDGE_CACHE_MAX_KEYS = 500;
+const trackedEdgeCacheKeys = new Set<string>();
+
+function trackEdgeCacheKey(cacheKeyReq: Request): void {
+  if (trackedEdgeCacheKeys.size >= TRACKED_EDGE_CACHE_MAX_KEYS) {
+    const oldest = trackedEdgeCacheKeys.values().next().value;
+    if (oldest !== undefined) trackedEdgeCacheKeys.delete(oldest);
+  }
+  trackedEdgeCacheKeys.add(cacheKeyReq.url);
+}
+
+async function invalidateEdgePublicCaches(ctx?: ExecutionContext): Promise<void> {
+  clearTenantResolverCache();
+  publicCacheEpoch += 1;
+
+  const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches;
+  const defaultCache = cacheStorage?.default;
+  if (!defaultCache || trackedEdgeCacheKeys.size === 0) {
+    trackedEdgeCacheKeys.clear();
+    return;
+  }
+
+  const urls = Array.from(trackedEdgeCacheKeys);
+  trackedEdgeCacheKeys.clear();
+  const deleteAll = Promise.allSettled(
+    urls.map((keyUrl) => defaultCache.delete(new Request(keyUrl, { method: "GET" }))),
+  );
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(deleteAll);
+  }
+  await deleteAll;
+}
 
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -215,20 +253,6 @@ export default {
         ? request
         : new Request(effectiveUrl.toString(), request);
 
-    // 2. 可插拔交互层静态托管 / 外部独立子域重定向（已剥离 /t/{tenant}[/{pool}] 前缀）
-    const uiHandled = await handleUiHostingRequest(request, effectiveUrl, env, {
-      allowAdmin: poolContext.mode === "platform",
-      assetRequest,
-    });
-    if (uiHandled) {
-      return withSecurityHeaders(uiHandled.response, uiHandled.isHtml, null);
-    }
-
-    // 3. 危险端点 allowlist（FR-B46）与能力开关约束（兜底路径模式自动关闭 Passkey）
-    //    同时将公开 GET /api/platform/branding（含 /t/{tenant}[/{pool}]/api/platform/branding）内部路由到 /platform/branding
-    const isBrandingAlias = request.method === "GET" && effectivePathname === "/api/platform/branding";
-    const guardPathname = isBrandingAlias ? "/platform/branding" : effectivePathname;
-
     const rawCapabilities = resolveCapabilities(env);
     const effectivePoolCapabilities = resolveEffectiveCapabilities(
       rawCapabilities,
@@ -237,6 +261,73 @@ export default {
     const capabilities = poolContext.passkeyEnabled
       ? effectivePoolCapabilities
       : { ...effectivePoolCapabilities, passkey: false };
+
+    // 1.5 租户域裸 /favicon.ico 与 /favicon.svg 动态拦截，阻断静态直通回落平台绿锁
+    const isFaviconPath =
+      effectivePathname === "/favicon.ico" || effectivePathname === "/favicon.svg";
+    if (
+      poolContext.mode !== "platform" &&
+      isFaviconPath &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      validateEnv(env)
+    ) {
+      const faviconAuth = createAuth(env, {
+        capabilities,
+        poolContext,
+        allowedCorsOrigins: corsExtraOrigins,
+      });
+      const faviconRes = await handleTenantFaviconRequest({
+        method: request.method,
+        auth: faviconAuth,
+        origin: url.origin,
+        strippedPrefix: resolved.strippedPrefix,
+        clientId: extractClientIdFromRequestUrl(url),
+        allowHttpLocalhost: env.ENVIRONMENT === "dev",
+      });
+      return withSecurityHeaders(faviconRes, false, null);
+    }
+
+    // 2. 可插拔交互层静态托管 / 外部独立子域重定向（已剥离 /t/{tenant}[/{pool}] 前缀）
+    const uiHandled = await handleUiHostingRequest(request, effectiveUrl, env, {
+      allowAdmin: poolContext.mode === "platform",
+      assetRequest,
+    });
+    if (uiHandled) {
+      let response = uiHandled.response;
+      const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+      if (
+        uiHandled.kind === "portal_html" &&
+        request.method === "GET" &&
+        response.status === 200 &&
+        contentType.includes("text/html") &&
+        validateEnv(env)
+      ) {
+        const portalAuth = createAuth(env, {
+          capabilities,
+          poolContext,
+          allowedCorsOrigins: corsExtraOrigins,
+        });
+        const bootstrap = await resolveEdgePortalBootstrap({
+          auth: portalAuth,
+          origin: url.origin,
+          strippedPrefix: resolved.strippedPrefix,
+          clientId: extractClientIdFromRequestUrl(url),
+        });
+        response = await injectBrandingIntoPortalHtml(response, {
+          pathname: effectiveUrl.pathname,
+          branding: bootstrap.branding,
+          loginMethods: bootstrap.loginMethods,
+          allowHttpLocalhost: env.ENVIRONMENT === "dev",
+        });
+      }
+      return withSecurityHeaders(response, uiHandled.isHtml, null);
+    }
+
+    // 3. 危险端点 allowlist（FR-B46）与能力开关约束（兜底路径模式自动关闭 Passkey）
+    //    同时将公开 GET /api/platform/branding（含 /t/{tenant}[/{pool}]/api/platform/branding）内部路由到 /platform/branding
+    const isBrandingAlias = request.method === "GET" && effectivePathname === "/api/platform/branding";
+    const guardPathname = isBrandingAlias ? "/platform/branding" : effectivePathname;
+
     const guard = evaluateEndpointGuard(request.method, guardPathname, capabilities);
     if (!guard.allowed) {
       const description =
@@ -327,6 +418,7 @@ export default {
         if (publicCachePolicy) {
           tenantResp = applyPublicCacheHeaders(tenantResp, publicCachePolicy);
           if (useEdgeCache && publicCacheKey) {
+            trackEdgeCacheKey(publicCacheKey);
             storeInEdgeCache(publicCacheKey, tenantResp, ctx);
           }
         }
@@ -417,12 +509,12 @@ export default {
         response.status < 400 &&
         isPlatformGovernanceOrDocPath(effectivePathname)
       ) {
-        clearTenantResolverCache();
-        publicCacheEpoch += 1;
+        await invalidateEdgePublicCaches(ctx);
       }
       if (publicCachePolicy) {
         response = applyPublicCacheHeaders(response, publicCachePolicy);
         if (useEdgeCache && publicCacheKey) {
+          trackEdgeCacheKey(publicCacheKey);
           storeInEdgeCache(publicCacheKey, response, ctx);
         }
       }

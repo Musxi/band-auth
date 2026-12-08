@@ -6,7 +6,9 @@ import {
   useCapabilities,
   useSession,
 } from "@band-auth/react";
-import { BandAuthMark, Button, StatePanel } from "@idp/ui";
+import { Button, StatePanel } from "@idp/ui";
+import { PortalBrandLoader } from "@/components/portal-brand-loader";
+import { PortalBrandBadge } from "@/lib/branding";
 import { Building2, Moon, Sun } from "lucide-react";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -45,15 +47,7 @@ export default function OrganizationPage() {
     <div className="flex min-h-svh flex-col bg-background text-foreground">
       <header className="sticky top-0 z-30 flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
-          {branding.logoUrl ? (
-            <img
-              src={branding.logoUrl}
-              alt={branding.brandName}
-              className="h-7 max-w-[120px] shrink-0 object-contain"
-            />
-          ) : (
-            <BandAuthMark size={30} />
-          )}
+          <PortalBrandBadge size={30} />
           <div className="min-w-0">
             <h1 className="flex items-center gap-1.5 truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
               <Building2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -109,7 +103,7 @@ export default function OrganizationPage() {
         className="mx-auto w-full max-w-[1360px] min-w-0 flex-1 p-4 sm:p-6 lg:p-8"
       >
         {!loaded ? (
-          <StatePanel mode="loading" skeletonRows={4} />
+          <PortalBrandLoader className="min-h-[60svh]" />
         ) : capabilities.loaded && !capabilities.organization ? (
           <StatePanel
             mode="empty"

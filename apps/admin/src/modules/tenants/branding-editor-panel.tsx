@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Palette, RotateCcw, Save, ShieldCheck, Sparkles } from "lucide-react";
+import { Palette, RotateCcw, Save } from "lucide-react";
+import { Badge, Button, Input, Label, PanelHeader, Switch } from "@idp/ui";
 import {
-  Badge,
-  Button,
-  Input,
-  Label,
-  PanelHeader,
-  Switch,
-} from "@idp/ui";
-import type { TenantBrandingDarkMode } from "@idp/contracts";
+  DEFAULT_TENANT_LOADING_CONFIG,
+  LOADING_GUARDRAILS,
+  normalizeTenantLoadingConfig,
+  sanitizeTenantLoadingMessage,
+  type TenantBrandingDarkMode,
+  type TenantLoadingConfig,
+} from "@idp/contracts";
 import {
   adminApi,
   type SiteItem,
@@ -16,6 +16,18 @@ import {
   type TenantListItem,
   type UserPoolItem,
 } from "@/lib/admin-auth";
+import {
+  BRANDING_THEME_PRESETS,
+  LOADING_PRESET_OPTIONS,
+  RECOMMENDED_LOADING_MESSAGES,
+  matchBrandingThemePresetId,
+  type BrandingThemePreset,
+} from "./branding-presets";
+import {
+  BrandingPreviewCard,
+  buildBrandingPreviewConfig,
+  type BrandingPreviewFormInput,
+} from "./branding-preview-card";
 
 export interface BrandingEditorPanelProps {
   tenant: TenantListItem;
@@ -26,43 +38,23 @@ export interface BrandingEditorPanelProps {
   onBrandingSaved?: () => void;
 }
 
-interface BrandingFormState {
-  brandName: string;
-  logoUrl: string;
-  darkLogoUrl: string;
+interface BrandingFormState extends BrandingPreviewFormInput {
   faviconUrl: string;
-  primaryColor: string;
-  borderRadius: string;
   darkMode: TenantBrandingDarkMode;
-  loginTitle: string;
-  loginSubtitle: string;
-  footerText: string;
-  termsUrl: string;
-  privacyUrl: string;
-  hidePlatformBrand: boolean;
   customCss: string;
 }
 
 const EMPTY_FORM: BrandingFormState = {
-  brandName: "",
-  logoUrl: "",
-  darkLogoUrl: "",
-  faviconUrl: "",
-  primaryColor: "",
-  borderRadius: "",
-  darkMode: "auto",
-  loginTitle: "",
-  loginSubtitle: "",
-  footerText: "",
-  termsUrl: "",
-  privacyUrl: "",
-  hidePlatformBrand: false,
-  customCss: "",
+  brandName: "", logoUrl: "", darkLogoUrl: "", faviconUrl: "", primaryColor: "",
+  borderRadius: "", darkMode: "auto", loginTitle: "", loginSubtitle: "", footerText: "",
+  termsUrl: "", privacyUrl: "", hidePlatformBrand: false, customCss: "",
+  loadingPreset: DEFAULT_TENANT_LOADING_CONFIG.preset, loadingMessage: "",
+  loadingShowTopProgress: DEFAULT_TENANT_LOADING_CONFIG.showTopProgress,
 };
 
 type TextFieldKey = Exclude<
   keyof BrandingFormState,
-  "primaryColor" | "darkMode" | "hidePlatformBrand" | "customCss"
+  "primaryColor" | "darkMode" | "hidePlatformBrand" | "customCss" | "loadingPreset" | "loadingMessage" | "loadingShowTopProgress"
 >;
 
 const EXTRA_TEXT_FIELDS: Array<{ key: TextFieldKey; label: string; placeholder: string }> = [
@@ -81,56 +73,36 @@ const EXTRA_TEXT_FIELDS: Array<{ key: TextFieldKey; label: string; placeholder: 
 const SELECT_CLS =
   "h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
-function patchToForm(patch: TenantBrandingPatch | null | undefined): BrandingFormState {
-  if (!patch) return { ...EMPTY_FORM };
+function patchToForm(
+  patch: TenantBrandingPatch | null | undefined,
+  inheritedLoading?: TenantLoadingConfig | Partial<TenantLoadingConfig> | null,
+): BrandingFormState {
+  const lc = normalizeTenantLoadingConfig(patch?.loading ?? inheritedLoading);
+  const base = { ...EMPTY_FORM, loadingPreset: lc.preset, loadingMessage: lc.message ?? "", loadingShowTopProgress: lc.showTopProgress };
+  if (!patch) return base;
   return {
-    brandName: patch.brandName ?? "",
-    logoUrl: patch.logoUrl ?? "",
-    darkLogoUrl: patch.darkLogoUrl ?? "",
-    faviconUrl: patch.faviconUrl ?? "",
-    primaryColor: patch.primaryColor ?? "",
-    borderRadius: patch.borderRadius ?? "",
-    darkMode: patch.darkMode ?? "auto",
-    loginTitle: patch.copy?.loginTitle ?? "",
-    loginSubtitle: patch.copy?.loginSubtitle ?? "",
-    footerText: patch.copy?.footerText ?? "",
-    termsUrl: patch.legalLinks?.termsUrl ?? "",
-    privacyUrl: patch.legalLinks?.privacyUrl ?? "",
-    hidePlatformBrand: Boolean(patch.hidePlatformBrand),
-    customCss: patch.customCss ?? "",
+    ...base,
+    brandName: patch.brandName ?? "", logoUrl: patch.logoUrl ?? "", darkLogoUrl: patch.darkLogoUrl ?? "",
+    faviconUrl: patch.faviconUrl ?? "", primaryColor: patch.primaryColor ?? "", borderRadius: patch.borderRadius ?? "",
+    darkMode: patch.darkMode ?? "auto", loginTitle: patch.copy?.loginTitle ?? "",
+    loginSubtitle: patch.copy?.loginSubtitle ?? "", footerText: patch.copy?.footerText ?? "",
+    termsUrl: patch.legalLinks?.termsUrl ?? "", privacyUrl: patch.legalLinks?.privacyUrl ?? "",
+    hidePlatformBrand: Boolean(patch.hidePlatformBrand), customCss: patch.customCss ?? "",
   };
 }
 
-function nullableTrim(value: string): string | null {
-  const trimmed = value.trim();
-  return trimmed ? trimmed : null;
-}
-
-function undefinedTrim(value: string): string | undefined {
-  const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
-}
+const nullableTrim = (v: string) => v.trim() || null;
+const undefinedTrim = (v: string) => v.trim() || undefined;
 
 function formToPatch(form: BrandingFormState): TenantBrandingPatch {
   return {
-    brandName: nullableTrim(form.brandName),
-    logoUrl: nullableTrim(form.logoUrl),
-    darkLogoUrl: nullableTrim(form.darkLogoUrl),
-    faviconUrl: nullableTrim(form.faviconUrl),
-    primaryColor: nullableTrim(form.primaryColor),
-    borderRadius: nullableTrim(form.borderRadius),
-    darkMode: form.darkMode,
-    copy: {
-      loginTitle: undefinedTrim(form.loginTitle),
-      loginSubtitle: undefinedTrim(form.loginSubtitle),
-      footerText: undefinedTrim(form.footerText),
-    },
-    legalLinks: {
-      termsUrl: nullableTrim(form.termsUrl),
-      privacyUrl: nullableTrim(form.privacyUrl),
-    },
-    hidePlatformBrand: form.hidePlatformBrand,
-    customCss: nullableTrim(form.customCss),
+    brandName: nullableTrim(form.brandName), logoUrl: nullableTrim(form.logoUrl),
+    darkLogoUrl: nullableTrim(form.darkLogoUrl), faviconUrl: nullableTrim(form.faviconUrl),
+    primaryColor: nullableTrim(form.primaryColor), borderRadius: nullableTrim(form.borderRadius),
+    darkMode: form.darkMode, hidePlatformBrand: form.hidePlatformBrand, customCss: nullableTrim(form.customCss),
+    copy: { loginTitle: undefinedTrim(form.loginTitle), loginSubtitle: undefinedTrim(form.loginSubtitle), footerText: undefinedTrim(form.footerText) },
+    legalLinks: { termsUrl: nullableTrim(form.termsUrl), privacyUrl: nullableTrim(form.privacyUrl) },
+    loading: { preset: form.loadingPreset, message: sanitizeTenantLoadingMessage(form.loadingMessage), showTopProgress: form.loadingShowTopProgress },
   };
 }
 
@@ -141,17 +113,10 @@ function resolveColorPickerHex(color: string): string {
     const [, r, g, b] = trimmed;
     return `#${r}${r}${g}${g}${b}${b}`;
   }
-  return "#18181b";
+  return "#1E293B";
 }
 
-function resolveSafePreviewRadius(radius: string): string {
-  const trimmed = radius.trim();
-  return /^(0|[0-9]+(\.[0-9]+)?(px|rem|em|%))$/.test(trimmed) ? trimmed : "8px";
-}
-
-/**
- * 租户用户池 / 应用站点品牌白标可视化编辑器（左侧表单 + 右侧模拟登录卡实时预览）。
- */
+/** 租户用户池 / 应用站点品牌白标可视化编辑器（左侧表单含鉴权等待态配置 + 右侧多态预览卡）。 */
 export function BrandingEditorPanel({
   tenant,
   pools,
@@ -162,8 +127,8 @@ export function BrandingEditorPanel({
 }: BrandingEditorPanelProps) {
   const canWrite = canManageTenant && tenant.status !== "deleted";
   const [targetType, setTargetType] = useState<"pool" | "site">("pool");
-  const [selectedPoolId, setSelectedPoolId] = useState<string>("");
-  const [selectedSiteId, setSelectedSiteId] = useState<string>("");
+  const [selectedPoolId, setSelectedPoolId] = useState("");
+  const [selectedSiteId, setSelectedSiteId] = useState("");
   const [form, setForm] = useState<BrandingFormState>(EMPTY_FORM);
   const [poolBaseBranding, setPoolBaseBranding] = useState<TenantBrandingPatch | null>(null);
   const [hasStoredOverride, setHasStoredOverride] = useState(false);
@@ -209,8 +174,9 @@ export function BrandingEditorPanel({
       } else {
         const detail = await adminApi.getSiteDetail(targetId);
         const sitePatch = detail.sitePolicy?.branding ?? null;
-        setPoolBaseBranding(pools.find((p) => p.id === detail.site.poolId)?.branding ?? null);
-        setForm(patchToForm(sitePatch));
+        const poolBase = pools.find((p) => p.id === detail.site.poolId)?.branding ?? null;
+        setPoolBaseBranding(poolBase);
+        setForm(patchToForm(sitePatch, poolBase?.loading));
         setHasStoredOverride(Boolean(sitePatch));
       }
     } catch (err) {
@@ -234,34 +200,31 @@ export function BrandingEditorPanel({
   }, [form.logoUrl, form.darkLogoUrl, previewDark, form.darkMode]);
 
   const activeTargetId = targetType === "pool" ? selectedPoolId : selectedSiteId;
-  const effectiveDarkPreview =
-    form.darkMode === "dark" ? true : form.darkMode === "light" ? false : previewDark;
-
-  const previewConfig = useMemo(() => {
-    const base = targetType === "site" ? poolBaseBranding : null;
-    const pick = (cur: string, inherited?: string | null) =>
-      cur.trim() || inherited?.trim() || "";
-    const logo = effectiveDarkPreview
-      ? pick(form.darkLogoUrl, base?.darkLogoUrl) || pick(form.logoUrl, base?.logoUrl)
-      : pick(form.logoUrl, base?.logoUrl);
-    return {
-      brandName: pick(form.brandName, base?.brandName) || "应用登录",
-      logoUrl: logo,
-      primaryColor: pick(form.primaryColor, base?.primaryColor) || "#18181b",
-      borderRadius: resolveSafePreviewRadius(pick(form.borderRadius, base?.borderRadius) || "8px"),
-      loginTitle: pick(form.loginTitle, base?.copy?.loginTitle) || "欢迎登录",
-      loginSubtitle:
-        pick(form.loginSubtitle, base?.copy?.loginSubtitle) || "使用您的账号安全访问当前应用",
-      footerText: pick(form.footerText, base?.copy?.footerText),
-      termsUrl: pick(form.termsUrl, base?.legalLinks?.termsUrl),
-      privacyUrl: pick(form.privacyUrl, base?.legalLinks?.privacyUrl),
-      hidePlatformBrand: form.hidePlatformBrand || Boolean(base?.hidePlatformBrand),
-    };
-  }, [effectiveDarkPreview, form, poolBaseBranding, targetType]);
+  const effectiveDarkPreview = form.darkMode === "dark" ? true : form.darkMode === "light" ? false : previewDark;
+  const previewConfig = useMemo(
+    () => buildBrandingPreviewConfig(form, targetType === "site" ? poolBaseBranding : null, effectiveDarkPreview),
+    [effectiveDarkPreview, form, poolBaseBranding, targetType],
+  );
 
   const updateField = <K extends keyof BrandingFormState>(key: K, value: BrandingFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
+
+  const applyThemePreset = (preset: BrandingThemePreset) => {
+    setForm((prev) => ({
+      ...prev,
+      primaryColor: preset.primaryColor,
+      borderRadius: preset.borderRadius,
+      darkMode: preset.darkMode,
+      customCss: preset.customCss,
+    }));
+    setNotice(`已套用「${preset.name}」视觉预设（保留品牌名、Logo、文案与加载配置，请点击保存生效）。`);
+  };
+
+  const activeThemePresetId = useMemo(
+    () => matchBrandingThemePresetId(form),
+    [form.primaryColor, form.borderRadius, form.darkMode, form.customCss],
+  );
 
   async function submitBranding(branding: TenantBrandingPatch | null, successMsg: string, resetForm: boolean) {
     if (!activeTargetId || !canWrite) return;
@@ -274,7 +237,7 @@ export function BrandingEditorPanel({
       } else {
         await adminApi.updateSiteBranding(activeTargetId, { branding });
       }
-      if (resetForm) setForm({ ...EMPTY_FORM });
+      if (resetForm) setForm(patchToForm(null, targetType === "site" ? poolBaseBranding?.loading : null));
       setHasStoredOverride(!resetForm);
       setNotice(successMsg);
       onNotice?.(successMsg);
@@ -287,6 +250,8 @@ export function BrandingEditorPanel({
   }
 
   const formDisabled = !canWrite || loading || !activeTargetId;
+  const loadingMsgLength = Array.from(form.loadingMessage).length;
+  const activePresetLabel = LOADING_PRESET_OPTIONS.find((item) => item.value === form.loadingPreset)?.label;
 
   return (
     <section className="overflow-hidden rounded-[8px] border border-border bg-card">
@@ -321,44 +286,30 @@ export function BrandingEditorPanel({
             </select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="branding-target-select">
-              {targetType === "pool" ? "目标用户池" : "目标应用站点"}
-            </Label>
+            <Label htmlFor="branding-target-select">{targetType === "pool" ? "目标用户池" : "目标应用站点"}</Label>
             <select
               id="branding-target-select"
               className={SELECT_CLS}
               value={activeTargetId}
-              onChange={(e) =>
-                targetType === "pool"
-                  ? setSelectedPoolId(e.target.value)
-                  : setSelectedSiteId(e.target.value)
-              }
+              onChange={(e) => (targetType === "pool" ? setSelectedPoolId(e.target.value) : setSelectedSiteId(e.target.value))}
               disabled={targetType === "pool" ? pools.length === 0 : sites.length === 0}
             >
               {(targetType === "pool" ? pools : sites).length === 0 ? (
                 <option value="">{targetType === "pool" ? "暂无可用用户池" : "当前租户暂无站点"}</option>
               ) : targetType === "pool" ? (
                 pools.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.slug}){p.isDefault ? " [默认]" : ""}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name} ({p.slug}){p.isDefault ? " [默认]" : ""}</option>
                 ))
               ) : (
                 sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.displayName} ({s.clientId})
-                  </option>
+                  <option key={s.id} value={s.id}>{s.displayName} ({s.clientId})</option>
                 ))
               )}
             </select>
           </div>
         </div>
 
-        {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
-          </div>
-        )}
+        {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</div>}
         {notice && (
           <div className="rounded-md border border-[var(--status-success)]/40 bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success)]">
             {notice}
@@ -367,6 +318,58 @@ export function BrandingEditorPanel({
 
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
+            <div className="space-y-2.5 rounded-lg border border-border/70 bg-[var(--surface-header)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-foreground">一键视觉主题预设</div>
+                  <p className="text-[11px] text-muted-foreground">
+                    仅更新主色、圆角、主题模式与自定义 CSS，不会覆盖已填的品牌名称、Logo、文案、法律链接与加载配置。
+                  </p>
+                </div>
+                {activeThemePresetId && <Badge variant="secondary">已匹配预设</Badge>}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {BRANDING_THEME_PRESETS.map((preset) => {
+                  const selected = activeThemePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={formDisabled}
+                      aria-pressed={selected}
+                      onClick={() => applyThemePreset(preset)}
+                      className={`rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
+                        selected
+                          ? "border-primary bg-background text-foreground"
+                          : "border-border/70 bg-background/70 text-foreground hover:border-border hover:bg-background"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-xs font-medium">
+                          <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                            {preset.swatches.map((hex, idx) => (
+                              <span
+                                key={`${preset.id}-${idx}`}
+                                className="h-3 w-3 rounded-sm border border-border/80"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </span>
+                          <span>{preset.name}</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {preset.borderRadius} · {preset.darkMode}
+                        </span>
+                      </div>
+                      <p className="mt-1 line-clamp-1 text-[11px] text-muted-foreground">
+                        {preset.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="branding-dark-mode">主题模式</Label>
@@ -397,7 +400,7 @@ export function BrandingEditorPanel({
                     id="branding-primary-color"
                     value={form.primaryColor}
                     onChange={(e) => updateField("primaryColor", e.target.value)}
-                    placeholder="#18181b 或 oklch(...)"
+                    placeholder="#1E293B 或 oklch(...)"
                     disabled={formDisabled}
                   />
                 </div>
@@ -416,11 +419,97 @@ export function BrandingEditorPanel({
               ))}
             </div>
 
+            <div className="space-y-3 rounded-lg border border-border/70 bg-[var(--surface-header)] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium text-foreground">鉴权等待态配置</div>
+                  <p className="text-xs text-muted-foreground">超过 150ms 时展示选定预设，超过 5 秒自动展示慢网兜底恢复按钮。</p>
+                </div>
+                <Badge variant="outline">{activePresetLabel}</Badge>
+              </div>
+              <div className="space-y-1.5">
+                <Label>加载样式预设</Label>
+                <div role="radiogroup" aria-label="鉴权加载样式预设" className="grid gap-2 sm:grid-cols-3">
+                  {LOADING_PRESET_OPTIONS.map((opt) => {
+                    const selected = form.loadingPreset === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={formDisabled}
+                        onClick={() => updateField("loadingPreset", opt.value)}
+                        className={`rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
+                          selected
+                            ? "border-primary bg-background text-foreground"
+                            : "border-border/70 bg-background/60 text-muted-foreground hover:border-border hover:text-foreground"
+                        }`}
+                      >
+                        <div className="text-xs font-medium">{opt.label}</div>
+                        <div className="mt-0.5 text-[11px] opacity-75">{opt.hint}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="branding-loading-message">自定义过渡文案（可选）</Label>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {loadingMsgLength}/{LOADING_GUARDRAILS.maxMessageLength}
+                  </span>
+                </div>
+                <Input
+                  id="branding-loading-message"
+                  value={form.loadingMessage}
+                  maxLength={LOADING_GUARDRAILS.maxMessageLength}
+                  onChange={(e) => updateField("loadingMessage", e.target.value)}
+                  placeholder="留空则使用多语言自然文案：正在确认登录状态…"
+                  disabled={formDisabled}
+                />
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] text-muted-foreground">推荐自然文案：</span>
+                  {RECOMMENDED_LOADING_MESSAGES.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      disabled={formDisabled}
+                      onClick={() => updateField("loadingMessage", sample)}
+                      className="rounded border border-border bg-background px-2 py-0.5 text-[11px] text-foreground transition-colors hover:border-primary disabled:opacity-50"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                  {form.loadingMessage && (
+                    <button
+                      type="button"
+                      disabled={formDisabled}
+                      onClick={() => updateField("loadingMessage", "")}
+                      className="rounded border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    >
+                      清空恢复默认
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between rounded-md border border-border/70 bg-background px-3 py-2">
+                <div className="space-y-0.5">
+                  <Label htmlFor="branding-loading-top-progress" className="text-xs font-medium">显示顶部 2.5px 品牌进度条</Label>
+                  <p className="text-[11px] text-muted-foreground">开启后在加载期间顶部展示细微主色进度线。</p>
+                </div>
+                <Switch
+                  id="branding-loading-top-progress"
+                  checked={form.loadingShowTopProgress}
+                  onCheckedChange={(checked) => updateField("loadingShowTopProgress", checked)}
+                  disabled={formDisabled}
+                />
+              </div>
+            </div>
+
             <div className="flex items-center justify-between rounded-md border border-border/70 px-3 py-2.5">
               <div className="space-y-0.5">
-                <Label htmlFor="branding-hide-platform" className="text-sm font-medium">
-                  完全白标（隐藏平台默认底部标识）
-                </Label>
+                <Label htmlFor="branding-hide-platform" className="text-sm font-medium">完全白标（隐藏平台默认底部标识）</Label>
                 <p className="text-xs text-muted-foreground">开启后门户登录页底部不再渲染默认平台认证说明。</p>
               </div>
               <Switch
@@ -442,7 +531,7 @@ export function BrandingEditorPanel({
                 className="min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                 value={form.customCss}
                 onChange={(e) => updateField("customCss", e.target.value)}
-                placeholder=".idp-login-card { box-shadow: 0 20px 50px rgba(0,0,0,.08); }"
+                placeholder="[data-idp-signin] { box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08); }"
                 disabled={formDisabled}
               />
             </div>
@@ -480,89 +569,15 @@ export function BrandingEditorPanel({
             </div>
           </div>
 
-          <div className="space-y-3 lg:col-span-5">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <Sparkles className="h-3.5 w-3.5" />
-                实时登录卡片预览
-              </span>
-              {form.darkMode === "auto" && (
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>预览深色</span>
-                  <Switch checked={previewDark} onCheckedChange={setPreviewDark} aria-label="切换实时预览深浅色" />
-                </div>
-              )}
-            </div>
-            <div
-              className={`flex min-h-[400px] flex-col items-center justify-center rounded-lg border p-6 transition-colors ${
-                effectiveDarkPreview
-                  ? "border-zinc-800 bg-zinc-950 text-zinc-100"
-                  : "border-zinc-200 bg-zinc-50 text-zinc-900"
-              }`}
-            >
-              <div
-                className={`w-full max-w-xs border p-5 shadow-sm transition-all ${
-                  effectiveDarkPreview ? "border-zinc-800 bg-zinc-900" : "border-zinc-200 bg-white"
-                }`}
-                style={{ borderRadius: previewConfig.borderRadius }}
-              >
-                <div className="mb-4 flex flex-col items-center text-center">
-                  {previewConfig.logoUrl && !logoLoadError ? (
-                    <img
-                      src={previewConfig.logoUrl}
-                      alt={previewConfig.brandName}
-                      className="mb-2.5 h-9 max-w-[160px] object-contain"
-                      onError={() => setLogoLoadError(true)}
-                    />
-                  ) : (
-                    <div
-                      className="mb-2.5 flex h-9 w-9 items-center justify-center text-white"
-                      style={{
-                        backgroundColor: previewConfig.primaryColor,
-                        borderRadius: previewConfig.borderRadius,
-                      }}
-                    >
-                      <ShieldCheck className="h-4 w-4" />
-                    </div>
-                  )}
-                  <div className="text-xs font-medium opacity-70">{previewConfig.brandName}</div>
-                  <h4 className="mt-1 text-base font-semibold">{previewConfig.loginTitle}</h4>
-                  <p className="mt-1 text-xs opacity-65">{previewConfig.loginSubtitle}</p>
-                </div>
-                <div className="space-y-2.5">
-                  <div
-                    className={`border px-3 py-2 text-xs opacity-70 ${
-                      effectiveDarkPreview ? "border-zinc-700 bg-zinc-950" : "border-zinc-200 bg-zinc-50"
-                    }`}
-                    style={{ borderRadius: previewConfig.borderRadius }}
-                  >
-                    user@example.com
-                  </div>
-                  <div
-                    className="flex h-9 w-full items-center justify-center text-xs font-medium text-white shadow-xs"
-                    style={{
-                      backgroundColor: previewConfig.primaryColor,
-                      borderRadius: previewConfig.borderRadius,
-                    }}
-                  >
-                    继续登录
-                  </div>
-                </div>
-                {(previewConfig.termsUrl || previewConfig.privacyUrl) && (
-                  <div className="mt-3 flex justify-center gap-3 text-xs underline-offset-2 opacity-70">
-                    {previewConfig.termsUrl && <span className="underline">服务条款</span>}
-                    {previewConfig.privacyUrl && <span className="underline">隐私政策</span>}
-                  </div>
-                )}
-                {(previewConfig.footerText || !previewConfig.hidePlatformBrand) && (
-                  <div className="mt-4 border-t border-current/10 pt-2.5 text-center text-xs opacity-60">
-                    {previewConfig.footerText && <div>{previewConfig.footerText}</div>}
-                    {!previewConfig.hidePlatformBrand && <div className="mt-0.5">由统一身份服务提供支持</div>}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <BrandingPreviewCard
+            config={previewConfig}
+            effectiveDarkPreview={effectiveDarkPreview}
+            darkModeSetting={form.darkMode}
+            previewDark={previewDark}
+            onPreviewDarkChange={setPreviewDark}
+            logoLoadError={logoLoadError}
+            onLogoLoadError={() => setLogoLoadError(true)}
+          />
         </div>
       </div>
     </section>

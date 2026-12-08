@@ -118,4 +118,4 @@ export async function backchannel(req, res) {
 - 回调地址必须与平台登记值逐字符一致；同一站点只能有一个回调主机。
 - `sub` 默认按站点隔离（pairwise），跨站点不可比。
 
-规范细节见 `docs/TENANT-INTEGRATION-v1.md`；接入前可先跑 `node scripts/tenant-selfcheck.mjs --issuer <issuer>` 自检平台侧配置。
+规范细节见 `docs/TENANT-INTEGRATION-v1.md`；接入前可先跑 `npx band-auth-selfcheck --issuer <issuer>` 自检平台侧配置（源码仓内亦可用 `node scripts/tenant-selfcheck.mjs --issuer <issuer>`）。

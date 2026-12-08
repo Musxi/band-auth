@@ -12,6 +12,7 @@ import {
   randomToken,
   verifyIdToken,
   verifyLogoutToken,
+  type LogoutTokenClaims,
 } from "@band-auth/oidc-client";
 
 export interface HostedOidcEnv {
@@ -108,9 +109,58 @@ export async function handleOidcRequest(
     });
   }
 
-  // 3. RP-initiated 登出
-  if (request.method === "GET" && url.pathname === "/api/auth/oidc/logout") {
-    const idTokenHint = url.searchParams.get("id_token_hint") ?? undefined;
+  // 3. RP-initiated 登出（仅接受 POST 并校验同源，防御 GET/跨站 CSRF 强制登出）
+  if (url.pathname === "/api/auth/oidc/logout") {
+    if (request.method.toUpperCase() !== "POST") {
+      return Response.json(
+        { error: "method_not_allowed", message: "POST required" },
+        { status: 405, headers: { Allow: "POST" } },
+      );
+    }
+
+    const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+    if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+      return Response.json(
+        { error: "csrf_forbidden", message: "Cross-site logout forbidden" },
+        { status: 403 },
+      );
+    }
+
+    const originHeader = request.headers.get("origin")?.trim();
+    const allowedOrigins = new Set<string>([url.origin]);
+    try {
+      allowedOrigins.add(new URL(config.postLogoutRedirectUri).origin);
+    } catch {
+      // ignore invalid postLogoutRedirectUri
+    }
+    if (originHeader && !allowedOrigins.has(originHeader)) {
+      return Response.json(
+        { error: "csrf_forbidden", message: "Origin mismatch" },
+        { status: 403 },
+      );
+    }
+
+    let idTokenHint: string | undefined;
+    const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
+    const bodyText = await request.text();
+    if (bodyText) {
+      if (contentType.includes("application/json")) {
+        try {
+          const parsed = JSON.parse(bodyText) as { id_token_hint?: unknown };
+          if (typeof parsed.id_token_hint === "string" && parsed.id_token_hint.trim()) {
+            idTokenHint = parsed.id_token_hint.trim();
+          }
+        } catch {
+          // ignore malformed JSON body and fall back to query param
+        }
+      } else if (!contentType || contentType.includes("application/x-www-form-urlencoded")) {
+        idTokenHint = new URLSearchParams(bodyText).get("id_token_hint")?.trim() || undefined;
+      }
+    }
+    if (!idTokenHint) {
+      idTokenHint = url.searchParams.get("id_token_hint")?.trim() || undefined;
+    }
+
     const endSessionUrl = buildEndSessionUrl(config, {
       idTokenHint,
       postLogoutRedirectUri: config.postLogoutRedirectUri,
@@ -127,7 +177,7 @@ export async function handleOidcRequest(
       return new Response(null, { status: 400 });
     }
 
-    let claims;
+    let claims: LogoutTokenClaims;
     try {
       claims = await verifyLogoutToken(logoutToken, {
         issuer: config.issuer,

@@ -404,7 +404,7 @@ export function PoliciesModule({
                         variant={channels.mailerConfigured ? "default" : "destructive"}
                         className="text-xs"
                       >
-                        事务邮件通道（Resend）：{channels.mailerConfigured ? "已就绪" : "未配置"}
+                        事务邮件通道：{channels.mailerConfigured ? "已就绪" : "未配置"}
                       </Badge>
                       <Badge
                         variant={channels.smsConfigured ? "default" : "secondary"}

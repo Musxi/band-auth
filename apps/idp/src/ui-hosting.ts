@@ -171,6 +171,7 @@ async function fetchAdminHtml(
 export interface UiHostingResult {
   response: Response;
   isHtml: boolean;
+  kind?: "portal_html" | "admin_html" | "static" | "redirect";
 }
 
 export interface UiHostingOptions {
@@ -230,9 +231,21 @@ export async function handleUiHostingRequest(
         return {
           response: Response.redirect(`${url.origin}${routes.login}${url.search}`, 302),
           isHtml: false,
+          kind: "redirect",
         };
       }
-      return { response: await env.ASSETS.fetch(assetFetchRequest), isHtml: true };
+      const htmlHeaders = new Headers(assetFetchRequest.headers);
+      htmlHeaders.delete("if-none-match");
+      htmlHeaders.delete("if-modified-since");
+      const htmlReq = new Request(assetFetchRequest.url, {
+        method: assetFetchRequest.method,
+        headers: htmlHeaders,
+      });
+      return {
+        response: await env.ASSETS.fetch(htmlReq),
+        isHtml: true,
+        kind: "portal_html",
+      };
     }
     return {
       response: Response.json(
@@ -279,6 +292,7 @@ export async function handleUiHostingRequest(
     return {
       response: await fetchAdminHtml(env.ASSETS, assetFetchRequest, url, routes.adminBase),
       isHtml: true,
+      kind: "admin_html",
     };
   }
 

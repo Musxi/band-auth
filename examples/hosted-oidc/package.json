@@ -3,7 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@band-auth/oidc-client": "file:../../sdks/oidc-client"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
   }
 }

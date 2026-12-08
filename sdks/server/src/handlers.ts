@@ -1,5 +1,3 @@
-/** @band-auth/server — Web 标准 OIDC 5 路由认证处理器 */
-
 import {
   JwksCache,
   buildAuthorizationUrl,
@@ -17,7 +15,6 @@ import {
   constantTimeEqual,
   decryptCookiePayload,
   encryptCookiePayload,
-  jsonResponse,
   parseCookies,
   parseSessionCookiePayload,
   serializeCookie,
@@ -29,6 +26,7 @@ import {
   memorySessionStore,
   type ServerSessionRecord,
   type ServerSessionStore,
+  type SlidingSessionConfig,
 } from "./session-store.js";
 
 export interface BandAuthServerConfig {
@@ -53,11 +51,17 @@ export interface BandAuthServerConfig {
   postLogoutRedirectUri?: string;
   /** 允许的登出回跳绝对地址白名单 */
   allowedPostLogoutRedirectUris?: readonly string[];
+  /** 是否在登出回跳地址上自动附加 `logged_out=1` 防立即反弹（默认 `false`） */
+  appendLoggedOutParam?: boolean;
   /** 是否兼容允许 `GET /logout`（默认 `false`，仅允许 `POST /logout` 防 CSRF） */
   allowGetLogout?: boolean;
   defaultReturnTo?: string;
-  /** 可选自定义会话校验钩子（用于同步校验远端 sid 是否已吊销） */
+  /** BFF 服务端会话滑动续期配置 */
+  slidingSession?: SlidingSessionConfig;
+  /** 可选自定义会话校验钩子 */
   validateSession?: (session: ServerSessionRecord, req: Request) => Promise<boolean>;
+  /** 可选时钟源 */
+  now?: () => number;
 }
 
 export interface BandAuthSessionView {
@@ -67,8 +71,15 @@ export interface BandAuthSessionView {
     sub: string;
     sid: string | null;
     expiresAt: number;
+    absoluteExpiresAt?: number;
   } | null;
   user: IdTokenClaims | null;
+}
+
+export interface ResolvedServerSession {
+  session: ServerSessionRecord | null;
+  /** 若本次读取触发滑动续期，返回需透传的 `Set-Cookie` 头值 */
+  setCookie: string | null;
 }
 
 export interface BandAuthHandlers {
@@ -78,6 +89,8 @@ export interface BandAuthHandlers {
   backchannel(req: Request): Promise<Response>;
   session(req: Request): Promise<Response>;
   getSession(req: Request): Promise<ServerSessionRecord | null>;
+  resolveSession(req: Request): Promise<ResolvedServerSession>;
+  hasSessionCookie(req: Request): boolean;
   handler(req: Request): Promise<Response>;
 }
 
@@ -92,52 +105,93 @@ interface PendingAuthPayload {
 const DEFAULT_SESSION_TTL_SEC = 7 * 24 * 3600;
 const PENDING_TTL_SEC = 600;
 
+interface FlightState {
+  inFlight: Map<string, Promise<ServerSessionRecord>>;
+  lastWriteAt: Map<string, number>;
+}
+const flightByStore = new WeakMap<ServerSessionStore, FlightState>();
+const posNum = (v: unknown, fb: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : fb);
+
 function sanitizeReturnTo(raw: string | null, fallback: string): string {
-  if (!raw) return fallback;
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+  const s = raw?.trim();
+  if (!s || !s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\") || /[\x00-\x1f\x7f]/.test(s)) {
     return fallback;
   }
-  if (/[\x00-\x1f\x7f]/.test(trimmed)) return fallback;
   try {
-    const parsed = new URL(trimmed, "https://app.invalid");
-    if (parsed.origin !== "https://app.invalid") return fallback;
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const u = new URL(s, "https://app.invalid");
+    return u.origin === "https://app.invalid" ? `${u.pathname}${u.search}${u.hash}` : fallback;
   } catch {
     return fallback;
   }
 }
 
-function redirectResponse(location: string, cookies: string[] = []): Response {
-  const headers = new Headers({
-    location,
-    "cache-control": "no-store",
-  });
-  for (const cookie of cookies) {
-    headers.append("set-cookie", cookie);
+function withCookies(status: number, init: Record<string, string>, cookies: string[] = [], body?: string): Response {
+  const headers = new Headers({ "cache-control": "no-store", ...init });
+  for (const c of cookies) headers.append("set-cookie", c);
+  return new Response(body ?? null, { status, headers });
+}
+
+const redirRes = (location: string, cookies?: string[]) => withCookies(302, { location }, cookies);
+const jsonRes = (data: unknown, status = 200, cookies?: string[]) =>
+  withCookies(status, { "content-type": "application/json; charset=utf-8" }, cookies, JSON.stringify(data));
+const errRes = (error: string, message: string, status = 400, cookies?: string[], extra?: Record<string, unknown>) =>
+  jsonRes({ ok: false, error, message, ...extra }, status, cookies);
+
+function wantsJson(req: Request, reqUrl: URL): boolean {
+  const fmt = reqUrl.searchParams.get("format")?.trim().toLowerCase();
+  if (fmt) return fmt === "json";
+  const accept = req.headers.get("accept")?.toLowerCase() ?? "";
+  return accept.includes("application/json") && !accept.includes("text/html");
+}
+
+function applyLoggedOutParam(rawUri: string | undefined, enabled: boolean): string | undefined {
+  if (!rawUri || !enabled) return rawUri;
+  try {
+    const u = new URL(rawUri);
+    if (!u.searchParams.has("logged_out")) u.searchParams.set("logged_out", "1");
+    return u.toString();
+  } catch {
+    return rawUri;
   }
-  return new Response(null, { status: 302, headers });
 }
 
-function normalizePathPrefix(raw?: string): string {
-  const trimmed = (raw ?? "/api/auth").trim().replace(/\/+$/u, "");
-  if (!trimmed) return "";
-  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+export function hasSessionCookie(req: Request, cookieName = "ba_session"): boolean {
+  const v = parseCookies(req.headers.get("cookie")).get(cookieName);
+  return typeof v === "string" && v.trim().length > 0;
 }
 
-/** 创建 OIDC 5 路由认证处理器 */
+function normPrefix(raw?: string): string {
+  const s = (raw ?? "/api/auth").trim().replace(/\/+$/u, "");
+  return !s ? "" : s.startsWith("/") ? s : `/${s}`;
+}
+
 export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHandlers {
   assertCookieSecret(config.cookieSecret);
   const store = config.sessionStore ?? memorySessionStore();
   const jwks = config.jwks ?? new JwksCache({ fetchImpl: config.fetch });
-  const sessionCookieName = config.cookieName ?? "ba_session";
-  const pendingCookieName = config.pendingCookieName ?? "ba_oidc_pending";
-  const sessionTtlSec = config.sessionTtlSec ?? DEFAULT_SESSION_TTL_SEC;
+  const sName = config.cookieName ?? "ba_session";
+  const pName = config.pendingCookieName ?? "ba_oidc_pending";
+  const ttlSec = config.sessionTtlSec ?? DEFAULT_SESSION_TTL_SEC;
   const sameSite = config.sameSite ?? "Lax";
-  const defaultReturnTo = sanitizeReturnTo(config.defaultReturnTo ?? "/", "/");
-  const basePath = normalizePathPrefix(config.basePath);
-
-  const oidcConfig = {
+  const defReturn = sanitizeReturnTo(config.defaultReturnTo ?? "/", "/");
+  const basePath = normPrefix(config.basePath);
+  const nowFn = config.now ?? Date.now;
+  const sc = config.slidingSession;
+  const slideOn = sc?.enabled !== false;
+  const idleMs = Math.max(1, posNum(sc?.idleTtlSec, ttlSec)) * 1000;
+  const absMs = Math.max(1, posNum(sc?.absoluteTtlSec, Math.max(30 * 24 * 3600, idleMs / 1000))) * 1000;
+  const renewRatio = Math.min(1, posNum(sc?.renewThresholdRatio, 0.5));
+  const minGapMs =
+    typeof sc?.minWriteIntervalSec === "number" && Number.isFinite(sc.minWriteIntervalSec) && sc.minWriteIntervalSec >= 0
+      ? sc.minWriteIntervalSec * 1000
+      : 60_000;
+  let flightState = flightByStore.get(store);
+  if (!flightState) {
+    flightState = { inFlight: new Map(), lastWriteAt: new Map() };
+    flightByStore.set(store, flightState);
+  }
+  const fs = flightState;
+  const oidc = {
     issuer: config.issuer,
     clientId: config.clientId,
     clientSecret: config.clientSecret,
@@ -145,280 +199,226 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     scope: config.scope,
     fetch: config.fetch,
   };
-
-  const isSecureCookie = (req: Request): boolean => {
+  const isSec = (req: Request): boolean => {
     if (config.cookieSecure !== undefined) return config.cookieSecure;
     if (config.redirectUri.startsWith("https://")) return true;
-    try {
-      return new URL(req.url).protocol === "https:";
-    } catch {
-      return false;
-    }
+    try { return new URL(req.url).protocol === "https:"; } catch { return false; }
   };
-
-  const cookieOpts = (req: Request, maxAge: number) => ({
-    maxAge,
-    httpOnly: true,
-    secure: isSecureCookie(req),
-    sameSite,
-  });
-
-  const readSessionRecord = async (req: Request): Promise<ServerSessionRecord | null> => {
-    const cookies = parseCookies(req.headers.get("cookie"));
-    const signed = cookies.get(sessionCookieName);
-    if (!signed) return null;
-    const verified = await verifyCookiePayload(signed, config.cookieSecret, "session");
-    if (!verified) return null;
-    const parsed = parseSessionCookiePayload(verified);
-    if (!parsed || parsed.exp <= Date.now()) return null;
-    const record = await store.get(parsed.sid);
-    if (!record) return null;
-    if (record.expiresAt <= Date.now()) {
-      await store.delete(parsed.sid);
-      return null;
+  const cOpts = (req: Request, maxAge: number) => ({ maxAge, httpOnly: true, secure: isSec(req), sameSite });
+  const issueCookie = async (req: Request, sid: string, exp: number, now: number) =>
+    serializeCookie(
+      sName,
+      await signCookiePayload(serializeSessionCookiePayload(sid, exp), config.cookieSecret, "session"),
+      cOpts(req, Math.max(1, Math.ceil((exp - now) / 1000))),
+    );
+  const drop = async (sid: string) => {
+    await store.delete(sid);
+    fs.lastWriteAt.delete(sid);
+  };
+  const resolveInternal = async (req: Request, slide: boolean): Promise<ResolvedServerSession> => {
+    const now = nowFn();
+    const signed = parseCookies(req.headers.get("cookie")).get(sName);
+    const verified = signed ? await verifyCookiePayload(signed, config.cookieSecret, "session") : null;
+    const parsed = verified ? parseSessionCookiePayload(verified) : null;
+    if (!parsed || parsed.exp <= now) return { session: null, setCookie: null };
+    const rec = await store.get(parsed.sid);
+    if (!rec) return { session: null, setCookie: null };
+    const recAbs = typeof rec.absoluteExpiresAt === "number" ? rec.absoluteExpiresAt : rec.createdAt + absMs;
+    const expired =
+      rec.expiresAt <= now ||
+      (typeof rec.absoluteExpiresAt === "number" && rec.absoluteExpiresAt <= now) ||
+      (slideOn && rec.createdAt + absMs <= now);
+    if (expired || (config.validateSession && !(await config.validateSession(rec, req).catch(() => false)))) {
+      await drop(parsed.sid);
+      return { session: null, setCookie: null };
     }
-    if (config.validateSession) {
-      const ok = await config.validateSession(record, req).catch(() => false);
-      if (!ok) {
-        await store.delete(parsed.sid);
-        return null;
+    if (!slide || !slideOn || rec.expiresAt - now >= idleMs * renewRatio) return { session: rec, setCookie: null };
+    const nextExp = Math.min(now + idleMs, recAbs);
+    if (nextExp <= rec.expiresAt) return { session: rec, setCookie: null };
+    const running = fs.inFlight.get(rec.id);
+    if (running) {
+      const merged = await running;
+      return { session: merged, setCookie: await issueCookie(req, merged.id, merged.expiresAt, now) };
+    }
+    const prev = fs.lastWriteAt.get(rec.id);
+    if (minGapMs > 0 && prev !== undefined && now - prev < minGapMs) return { session: rec, setCookie: null };
+    const updated: ServerSessionRecord = { ...rec, expiresAt: nextExp, absoluteExpiresAt: recAbs };
+    const flight = (async () => {
+      await store.set(updated);
+      fs.lastWriteAt.set(rec.id, now);
+      if (fs.lastWriteAt.size > 4096) {
+        const cut = now - Math.max(minGapMs, 60_000);
+        for (const [k, ts] of fs.lastWriteAt) if (ts <= cut) fs.lastWriteAt.delete(k);
       }
-    }
-    return record;
+      return updated;
+    })().finally(() => {
+      if (fs.inFlight.get(rec.id) === flight) fs.inFlight.delete(rec.id);
+    });
+    fs.inFlight.set(rec.id, flight);
+    const saved = await flight;
+    return { session: saved, setCookie: await issueCookie(req, saved.id, saved.expiresAt, now) };
   };
+  const resolveSession = (req: Request) => resolveInternal(req, true);
+  const getSession = async (req: Request) => (await resolveSession(req)).session;
 
   const start = async (req: Request): Promise<Response> => {
-    const reqUrl = new URL(req.url);
-    const returnTo = sanitizeReturnTo(reqUrl.searchParams.get("return_to"), defaultReturnTo);
-    const prompt = reqUrl.searchParams.get("prompt") ?? undefined;
-    const loginHint = reqUrl.searchParams.get("login_hint") ?? undefined;
-
+    const url = new URL(req.url);
     const { verifier, challenge } = await createPkcePair();
     const state = randomToken(24);
     const nonce = randomToken(24);
-
     const pending: PendingAuthPayload = {
       state,
       nonce,
       verifier,
-      returnTo,
-      exp: Date.now() + PENDING_TTL_SEC * 1000,
+      returnTo: sanitizeReturnTo(url.searchParams.get("return_to"), defReturn),
+      exp: nowFn() + PENDING_TTL_SEC * 1000,
     };
-    const encryptedPending = await encryptCookiePayload(
-      JSON.stringify(pending),
-      config.cookieSecret,
-      "pending",
+    const pCookie = serializeCookie(
+      pName,
+      await encryptCookiePayload(JSON.stringify(pending), config.cookieSecret, "pending"),
+      cOpts(req, PENDING_TTL_SEC),
     );
-    const pendingCookie = serializeCookie(
-      pendingCookieName,
-      encryptedPending,
-      cookieOpts(req, PENDING_TTL_SEC),
-    );
-
-    const authUrl = buildAuthorizationUrl(oidcConfig, {
+    const prompt = url.searchParams.get("prompt") ?? undefined;
+    const loginHint = url.searchParams.get("login_hint") ?? undefined;
+    const authUrl = buildAuthorizationUrl(oidc, {
       state,
       nonce,
       codeChallenge: challenge,
       ...(prompt ? { prompt } : {}),
       ...(loginHint ? { loginHint } : {}),
     });
-
-    return redirectResponse(authUrl, [pendingCookie]);
+    return wantsJson(req, url)
+      ? jsonRes({ ok: true, authorizeUrl: authUrl, oauthQuery: new URL(authUrl).search.slice(1), state }, 200, [pCookie])
+      : redirRes(authUrl, [pCookie]);
   };
 
   const callback = async (req: Request): Promise<Response> => {
-    const reqUrl = new URL(req.url);
-    const clearPendingCookie = serializeCookie(pendingCookieName, "", cookieOpts(req, 0));
-
-    const oauthError = reqUrl.searchParams.get("error");
-    if (oauthError) {
-      return jsonResponse(
-        {
-          error: oauthError,
-          errorDescription: reqUrl.searchParams.get("error_description") ?? "授权登录失败",
-        },
-        401,
-        { "set-cookie": clearPendingCookie },
-      );
+    const url = new URL(req.url);
+    const clearP = serializeCookie(pName, "", cOpts(req, 0));
+    const oauthErr = url.searchParams.get("error");
+    if (oauthErr) {
+      const desc = url.searchParams.get("error_description") ?? "OAuth failed";
+      return errRes(oauthErr, desc, 401, [clearP], { errorDescription: desc });
     }
+    const code = url.searchParams.get("code") ?? "";
+    const state = url.searchParams.get("state") ?? "";
+    if (!code || !state) return errRes("invalid_request", "Missing code or state", 400, [clearP]);
 
-    const code = reqUrl.searchParams.get("code") ?? "";
-    const state = reqUrl.searchParams.get("state") ?? "";
-    if (!code || !state) {
-      return jsonResponse({ error: "invalid_request", message: "回调缺少 code 或 state" }, 400, {
-        "set-cookie": clearPendingCookie,
-      });
-    }
-
-    const cookies = parseCookies(req.headers.get("cookie"));
-    const encryptedPending = cookies.get(pendingCookieName);
-    const rawPending = encryptedPending
-      ? await decryptCookiePayload(encryptedPending, config.cookieSecret, "pending")
-      : null;
-
+    const enc = parseCookies(req.headers.get("cookie")).get(pName);
+    const raw = enc ? await decryptCookiePayload(enc, config.cookieSecret, "pending") : null;
     let pending: PendingAuthPayload | null = null;
-    if (rawPending) {
-      try {
-        pending = JSON.parse(rawPending) as PendingAuthPayload;
-      } catch {
-        pending = null;
-      }
+    if (raw) {
+      try { pending = JSON.parse(raw) as PendingAuthPayload; } catch { pending = null; }
     }
-
-    if (
-      !pending ||
-      pending.exp <= Date.now() ||
-      !constantTimeEqual(pending.state, state)
-    ) {
-      return jsonResponse({ error: "invalid_state", message: "OAuth state 无效或已过期" }, 400, {
-        "set-cookie": clearPendingCookie,
-      });
+    const now = nowFn();
+    if (!pending || pending.exp <= now || !constantTimeEqual(pending.state, state)) {
+      return errRes("invalid_state", "Invalid or expired state", 400, [clearP]);
     }
 
     let tokens;
     let claims;
     try {
-      tokens = await exchangeCode(oidcConfig, {
-        code,
-        codeVerifier: pending.verifier,
-      });
+      tokens = await exchangeCode(oidc, { code, codeVerifier: pending.verifier });
       claims = await verifyIdToken(tokens.idToken, {
         issuer: config.issuer,
         clientId: config.clientId,
         nonce: pending.nonce,
         jwks,
       });
-    } catch (err) {
-      const code =
-        err && typeof err === "object" && "code" in err && typeof err.code === "string"
-          ? err.code
-          : "callback_failed";
-      const message = err instanceof Error ? err.message : "OIDC 回调换票或验签失败";
-      return jsonResponse({ error: code, message }, 400, {
-        "set-cookie": clearPendingCookie,
-      });
+    } catch (e) {
+      const eCode = e && typeof e === "object" && "code" in e && typeof e.code === "string" ? e.code : "callback_failed";
+      return errRes(eCode, e instanceof Error ? e.message : "Callback failed", 400, [clearP]);
     }
 
-    const now = Date.now();
-    const sessionId = randomToken(32);
-    const record: ServerSessionRecord = {
-      id: sessionId,
+    const id = randomToken(32);
+    const absExp = now + absMs;
+    const exp = slideOn ? Math.min(now + idleMs, absExp) : now + ttlSec * 1000;
+    const rec: ServerSessionRecord = {
+      id,
       sub: claims.sub,
       sid: typeof claims.sid === "string" && claims.sid ? claims.sid : null,
       idToken: tokens.idToken,
       claims,
       createdAt: now,
-      expiresAt: now + sessionTtlSec * 1000,
+      expiresAt: exp,
+      absoluteExpiresAt: absExp,
     };
-    await store.set(record);
-
-    const signedSession = await signCookiePayload(
-      serializeSessionCookiePayload(sessionId, record.expiresAt),
-      config.cookieSecret,
-      "session",
-    );
-    const sessionCookie = serializeCookie(
-      sessionCookieName,
-      signedSession,
-      cookieOpts(req, sessionTtlSec),
-    );
-
-    return redirectResponse(sanitizeReturnTo(pending.returnTo, defaultReturnTo), [
-      clearPendingCookie,
-      sessionCookie,
-    ]);
+    await store.set(rec);
+    const sCookie = await issueCookie(req, id, exp, now);
+    const ret = sanitizeReturnTo(pending.returnTo, defReturn);
+    return wantsJson(req, url)
+      ? jsonRes(
+          {
+            ok: true,
+            authenticated: true,
+            returnTo: ret,
+            user: claims,
+            session: { id, sub: rec.sub, sid: rec.sid ?? null, expiresAt: exp, absoluteExpiresAt: absExp },
+          },
+          200,
+          [clearP, sCookie],
+        )
+      : redirRes(ret, [clearP, sCookie]);
   };
 
   const logout = async (req: Request): Promise<Response> => {
-    const method = req.method.toUpperCase();
-    if (method !== "POST" && !(config.allowGetLogout && method === "GET")) {
-      return jsonResponse({ error: "method_not_allowed", message: "登出接口仅支持 POST 请求" }, 405);
+    const m = req.method.toUpperCase();
+    if (m !== "POST" && !(config.allowGetLogout && m === "GET")) {
+      return errRes("method_not_allowed", "POST required", 405);
+    }
+    const url = new URL(req.url);
+    const sfs = req.headers.get("sec-fetch-site")?.trim().toLowerCase();
+    if (sfs && sfs !== "same-origin" && sfs !== "none") return errRes("csrf_forbidden", "Cross-site forbidden", 403);
+    const origin = req.headers.get("origin")?.trim();
+    if (origin && origin !== url.origin) return errRes("csrf_forbidden", "Origin mismatch", 403);
+
+    const rawRedir = url.searchParams.get("post_logout_redirect_uri")?.trim();
+    let postUri = config.postLogoutRedirectUri;
+    if (rawRedir) {
+      const rel = sanitizeReturnTo(rawRedir, "");
+      if (rel) postUri = `${url.origin}${rel}`;
+      else if (rawRedir === config.postLogoutRedirectUri || config.allowedPostLogoutRedirectUris?.includes(rawRedir)) {
+        postUri = rawRedir;
+      } else return errRes("invalid_redirect_uri", "Invalid post_logout_redirect_uri", 400);
     }
 
-    const reqUrl = new URL(req.url);
-    const secFetchSite = req.headers.get("sec-fetch-site")?.trim().toLowerCase();
-    if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
-      return jsonResponse({ error: "csrf_forbidden", message: "拒绝跨站登出请求" }, 403);
-    }
-    const originHeader = req.headers.get("origin")?.trim();
-    if (originHeader && originHeader !== reqUrl.origin) {
-      return jsonResponse({ error: "csrf_forbidden", message: "登出请求 Origin 不匹配" }, 403);
-    }
+    const { session: existing } = await resolveInternal(req, false);
+    if (existing) await drop(existing.id);
 
-    const rawRedirect = reqUrl.searchParams.get("post_logout_redirect_uri");
-    let postLogoutRedirectUri = config.postLogoutRedirectUri;
-    if (rawRedirect) {
-      const trimmedRedirect = rawRedirect.trim();
-      const safeRel = sanitizeReturnTo(trimmedRedirect, "");
-      if (safeRel) {
-        postLogoutRedirectUri = `${reqUrl.origin}${safeRel}`;
-      } else if (
-        (config.postLogoutRedirectUri && trimmedRedirect === config.postLogoutRedirectUri) ||
-        config.allowedPostLogoutRedirectUris?.includes(trimmedRedirect)
-      ) {
-        postLogoutRedirectUri = trimmedRedirect;
-      } else {
-        return jsonResponse(
-          { error: "invalid_redirect_uri", message: "非法的 post_logout_redirect_uri" },
-          400,
-        );
-      }
-    }
-
-    const existing = await readSessionRecord(req);
-    if (existing) {
-      await store.delete(existing.id);
-    }
-
-    const clearSessionCookie = serializeCookie(sessionCookieName, "", cookieOpts(req, 0));
-
-    const endSessionUrl = buildEndSessionUrl(oidcConfig, {
+    const clearS = serializeCookie(sName, "", cOpts(req, 0));
+    const finalUri = applyLoggedOutParam(postUri, Boolean(config.appendLoggedOutParam));
+    const endSessionUrl = buildEndSessionUrl(oidc, {
       ...(existing?.idToken ? { idTokenHint: existing.idToken } : {}),
-      ...(postLogoutRedirectUri ? { postLogoutRedirectUri } : {}),
+      ...(finalUri ? { postLogoutRedirectUri: finalUri } : {}),
     });
-
-    return redirectResponse(endSessionUrl, [clearSessionCookie]);
+    return wantsJson(req, url)
+      ? jsonRes({ ok: true, endSessionUrl }, 200, [clearS])
+      : redirRes(endSessionUrl, [clearS]);
   };
 
   const backchannel = async (req: Request): Promise<Response> => {
-    if (req.method.toUpperCase() !== "POST") {
-      return jsonResponse({ error: "method_not_allowed", message: "仅支持 POST" }, 405);
-    }
-
-    const rawBody = await req.text();
-    let logoutToken = "";
-    const contentType = req.headers.get("content-type") ?? "";
-    if (contentType.includes("application/json")) {
+    if (req.method.toUpperCase() !== "POST") return errRes("method_not_allowed", "POST required", 405);
+    const body = await req.text();
+    let tok = "";
+    if ((req.headers.get("content-type") ?? "").includes("application/json")) {
       try {
-        const parsed = JSON.parse(rawBody) as { logout_token?: string };
-        logoutToken = typeof parsed.logout_token === "string" ? parsed.logout_token : "";
-      } catch {
-        logoutToken = "";
-      }
+        const p = JSON.parse(body) as { logout_token?: string };
+        tok = typeof p.logout_token === "string" ? p.logout_token : "";
+      } catch { tok = ""; }
     } else {
-      logoutToken = new URLSearchParams(rawBody).get("logout_token") ?? "";
+      tok = new URLSearchParams(body).get("logout_token") ?? "";
     }
-
-    if (!logoutToken) {
-      return jsonResponse({ error: "invalid_request", message: "缺少 logout_token" }, 400);
-    }
+    if (!tok) return errRes("invalid_request", "Missing logout_token", 400);
 
     let claims;
     try {
-      claims = await verifyLogoutToken(logoutToken, {
-        issuer: config.issuer,
-        clientId: config.clientId,
-        jwks,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "logout_token 校验失败";
-      return jsonResponse({ error: "invalid_logout_token", message: msg }, 400);
+      claims = await verifyLogoutToken(tok, { issuer: config.issuer, clientId: config.clientId, jwks });
+    } catch (e) {
+      return errRes("invalid_logout_token", e instanceof Error ? e.message : "Invalid logout_token", 400);
     }
-
     if (store.isJtiSeen && (await store.isJtiSeen(claims.jti))) {
-      return jsonResponse({ ok: true, idempotent: true, revoked: 0 }, 200);
+      return jsonRes({ ok: true, idempotent: true, revoked: 0 });
     }
-
     let revoked = 0;
     try {
       revoked = claims.sid
@@ -426,67 +426,51 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
         : claims.sub
           ? await store.revokeBySub(claims.sub)
           : 0;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "会话吊销失败";
-      return jsonResponse({ error: "session_revoke_failed", message: msg }, 500);
+    } catch (e) {
+      return errRes("session_revoke_failed", e instanceof Error ? e.message : "Revoke failed", 500);
     }
-
     if (store.markJtiSeen) {
-      const jtiExpiresAtMs = Math.max(Date.now() + 120_000, (claims.exp + 60) * 1000);
-      await store.markJtiSeen(claims.jti, jtiExpiresAtMs);
+      await store.markJtiSeen(claims.jti, Math.max(Date.now() + 120_000, (claims.exp + 60) * 1000));
     }
-
-    return jsonResponse({ ok: true, revoked }, 200);
+    return jsonRes({ ok: true, revoked });
   };
 
   const session = async (req: Request): Promise<Response> => {
-    const record = await readSessionRecord(req);
-    if (!record) {
-      const empty: BandAuthSessionView = {
-        authenticated: false,
-        session: null,
-        user: null,
-      };
-      return jsonResponse(empty, 200);
-    }
-
+    const { session: rec, setCookie } = await resolveSession(req);
+    if (!rec) return jsonRes({ authenticated: false, session: null, user: null } satisfies BandAuthSessionView);
     const payload: BandAuthSessionView = {
       authenticated: true,
       session: {
-        id: record.id,
-        sub: record.sub,
-        sid: record.sid ?? null,
-        expiresAt: record.expiresAt,
+        id: rec.id,
+        sub: rec.sub,
+        sid: rec.sid ?? null,
+        expiresAt: rec.expiresAt,
+        ...(rec.absoluteExpiresAt !== undefined ? { absoluteExpiresAt: rec.absoluteExpiresAt } : {}),
       },
-      user: record.claims,
+      user: rec.claims,
     };
-    return jsonResponse(payload, 200);
+    return jsonRes(payload, 200, setCookie ? [setCookie] : []);
   };
 
   const handler = async (req: Request): Promise<Response> => {
     try {
-      const pathname = new URL(req.url).pathname.replace(/\/+$/u, "") || "/";
-      const subPath = !basePath
-        ? pathname
-        : pathname === basePath
+      const path = new URL(req.url).pathname.replace(/\/+$/u, "") || "/";
+      const sub = !basePath
+        ? path
+        : path === basePath
           ? "/"
-          : pathname.startsWith(`${basePath}/`)
-            ? pathname.slice(basePath.length)
-            : pathname;
-
-      if (subPath === "/start" || subPath === "/login") return await start(req);
-      if (subPath === "/callback") return await callback(req);
-      if (subPath === "/logout") return await logout(req);
-      if (subPath === "/backchannel") return await backchannel(req);
-      if (subPath === "/session") return await session(req);
-
-      return jsonResponse({ error: "not_found", message: `未找到认证路由: ${pathname}` }, 404);
-    } catch (err) {
-      if (err instanceof BandAuthServerError) {
-        return jsonResponse({ error: err.code, message: err.message }, err.status);
-      }
-      const message = err instanceof Error ? err.message : "认证处理失败";
-      return jsonResponse({ error: "auth_handler_error", message }, 400);
+          : path.startsWith(`${basePath}/`)
+            ? path.slice(basePath.length)
+            : path;
+      if (sub === "/start" || sub === "/login") return await start(req);
+      if (sub === "/callback") return await callback(req);
+      if (sub === "/logout") return await logout(req);
+      if (sub === "/backchannel") return await backchannel(req);
+      if (sub === "/session") return await session(req);
+      return errRes("not_found", `Route not found: ${path}`, 404);
+    } catch (e) {
+      if (e instanceof BandAuthServerError) return errRes(e.code, e.message, e.status);
+      return errRes("auth_handler_error", e instanceof Error ? e.message : "Auth failed", 400);
     }
   };
 
@@ -496,7 +480,9 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
     logout,
     backchannel,
     session,
-    getSession: readSessionRecord,
+    getSession,
+    resolveSession,
+    hasSessionCookie: (req: Request) => hasSessionCookie(req, sName),
     handler,
   };
 }

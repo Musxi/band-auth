@@ -38,6 +38,10 @@ _tmp_*
 # macOS 在 SMB 共享盘删除文件时留下的占位文件
 .smbdelete*
 **/.smbdelete*
+.stale_smb*
+**/.stale_smb*
+._*
+**/._*
 
 # 内部立项、PRD、实施计划与私有租户对接文档（仅本地保留，不同步至 GitHub）
 docs/internal/

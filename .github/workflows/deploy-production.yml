@@ -10,7 +10,7 @@ on:
         description: "Run remote D1 migrations before deploying the Worker"
         required: false
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -76,8 +76,8 @@ jobs:
             console.log(`[deploy] Version verified: gitTag=${gitTag}, displayVersion=${displayVersion}`);
           '
 
-      - name: Full verification and bundle dry-run
-        run: pnpm run check:arch && pnpm run check:ui-registry && pnpm run typecheck && pnpm run build && pnpm run test && node scripts/assemble-assets.mjs && node scripts/check-idp-bundle.mjs
+      - name: Full verification, bundle dry-run and workerd integration tests
+        run: pnpm run verify && pnpm run test:idp
 
       - name: Render Wrangler production config
         env:
@@ -89,8 +89,8 @@ jobs:
           DEPLOY_CRON_SCHEDULE: ${{ vars.DEPLOY_CRON_SCHEDULE }}
         run: node scripts/render-wrangler.mjs
 
-      - name: Apply remote D1 migrations (optional)
-        if: github.event_name == 'workflow_dispatch' && inputs.apply_migrations == true
+      - name: Apply remote D1 migrations
+        if: github.event_name == 'push' || inputs.apply_migrations == true
         env:
           CI: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

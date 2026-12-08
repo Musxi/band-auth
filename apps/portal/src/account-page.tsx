@@ -7,7 +7,7 @@ import {
   useSession,
   type AccountViewTab,
 } from "@band-auth/react";
-import { AppShell, AppTopbar, BrandPageLoader, Button } from "@idp/ui";
+import { AppShell, AppShellSkeleton, AppTopbar, Button } from "@idp/ui";
 import { Building2, LayoutDashboard, LogOut, Moon, Sun } from "lucide-react";
 import { ACCOUNT_NAV_ITEMS, AccountSidebar } from "@/components/account-sidebar";
 import {
@@ -103,7 +103,14 @@ export default function AccountPage() {
   if (!loaded) {
     return (
       <main className="min-h-svh bg-background">
-        <BrandPageLoader logoUrl={branding.logoUrl} />
+        <AppShellSkeleton
+          label={branding.loading.message?.trim() || "正在确认登录状态…"}
+          showTopProgress={branding.loading.showTopProgress}
+          onRetry={() => {
+            if (typeof window !== "undefined") window.location.reload();
+          }}
+          directLoginHref={loginUrl}
+        />
       </main>
     );
   }

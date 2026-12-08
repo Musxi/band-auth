@@ -67,6 +67,8 @@ const {
   useIdpAuth,
   useLocalization,
   useSession,
+  zhCN,
+  enUS,
 } = sdk;
 
 const mockFetch = async () =>
@@ -385,7 +387,7 @@ test("i18n 词典支持 en-US 切换与 localization 深度覆盖，classNames �
   );
 
   assert.ok(html.includes("Sign in to Acme Cloud"));
-  assert.ok(html.includes("Custom Continue"));
+  assert.ok(html.includes("Custom Sign In"));
   assert.ok(html.includes("slot-card-global"));
   assert.ok(html.includes("slot-header-global"));
   assert.ok(html.includes("slot-title-global"));
@@ -434,7 +436,7 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
     fetch: mockFetch,
   });
 
-  // 多策略池渲染 Identifier-First Step 1
+  // 多策略池一屏直达：默认直接展示账号 + 密码 + 登录按钮 + 方式切换 Tab（取消两步继续）
   const multiHtml = renderToStaticMarkup(
     React.createElement(
       BandAuthProvider,
@@ -448,12 +450,37 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
       React.createElement(SignIn, { signUpUrl: "/signup" }),
     ),
   );
-  assert.ok(multiHtml.includes('data-signin-step="identifier"'));
-  assert.ok(multiHtml.includes("邮箱 / 用户名 / 手机号"));
-  assert.ok(multiHtml.includes("继续"));
+  assert.ok(multiHtml.includes('data-signin-step="single"'));
+  assert.ok(multiHtml.includes("邮箱"));
+  assert.ok(multiHtml.includes('type="password"'));
+  assert.ok(multiHtml.includes('role="tablist"'));
+  assert.ok(multiHtml.includes("密码登录"));
+  assert.ok(multiHtml.includes("验证码登录"));
+  assert.ok(!multiHtml.includes('data-signin-step="identifier"'));
   assert.ok(multiHtml.includes("使用 Passkey 通行密钥登录"));
 
-  // 单策略池退化为一步式直达
+  const multiWithUsernameHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: sampleBranding,
+        initialLoginMethods: {
+          ...sampleMethods,
+          effectiveMethods: ["email_password", "username_password", "email_otp", "magic_link"],
+        },
+        initialSession: null,
+      },
+      React.createElement(SignIn, { signUpUrl: "/signup" }),
+    ),
+  );
+  assert.ok(multiWithUsernameHtml.includes("邮箱或用户名"));
+  assert.ok(multiWithUsernameHtml.includes('type="password"'));
+  assert.ok(multiWithUsernameHtml.includes("通过邮件一次性登录链接登录"));
+  assert.ok(multiWithUsernameHtml.includes('data-magic-link-secondary=""'));
+
+  // 单策略池退化为一步式直达（且首屏直出 6 格验证码槽与获取验证码按钮 + 验证并登录）
   const singleOtpHtml = renderToStaticMarkup(
     React.createElement(
       BandAuthProvider,
@@ -468,17 +495,29 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
     ),
   );
   assert.ok(singleOtpHtml.includes('data-signin-step="single"'));
-  assert.ok(singleOtpHtml.includes("发送验证码"));
+  assert.ok(singleOtpHtml.includes("获取验证码"));
+  assert.ok(singleOtpHtml.includes("验证并登录"));
+  assert.ok(singleOtpHtml.includes('data-band-auth-otp-section=""'));
   assert.ok(!singleOtpHtml.includes('data-signin-step="identifier"'));
+  assert.ok(multiHtml.includes('placeholder="请输入登录密码"'));
+
+  // 双 OTP 组合（email_otp + phone_otp）使用标准 placeholder；慢网未就绪时（<150ms）保持隐形占位
+  const dualOtpHtml = renderToStaticMarkup(
+    React.createElement(BandAuthProvider, {
+      client, autoLoad: false, initialBranding: sampleBranding, initialSession: null,
+      initialLoginMethods: { ...sampleMethods, effectiveMethods: ["email_otp", "phone_otp"] },
+    }, React.createElement(SignIn)),
+  );
+  assert.ok(dualOtpHtml.includes('placeholder="name@example.com 或手机号"'));
+
+  const pendingHtml = renderToStaticMarkup(
+    React.createElement(BandAuthProvider, { client, autoLoad: false, initialSession: null }, React.createElement(SignIn)),
+  );
+  assert.ok(pendingHtml.includes('data-loading-phase="hidden"') && !pendingHtml.includes('data-signin-step="single"'));
 
   // OtpCodeInput 底层必须是单个 one-time-code input + 真实 label 绑定
   const otpHtml = renderToStaticMarkup(
-    React.createElement(OtpCodeInput, {
-      id: "test-otp-input",
-      label: "6 位验证码",
-      value: "123",
-      onChange: () => {},
-    }),
+    React.createElement(OtpCodeInput, { id: "test-otp-input", label: "6 位验证码", value: "123", onChange: () => {} }),
   );
   assert.ok(otpHtml.includes("<label") && otpHtml.includes('for="test-otp-input"'));
   assert.ok(otpHtml.includes('id="test-otp-input"'));
@@ -488,17 +527,9 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
 
   // AccountView layout="workspace" hideNav 宽屏双栏无内置标题与导航渲染
   const workspaceHtml = renderToStaticMarkup(
-    React.createElement(
-      BandAuthProvider,
-      {
-        client,
-        autoLoad: false,
-        initialBranding: sampleBranding,
-        initialLoginMethods: sampleMethods,
-        initialSession: sampleSession,
-      },
-      React.createElement(AccountView, { view: "security", layout: "workspace", hideNav: true }),
-    ),
+    React.createElement(BandAuthProvider, {
+      client, autoLoad: false, initialBranding: sampleBranding, initialLoginMethods: sampleMethods, initialSession: sampleSession,
+    }, React.createElement(AccountView, { view: "security", layout: "workspace", hideNav: true })),
   );
   assert.ok(workspaceHtml.includes('data-layout="workspace"'));
   assert.ok(workspaceHtml.includes("ba:xl:grid-cols-2"));
@@ -508,12 +539,52 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
   assert.ok(workspaceHtml.includes("双因素认证（TOTP 2FA）"));
 });
 
-test("构建产物多入口文件与 dist/styles.css 存在且启用 .band-auth 作用域隔离", () => {
+test("TC-AUTO-02: 中英文词典标准成熟文案与 RSC \"use client\" 构建产物校验", () => {
+  const signInDictCases = [
+    ["emailPlaceholder", "name@example.com", "name@example.com"],
+    ["identifierPlaceholder", "name@example.com 或用户名", "name@example.com or username"],
+    ["phonePlaceholder", "138 0013 8000", "+1 415 555 0132"],
+    ["emailOrPhonePlaceholder", "name@example.com 或手机号", "name@example.com or phone"],
+    ["passwordPlaceholder", "请输入登录密码", "Enter your password"],
+    ["getCode", "获取验证码", "Get code"],
+    ["resendInSeconds", "{seconds}s 后重新获取", "Resend in {seconds}s"],
+    ["otpSentWithExpiry", "验证码已发送至 {target}（{minutes} 分钟内有效）", "Verification code sent to {target} (valid for {minutes} min)"],
+    ["incompleteOtpError", "请输入完整的 6 位验证码", "Please enter the 6-digit verification code"],
+    ["signingIn", "正在登录…", "Signing in…"],
+    ["verifyAndSignInButton", "验证并登录", "Verify and sign in"],
+    ["crossTabPhoneHint", "手机号请使用短信验证码登录 →", "Use SMS verification code for phone numbers →"],
+    ["crossTabEmailHint", "该邮箱请使用邮箱验证码登录 →", "Use email verification code →"],
+    ["crossTabPasswordHint", "用户名请切换至密码登录 →", "Switch to password sign-in for usernames →"],
+    ["invalidEmailError", "请输入有效的邮箱地址", "Please enter a valid email address"],
+    ["invalidPhoneError", "请输入有效的手机号码", "Please enter a valid phone number"],
+    ["invalidEmailOrPhoneError", "请输入有效的邮箱地址或手机号码", "Please enter a valid email or phone number"],
+    ["unsupportedIdentifierError", "当前应用未启用该账号类型的登录方式", "This account type is not enabled for this app"],
+    ["termsConsentPrefix", "登录即表示同意", "By signing in, you agree to the "],
+    ["termsOfService", "《服务协议》", "Terms of Service"],
+    ["termsConsentAnd", "与", " and "],
+    ["privacyPolicy", "《隐私政策》", "Privacy Policy"],
+  ];
+  for (const [key, zh, en] of signInDictCases) {
+    assert.equal(zhCN.signIn[key], zh);
+    assert.equal(enUS.signIn[key], en);
+  }
+  assert.equal(zhCN.auth.sessionExpiredSubtitle, "当前页面填写的草稿已安全保留，验证后即可继续操作");
+  assert.equal(zhCN.auth.sessionRecoveredNotice, "身份已恢复，草稿完好保留，请再次点击提交保存");
+  assert.equal(enUS.auth.sessionExpiredSubtitle, "Your unsaved changes are preserved on this page.");
+  assert.equal(enUS.auth.sessionRecoveredNotice, "Session restored. Your draft is intact — please submit again.");
+});
+
+test("构建产物多入口文件与 dist/styles.css 存在且启用 .band-auth 作用域隔离及 RSC 指令", () => {
   assert.ok(existsSync(distEntry), "应产出 dist/index.js");
   assert.ok(existsSync(join(pkgRoot, "dist", "index.d.ts")), "应产出 dist/index.d.ts");
   assert.ok(existsSync(distAdminEntry), "应产出 dist/admin/index.js");
   assert.ok(existsSync(join(pkgRoot, "dist", "admin", "index.d.ts")), "应产出 dist/admin/index.d.ts");
   assert.ok(existsSync(distCssEntry), "应产出 dist/styles.css");
+
+  const distIndexCode = readFileSync(distEntry, "utf8");
+  const distAdminCode = readFileSync(distAdminEntry, "utf8");
+  assert.ok(distIndexCode.startsWith('"use client";\n'), 'dist/index.js 首行必须包含 "use client";');
+  assert.ok(distAdminCode.startsWith('"use client";\n'), 'dist/admin/index.js 首行必须包含 "use client";');
 
   const cssContent = readFileSync(distCssEntry, "utf8");
   assert.ok(cssContent.includes(".band-auth"), "dist/styles.css 必须包含 .band-auth 作用域");

@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { OrganizationRecord } from "@band-auth/js";
-import { Button, Input, Label, Modal } from "@idp/ui";
+import { Button, Input, Label } from "@idp/ui/atoms";
+import { Modal } from "@idp/ui/primitives";
 import { useBandAuth } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import { generateOrganizationSlug, getOrgText } from "./org-shared.js";

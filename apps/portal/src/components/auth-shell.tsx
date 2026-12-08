@@ -1,6 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { BandAuthMark } from "@idp/ui";
-import { useBranding } from "@/lib/branding";
+import { PortalBrandBadge, useBranding } from "@/lib/branding";
 
 interface AuthShellProps {
   title: string;
@@ -34,19 +33,7 @@ export function AuthShell({
     <main className="flex min-h-svh items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-[420px] min-w-0 space-y-6">
         <div className="flex flex-col items-center gap-3 text-center">
-          {branding.logoUrl && !icon ? (
-            <img
-              src={branding.logoUrl}
-              alt={branding.brandName}
-              className="max-h-11 max-w-[200px] object-contain"
-            />
-          ) : icon ? (
-            <div className="flex size-11 items-center justify-center rounded-[8px] border border-border bg-card text-primary">
-              {icon}
-            </div>
-          ) : (
-            <BandAuthMark size={44} />
-          )}
+          <PortalBrandBadge size={44} icon={icon} />
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
             {effectiveSubtitle && (

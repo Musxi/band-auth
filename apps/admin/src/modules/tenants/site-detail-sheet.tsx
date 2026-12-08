@@ -14,6 +14,7 @@ import {
 } from "@idp/ui";
 import {
   adminApi,
+  type ClaimPolicyConfig,
   type SiteDetailResponse,
   type TenantDomainItem,
   type UserPoolItem,
@@ -63,7 +64,7 @@ export interface SiteDetailSheetProps {
   onSubScopeChange: (v: "" | "tenant" | "site") => void;
   onSilentSsoChange: (v: "" | "off" | "on" | "ask") => void;
   onToggleMethod: (method: string, checked: boolean) => void;
-  onSaveSitePolicy: (clearOverrides: boolean) => void;
+  onSaveSitePolicy: (clearOverrides: boolean, claimPolicy?: ClaimPolicyConfig | null) => void;
   onSiteSaved: (message: string) => Promise<void> | void;
   onSecurityRefresh: () => void;
   onCopyRotated: () => void;

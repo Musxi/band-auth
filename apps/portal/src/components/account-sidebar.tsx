@@ -1,5 +1,6 @@
 import type { AccountViewTab } from "@band-auth/react";
-import { AppNavGroup, AppNavItem, AppSidebar, BandAuthMark } from "@idp/ui";
+import { AppNavGroup, AppNavItem, AppSidebar } from "@idp/ui";
+import { PortalBrandBadge } from "@/lib/branding";
 import {
   Building2,
   KeyRound,
@@ -72,28 +73,15 @@ export function AccountSidebar({
       navLabel="账户中心导航"
       header={
         <div className="flex h-[54px] items-center gap-2.5 border-b border-border px-4 pr-10 lg:pr-4">
-          {logoUrl ? (
-            <>
-              <img
-                src={logoUrl}
-                alt={brandName}
-                className="h-7 max-w-[100px] shrink-0 object-contain"
-              />
-              <h1 className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
-                账号自助中心
-              </h1>
-            </>
-          ) : (
-            <>
-              <BandAuthMark size={30} />
-              <div className="min-w-0">
-                <h1 className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
-                  账号自助中心
-                </h1>
-                <p className="truncate font-mono text-xs text-muted-foreground">{brandName}</p>
-              </div>
-            </>
-          )}
+          <PortalBrandBadge size={30} />
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+              账号自助中心
+            </h1>
+            {!logoUrl && (
+              <p className="truncate font-mono text-xs text-muted-foreground">{brandName}</p>
+            )}
+          </div>
         </div>
       }
       footer={

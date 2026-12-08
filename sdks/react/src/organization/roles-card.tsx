@@ -2,19 +2,8 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { OrganizationRecord, OrganizationRoleRecord } from "@band-auth/js";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  Modal,
-  StatePanel,
-  StatusText,
-} from "@idp/ui";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@idp/ui/atoms";
+import { Modal, StatePanel, StatusText } from "@idp/ui/primitives";
 import { Pencil, Plus, Shield, Trash2 } from "lucide-react";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

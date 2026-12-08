@@ -2,16 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FullOrganizationRecord, OrganizationRecord } from "@band-auth/js";
-import {
-  Button,
-  Card,
-  CardContent,
-  MetadataRow,
-  SectionHeader,
-  SegmentedTabs,
-  StatePanel,
-  type SegmentedOption,
-} from "@idp/ui";
+import { Button, Card, CardContent } from "@idp/ui/atoms";
+import { MetadataRow, SectionHeader, SegmentedTabs, StatePanel, type SegmentedOption } from "@idp/ui/primitives";
 import { Plus } from "lucide-react";
 import { useBandAuth, useCapabilities, useSession } from "../auth-context.js";
 import { resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";

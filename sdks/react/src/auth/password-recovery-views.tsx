@@ -1,17 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-} from "@idp/ui";
+import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
 import { useBandAuth } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import {
@@ -21,6 +11,7 @@ import {
   inputStyle,
   primaryButtonStyle,
 } from "../styles.js";
+import { AuthCardHeader } from "./auth-card-brand.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
 
 export interface ForgotPasswordFormProps {
@@ -81,17 +72,7 @@ export function ForgotPasswordForm({
   return (
     <Card data-band-auth-forgot-password="" className={slot("card", className)} style={cardStyle}>
       {!hideHeader && (
-        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-            {t.forgotPasswordTitle}
-          </CardTitle>
-          <CardDescription
-            className={slot("description")}
-            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}
-          >
-            {t.forgotPasswordSubtitle}
-          </CardDescription>
-        </CardHeader>
+        <AuthCardHeader title={t.forgotPasswordTitle} description={t.forgotPasswordSubtitle} slot={slot} />
       )}
       <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {sent ? (
@@ -219,17 +200,7 @@ export function ResetPasswordForm({
   return (
     <Card data-band-auth-reset-password="" className={slot("card", className)} style={cardStyle}>
       {!hideHeader && (
-        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-            {t.resetPasswordTitle}
-          </CardTitle>
-          <CardDescription
-            className={slot("description")}
-            style={{ margin: "0.25rem 0 0", fontSize: "0.8125rem", color: "var(--muted-foreground, #5B677A)" }}
-          >
-            {t.resetPasswordSubtitle}
-          </CardDescription>
-        </CardHeader>
+        <AuthCardHeader title={t.resetPasswordTitle} description={t.resetPasswordSubtitle} slot={slot} />
       )}
       <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {done ? (
@@ -360,13 +331,7 @@ export function EmailCallbackView({
 
   return (
     <Card data-band-auth-callback="" className={slot("card", className)} style={cardStyle}>
-      {!hideHeader && (
-        <CardHeader className={slot("header")} style={{ marginBottom: "1rem" }}>
-          <CardTitle className={slot("title")} style={{ margin: 0, fontSize: "1.125rem", fontWeight: 600 }}>
-            {t.callbackTitle}
-          </CardTitle>
-        </CardHeader>
-      )}
+      {!hideHeader && <AuthCardHeader title={t.callbackTitle} slot={slot} />}
       <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {state === "verifying" && (
           <div role="status" className={slot("notice")} style={alertInfoStyle}>

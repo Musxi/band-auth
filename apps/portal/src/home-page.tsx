@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useSession } from "@band-auth/react";
-import { BrandPageLoader } from "@idp/ui";
+import { PortalBrandLoader } from "@/components/portal-brand-loader";
 import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -37,7 +37,7 @@ export default function HomePage() {
 
   return (
     <main className="min-h-svh bg-background">
-      <BrandPageLoader logoUrl={branding.logoUrl} />
+      <PortalBrandLoader />
     </main>
   );
 }

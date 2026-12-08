@@ -60,22 +60,41 @@ function buildHandlersForEnv<TEnv extends PagesEnvLike>(
   return { auth, basePath };
 }
 
-/**
- * 创建 Cloudflare Pages Functions `onRequest` 全局中间件：
- * - 命中 `${basePath}/*` 时直接分发给认证处理器；
- * - 其他请求注入 `context.data.authSession` 后调用 `context.next()`。
- */
+export interface PagesAuthMiddlewareOptions {
+  /** 需要登录保护的路径前缀或正则（未登录时首字节 302 直跳登录） */
+  protectedPaths?: readonly (string | RegExp)[];
+  /** 未登录直跳起点，默认 `${basePath}/start` */
+  loginPath?: string;
+}
+
+const isProtected = (p: string, pats?: readonly (string | RegExp)[]) =>
+  Boolean(pats?.some((x) => (typeof x === "string" ? p === x || p.startsWith(x.endsWith("/") ? x : `${x}/`) : x.test(p))));
+
 export function createPagesAuthMiddleware<TEnv extends PagesEnvLike = PagesEnvLike>(
   configOrFactory: BandAuthServerConfig | PagesConfigFactory<TEnv>,
+  options?: PagesAuthMiddlewareOptions,
 ): (context: PagesContextLike<TEnv>) => Promise<Response> {
   return async (context) => {
     const { auth, basePath } = buildHandlersForEnv(configOrFactory, context.env);
-    const pathname = new URL(context.request.url).pathname.replace(/\/+$/u, "") || "/";
+    const reqUrl = new URL(context.request.url);
+    const pathname = reqUrl.pathname.replace(/\/+$/u, "") || "/";
     if (pathname === basePath || pathname.startsWith(`${basePath}/`)) {
       return auth.handler(context.request);
     }
-    context.data.authSession = await auth.getSession(context.request);
-    return context.next();
+    const { session, setCookie } = await auth.resolveSession(context.request);
+    context.data.authSession = session;
+    if (!session && isProtected(pathname, options?.protectedPaths)) {
+      const loc = new URL(options?.loginPath ?? `${basePath}/start`, reqUrl.origin);
+      loc.searchParams.set("return_to", `${reqUrl.pathname}${reqUrl.search}`);
+      return new Response(null, { status: 302, headers: { location: loc.toString(), "cache-control": "no-store" } });
+    }
+    const res = await context.next();
+    if (!setCookie) return res;
+    try { res.headers.append("set-cookie", setCookie); return res; } catch {
+      const h = new Headers(res.headers);
+      h.append("set-cookie", setCookie);
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+    }
   };
 }
 

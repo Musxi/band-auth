@@ -1,7 +1,18 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { generateTotpCode, resolveMailer, runScheduledMaintenance } from "@idp/auth";
-import type { BrandingResponseDto, TenantDomainDto } from "@idp/contracts";
+import {
+  DEFAULT_TENANT_LOADING_CONFIG,
+  LOADING_GUARDRAILS,
+  TENANT_FALLBACK_PRIMARY_LIGHT,
+  buildBrandMonogramSvg,
+  extractBrandInitial,
+  normalizeTenantLoadingConfig,
+  resolveEffectiveBrandIdentity,
+  toSvgDataUri,
+  type BrandingResponseDto,
+  type TenantDomainDto,
+} from "@idp/contracts";
 import type { Env } from "../src/index";
 import {
   CookieJar,
@@ -828,5 +839,190 @@ describe("Phase 2: 自定义域名（Cloudflare for SaaS）、三层白标品牌
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it("TC-AUTO-01: 品牌首字母 SVG Unicode/XML 安全、平台域带 client_id 默认白标、branding.loading 三层继承与越界清洗", async () => {
+    // 1. 纯函数 SSOT：extractBrandInitial（中/英/Emoji 双码点不乱码）与 buildBrandMonogramSvg（XML 转义）
+    expect(extractBrandInitial("acme cloud")).toBe("A");
+    expect(extractBrandInitial("星河工作台")).toBe("星");
+    expect(extractBrandInitial("🚀 Rocket App")).toBe("🚀");
+    expect(extractBrandInitial("👨‍👩‍👧‍👦 Family Hub")).toBe("👨‍👩‍👧‍👦");
+    expect(extractBrandInitial("   ", "z")).toBe("Z");
+
+    const svg = buildBrandMonogramSvg({
+      initial: "A&B <Test>",
+      bgColor: TENANT_FALLBACK_PRIMARY_LIGHT,
+      fgColor: "#FFFFFF",
+    });
+    expect(svg).toContain("A&amp;B &lt;Test&gt;");
+    expect(svg).not.toContain("<Test>");
+    expect(svg).toContain(TENANT_FALLBACK_PRIMARY_LIGHT);
+    const uri = toSvgDataUri(svg);
+    expect(uri.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+    expect(decodeURIComponent(uri.slice("data:image/svg+xml;charset=utf-8,".length))).toBe(svg);
+
+    // 越界 loading 读取端兜底归一化
+    const normalizedBad = normalizeTenantLoadingConfig({
+      preset: "unknown-preset",
+      message: `<script>x</script>${"测".repeat(60)}`,
+      showTopProgress: "yes",
+    });
+    expect(normalizedBad.preset).toBe(DEFAULT_TENANT_LOADING_CONFIG.preset);
+    expect(normalizedBad.showTopProgress).toBe(true);
+    expect(Array.from(normalizedBad.message ?? "").length).toBeLessThanOrEqual(
+      LOADING_GUARDRAILS.maxMessageLength,
+    );
+    expect(normalizedBad.message).not.toContain("<script>");
+
+    // 零配置白标身份自动回退炭蓝保底色
+    const zeroConfigIdentity = resolveEffectiveBrandIdentity({
+      branding: { hidePlatformBrand: true },
+      siteDisplayName: "Acme Cloud",
+    });
+    expect(zeroConfigIdentity.brandName).toBe("Acme Cloud");
+    expect(zeroConfigIdentity.initial).toBe("A");
+    expect(zeroConfigIdentity.primaryColor).toBe(TENANT_FALLBACK_PRIMARY_LIGHT);
+
+    // 2. 平台域携带具体业务 client_id 时 hidePlatformBrand 默认强制为 true
+    const testEnv: Env = {
+      ...env,
+      ENVIRONMENT: "dev",
+      PLATFORM_SIGNUP_ENABLED: "true",
+    };
+    const superAdmin = await createSuperAdmin(testEnv);
+    const tenantSlug = nextId("loading-tenant");
+    const { tenant, defaultPool } = await createTenant(
+      testEnv,
+      superAdmin,
+      "Orbit Systems",
+      tenantSlug,
+    );
+
+    // 创建平台池业务站点（poolId = NULL，模拟在平台域授权接入的外部业务应用，且未配置任何 branding）
+    const platformSite = await createSite(testEnv, superAdmin, {
+      tenantId: tenant.id,
+      displayName: "Orbit Platform App",
+      redirectUris: ["https://orbit-app.example.com/cb"],
+    });
+    await testEnv.DB.prepare(`UPDATE "cidTenantSite" SET "poolId" = NULL WHERE "id" = ?`)
+      .bind(platformSite.id)
+      .run();
+
+    // 裸访平台域保持 hidePlatformBrand === false
+    const barePlatformRes = await workerFetch(testEnv, "/api/platform/branding");
+    expect(barePlatformRes.status).toBe(200);
+    const barePlatform = (await barePlatformRes.json()) as BrandingResponseDto;
+    expect(barePlatform.branding.hidePlatformBrand).toBe(false);
+    expect(barePlatform.branding.loading).toEqual(DEFAULT_TENANT_LOADING_CONFIG);
+
+    // 平台域携带业务 client_id 时默认 hidePlatformBrand === true
+    const platformWithClientRes = await workerFetch(
+      testEnv,
+      `/api/platform/branding?client_id=${encodeURIComponent(platformSite.clientId)}`,
+    );
+    expect(platformWithClientRes.status).toBe(200);
+    const platformWithClient = (await platformWithClientRes.json()) as BrandingResponseDto;
+    expect(platformWithClient.mode).toBe("platform");
+    expect(platformWithClient.client?.clientId).toBe(platformSite.clientId);
+    expect(platformWithClient.branding.hidePlatformBrand).toBe(true);
+    expect(platformWithClient.branding.brandName).toBe("Orbit Platform App");
+
+    // 3. branding.loading 三层继承合并（租户默认池 -> 二级池 -> 应用覆盖）与越界清洗
+    const subPool = await createPool(testEnv, superAdmin, tenant.id, {
+      slug: "enterprise",
+      name: "Enterprise Pool",
+      signupEnabled: false,
+    });
+    const subSite = await createSite(testEnv, superAdmin, {
+      tenantId: tenant.id,
+      poolId: subPool.id,
+      displayName: "Orbit Enterprise Console",
+      redirectUris: ["https://ent.orbit.example.com/cb"],
+    });
+
+    // 非法 preset 写入被 400 拦截
+    const badPresetRes = await workerFetch(
+      testEnv,
+      `/platform/pools/${defaultPool.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branding: { loading: { preset: "spinner" } } }),
+      },
+      superAdmin.jar,
+    );
+    expect(badPresetRes.status).toBe(400);
+
+    // 第 1 层（默认池模板）设置 skeleton + 默认文案 + 顶部进度条开
+    const layer1Res = await workerFetch(
+      testEnv,
+      `/platform/pools/${defaultPool.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branding: {
+            brandName: "Orbit Base",
+            loading: {
+              preset: "skeleton",
+              message: "正在验证 Orbit 身份",
+              showTopProgress: true,
+            },
+          },
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(layer1Res.status).toBe(200);
+
+    // 第 2 层（二级池）只覆盖 showTopProgress: false，应继承 preset="skeleton" 与 message
+    const layer2Res = await workerFetch(
+      testEnv,
+      `/platform/pools/${subPool.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branding: {
+            loading: { showTopProgress: false },
+          },
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(layer2Res.status).toBe(200);
+
+    // 第 3 层（站点覆盖）传入含 HTML 标签且超长 (>40 字符) 的 message，应自动剥离标签并截断至 <=40 字符
+    const rawLongMessage = `<b>正在进入工作台</b>${"一二三四五六七八九十".repeat(5)}`;
+    const layer3Res = await workerFetch(
+      testEnv,
+      `/platform/sites/${subSite.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branding: {
+            loading: { message: rawLongMessage },
+          },
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(layer3Res.status).toBe(200);
+
+    const mergedRes = await workerFetch(
+      testEnv,
+      `/t/${tenantSlug}/enterprise/api/platform/branding?client_id=${encodeURIComponent(subSite.clientId)}`,
+    );
+    expect(mergedRes.status).toBe(200);
+    const mergedData = (await mergedRes.json()) as BrandingResponseDto;
+    expect(mergedData.branding.loading?.preset).toBe("skeleton");
+    expect(mergedData.branding.loading?.showTopProgress).toBe(false);
+    expect(mergedData.branding.loading?.message).toBeTruthy();
+    expect(mergedData.branding.loading?.message).not.toContain("<b>");
+    expect(mergedData.branding.loading?.message).not.toContain("</b>");
+    expect(Array.from(mergedData.branding.loading?.message ?? "").length).toBeLessThanOrEqual(
+      LOADING_GUARDRAILS.maxMessageLength,
+    );
   });
 });

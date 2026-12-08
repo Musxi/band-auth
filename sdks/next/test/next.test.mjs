@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   createBandAuthHandlers,
+  memorySessionStore,
   serializeSessionCookiePayload,
   signCookiePayload,
 } from "@band-auth/server";
@@ -173,4 +174,68 @@ test("R3-1 createNextAuthProxy 拦截穿越向量/白名单外路径、清洗头
   assert.doesNotMatch(sc, /\bSecure\b/i);
   assert.match(sc, /SameSite=Lax/);
   assert.match(sc, /Path=\/app/);
+});
+
+
+test("createNextMiddleware 传入 handlers 时透传滑动续期 Set-Cookie 并拦截受保护路径，路由支持 ?format=json", async () => {
+  const store = memorySessionStore();
+  const now = Date.now();
+  await store.set({
+    id: "next_s1",
+    sub: "u_next",
+    claims: { sub: "u_next" },
+    createdAt: now - 70_000,
+    expiresAt: now + 30_000,
+    absoluteExpiresAt: now + 300_000,
+  });
+
+  const auth = createBandAuthHandlers({
+    issuer: "https://auth.example.test",
+    clientId: "cid_next",
+    clientSecret: "sec_next",
+    redirectUri: "https://next.example.test/api/auth/callback",
+    cookieSecret: SECRET,
+    sessionStore: store,
+    slidingSession: { idleTtlSec: 100, absoluteTtlSec: 3600 },
+  });
+
+  const mw = createNextMiddleware({
+    cookieSecret: SECRET,
+    protectedPaths: ["/workspace"],
+    handlers: auth,
+  });
+
+  // 1) 未登录访问受保护路径 -> 302
+  const redirectRes = await mw(new Request("https://next.example.test/workspace/docs?id=9"));
+  assert.equal(redirectRes.status, 302);
+  assert.equal(
+    redirectRes.headers.get("location"),
+    "https://next.example.test/api/auth/start?return_to=%2Fworkspace%2Fdocs%3Fid%3D9",
+  );
+
+  // 2) 已登录命中续期窗口 -> 放行响应附带新 Set-Cookie
+  const signed = await signCookiePayload(
+    serializeSessionCookiePayload("next_s1", now + 30_000),
+    SECRET,
+    "session",
+  );
+  const okRes = await mw(
+    new Request("https://next.example.test/workspace", {
+      headers: { cookie: `ba_session=${encodeURIComponent(signed)}` },
+    }),
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get("x-middleware-next"), "1");
+  assert.match(okRes.headers.getSetCookie()[0] ?? "", /^ba_session=.*HttpOnly/);
+
+  // 3) App Router handler 支持 ?format=json start
+  const route = createNextAuthRouteHandler(auth);
+  const startJsonRes = await route.GET(
+    new Request("https://next.example.test/api/auth/start?format=json&return_to=%2Fworkspace"),
+  );
+  assert.equal(startJsonRes.status, 200);
+  const startJson = await startJsonRes.json();
+  assert.equal(startJson.ok, true);
+  assert.ok(startJson.oauthQuery);
+  assert.match(startJsonRes.headers.getSetCookie()[0] ?? "", /^ba_oidc_pending=.*HttpOnly/);
 });

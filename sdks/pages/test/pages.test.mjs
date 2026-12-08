@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import {
+  memorySessionStore,
+  serializeSessionCookiePayload,
+  signCookiePayload,
+} from "@band-auth/server";
 import { createPagesAuthHandler, createPagesAuthMiddleware } from "../dist/index.js";
 
 function createFakeD1() {
@@ -166,4 +171,64 @@ test("R3-6 createPagesAuthHandler 跨请求复用顶层 JwksCache 并保持 30s 
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+
+test("createPagesAuthMiddleware 透传滑动续期 Set-Cookie 并支持受保护路径 302 直跳", async () => {
+  const secret = "pages-sliding-secret-at-least-32-chars";
+  const store = memorySessionStore();
+  const now = Date.now();
+  await store.set({
+    id: "pages_s1",
+    sub: "u_pages",
+    claims: { sub: "u_pages" },
+    createdAt: now - 70_000,
+    expiresAt: now + 30_000,
+    absoluteExpiresAt: now + 300_000,
+  });
+
+  const onRequest = createPagesAuthMiddleware(
+    () => ({
+      issuer: "https://auth.example.test",
+      clientId: "cid_pages",
+      clientSecret: "sec_pages",
+      redirectUri: "https://pages.example.test/api/auth/callback",
+      cookieSecret: secret,
+      sessionStore: store,
+      slidingSession: { idleTtlSec: 100, absoluteTtlSec: 3600 },
+    }),
+    { protectedPaths: ["/dashboard"] },
+  );
+
+  // 1) 未登录访问受保护路径直接 302
+  const redirectRes = await onRequest({
+    request: new Request("https://pages.example.test/dashboard/home"),
+    env: {},
+    data: {},
+    next: async () => new Response("should not render"),
+  });
+  assert.equal(redirectRes.status, 302);
+  assert.equal(
+    redirectRes.headers.get("location"),
+    "https://pages.example.test/api/auth/start?return_to=%2Fdashboard%2Fhome",
+  );
+
+  // 2) 已登录命中续期窗口 -> 自动向 context.next() 响应附加 Set-Cookie
+  const signed = await signCookiePayload(
+    serializeSessionCookiePayload("pages_s1", now + 30_000),
+    secret,
+    "session",
+  );
+  const data = {};
+  const okRes = await onRequest({
+    request: new Request("https://pages.example.test/dashboard", {
+      headers: { cookie: `ba_session=${encodeURIComponent(signed)}` },
+    }),
+    env: {},
+    data,
+    next: async () => new Response("dashboard ok", { status: 200 }),
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(data.authSession?.sub, "u_pages");
+  assert.match(okRes.headers.getSetCookie()[0] ?? "", /^ba_session=.*HttpOnly/);
 });

@@ -100,6 +100,7 @@ export function TurnstileSlot({
   return (
     <div
       data-band-auth-turnstile=""
+      role="region"
       aria-label={localization.auth.turnstileLabel}
       className={cn("ba:my-1", className)}
     >

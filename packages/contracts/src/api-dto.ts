@@ -20,6 +20,8 @@ export interface PublicLoginPolicyDto {
   wechatConfigured: boolean;
   turnstileSiteKey: string | null;
   enterpriseSsoEnabled: boolean;
+  otpExpiresInSec: number;
+  otpResendCooldownSec: number;
   client: {
     clientId: string;
     name: string;
@@ -163,6 +165,7 @@ export interface AdminUserSummaryDto {
 
 export type {
   BrandingResponseDto,
+  EffectiveBrandIdentity,
   SiteUiConfigInfo,
   TenantBrandingConfig,
   TenantBrandingCopy,
@@ -173,4 +176,7 @@ export type {
   TenantDomainKind,
   TenantDomainStatus,
   TenantDomainVerificationRecord,
+  TenantLoadingConfig,
+  TenantLoadingConfigPatch,
+  TenantLoadingPreset,
 } from "./branding.ts";

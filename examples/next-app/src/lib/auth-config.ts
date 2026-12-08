@@ -23,5 +23,7 @@ export function getBandAuthConfig(): BandAuthServerConfig {
     postLogoutRedirectUri: `${origin}/`,
     cookieSecret: getCookieSecret(),
     basePath: "/api/auth",
+    appendLoggedOutParam: true,
+    slidingSession: { enabled: true },
   };
 }

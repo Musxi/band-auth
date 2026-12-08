@@ -4,7 +4,7 @@
  * - 写入 caches.default 前剥离 Access-Control-* 与 Vary，命中后再按白名单 CORS 动态附加，严防 CORS 串缓存；
  * - 仅将受控查询参数纳入缓存键，防止随机参数造成缓存击穿或投毒。
  */
-import type { AuthEnv, PlatformCapabilities } from "@idp/auth";
+import { isMailerConfigured, type AuthEnv, type PlatformCapabilities } from "@idp/auth";
 
 export interface PublicCachePolicy {
   canonicalPath: string;
@@ -67,7 +67,7 @@ export function computePublicEnvFingerprint(
     .map((k) => `${k}:${capRecord[k] ? 1 : 0}`)
     .join(",");
   const hasTurnstile = Boolean(env.TURNSTILE_SITE_KEY?.trim());
-  const hasMailer = Boolean(env.MAILER || env.RESEND_API_KEY?.trim() || env.MAIL_API_URL?.trim());
+  const hasMailer = isMailerConfigured(env);
   const hasSms = Boolean(env.SMS_SENDER || env.SMS_API_URL?.trim());
   const hasGoogle = Boolean(env.OAUTH_GOOGLE_CLIENT_ID?.trim() || env.GOOGLE_CLIENT_ID?.trim());
   const flags = `t${hasTurnstile ? 1 : 0}m${hasMailer ? 1 : 0}s${hasSms ? 1 : 0}g${hasGoogle ? 1 : 0}`;

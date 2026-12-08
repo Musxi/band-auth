@@ -4,8 +4,8 @@
  * 支持通过 `localization` 进行任意深度的局部覆盖。
  */
 
-import { enUS } from "./i18n-en-us.js";
-import { zhCN } from "./i18n-zh-cn.js";
+import { enUS as baseEnUS } from "./i18n-en-us.js";
+import { zhCN as baseZhCN } from "./i18n-zh-cn.js";
 
 export type BandAuthLocale = "zh-CN" | "en-US";
 
@@ -29,6 +29,10 @@ export interface BandAuthLocalization {
     or: string;
     retry: string;
     unknownError: string;
+    loadingTimeoutMessage: string;
+    loadingOptionsTimeoutMessage: string;
+    loadingRetry: string;
+    loadingDirectLogin: string;
   };
   signIn: {
     title: string;
@@ -47,30 +51,56 @@ export interface BandAuthLocalization {
     usernamePlaceholder: string;
     identifierLabel: string;
     identifierPlaceholder: string;
+    emailOrPhoneLabel: string;
+    emailOrPhonePlaceholder: string;
     identifierInputLabel: string;
     identifierInputPlaceholder: string;
+    passwordTab: string;
+    otpTab: string;
     continueButton: string;
     changeAccount: string;
+    getCode: string;
     resendCode: string;
+    resendInSeconds: string;
     detectedEmail: string;
     detectedPhone: string;
     detectedUsername: string;
     smsCodeLabel: string;
     emailCodeLabel: string;
+    otpCodeLabel: string;
     accountPasswordTab: string;
     phoneLabel: string;
     phonePlaceholder: string;
     passwordLabel: string;
+    passwordPlaceholder: string;
     forgotPassword: string;
     otpLabel: string;
     otpPlaceholder: string;
     sendCode: string;
     sending: string;
+    signingIn: string;
     signInButton: string;
+    verifyAndSignInButton: string;
     magicLinkButton: string;
+    magicLinkSecondaryAction: string;
     magicLinkSent: string;
     emailOtpSent: string;
     phoneOtpSent: string;
+    otpSentWithExpiry: string;
+    incompleteOtpError: string;
+    crossTabPhoneHint: string;
+    crossTabEmailHint: string;
+    crossTabPasswordHint: string;
+    invalidEmailError: string;
+    invalidPhoneError: string;
+    invalidEmailOrPhoneError: string;
+    unsupportedIdentifierError: string;
+    termsConsentPrefix: string;
+    termsOfService: string;
+    privacyPolicy: string;
+    termsConsentAnd: string;
+    showPassword: string;
+    hidePassword: string;
     passkeyButton: string;
     socialButton: string;
     wechatButton: string;
@@ -142,6 +172,9 @@ export interface BandAuthLocalization {
     oneTapHint: string;
     turnstileLabel: string;
     turnstilePlaceholder: string;
+    sessionExpiredTitle: string;
+    sessionExpiredSubtitle: string;
+    sessionRecoveredNotice: string;
   };
   userButton: {
     signIn: string;
@@ -304,18 +337,26 @@ export interface BandAuthLocalization {
   };
 }
 
-export type BandAuthLocalizationOverrides = DeepPartial<BandAuthLocalization>;
+export type BandAuthResolvedLocalization = BandAuthLocalization & {
+  signIn: {
+    [K in keyof BandAuthLocalization["signIn"]]-?: BandAuthLocalization["signIn"][K];
+  };
+  auth: {
+    [K in keyof BandAuthLocalization["auth"]]-?: BandAuthLocalization["auth"][K];
+  };
+};
 
-export { enUS, zhCN };
+export type BandAuthLocalizationOverrides = DeepPartial<BandAuthResolvedLocalization>;
 
-export const BAND_AUTH_LOCALIZATIONS: Record<BandAuthLocale, BandAuthLocalization> = {
+export const zhCN: BandAuthResolvedLocalization = baseZhCN;
+export const enUS: BandAuthResolvedLocalization = baseEnUS;
+
+export const BAND_AUTH_LOCALIZATIONS: Record<BandAuthLocale, BandAuthResolvedLocalization> = {
   "zh-CN": zhCN,
   "en-US": enUS,
 };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function deepMerge<T extends Record<string, unknown>>(base: T, override?: DeepPartial<T>): T {
   if (!override) return base;
@@ -323,11 +364,7 @@ function deepMerge<T extends Record<string, unknown>>(base: T, override?: DeepPa
   for (const [key, val] of Object.entries(override)) {
     if (val === undefined) continue;
     const baseVal = result[key];
-    if (isPlainObject(baseVal) && isPlainObject(val)) {
-      result[key] = deepMerge(baseVal, val);
-    } else {
-      result[key] = val;
-    }
+    result[key] = isPlain(baseVal) && isPlain(val) ? deepMerge(baseVal, val) : val;
   }
   return result as T;
 }
@@ -338,12 +375,12 @@ function deepMerge<T extends Record<string, unknown>>(base: T, override?: DeepPa
 export function resolveLocalization(
   locale: BandAuthLocale = "zh-CN",
   overrides?: BandAuthLocalizationOverrides,
-): BandAuthLocalization {
+): BandAuthResolvedLocalization {
   const base = BAND_AUTH_LOCALIZATIONS[locale] ?? zhCN;
   return deepMerge(
     base as unknown as Record<string, unknown>,
     overrides as unknown as DeepPartial<Record<string, unknown>>,
-  ) as unknown as BandAuthLocalization;
+  ) as unknown as BandAuthResolvedLocalization;
 }
 
 /**

@@ -12,6 +12,7 @@ import { deliverSingleOutboxEvent } from "./cron.ts";
 import {
   INTEGRATED_OFFICIAL_PACKAGES,
   LOCKED_BETTER_AUTH_VERSION,
+  isMailerConfigured,
   type AuthEnv,
 } from "./env.ts";
 
@@ -111,7 +112,7 @@ export function buildGovernanceBridgePlugin(params: {
     appSecret: env.BETTER_AUTH_SECRET,
     tombstoneSecret: env.TOMBSTONE_SECRET,
     cookieDomain,
-    mailerConfigured: Boolean(env.MAILER || env.RESEND_API_KEY?.trim()),
+    mailerConfigured: isMailerConfigured(env),
     smsConfigured: Boolean(env.SMS_SENDER || (env.ENVIRONMENT === "dev" && env.SMS_API_URL?.trim())),
     mailer: {
       send: (msg) =>

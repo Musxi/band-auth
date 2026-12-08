@@ -53,6 +53,10 @@
   --primary-soft: rgba(29, 78, 216, 0.10);
   --ring: #1D4ED8;
 
+  /* 零配置租户保底主色（炭蓝，严禁回退平台绿） */
+  --tenant-fallback-primary: #1E293B;    /* 配白字 14.68:1 */
+  --tenant-fallback-primary-fg: #FFFFFF;
+
   /* 圆角规范（严禁面板圆角卡片套娃） */
   --radius-panel: 8px;
   --radius-control: 6px;
@@ -138,6 +142,10 @@
   --primary-foreground: #0B1120;
   --primary-soft: rgba(59, 130, 246, 0.10);
   --ring: #3B82F6;
+
+  /* 零配置租户保底主色（暗黑态） */
+  --tenant-fallback-primary: #E2E8F0;    /* 配深海黑字 #0F172A 达 12.63:1 */
+  --tenant-fallback-primary-fg: #0F172A;
 
   --sidebar: var(--surface-panel);
 }

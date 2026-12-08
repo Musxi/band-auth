@@ -145,11 +145,13 @@ describe("P4 全量登录能力与三层策略强制（workerd + D1）", () => {
       .bind("site_p4_soc_1", tenant.id, client.clientId, new Date().toISOString(), new Date().toISOString())
       .run();
 
-    // TC-P4-02: GET /platform/login-methods 核对 discord 未配凭据不暴露、github 已配且启用
+    // TC-P4-02 + TC-AUTO-01: GET /platform/login-methods 核对 discord 未配凭据不暴露、github 已配且启用、动态 OTP 时效契约
     const pubRes = await workerFetch(env, "/platform/login-methods", { method: "GET" });
     expect(pubRes.status).toBe(200);
     const pub = (await pubRes.json()) as {
       socialProviders: Array<{ id: string; configured: boolean; enabled: boolean }>;
+      otpExpiresInSec: number;
+      otpResendCooldownSec: number;
     };
     const ghMeta = pub.socialProviders.find((p) => p.id === "github");
     const dcMeta = pub.socialProviders.find((p) => p.id === "discord");
@@ -157,6 +159,8 @@ describe("P4 全量登录能力与三层策略强制（workerd + D1）", () => {
     expect(ghMeta?.enabled).toBe(true);
     expect(dcMeta?.configured).toBe(false);
     expect(dcMeta?.enabled).toBe(false);
+    expect(pub.otpExpiresInSec).toBe(300);
+    expect(pub.otpResendCooldownSec).toBe(60);
 
     // TC-P4-02: 直调未配置凭据的 discord 返回 403 且记审计
     const unconfiguredCall = await workerFetch(env, "/sign-in/social", {

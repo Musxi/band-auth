@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createBandAuthHandlers } from "@band-auth/server";
+import {
+  createBandAuthHandlers,
+  memorySessionStore,
+  serializeSessionCookiePayload,
+  signCookiePayload,
+} from "@band-auth/server";
 import { authProxy, createHonoAuthMiddleware, mountHonoAuthRoutes } from "../dist/index.js";
 
 test("createHonoAuthMiddleware 与 mountHonoAuthRoutes 正确挂载并注入 authSession", async () => {
@@ -146,4 +151,70 @@ test("R3-1 authProxy 阻断路径穿越/白名单外路径、剥离伪造转发�
   assert.match(cookies[0], /SameSite=Lax/);
   assert.doesNotMatch(cookies[1], /\bHttpOnly\b/i);
   assert.match(cookies[1], /Path=\//);
+});
+
+
+test("createHonoAuthMiddleware 透传滑动续期 Set-Cookie 并支持受保护路径 302 直跳", async () => {
+  const secret = "hono-sliding-secret-at-least-32-chars";
+  const store = memorySessionStore();
+  const now = Date.now();
+  await store.set({
+    id: "hono_s1",
+    sub: "u_hono",
+    claims: { sub: "u_hono" },
+    createdAt: now - 70_000,
+    expiresAt: now + 30_000,
+    absoluteExpiresAt: now + 300_000,
+  });
+  const auth = createBandAuthHandlers({
+    issuer: "https://auth.example.test",
+    clientId: "cid_hono",
+    clientSecret: "sec_hono",
+    redirectUri: "https://app.example.test/api/auth/callback",
+    cookieSecret: secret,
+    sessionStore: store,
+    slidingSession: { idleTtlSec: 100, absoluteTtlSec: 3600 },
+  });
+
+  const mw = createHonoAuthMiddleware(auth, { protectedPaths: ["/console"] });
+
+  // 1) 未登录访问受保护路径直接 302
+  const redirectRes = await mw(
+    {
+      req: { raw: new Request("https://app.example.test/console/settings?k=1") },
+      set: () => {},
+    },
+    async () => {},
+  );
+  assert.equal(redirectRes?.status, 302);
+  assert.equal(
+    redirectRes?.headers.get("location"),
+    "https://app.example.test/api/auth/start?return_to=%2Fconsole%2Fsettings%3Fk%3D1",
+  );
+
+  // 2) 已登录命中续期窗口 -> 通过 c.header 透传 Set-Cookie
+  const signed = await signCookiePayload(
+    serializeSessionCookiePayload("hono_s1", now + 30_000),
+    secret,
+    "session",
+  );
+  const appendedHeaders = [];
+  const bag = new Map();
+  await mw(
+    {
+      req: {
+        raw: new Request("https://app.example.test/console", {
+          headers: { cookie: `ba_session=${encodeURIComponent(signed)}` },
+        }),
+      },
+      set: (k, v) => bag.set(k, v),
+      header: (name, value, opts) => appendedHeaders.push({ name, value, opts }),
+    },
+    async () => {},
+  );
+  assert.equal(bag.get("authSession")?.sub, "u_hono");
+  assert.equal(appendedHeaders.length, 1);
+  assert.equal(appendedHeaders[0].name, "Set-Cookie");
+  assert.deepEqual(appendedHeaders[0].opts, { append: true });
+  assert.match(appendedHeaders[0].value, /^ba_session=.*HttpOnly/);
 });

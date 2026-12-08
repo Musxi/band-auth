@@ -4,7 +4,7 @@
 //
 // 该目录为构建产物（已写入 .gitignore），供 Wrangler Static Assets 与 IdP Worker 同域托管。
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +32,41 @@ await mkdir(targetDir, { recursive: true });
 await cp(portalDist, targetDir, { recursive: true });
 await mkdir(targetAdminDir, { recursive: true });
 await cp(adminDist, targetAdminDir, { recursive: true });
+
+function isHiddenJunkFile(name) {
+  return (
+    name === ".DS_Store" ||
+    name.startsWith("._") ||
+    name.startsWith(".smbdelete") ||
+    name.startsWith(".stale")
+  );
+}
+
+async function purgeHiddenJunkFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = join(dir, entry.name);
+    if (isHiddenJunkFile(entry.name)) {
+      await rm(fullPath, { recursive: true, force: true });
+    } else if (entry.isDirectory()) {
+      await purgeHiddenJunkFiles(fullPath);
+    }
+  }
+}
+
+await purgeHiddenJunkFiles(targetDir);
+
+const ASSETS_IGNORE_PATTERNS = [
+  ".DS_Store",
+  "._*",
+  ".smbdelete*",
+  ".stale*",
+  "**/.DS_Store",
+  "**/._*",
+  "**/.smbdelete*",
+  "**/.stale*",
+];
+await writeFile(join(targetDir, ".assetsignore"), `${ASSETS_IGNORE_PATTERNS.join("\n")}\n`, "utf8");
 
 // 确保 _headers 涵盖 /admin 与 /admin/* 防点击劫持头
 const headersPath = join(targetDir, "_headers");
