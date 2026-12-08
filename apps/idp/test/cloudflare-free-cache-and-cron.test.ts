@@ -9,6 +9,12 @@ import { env as baseEnv } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { generateTotpCode, runScheduledMaintenance } from "@idp/auth";
 import worker, { type Env } from "../src/index";
+import {
+  applyPublicCacheHeaders,
+  matchEdgeCache,
+  resolvePublicCachePolicy,
+  storeInEdgeCache,
+} from "../src/public-cache";
 import { clearTenantResolverCache } from "../src/tenant-resolver";
 import { IDP_ORIGIN, registerVerifyAndSignIn, workerFetch } from "./helpers";
 
@@ -379,5 +385,287 @@ describe("Cloudflare Free 公开边缘缓存与 Cron 分频优化", () => {
       cfSaasFetch: cfFetch,
     });
     expect(min0.purgedTombstones).toBeGreaterThanOrEqual(1);
+  });
+
+  it("P1-4 拒绝 X-Idp-Cacheable: 0 写入，HTML 首包 (?oauth_query) 与 HEAD 图标复用 GET 缓存零查 D1", async () => {
+    clearTenantResolverCache();
+    // 1) 单元校验 X-Idp-Cacheable: 0 绝不覆写缓存头或写入 caches.default
+    const policy = resolvePublicCachePolicy(
+      "GET",
+      "/platform/branding",
+      new Request(`${IDP_ORIGIN}/platform/branding?client_id=bogus_cid`),
+    )!;
+    expect(policy).not.toBeNull();
+    const uncacheableRaw = new Response(JSON.stringify({ ok: false }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "X-Idp-Cacheable": "0",
+      },
+    });
+    const afterApply = applyPublicCacheHeaders(uncacheableRaw, policy);
+    expect(afterApply.headers.get("cache-control")).toBe("no-store");
+
+    const bogusKey = new Request(`${IDP_ORIGIN}/_test_uncacheable_?id=${nextId("uc")}`, {
+      method: "GET",
+    });
+    const unitExec = createExecCtx();
+    storeInEdgeCache(bogusKey, afterApply, unitExec.ctx);
+    await unitExec.flush();
+    expect(await matchEdgeCache(bogusKey)).toBeNull();
+
+    // 2) 构造租户、站点 A 与站点 B（用于校验 ?oauth_query 不串缓存）
+    const devEnv = makeEnv({ ENVIRONMENT: "dev" });
+    const superAdmin = await registerVerifyAndSignIn(devEnv, {
+      email: `${nextId("p14-adm")}@example.com`,
+      password: "StrongPassword#2026!",
+      name: "P14 Cache Admin",
+    });
+    await devEnv.DB.prepare(`UPDATE "user" SET "role" = 'super_admin' WHERE "id" = ?`)
+      .bind(superAdmin.userId)
+      .run();
+    const setupRes = await workerFetch(
+      devEnv,
+      "/platform/admin/2fa/setup",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+      superAdmin.jar,
+    );
+    const { secret } = (await setupRes.json()) as { secret: string };
+    await workerFetch(
+      devEnv,
+      "/platform/admin/2fa/verify",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: await generateTotpCode(secret) }),
+      },
+      superAdmin.jar,
+    );
+
+    const slug = nextId("p14-ten");
+    const tenRes = await workerFetch(
+      devEnv,
+      "/platform/tenants",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "P14 Cache Org", slug, totpCode: await generateTotpCode(secret) }),
+      },
+      superAdmin.jar,
+    );
+    expect(tenRes.status).toBe(201);
+    const { tenant, defaultPool } = (await tenRes.json()) as {
+      tenant: { id: string };
+      defaultPool: { id: string };
+    };
+
+    const customHost = `auth-${nextId("p14")}.p14cache.example`;
+    const createDomRes = await workerFetch(
+      devEnv,
+      `/platform/tenants/${tenant.id}/domains`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hostname: customHost,
+          poolId: defaultPool.id,
+          totpCode: await generateTotpCode(secret),
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(createDomRes.status).toBe(201);
+    const { domain } = (await createDomRes.json()) as { domain: { id: string } };
+    const activateRes = await workerFetch(
+      devEnv,
+      `/platform/domains/${domain.id}/refresh`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ simulateActive: true }),
+      },
+      superAdmin.jar,
+    );
+    expect(activateRes.status).toBe(200);
+
+    const createSite = async (displayName: string, brandName: string, primaryColor: string) => {
+      const sRes = await workerFetch(
+        devEnv,
+        "/platform/sites",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tenantId: tenant.id,
+            poolId: defaultPool.id,
+            displayName,
+            redirectUris: [`https://${displayName.toLowerCase()}.example/cb`],
+          }),
+        },
+        superAdmin.jar,
+      );
+      const { site } = (await sRes.json()) as { site: { id: string; clientId: string } };
+      await workerFetch(
+        devEnv,
+        `/platform/sites/${site.id}/branding`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ branding: { brandName, primaryColor } }),
+        },
+        superAdmin.jar,
+      );
+      return site;
+    };
+
+    const siteA = await createSite("SiteAlpha", "Alpha Cloud", "#DC2626");
+    const siteB = await createSite("SiteBeta", "Beta Cloud", "#2563EB");
+
+    let dbPrepareCount = 0;
+    const rawDb = baseEnv.DB as D1Database;
+    const spiedDb = new Proxy(rawDb, {
+      get(target, prop, receiver) {
+        if (prop === "prepare") {
+          return (query: string) => {
+            dbPrepareCount += 1;
+            return target.prepare(query);
+          };
+        }
+        const val = Reflect.get(target, prop, receiver);
+        return typeof val === "function" ? val.bind(target) : val;
+      },
+    });
+
+    const mockHtml =
+      '<!doctype html><html lang="zh-CN"><head><title>统一认证中心</title></head><body></body></html>';
+    const prodEnv = makeEnv({
+      ENVIRONMENT: "prod",
+      DB: spiedDb,
+      ASSETS: {
+        fetch: async () =>
+          new Response(mockHtml, {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }),
+      } as unknown as Fetcher,
+    });
+
+    const exec = createExecCtx();
+    const tenantOrigin = `https://${customHost}`;
+    const oauthQueryA = encodeURIComponent(`?client_id=${siteA.clientId}&response_type=code`);
+    // 首次请求 ?oauth_query=SiteA：触发回源查 D1，并将覆写后的 public 响应异步写入 caches.default
+    const firstHtmlRes = await worker.fetch(
+      new Request(`${tenantOrigin}/login?oauth_query=${oauthQueryA}`, { method: "GET" }),
+      prodEnv,
+      exec.ctx,
+    );
+    await exec.flush();
+    expect(firstHtmlRes.status).toBe(200);
+    const firstHtml = await firstHtmlRes.text();
+    expect(firstHtml).toContain("Alpha Cloud");
+    expect(firstHtml).toContain("--primary:#DC2626");
+    expect(dbPrepareCount).toBeGreaterThan(0);
+
+    // 二次请求同一个 ?oauth_query=SiteA 与同 clientId 的 /platform/branding & /platform/login-methods：双命中缓存，零查 D1
+    dbPrepareCount = 0;
+    const secondHtmlRes = await worker.fetch(
+      new Request(`${tenantOrigin}/login?oauth_query=${oauthQueryA}`, { method: "GET" }),
+      prodEnv,
+      exec.ctx,
+    );
+    await exec.flush();
+    expect(secondHtmlRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+    const secondHtml = await secondHtmlRes.text();
+    expect(secondHtml).toContain("Alpha Cloud");
+
+    const apiBrandRes = await worker.fetch(
+      new Request(`${tenantOrigin}/platform/branding?client_id=${encodeURIComponent(siteA.clientId)}`, {
+        method: "GET",
+      }),
+      prodEnv,
+      exec.ctx,
+    );
+    expect(apiBrandRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+
+    const apiMethodsRes = await worker.fetch(
+      new Request(`${tenantOrigin}/platform/login-methods?client_id=${encodeURIComponent(siteA.clientId)}`, {
+        method: "GET",
+      }),
+      prodEnv,
+      exec.ctx,
+    );
+    expect(apiMethodsRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+
+    // 切换 ?oauth_query=SiteB 绝不串用 SiteA 缓存
+    const oauthQueryB = encodeURIComponent(`?client_id=${siteB.clientId}&response_type=code`);
+    const htmlBRes = await worker.fetch(
+      new Request(`${tenantOrigin}/login?oauth_query=${oauthQueryB}`, { method: "GET" }),
+      prodEnv,
+      exec.ctx,
+    );
+    await exec.flush();
+    expect(htmlBRes.status).toBe(200);
+    const htmlB = await htmlBRes.text();
+    expect(htmlB).toContain("Beta Cloud");
+    expect(htmlB).toContain("--primary:#2563EB");
+
+    // 3) HEAD 请求租户图标复用 GET 键查/写缓存：首次 HEAD 写完整 GET 缓存，二次 GET 命中零查 D1
+    dbPrepareCount = 0;
+    const headIconRes = await worker.fetch(
+      new Request(`${tenantOrigin}/apple-touch-icon.png?client_id=${encodeURIComponent(siteB.clientId)}`, {
+        method: "HEAD",
+      }),
+      prodEnv,
+      exec.ctx,
+    );
+    await exec.flush();
+    expect(headIconRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+    expect(await headIconRes.text()).toBe("");
+
+    const getIconRes = await worker.fetch(
+      new Request(`${tenantOrigin}/apple-touch-icon.png?client_id=${encodeURIComponent(siteB.clientId)}`, {
+        method: "GET",
+      }),
+      prodEnv,
+      exec.ctx,
+    );
+    expect(getIconRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+    const iconSvg = await getIconRes.text();
+    expect(iconSvg).toContain("<svg");
+    expect(iconSvg).toContain("#2563EB");
+
+    // /site.webmanifest 首次写入后，二次 HEAD/GET 均零查 D1
+    const firstManifestRes = await worker.fetch(
+      new Request(`${tenantOrigin}/site.webmanifest?client_id=${encodeURIComponent(siteB.clientId)}`, {
+        method: "GET",
+      }),
+      prodEnv,
+      exec.ctx,
+    );
+    await exec.flush();
+    expect(firstManifestRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+    const firstManifest = (await firstManifestRes.json()) as { name: string; theme_color: string };
+    expect(firstManifest.name).toBe("Beta Cloud");
+    expect(firstManifest.theme_color).toBe("#2563EB");
+
+    const headManifestRes = await worker.fetch(
+      new Request(`${tenantOrigin}/site.webmanifest?client_id=${encodeURIComponent(siteB.clientId)}`, {
+        method: "HEAD",
+      }),
+      prodEnv,
+      exec.ctx,
+    );
+    expect(headManifestRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+    expect(await headManifestRes.text()).toBe("");
+
+    clearTenantResolverCache();
   });
 });

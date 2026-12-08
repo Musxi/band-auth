@@ -99,8 +99,21 @@ export function buildPublicCacheKeyRequest(params: {
 function isCacheableJsonResponse(response: Response): boolean {
   if (response.status !== 200) return false;
   if (response.headers.has("set-cookie")) return false;
+  if (response.headers.get("x-idp-cacheable") === "0") return false;
   const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
   return contentType.includes("application/json");
+}
+
+function isCacheableAssetResponse(response: Response): boolean {
+  if (response.status !== 200 && response.status !== 302) return false;
+  if (response.headers.has("set-cookie")) return false;
+  if (response.headers.get("x-idp-cacheable") === "0") return false;
+  const cacheControl = (response.headers.get("cache-control") ?? "").toLowerCase();
+  return (
+    cacheControl.includes("public") &&
+    !cacheControl.includes("no-store") &&
+    !cacheControl.includes("private")
+  );
 }
 
 /**
@@ -144,15 +157,11 @@ export async function matchEdgeCache(cacheKeyReq: Request): Promise<Response | n
   }
 }
 
-/**
- * 将纯净公开响应写入 caches.default：写入前移除所有 Access-Control-* 与 Vary，严防跨域头串缓存。
- */
-export function storeInEdgeCache(
+function writeEdgeCacheEntry(
   cacheKeyReq: Request,
   response: Response,
   ctx?: ExecutionContext,
 ): void {
-  if (!isCacheableJsonResponse(response)) return;
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches;
   const defaultCache = cacheStorage?.default;
   if (!defaultCache) return;
@@ -175,4 +184,28 @@ export function storeInEdgeCache(
   if (ctx && typeof ctx.waitUntil === "function") {
     ctx.waitUntil(writePromise);
   }
+}
+
+/**
+ * 将纯净公开 JSON 响应写入 caches.default：写入前移除所有 Access-Control-* 与 Vary，严防跨域头串缓存。
+ */
+export function storeInEdgeCache(
+  cacheKeyReq: Request,
+  response: Response,
+  ctx?: ExecutionContext,
+): void {
+  if (!isCacheableJsonResponse(response)) return;
+  writeEdgeCacheEntry(cacheKeyReq, response, ctx);
+}
+
+/**
+ * 将租户静态图标或 Manifest（200/302）写入 caches.default，要求已显式携带 public Cache-Control。
+ */
+export function storePublicAssetInEdgeCache(
+  cacheKeyReq: Request,
+  response: Response,
+  ctx?: ExecutionContext,
+): void {
+  if (!isCacheableAssetResponse(response)) return;
+  writeEdgeCacheEntry(cacheKeyReq, response, ctx);
 }

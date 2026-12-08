@@ -1,11 +1,10 @@
 /**
- * 边缘 HTML 首包品牌注入、JSON Bootstrap 与租户裸 Favicon 拦截器。
+ * 边缘 HTML 首包品牌注入器与 Favicon 解析工具。
  *
  * 职责：
  * 1. 双路径提取 client_id（顶层 ?client_id= 与嵌套 ?oauth_query=）
- * 2. 复用治理层 /platform/branding 与 /platform/login-methods 同源结果
- * 3. 通过 HTMLRewriter 注入 <title>、三级兜底 Favicon、根 CSS 变量与纯 JSON #__BAND_AUTH_BOOTSTRAP__（零内联 JS）
- * 4. 在租户域拦截 GET /favicon.ico 与 /favicon.svg，杜绝静态回落平台绿锁
+ * 2. 计算三级兜底 Favicon（自定义图标 -> 平台图标 -> 租户首字母 SVG）与首包标题
+ * 3. 通过 HTMLRewriter 注入 <title>、Favicon、根 CSS 变量与纯 JSON #__BAND_AUTH_BOOTSTRAP__（零内联 JS）
  */
 import {
   DEFAULT_APP_NAME,
@@ -183,59 +182,6 @@ export function resolveEdgePageTitle(
   if (normalizedPath === "/verify-email") return `验证邮箱 · ${brandName}`;
   if (normalizedPath === "/device") return `设备授权 · ${brandName}`;
   return brandName;
-}
-
-async function fetchInternalJson<T>(
-  handler: (req: Request) => Promise<Response>,
-  url: string,
-): Promise<T | null> {
-  try {
-    const res = await handler(
-      new Request(url, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      }),
-    );
-    if (res.status !== 200) return null;
-    const ct = (res.headers.get("content-type") ?? "").toLowerCase();
-    if (!ct.includes("application/json")) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
-/** 复用同源治理层读取当前入口的有效品牌与公开登录方式 */
-export async function resolveEdgePortalBootstrap(params: {
-  auth: { handler: (req: Request) => Promise<Response> };
-  origin: string;
-  strippedPrefix: string;
-  clientId: string | null;
-}): Promise<EdgePortalBootstrapPayload> {
-  const qs = params.clientId ? `?client_id=${encodeURIComponent(params.clientId)}` : "";
-  const brandingUrl = `${params.origin}${params.strippedPrefix}/platform/branding${qs}`;
-  const methodsUrl = `${params.origin}${params.strippedPrefix}/platform/login-methods${qs}`;
-
-  let [branding, loginMethods] = await Promise.all([
-    fetchInternalJson<BrandingResponseDto>(params.auth.handler, brandingUrl),
-    fetchInternalJson<PublicLoginMethodsResponse>(params.auth.handler, methodsUrl),
-  ]);
-
-  // client_id 不存在或跨池时回退至当前池级配置，防止页面丢失白标或崩溃
-  if (params.clientId && !branding) {
-    branding = await fetchInternalJson<BrandingResponseDto>(
-      params.auth.handler,
-      `${params.origin}${params.strippedPrefix}/platform/branding`,
-    );
-  }
-  if (params.clientId && !loginMethods) {
-    loginMethods = await fetchInternalJson<PublicLoginMethodsResponse>(
-      params.auth.handler,
-      `${params.origin}${params.strippedPrefix}/platform/login-methods`,
-    );
-  }
-
-  return { branding, loginMethods };
 }
 
 function updateHtmlOpenTag(
@@ -458,52 +404,4 @@ export async function injectBrandingIntoPortalHtml(
     });
 
   return rewriter.transform(baseResp);
-}
-
-/** 租户域拦截 GET/HEAD /favicon.ico 与 /favicon.svg：命中租户图标则 302，否则返回首字母 SVG */
-export async function handleTenantFaviconRequest(params: {
-  method: string;
-  auth: { handler: (req: Request) => Promise<Response> };
-  origin: string;
-  strippedPrefix: string;
-  clientId: string | null;
-  allowHttpLocalhost: boolean;
-}): Promise<Response> {
-  const qs = params.clientId ? `?client_id=${encodeURIComponent(params.clientId)}` : "";
-  let branding = await fetchInternalJson<BrandingResponseDto>(
-    params.auth.handler,
-    `${params.origin}${params.strippedPrefix}/platform/branding${qs}`,
-  );
-  if (params.clientId && !branding) {
-    branding = await fetchInternalJson<BrandingResponseDto>(
-      params.auth.handler,
-      `${params.origin}${params.strippedPrefix}/platform/branding`,
-    );
-  }
-
-  const favicon = resolveEdgeFavicon(branding, params.allowHttpLocalhost);
-  if (favicon.kind === "url") {
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: favicon.href,
-        "Cache-Control": "public, max-age=300",
-      },
-    });
-  }
-
-  const svg =
-    favicon.svg ??
-    buildBrandMonogramSvg({
-      initial: "A",
-      bgColor: TENANT_FALLBACK_PRIMARY_LIGHT,
-      fgColor: TENANT_FALLBACK_PRIMARY_FG_LIGHT,
-    });
-  return new Response(params.method === "HEAD" ? null : svg, {
-    status: 200,
-    headers: {
-      "Content-Type": "image/svg+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
-    },
-  });
 }

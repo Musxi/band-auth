@@ -35,6 +35,7 @@ const MOCK_PORTAL_HTML = `<!doctype html>
 </html>`;
 
 const PLATFORM_STATIC_FAVICON_MARKER = "PLATFORM_STATIC_GREEN_LOCK_SVG";
+const PLATFORM_STATIC_PNG_MARKER = "PLATFORM_STATIC_PNG_BYTES";
 
 function createMockAssetsFetcher(): Fetcher {
   return {
@@ -49,6 +50,17 @@ function createMockAssetsFetcher(): Fetcher {
         return new Response(PLATFORM_STATIC_FAVICON_MARKER, {
           status: 200,
           headers: { "Content-Type": "image/svg+xml" },
+        });
+      }
+      if (
+        reqUrl.pathname === "/apple-touch-icon.png" ||
+        reqUrl.pathname === "/icon-192.png" ||
+        reqUrl.pathname === "/icon-512.png" ||
+        reqUrl.pathname === "/maskable-512.png"
+      ) {
+        return new Response(PLATFORM_STATIC_PNG_MARKER, {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
         });
       }
       return new Response(MOCK_PORTAL_HTML, {
@@ -458,5 +470,203 @@ describe("TC-AUTO-02: 边缘 HTML 首包品牌注入、JSON Bootstrap、租户�
     const platformHtml = await platformLoginRes.text();
     expect(platformHtml).toContain('data-brand="auth"');
     expect(platformHtml).toContain('href="/favicon.svg"');
+  });
+
+  it("P1-3 租户域全套静态图标与动态 /site.webmanifest 去平台化，且修复 hidePlatformBrand=false 回退静态 ASSETS", async () => {
+    const testEnv: Env = {
+      ...(baseEnv as unknown as Env),
+      ENVIRONMENT: "dev",
+      PLATFORM_SIGNUP_ENABLED: "true",
+      ASSETS: createMockAssetsFetcher(),
+    };
+    const superAdmin = await createSuperAdmin(testEnv);
+
+    const tenantSlug = nextId("p13-tenant");
+    const tenantRes = await workerFetch(
+      testEnv,
+      "/platform/tenants",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Orbit Studio", slug: tenantSlug }),
+      },
+      superAdmin.jar,
+    );
+    expect(tenantRes.status).toBe(201);
+    const { tenant, defaultPool } = (await tenantRes.json()) as {
+      tenant: { id: string };
+      defaultPool: { id: string };
+    };
+
+    const customHost = `auth-${nextId("p13")}.orbit.example`;
+    const createDomRes = await workerFetch(
+      testEnv,
+      `/platform/tenants/${tenant.id}/domains`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hostname: customHost,
+          poolId: defaultPool.id,
+          totpCode: await generateTotpCode(superAdmin.totpSecret),
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(createDomRes.status).toBe(201);
+    const { domain } = (await createDomRes.json()) as { domain: { id: string } };
+
+    const activateRes = await workerFetch(
+      testEnv,
+      `/platform/domains/${domain.id}/refresh`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ simulateActive: true }),
+      },
+      superAdmin.jar,
+    );
+    expect(activateRes.status).toBe(200);
+
+    // 1) 零配置租户（默认 hidePlatformBrand=true）：全套浏览器/iOS/PWA 静态图标路径返回首字母主色 SVG
+    const iconPaths = [
+      "/favicon.ico",
+      "/favicon.svg",
+      "/favicon-16x16.png",
+      "/favicon-32x32.png",
+      "/apple-touch-icon.png",
+      "/icon-192.png",
+      "/icon-512.png",
+      "/maskable-512.png",
+    ];
+    for (const iconPath of iconPaths) {
+      const res = await workerFetch(testEnv, `https://${customHost}${iconPath}`);
+      expect(res.status, `${iconPath} status`).toBe(200);
+      expect(res.headers.get("content-type"), `${iconPath} ct`).toContain("image/svg+xml");
+      const svg = await res.text();
+      expect(svg, `${iconPath} svg`).toContain("<svg");
+      expect(svg, `${iconPath} fallback color`).toContain(TENANT_FALLBACK_PRIMARY_LIGHT);
+      expect(svg).not.toContain(PLATFORM_STATIC_FAVICON_MARKER);
+      expect(svg).not.toContain(PLATFORM_STATIC_PNG_MARKER);
+    }
+
+    // 2) 动态 /site.webmanifest（自定义域与 /t/:slug 路径模式）：彻底消除 "Band Auth" 与 #047857
+    const manifestRes = await workerFetch(testEnv, `https://${customHost}/site.webmanifest`);
+    expect(manifestRes.status).toBe(200);
+    expect(manifestRes.headers.get("content-type")).toContain("application/manifest+json");
+    const manifestText = await manifestRes.text();
+    expect(manifestText).not.toContain("Band Auth");
+    expect(manifestText).not.toContain("#047857");
+    const manifestJson = JSON.parse(manifestText) as {
+      name: string;
+      short_name: string;
+      theme_color: string;
+      icons: Array<{ src: string; type?: string }>;
+    };
+    expect(manifestJson.name).toBe("Orbit Studio");
+    expect(manifestJson.short_name).toBe("Orbit Studio");
+    expect(manifestJson.theme_color).toBe(TENANT_FALLBACK_PRIMARY_LIGHT);
+    expect(manifestJson.icons[0]?.src).toBe("/favicon.svg");
+
+    const pathManifestRes = await workerFetch(testEnv, `/t/${tenantSlug}/site.webmanifest`);
+    expect(pathManifestRes.status).toBe(200);
+    const pathManifestJson = (await pathManifestRes.json()) as {
+      name: string;
+      icons: Array<{ src: string }>;
+    };
+    expect(pathManifestJson.name).toBe("Orbit Studio");
+    expect(pathManifestJson.icons[0]?.src).toBe(`/t/${tenantSlug}/favicon.svg`);
+
+    // 3) 创建站点（自定义品牌与图标）-> /site.webmanifest 指向自定义图标，图标端点 302
+    const siteRes = await workerFetch(
+      testEnv,
+      "/platform/sites",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantId: tenant.id,
+          poolId: defaultPool.id,
+          displayName: "Orbit Console",
+          redirectUris: ["https://console.orbit.example/cb"],
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(siteRes.status).toBe(201);
+    const { site } = (await siteRes.json()) as { site: { id: string; clientId: string } };
+
+    const setSiteBrandRes = await workerFetch(
+      testEnv,
+      `/platform/sites/${site.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branding: {
+            brandName: "Orbit Console Pro",
+            primaryColor: "#D97706",
+            faviconUrl: "https://cdn.orbit.example/icon-custom.png",
+          },
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(setSiteBrandRes.status).toBe(200);
+
+    const siteManifestRes = await workerFetch(
+      testEnv,
+      `https://${customHost}/site.webmanifest?client_id=${encodeURIComponent(site.clientId)}`,
+    );
+    expect(siteManifestRes.status).toBe(200);
+    const siteManifest = (await siteManifestRes.json()) as {
+      name: string;
+      theme_color: string;
+      icons: Array<{ src: string; type?: string }>;
+    };
+    expect(siteManifest.name).toBe("Orbit Console Pro");
+    expect(siteManifest.theme_color).toBe("#D97706");
+    expect(siteManifest.icons[0]?.src).toBe("https://cdn.orbit.example/icon-custom.png");
+
+    const appleRedirectRes = await workerFetch(
+      testEnv,
+      `https://${customHost}/apple-touch-icon.png?client_id=${encodeURIComponent(site.clientId)}`,
+    );
+    expect(appleRedirectRes.status).toBe(302);
+    expect(appleRedirectRes.headers.get("location")).toBe("https://cdn.orbit.example/icon-custom.png");
+
+    // 4) 租户显式 hidePlatformBrand: false 且无自定义图标 -> favicon.kind === "platform" 回退读取静态 ASSETS 平台图标（不再误返回 "A" 字母 SVG）
+    const showPlatformSiteRes = await workerFetch(
+      testEnv,
+      `/platform/sites/${site.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branding: {
+            brandName: "Orbit Platform Linked",
+            hidePlatformBrand: false,
+            faviconUrl: null,
+            logoUrl: null,
+          },
+        }),
+      },
+      superAdmin.jar,
+    );
+    expect(showPlatformSiteRes.status).toBe(200);
+
+    const platformFavSvgRes = await workerFetch(
+      testEnv,
+      `https://${customHost}/favicon.svg?client_id=${encodeURIComponent(site.clientId)}`,
+    );
+    expect(platformFavSvgRes.status).toBe(200);
+    expect(await platformFavSvgRes.text()).toBe(PLATFORM_STATIC_FAVICON_MARKER);
+
+    const platformAppleRes = await workerFetch(
+      testEnv,
+      `https://${customHost}/apple-touch-icon.png?client_id=${encodeURIComponent(site.clientId)}`,
+    );
+    expect(platformAppleRes.status).toBe(200);
+    expect(await platformAppleRes.text()).toBe(PLATFORM_STATIC_PNG_MARKER);
   });
 });

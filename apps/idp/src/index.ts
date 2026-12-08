@@ -24,10 +24,13 @@ import {
 } from "@idp/auth";
 import { applyCorsHeaders, handleCorsPreflight, matchAllowedCorsOrigin } from "./cors.ts";
 import {
-  extractClientIdFromRequestUrl,
-  handleTenantFaviconRequest,
-  injectBrandingIntoPortalHtml,
+  handleTenantAssetRequest,
+  isTenantAssetPath,
   resolveEdgePortalBootstrap,
+} from "./edge-tenant-assets.ts";
+import {
+  extractClientIdFromRequestUrl,
+  injectBrandingIntoPortalHtml,
 } from "./html-branding-injector.ts";
 import { filterTenantOpenApiDocument } from "./openapi-tenant.ts";
 import {
@@ -261,30 +264,36 @@ export default {
     const capabilities = poolContext.passkeyEnabled
       ? effectivePoolCapabilities
       : { ...effectivePoolCapabilities, passkey: false };
+    const envFingerprint = `${publicCacheEpoch}:${computePublicEnvFingerprint(env, capabilities)}`;
 
-    // 1.5 租户域裸 /favicon.ico 与 /favicon.svg 动态拦截，阻断静态直通回落平台绿锁
-    const isFaviconPath =
-      effectivePathname === "/favicon.ico" || effectivePathname === "/favicon.svg";
+    // 1.5 租户域全套浏览器/iOS/PWA 静态图标与动态 /site.webmanifest 拦截（阻断静态回落平台绿锁与品牌泄漏）
+    const tenantAssetPath = canonicalPathname ?? effectivePathname;
     if (
       poolContext.mode !== "platform" &&
-      isFaviconPath &&
+      isTenantAssetPath(tenantAssetPath) &&
       (request.method === "GET" || request.method === "HEAD") &&
       validateEnv(env)
     ) {
-      const faviconAuth = createAuth(env, {
-        capabilities,
-        poolContext,
-        allowedCorsOrigins: corsExtraOrigins,
-      });
-      const faviconRes = await handleTenantFaviconRequest({
+      const assetRes = await handleTenantAssetRequest({
         method: request.method,
-        auth: faviconAuth,
-        origin: url.origin,
-        strippedPrefix: resolved.strippedPrefix,
-        clientId: extractClientIdFromRequestUrl(url),
+        pathname: tenantAssetPath,
+        assetRequest,
+        assets: env.ASSETS,
         allowHttpLocalhost: env.ENVIRONMENT === "dev",
+        bootstrapContext: {
+          env,
+          poolContext,
+          capabilities,
+          allowedCorsOrigins: corsExtraOrigins,
+          origin: url.origin,
+          strippedPrefix: resolved.strippedPrefix,
+          clientId: extractClientIdFromRequestUrl(url),
+          envFingerprint,
+          ctx,
+          onCacheWrite: trackEdgeCacheKey,
+        },
       });
-      return withSecurityHeaders(faviconRes, false, null);
+      return withSecurityHeaders(assetRes, false, null);
     }
 
     // 2. 可插拔交互层静态托管 / 外部独立子域重定向（已剥离 /t/{tenant}[/{pool}] 前缀）
@@ -302,16 +311,17 @@ export default {
         contentType.includes("text/html") &&
         validateEnv(env)
       ) {
-        const portalAuth = createAuth(env, {
-          capabilities,
-          poolContext,
-          allowedCorsOrigins: corsExtraOrigins,
-        });
         const bootstrap = await resolveEdgePortalBootstrap({
-          auth: portalAuth,
+          env,
+          poolContext,
+          capabilities,
+          allowedCorsOrigins: corsExtraOrigins,
           origin: url.origin,
           strippedPrefix: resolved.strippedPrefix,
           clientId: extractClientIdFromRequestUrl(url),
+          envFingerprint,
+          ctx,
+          onCacheWrite: trackEdgeCacheKey,
         });
         response = await injectBrandingIntoPortalHtml(response, {
           pathname: effectiveUrl.pathname,
@@ -377,7 +387,7 @@ export default {
           policy: publicCachePolicy,
           poolId: poolContext.poolId,
           poolMode: poolContext.mode,
-          envFingerprint: `${publicCacheEpoch}:${computePublicEnvFingerprint(env, capabilities)}`,
+          envFingerprint,
         })
       : null;
 
