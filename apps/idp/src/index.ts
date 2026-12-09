@@ -136,6 +136,14 @@ function isPlatformGovernanceOrDocPath(pathname: string): boolean {
   );
 }
 
+const PUBLIC_GET_ALIAS_TARGETS: Record<
+  string,
+  "/platform/branding" | "/platform/login-methods"
+> = {
+  "/api/platform/branding": "/platform/branding",
+  "/api/platform/login-methods": "/platform/login-methods",
+};
+
 let publicCacheEpoch = 0;
 const TRACKED_EDGE_CACHE_MAX_KEYS = 500;
 const trackedEdgeCacheKeys = new Set<string>();
@@ -334,9 +342,10 @@ export default {
     }
 
     // 3. 危险端点 allowlist（FR-B46）与能力开关约束（兜底路径模式自动关闭 Passkey）
-    //    同时将公开 GET /api/platform/branding（含 /t/{tenant}[/{pool}]/api/platform/branding）内部路由到 /platform/branding
-    const isBrandingAlias = request.method === "GET" && effectivePathname === "/api/platform/branding";
-    const guardPathname = isBrandingAlias ? "/platform/branding" : effectivePathname;
+    //    同时将公开 GET /api/platform/branding 与 GET /api/platform/login-methods（含 /t/{tenant}[/{pool}]/api/platform/*）内部路由到 /platform/*
+    const aliasTarget =
+      request.method === "GET" ? (PUBLIC_GET_ALIAS_TARGETS[effectivePathname] ?? null) : null;
+    const guardPathname = aliasTarget ?? effectivePathname;
 
     const guard = evaluateEndpointGuard(request.method, guardPathname, capabilities);
     if (!guard.allowed) {
@@ -365,10 +374,10 @@ export default {
       );
     }
 
-    const authRequest = isBrandingAlias
+    const authRequest = aliasTarget
       ? (() => {
           const rewritten = new URL(url.toString());
-          rewritten.pathname = `${resolved.strippedPrefix}/platform/branding`;
+          rewritten.pathname = `${resolved.strippedPrefix}${aliasTarget}`;
           return new Request(rewritten.toString(), request);
         })()
       : request;
@@ -376,7 +385,7 @@ export default {
     // 4. 公开只读元数据边缘缓存查询（跳过 D1 与 createAuth 初始化；命中后再按当前 Origin 附加 CORS）
     const publicCachePolicy = resolvePublicCachePolicy(
       request.method,
-      isBrandingAlias ? "/platform/branding" : canonicalPathname,
+      aliasTarget ?? canonicalPathname,
       request,
     );
     const useEdgeCache = Boolean(publicCachePolicy && shouldUseEdgeCache(env));

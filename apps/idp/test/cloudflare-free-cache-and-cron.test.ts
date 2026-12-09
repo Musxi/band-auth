@@ -103,7 +103,9 @@ describe("Cloudflare Free 公开边缘缓存与 Cron 分频优化", () => {
       { path: `/jwks`, maxAge: "max-age=60", sMaxAge: "s-maxage=300" },
       { path: `/t/${slug}/platform/branding`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
       { path: `/t/${slug}/api/platform/branding`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
+      { path: `/api/platform/login-methods`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
       { path: `/t/${slug}/platform/login-methods`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
+      { path: `/t/${slug}/api/platform/login-methods`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
       { path: `/t/${slug}/platform/openapi/tenant.json`, maxAge: "max-age=300", sMaxAge: "s-maxage=300" },
     ];
 
@@ -396,6 +398,20 @@ describe("Cloudflare Free 公开边缘缓存与 Cron 分频优化", () => {
       new Request(`${IDP_ORIGIN}/platform/branding?client_id=bogus_cid`),
     )!;
     expect(policy).not.toBeNull();
+    expect(
+      resolvePublicCachePolicy(
+        "GET",
+        "/api/platform/branding",
+        new Request(`${IDP_ORIGIN}/api/platform/branding`),
+      )?.canonicalPath,
+    ).toBe("/platform/branding");
+    expect(
+      resolvePublicCachePolicy(
+        "GET",
+        "/api/platform/login-methods",
+        new Request(`${IDP_ORIGIN}/api/platform/login-methods`),
+      )?.canonicalPath,
+    ).toBe("/platform/login-methods");
     const uncacheableRaw = new Response(JSON.stringify({ ok: false }), {
       status: 200,
       headers: {
@@ -598,6 +614,16 @@ describe("Cloudflare Free 公开边缘缓存与 Cron 分频优化", () => {
       exec.ctx,
     );
     expect(apiMethodsRes.status).toBe(200);
+    expect(dbPrepareCount).toBe(0);
+
+    const apiMethodsAliasRes = await worker.fetch(
+      new Request(`${tenantOrigin}/api/platform/login-methods?client_id=${encodeURIComponent(siteA.clientId)}`, {
+        method: "GET",
+      }),
+      prodEnv,
+      exec.ctx,
+    );
+    expect(apiMethodsAliasRes.status).toBe(200);
     expect(dbPrepareCount).toBe(0);
 
     // 切换 ?oauth_query=SiteB 绝不串用 SiteA 缓存

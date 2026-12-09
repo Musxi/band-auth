@@ -53,6 +53,9 @@ function createMockAssetsFetcher(): Fetcher {
         });
       }
       if (
+        reqUrl.pathname === "/favicon-16.png" ||
+        reqUrl.pathname === "/favicon-32.png" ||
+        reqUrl.pathname === "/favicon-48.png" ||
         reqUrl.pathname === "/apple-touch-icon.png" ||
         reqUrl.pathname === "/icon-192.png" ||
         reqUrl.pathname === "/icon-512.png" ||
@@ -532,6 +535,9 @@ describe("TC-AUTO-02: 边缘 HTML 首包品牌注入、JSON Bootstrap、租户�
     const iconPaths = [
       "/favicon.ico",
       "/favicon.svg",
+      "/favicon-16.png",
+      "/favicon-32.png",
+      "/favicon-48.png",
       "/favicon-16x16.png",
       "/favicon-32x32.png",
       "/apple-touch-icon.png",
@@ -750,6 +756,8 @@ describe("TC-AUTO-02: 边缘 HTML 首包品牌注入、JSON Bootstrap、租户�
     expect(errRes.status).toBe(200);
     expect(errRes.headers.get("content-type")).toContain("text/html");
     expect(errRes.headers.get("content-type")).not.toContain("application/json");
+    expect(errRes.headers.get("x-frame-options")).toBe("DENY");
+    expect(errRes.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
     const errHtml = await errRes.text();
     expect(errHtml).toContain("<title>认证请求异常 · Aurora Identity</title>");
     const { parsed: errBootstrap } = extractBootstrapJsonFromHtml(errHtml);

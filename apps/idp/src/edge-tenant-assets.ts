@@ -37,6 +37,9 @@ export const TENANT_MANIFEST_PATH = "/site.webmanifest";
 const TENANT_ICON_ASSET_PATHS = new Set<string>([
   "/favicon.ico",
   "/favicon.svg",
+  "/favicon-16.png",
+  "/favicon-32.png",
+  "/favicon-48.png",
   "/favicon-16x16.png",
   "/favicon-32x32.png",
   "/apple-touch-icon.png",

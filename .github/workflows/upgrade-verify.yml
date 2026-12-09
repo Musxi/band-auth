@@ -106,13 +106,13 @@ jobs:
                 fs.writeFileSync(rel, JSON.stringify(raw, null, 2) + "\n", "utf8");
               }
             }
-            const authIndexPath = path.join("packages/auth/src/index.ts");
-            const src = fs.readFileSync(authIndexPath, "utf8");
+            const authEnvPath = path.join("packages/auth/src/env.ts");
+            const src = fs.readFileSync(authEnvPath, "utf8");
             const updated = src.replace(
               /export const LOCKED_BETTER_AUTH_VERSION = "[^"]+" as const;/,
               `export const LOCKED_BETTER_AUTH_VERSION = "${target}" as const;`,
             );
-            fs.writeFileSync(authIndexPath, updated, "utf8");
+            fs.writeFileSync(authEnvPath, updated, "utf8");
           '
 
       - name: Install updated dependencies

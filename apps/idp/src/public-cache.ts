@@ -28,6 +28,11 @@ const PUBLIC_CACHE_RULES: Record<string, Omit<PublicCachePolicy, "canonicalPath"
   "/platform/openapi/tenant.json": { maxAge: 300, sMaxAge: 300, swr: 600, varyByClientId: false },
 };
 
+const PUBLIC_ALIAS_CANONICAL_PATHS: Record<string, string> = {
+  "/api/platform/branding": "/platform/branding",
+  "/api/platform/login-methods": "/platform/login-methods",
+};
+
 /**
  * 解析当前请求是否命中公开只读缓存策略；携带 Authorization 的请求一律绕过。
  */
@@ -38,8 +43,7 @@ export function resolvePublicCachePolicy(
 ): PublicCachePolicy | null {
   if (method !== "GET" || !canonicalPathname) return null;
   if (request.headers.get("authorization")) return null;
-  const normalizedPath =
-    canonicalPathname === "/api/platform/branding" ? "/platform/branding" : canonicalPathname;
+  const normalizedPath = PUBLIC_ALIAS_CANONICAL_PATHS[canonicalPathname] ?? canonicalPathname;
   const rule = PUBLIC_CACHE_RULES[normalizedPath];
   if (!rule) return null;
   return { canonicalPath: normalizedPath, ...rule };
