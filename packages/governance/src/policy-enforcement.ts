@@ -629,9 +629,9 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
           const isCapabilityReady = (method: LoginMethod): boolean => {
             if (method === "email_password") return capabilities.emailPassword !== false;
             if (method === "username_password") return capabilities.username !== false;
-            if (method === "phone_otp") return capabilities.phoneNumber !== false;
-            if (method === "email_otp") return capabilities.emailOtp !== false;
-            if (method === "magic_link") return capabilities.magicLink !== false;
+            if (method === "phone_otp") return capabilities.phoneNumber !== false && options.smsConfigured !== false;
+            if (method === "email_otp") return capabilities.emailOtp !== false && options.mailerConfigured !== false;
+            if (method === "magic_link") return capabilities.magicLink !== false && options.mailerConfigured !== false;
             if (method === "passkey") return capabilities.passkey !== false;
             if (method === "wechat_qr") {
               return capabilities.wechatQr !== false && Boolean(options.wechatConfigured);

@@ -112,14 +112,17 @@ test("P0-1 & P0-2 env.ts 全通道 URL SSRF 检查、useRawEnvMailFrom 控制字
 });
 
 test("P1-1 OIDC 保留 Claim 黑名单与防覆盖 + P2 重签 id_token Header kid/alg 透传 + 无条件挂载", async () => {
-  // 1. 确认新增 28 个保留字段全部在黑名单中
+  // 1. 确认保留字段全部在黑名单中，且 roles/groups/entitlements 已移出以兼容标准业务声明
   for (const field of [
     "amr", "acr", "cnf", "s_hash", "events", "name", "given_name", "family_name",
     "middle_name", "nickname", "preferred_username", "profile", "picture", "website",
     "gender", "birthdate", "zoneinfo", "locale", "phone_number", "phone_number_verified",
-    "address", "updated_at", "roles", "groups", "entitlements", "client_id", "scope", "token_use",
+    "address", "updated_at", "client_id", "scope", "token_use",
   ]) {
     assert.equal(OIDC_RESERVED_CLAIMS.has(field), true, `missing reserved claim: ${field}`);
+  }
+  for (const allowedField of ["roles", "groups", "entitlements"]) {
+    assert.equal(OIDC_RESERVED_CLAIMS.has(allowedField), false, `should allow claim: ${allowedField}`);
   }
 
   // 2. buildAuthOptions 即使无 PAIRWISE_SECRET 也挂载 pool-subject-scope 插件
@@ -171,7 +174,7 @@ test("P1-1 OIDC 保留 Claim 黑名单与防覆盖 + P2 重签 id_token Header k
       { clientId: "client_1", userId: "u_1", claimName: "plan_tier", valueJson: JSON.stringify("pro") },
       // 模拟绕过写入的保留字段
       { clientId: "client_1", userId: "u_1", claimName: "name", valueJson: JSON.stringify("Hijacked Name") },
-      { clientId: "client_1", userId: "u_1", claimName: "roles", valueJson: JSON.stringify(["super_admin"]) },
+      { clientId: "client_1", userId: "u_1", claimName: "roles", valueJson: JSON.stringify(["platform:admin"]) },
       { clientId: "client_1", userId: "u_1", claimName: "amr", valueJson: JSON.stringify(["mfa"]) },
       { clientId: "client_1", userId: "u_1", claimName: "token_use", valueJson: JSON.stringify("admin") },
     ],
@@ -269,7 +272,7 @@ test("P1-1 OIDC 保留 Claim 黑名单与防覆盖 + P2 重签 id_token Header k
   assert.equal(verified.payload.org_id, "org_1");
   assert.equal(verified.payload.org_role, "owner");
   assert.equal(verified.payload.name, "Native Real Name");
-  assert.equal(verified.payload.roles, undefined);
+  assert.deepEqual(verified.payload.roles, ["platform:admin"]);
   assert.equal(verified.payload.amr, undefined);
   assert.equal(verified.payload.token_use, undefined);
 
@@ -287,8 +290,28 @@ test("P1-1 OIDC 保留 Claim 黑名单与防覆盖 + P2 重签 id_token Header k
   assert.equal(uiRes.plan_tier, "pro");
   assert.equal(uiRes.org_id, "org_1");
   assert.equal(uiRes.name, "Native Real Name");
-  assert.equal(uiRes.roles, undefined);
+  assert.deepEqual(uiRes.roles, ["platform:admin"]);
   assert.equal(uiRes.amr, undefined);
+
+  // 4. 模拟毫秒级密钥轮换：es256-key-1 已从 jwks 移除，仅存 es256-key-2 (ES256) 与 ed-key-latest (EdDSA)
+  const es2Pair = await generateKeyPair("ES256", { extractable: true });
+  tables.jwks = [
+    {
+      id: "es256-key-2",
+      alg: "ES256",
+      publicKey: JSON.stringify(await exportJWK(es2Pair.publicKey)),
+      privateKey: JSON.stringify(await exportJWK(es2Pair.privateKey)),
+      createdAt: new Date(Date.now() + 1000),
+    },
+    tables.jwks[1],
+  ];
+  const rotatedRes = await tokenHook.handler({
+    ...tokenCtx,
+    context: { ...tokenCtx.context, returned: { id_token: origIdToken, access_token: rawAccessToken } },
+  });
+  const rotatedHdr = JSON.parse(Buffer.from(rotatedRes.id_token.split(".")[0], "base64url").toString("utf8"));
+  assert.equal(rotatedHdr.kid, "es256-key-2");
+  assert.equal(rotatedHdr.alg, "ES256");
 });
 
 test("P1-2 多组织跨设备会话隔离：传入 preferredSessionId 时严禁回退扫描其他设备会话", async () => {
@@ -350,6 +373,15 @@ test("P1-2 多组织跨设备会话隔离：传入 preferredSessionId 时严禁�
     sessionId: "sess_expired",
   });
   assert.deepEqual(expiredClaims, { org_ids: ["org_a", "org_b"] });
+  assert.equal(sessionFindManyCalls, 0);
+
+  // 无 preferredSessionId 时同样严禁全表扫描其他设备会话，仅输出 org_ids
+  const noSessClaims = await resolveOidcExtraClaims(adapter, {
+    clientId: "client_1",
+    userId: "u_multi",
+    sessionId: null,
+  });
+  assert.deepEqual(noSessClaims, { org_ids: ["org_a", "org_b"] });
   assert.equal(sessionFindManyCalls, 0);
 
   // 设备 1 精确返回 org_a

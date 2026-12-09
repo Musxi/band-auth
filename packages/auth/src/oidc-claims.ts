@@ -150,42 +150,25 @@ async function resolveActiveOrganizationId(
   userId: string,
   preferredSessionId?: string | null,
 ): Promise<string | null> {
-  const nowMs = Date.now();
-  if (preferredSessionId && preferredSessionId.trim()) {
-    // 严格只点查当前授权绑定的会话，严禁回退扫描其他设备会话导致跨设备串 org_id
-    const bound = await adapter.findOne<SessionRow & { userId?: string | null }>({
-      model: "session",
-      where: [{ field: "id", value: preferredSessionId.trim() }],
-    });
-    if (
-      !bound ||
-      (bound.userId && bound.userId !== userId) ||
-      parseTimestampMs(bound.expiresAt) <= nowMs
-    ) {
-      return null;
-    }
-    return typeof bound.activeOrganizationId === "string" && bound.activeOrganizationId.trim()
-      ? bound.activeOrganizationId.trim()
-      : null;
+  if (!preferredSessionId || !preferredSessionId.trim()) {
+    return null;
   }
-
-  const sessions = await adapter.findMany<SessionRow>({
+  const nowMs = Date.now();
+  // 严格只点查当前授权绑定的会话，严禁回退扫描其他设备会话导致跨设备串 org_id
+  const bound = await adapter.findOne<SessionRow & { userId?: string | null }>({
     model: "session",
-    where: [{ field: "userId", value: userId }],
-    limit: 50,
+    where: [{ field: "id", value: preferredSessionId.trim() }],
   });
-  const validSessions = sessions.filter((s) => parseTimestampMs(s.expiresAt) > nowMs);
-  if (validSessions.length === 0) return null;
-
-  const withActiveOrg = validSessions
-    .filter((s) => typeof s.activeOrganizationId === "string" && s.activeOrganizationId.trim().length > 0)
-    .sort((a, b) => {
-      const updatedDiff = parseTimestampMs(b.updatedAt) - parseTimestampMs(a.updatedAt);
-      if (updatedDiff !== 0) return updatedDiff;
-      return parseTimestampMs(b.createdAt) - parseTimestampMs(a.createdAt);
-    });
-
-  return withActiveOrg[0]?.activeOrganizationId?.trim() ?? null;
+  if (
+    !bound ||
+    (bound.userId && bound.userId !== userId) ||
+    parseTimestampMs(bound.expiresAt) <= nowMs
+  ) {
+    return null;
+  }
+  return typeof bound.activeOrganizationId === "string" && bound.activeOrganizationId.trim()
+    ? bound.activeOrganizationId.trim()
+    : null;
 }
 
 async function resolveOrgClaims(

@@ -453,8 +453,8 @@ export async function resolveEffectiveBranding(params: {
   merged = mergeTwoBrandingLayers(merged, sitePatch);
 
   const fallbackTenantBrand =
-    tenant?.name ||
     (pool?.name && pool.name !== "默认主池" ? pool.name : undefined) ||
+    tenant?.name ||
     poolContext?.brandName ||
     poolContext?.tenantSlug ||
     undefined;

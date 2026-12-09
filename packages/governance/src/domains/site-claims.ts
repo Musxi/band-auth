@@ -351,6 +351,9 @@ export function buildSiteClaimsEndpoints(options: GovernancePluginOptions = {}) 
           if (!targetSub || !claimName) {
             throw new AppError("invalid_request", "缺少 sub 或 claimName");
           }
+          if (OIDC_RESERVED_CLAIMS.has(claimName)) {
+            throw new AppError("invalid_request", `claimName "${claimName}" 为协议保留字段`);
+          }
 
           const def = await adapter.findOne<{
             id: string;

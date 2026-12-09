@@ -683,12 +683,14 @@ export function buildPoolSubjectScopePlugin(params: {
               ...payload,
               ...(shouldRewriteSub && poolSub ? { sub: poolSub } : {}),
             };
-            const reSignedIdToken = await signJWT(ctx as never, {
-              options: jwtOptions,
-              payload: nextPayload,
-              ...(signingKeyId ? { signingKeyId } : {}),
-              ...(signingAlgorithm ? { signingAlgorithm } : {}),
-            });
+            const baseSignArgs = { options: jwtOptions, payload: nextPayload, ...(signingAlgorithm ? { signingAlgorithm } : {}) };
+            let reSignedIdToken: string;
+            try {
+              reSignedIdToken = await signJWT(ctx as never, { ...baseSignArgs, ...(signingKeyId ? { signingKeyId } : {}) });
+            } catch (err) {
+              if (!signingKeyId) throw err;
+              reSignedIdToken = await signJWT(ctx as never, baseSignArgs);
+            }
             data.id_token = reSignedIdToken;
             return buildJsonHookResult(ctx, data, response);
           }),

@@ -6,7 +6,9 @@ import {
   executePermanentUserDeletion,
   finalizeUserBanEffects,
   governancePlugin,
+  resolveEffectiveBranding,
 } from "../src/index.ts";
+import { m2mSetUserBan } from "../src/domains/m2m-auth.ts";
 
 function createInMemoryAdapter(seed = {}) {
   let seq = 1;
@@ -31,6 +33,7 @@ function createInMemoryAdapter(seed = {}) {
     cidTenantAdmin: [...(seed.cidTenantAdmin ?? [])],
     cidClientAdminGrant: [...(seed.cidClientAdminGrant ?? [])],
     cidSsoTenantBinding: [...(seed.cidSsoTenantBinding ?? [])],
+    cidClaimDefinition: [...(seed.cidClaimDefinition ?? [])],
   };
 
   const matchWhere = (row, where = []) =>
@@ -80,7 +83,7 @@ function createInMemoryAdapter(seed = {}) {
   };
 }
 
-test("P1-1 site-claims 拒绝新增 OIDC 保留字段（name / roles / amr / token_use / client_id）", async () => {
+test("P1-1 site-claims 拒绝 OIDC 保留字段（name / amr / token_use / client_id），允许 roles / groups", async () => {
   const adapter = createInMemoryAdapter({
     cidTenant: [{ id: "ten_1", slug: "acme", name: "Acme", status: "active" }],
     cidUserPool: [{ id: "pool_1", tenantId: "ten_1", slug: "main", name: "Main", isDefault: true, signupEnabled: true, subScope: "pool" }],
@@ -107,7 +110,7 @@ test("P1-1 site-claims 拒绝新增 OIDC 保留字段（name / roles / amr / tok
   const sigB64 = Buffer.from(sigBuf).toString("base64");
   const signedCookie = `better-auth.session_token=${encodeURIComponent(`${rawToken}.${sigB64}`)}`;
 
-  for (const reservedName of ["name", "roles", "amr", "token_use", "client_id", "groups"]) {
+  for (const reservedName of ["name", "amr", "token_use", "client_id", "org_id"]) {
     const res = await endpoint({
       params: { siteId: "site_1" },
       body: { claimName: reservedName, valueType: "string" },
@@ -292,4 +295,121 @@ test("P2 /platform/login-methods 与 /platform/branding 对无效 client_id 附�
     });
     assert.equal(badBrRes.headers.get("X-Idp-Cacheable"), "0");
   }
+});
+
+test("WP-B 保留声明拦截、邮件/短信就绪过滤、池级 public sub、品牌名优先级与 M2M 封禁联动", async () => {
+  const pairwiseSecret = "pairwise-secret-at-least-32-chars!";
+  const secret = "app-secret-32-chars-minimum-value";
+  const adapter = createInMemoryAdapter({
+    user: [{ id: "u_1", poolId: "pool_custom", email: "u1@example.edu", name: "User One", role: "user" }],
+    session: [{ id: "s_1", userId: "u_1" }],
+    oauthAccessToken: [{ id: "at_1", userId: "u_1", clientId: "cli_1" }],
+    cidTenant: [{ id: "ten_1", slug: "acme", name: "Acme Tenant", status: "active" }],
+    cidUserPool: [
+      { id: "pool_custom", tenantId: "ten_1", slug: "custom", name: "Custom Pool Brand", isDefault: false, signupEnabled: true, subScope: "pool" },
+      { id: "pool_pub", tenantId: "ten_1", slug: "pub", name: "默认主池", isDefault: true, signupEnabled: true, subScope: "app" },
+    ],
+    cidTenantSite: [
+      { id: "site_1", tenantId: "ten_1", poolId: "pool_custom", clientId: "cli_1", displayName: "App1", status: "active", subStrategy: "pairwise", allowlistedRedirectHosts: '["a.example.com"]' },
+      { id: "site_2", tenantId: "ten_1", poolId: "pool_custom", clientId: "cli_2", displayName: "App2", status: "active", subStrategy: "pairwise", allowlistedRedirectHosts: '["b.example.com"]' },
+      { id: "site_p1", tenantId: "ten_1", poolId: "pool_pub", clientId: "cli_p1", displayName: "Pub1", status: "active", subStrategy: "public", allowlistedRedirectHosts: '["p1.example.com"]' },
+      { id: "site_p2", tenantId: "ten_1", poolId: "pool_pub", clientId: "cli_p2", displayName: "Pub2", status: "active", subStrategy: "public", allowlistedRedirectHosts: '["p2.example.com"]' },
+    ],
+    oauthClient: [
+      { id: "oc_1", clientId: "cli_1", redirectUris: ["https://a.example.com/cb"], subjectType: "pairwise" },
+      { id: "oc_2", clientId: "cli_2", redirectUris: ["https://b.example.com/cb"], subjectType: "pairwise" },
+      { id: "oc_p1", clientId: "cli_p1", redirectUris: ["https://p1.example.com/cb"], subjectType: "public" },
+      { id: "oc_p2", clientId: "cli_p2", redirectUris: ["https://p2.example.com/cb"], subjectType: "public" },
+    ],
+    cidClaimDefinition: [
+      { id: "def_legacy", clientId: "cli_1", claimName: "name", valueType: "string", maxLength: 64, tenantWritable: true },
+    ],
+    cidTenantWebhook: [
+      { id: "wh_1", tenantId: "ten_1", poolId: "pool_custom", siteId: "site_1", url: "https://a.example.com/wh", eventsJson: JSON.stringify(["user.banned"]), secretEnc: "enc", status: "active" },
+      { id: "wh_2", tenantId: "ten_1", poolId: "pool_custom", siteId: "site_2", url: "https://b.example.com/wh", eventsJson: JSON.stringify(["user.banned"]), secretEnc: "enc", status: "active" },
+      { id: "wh_pub", tenantId: "ten_1", poolId: "pool_pub", siteId: null, url: "https://p1.example.com/wh", eventsJson: JSON.stringify(["user.password_changed"]), secretEnc: "enc", status: "active" },
+    ],
+  });
+
+  // 1. PUT /platform/sites/:siteId/claims 拦截历史遗留保留字段（不查 cidClaimDefinition 即拒绝）
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("tok"))).toString("base64");
+  const plugin = governancePlugin({ pairwiseSecret, smsConfigured: false, mailerConfigured: false, baseUrl: "https://auth.example.com", trustedOrigins: ["https://auth.example.com"] });
+  const writeRes = await plugin.endpoints.writeSiteClaims({
+    params: { siteId: "site_1" },
+    body: { sub: "u_1", claimName: "name", value: "Spoof" },
+    headers: new Headers({ Origin: "https://auth.example.com", Cookie: `better-auth.session_token=${encodeURIComponent(`tok.${sig}`)}` }),
+    request: new Request("https://auth.example.com/platform/sites/site_1/claims", { method: "PUT", headers: { Origin: "https://auth.example.com", Cookie: `better-auth.session_token=${encodeURIComponent(`tok.${sig}`)}` } }),
+    context: {
+      adapter,
+      authCookies: { sessionToken: { name: "better-auth.session_token" } },
+      internalAdapter: { findSession: async () => ({ user: { id: "adm", role: "super_admin", email: "adm@x.com", name: "Adm", emailVerified: true, twoFactorEnabled: true }, session: { id: "sa", userId: "adm", expiresAt: new Date(Date.now() + 60_000) } }) },
+      secret,
+      baseURL: "https://auth.example.com",
+    },
+  });
+  assert.equal(writeRes.status, 400);
+
+  // 2. isCapabilityReady 联动 smsConfigured / mailerConfigured
+  const lmRes = await plugin.endpoints.getPublicLoginMethods({
+    request: new Request("https://auth.example.com/platform/login-methods?client_id=cli_1"),
+    context: { adapter },
+  });
+  const lmBody = await lmRes.json();
+  assert.equal(lmBody.effectiveMethods.includes("phone_otp"), false);
+  assert.equal(lmBody.effectiveMethods.includes("email_otp"), false);
+  assert.equal(lmBody.effectiveMethods.includes("magic_link"), false);
+
+  // 3. 池内全 public 活跃站点的池级 Webhook 直接返回明文 userId
+  await enqueueTenantWebhookEvents(adapter, {
+    poolId: "pool_pub",
+    tenantId: "ten_1",
+    eventType: "user.password_changed",
+    userId: "u_1",
+    pairwiseSecret,
+    payload: { byAdmin: true },
+  });
+  const pubWhRow = adapter.tables.cidEventOutbox.find((r) => r.webhookId === "wh_pub");
+  assert.equal(JSON.parse(pubWhRow.payloadJson).data.sub, "u_1");
+
+  // 4. 品牌名称非默认池名优先于 tenant.name
+  const branding = await resolveEffectiveBranding({
+    adapter,
+    options: { poolContext: { mode: "pool", tenantId: "ten_1", tenantSlug: "acme", poolId: "pool_custom", poolSlug: "custom", issuer: "https://auth.example.com", baseURL: "https://auth.example.com", basePath: "/", hostname: "auth.example.com", signupEnabled: true, subScope: "pool", capabilities: {} } },
+    pool: { id: "pool_custom", tenantId: "ten_1", slug: "custom", name: "Custom Pool Brand", isDefault: false, signupEnabled: true, subScope: "pool" },
+    tenant: { id: "ten_1", slug: "acme", name: "Acme Tenant", status: "active" },
+  });
+  assert.equal(branding.brandName, "Custom Pool Brand");
+
+  // 5. m2mSetUserBan 通知同池全部站点 Webhook 且按站点各自派生 sub
+  const sub1 = await computeSubjectForClient(adapter, { userId: "u_1", clientId: "cli_1", pairwiseSecret });
+  const sub2 = await computeSubjectForClient(adapter, { userId: "u_1", clientId: "cli_2", pairwiseSecret });
+  await m2mSetUserBan(
+    {
+      adapter,
+      poolAdapter: adapter,
+      site: { id: "site_1", tenantId: "ten_1", poolId: "pool_custom", clientId: "cli_1", displayName: "App1", status: "active", subStrategy: "pairwise" },
+      tenant: { id: "ten_1", slug: "acme", name: "Acme Tenant", status: "active" },
+      pool: { id: "pool_custom", tenantId: "ten_1", slug: "custom", name: "Custom Pool Brand", isDefault: false, signupEnabled: true, subScope: "pool" },
+      client: { clientId: "cli_1", redirectUris: ["https://a.example.com/cb"] },
+      tenantId: "ten_1",
+      poolId: "pool_custom",
+      poolSlug: "custom",
+      subScope: "pool",
+      scopes: new Set(["users:write"]),
+      effectiveCapabilities: {},
+      actorId: "m2m:cli_1",
+      actorRole: "m2m",
+      ipAddress: null,
+    },
+    { pairwiseSecret },
+    sub1,
+    true,
+    "m2m_ban_test",
+  );
+  const m2mBanRows = adapter.tables.cidEventOutbox.filter((r) => r.eventType === "webhook:user.banned");
+  assert.equal(m2mBanRows.length, 2);
+  const byWh = new Map(m2mBanRows.map((r) => [r.webhookId, JSON.parse(r.payloadJson).data.sub]));
+  assert.equal(byWh.get("wh_1"), sub1);
+  assert.equal(byWh.get("wh_2"), sub2);
 });

@@ -8,10 +8,8 @@ import { createAuthEndpoint } from "@better-auth/core/api";
 import { AppError, PLATFORM_POOL_ID, type AdminUserSummaryDto } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import {
-  derivePairwiseSub,
   generateRandomId,
   isSyntheticEmailAddress,
-  resolveSectorIdentifier,
 } from "../crypto.ts";
 import {
   enqueueUserSecurityEvents,
@@ -367,8 +365,6 @@ export function buildUserManageEndpoints(options: GovernancePluginOptions = {}) 
             adapter,
             actor,
             targetUser,
-            targetPool,
-            targetTenant,
             targetPoolId,
             targetTenantId,
             targetAccess,
@@ -482,18 +478,15 @@ export function buildUserManageEndpoints(options: GovernancePluginOptions = {}) 
             reason: "admin_set_password",
           });
 
-          const sector = resolveSectorIdentifier({
-            tenantSlug: targetTenant?.slug ?? options.poolContext?.tenantSlug,
-            poolSlug: targetPool?.slug ?? options.poolContext?.poolSlug,
-            redirectUri: options.poolContext?.baseURL || options.baseUrl || "https://localhost/callback",
-            subScope: "pool",
-          });
-          const sub = await derivePairwiseSub(userId, sector, getPairwiseSecret(options));
           await enqueueTenantWebhookEvents(adapter, {
             poolId: targetPoolId,
             tenantId: targetTenantId,
             eventType: "user.password_changed",
-            payload: { sub, byAdmin: true },
+            userId,
+            pairwiseSecret: getPairwiseSecret(options),
+            poolContext: options.poolContext,
+            getPoolAdapter: options.getPoolAdapter,
+            payload: { byAdmin: true },
           }).catch(() => {});
 
           await writeAuditLog(adapter, {

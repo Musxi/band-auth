@@ -21,7 +21,7 @@ import {
   verifyStoredClientSecretValue,
 } from "../crypto.ts";
 import {
-  enqueueUserSecurityEvents,
+  finalizeUserBanEffects,
   getTombstoneSecret,
   isIdentifierTombstoned,
   revokeUserAccessTokens,
@@ -38,7 +38,6 @@ import {
   type GenericAdapter,
   type GovernancePluginOptions,
 } from "../security.ts";
-import { enqueueTenantWebhookEvents } from "./tenant-webhooks.ts";
 import {
   EMAIL_FORMAT_RE,
   getAdapter,
@@ -503,26 +502,18 @@ export async function m2mSetUserBan(
   let revokedSessions = 0;
   let outboxEventsEnqueued = 0;
   if (banned) {
-    revokedSessions = await revokeUserSessionsInD1(auth.poolAdapter, user.id);
-    await revokeUserAccessTokens(auth.poolAdapter, user.id);
-    const outboxIds = await enqueueUserSecurityEvents(auth.adapter, {
+    const effects = await finalizeUserBanEffects(auth.adapter, {
       userId: user.id,
-      eventType: "account_banned",
-      pairwiseSecret: getPairwiseSecret(options),
-      poolId: auth.poolId,
-      poolContext: options.poolContext,
-      getPoolAdapter: options.getPoolAdapter,
-      reason,
-    });
-    outboxEventsEnqueued = outboxIds.length;
-    await enqueueTenantWebhookEvents(auth.adapter, {
       poolId: auth.poolId,
       tenantId: auth.tenantId,
-      siteId: auth.site.id,
-      clientId: auth.site.clientId,
-      eventType: "user.banned",
-      payload: { sub, reason },
-    }).catch(() => {});
+      reason,
+      pairwiseSecret: getPairwiseSecret(options),
+      poolContext: options.poolContext,
+      getPoolAdapter: options.getPoolAdapter,
+      poolAdapter: auth.poolAdapter,
+    });
+    revokedSessions = effects.revokedSessions;
+    outboxEventsEnqueued = effects.outboxIds.length;
   }
   return { sub, banned, revokedSessions, outboxEventsEnqueued };
 }

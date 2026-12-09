@@ -292,6 +292,32 @@ export async function resolveWebhookSubForHook(
     return resolved.sub;
   }
   if (!secret) return params.userId;
+  if (!targetSite) {
+    const poolSites = await adapter
+      .findMany<{ clientId?: string | null; status?: string | null; deletedAt?: Date | string | null }>({
+        model: "cidTenantSite",
+        where: [{ field: "poolId", value: params.poolId }],
+        limit: 100,
+      })
+      .catch(() => []);
+    const activeSites = poolSites.filter((s) => !s.deletedAt && s.status !== "disabled");
+    if (activeSites.length > 0 && activeSites.every((s) => Boolean(s.clientId))) {
+      const subjects = await Promise.all(
+        activeSites.map((s) =>
+          resolveClientSubject(adapter, {
+            userId: params.userId,
+            clientId: s.clientId!,
+            pairwiseSecret: secret,
+            poolContext: params.poolContext,
+            getPoolAdapter: params.getPoolAdapter,
+          }),
+        ),
+      );
+      if (subjects.every((r) => r.sub === params.userId)) {
+        return params.userId;
+      }
+    }
+  }
   const poolRow = await adapter
     .findOne<{ slug?: string | null; tenantId?: string | null }>({
       model: "cidUserPool",
