@@ -238,7 +238,7 @@ export function RolesCard({
               return (
                 <div
                   key={roleItem.id}
-                  className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between")}
+                  className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between")}
                 >
                   <div className="ba:min-w-0 ba:space-y-1.5">
                     <div className="ba:flex ba:items-center ba:gap-2">
@@ -280,7 +280,7 @@ export function RolesCard({
                         size="sm"
                         aria-label={t.deleteRole}
                         onClick={() => setDeletingRole(roleItem)}
-                        className="ba:inline-flex ba:h-7 ba:items-center ba:gap-1 ba:rounded-md ba:border ba:border-destructive/40 ba:px-2 ba:text-xs ba:text-destructive ba:cursor-pointer hover:ba:bg-destructive/10"
+                        className="ba:inline-flex ba:h-7 ba:items-center ba:gap-1 ba:rounded-md ba:border ba:border-destructive/40 ba:px-2 ba:text-xs ba:text-destructive ba:cursor-pointer ba:hover:bg-destructive/10"
                       >
                         <Trash2 className="ba:size-3" aria-hidden="true" />
                       </Button>
@@ -321,7 +321,7 @@ export function RolesCard({
             <p className="ba:text-xs ba:font-semibold">{t.permissions}</p>
             <div className="ba:max-h-60 ba:space-y-2 ba:overflow-y-auto ba:rounded-lg ba:border ba:border-border ba:p-3">
               {Object.entries(permissionStatements).map(([resource, actions]) => (
-                <div key={resource} className="ba:space-y-1.5 ba:border-b ba:border-border ba:pb-2 last:ba:border-b-0 last:ba:pb-0">
+                <div key={resource} className="ba:space-y-1.5 ba:border-b ba:border-border ba:pb-2 ba:last:border-b-0 ba:last:pb-0">
                   <p className="ba:text-xs ba:font-medium ba:text-foreground">
                     {t.resourceLabels[resource] ?? resource}
                   </p>

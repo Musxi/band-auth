@@ -203,7 +203,7 @@ export function ApiKeysManagement({
           <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
         ) : (
           <>
-            <div className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between">
+            <div className="ba:flex ba:flex-col ba:gap-2 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between">
               <SegmentedTabs
                 value={scope}
                 onChange={setScope}
@@ -255,7 +255,7 @@ export function ApiKeysManagement({
                 {keys.map((k) => (
                   <div
                     key={k.id}
-                    className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
+                    className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between"
                   >
                     <div className="ba:space-y-1">
                       <div className="ba:flex ba:items-center ba:gap-2">

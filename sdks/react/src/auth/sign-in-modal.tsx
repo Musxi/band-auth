@@ -9,10 +9,11 @@ import {
 import { acquireBodyScrollLock } from "@idp/ui/utils";
 import { X } from "lucide-react";
 import { useBandAuth, useBranding } from "../auth-context.js";
-import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
+import { cn, type BandAuthClassNames } from "../class-names.js";
 import { useAuthLifecycleChannel, type AuthLifecycleEvent } from "../lifecycle-channel.js";
 import { resolveThemeCssVariables } from "../styles.js";
 import { resolveBaThemeAttribute, resolveEffectiveDarkTheme } from "../theme-mode.js";
+import type { SessionUser } from "@band-auth/js";
 import type { AppShellSkeletonProps, AuthHeaderSlotProps, SignInSuccessPayload } from "../types.js";
 import { completeSilentOidcBridge, type CompleteSilentOidcBridgeResult } from "./oidc-bridge.js";
 import {
@@ -44,6 +45,7 @@ export interface SignInModalProps {
   loadingFallback?: ReactNode;
   banner?: ReactNode;
   portalContainer?: Element | DocumentFragment | null;
+  closeOnSuccess?: boolean;
   onLifecycleLogin?: (event: AuthLifecycleEvent) => void | Promise<void>;
   onSuccess?: (payload: SignInModalSuccessPayload) => void | Promise<void>;
   onError?: (error: Error) => void;
@@ -55,10 +57,36 @@ const FOCUSABLE =
   'a[href],button:not(:disabled),input:not([type="hidden"]):not(:disabled),select:not(:disabled),textarea:not([type="hidden"]):not(:disabled),[tabindex]:not([tabindex="-1"]),[contenteditable]:not([contenteditable="false"])';
 const PRIMARY_INPUT = 'input:not([type="hidden"]):enabled';
 
+async function fetchBffSessionState(
+  bffBasePath: string,
+): Promise<{ user: SessionUser | null; session: Record<string, unknown> | null }> {
+  if (!bffBasePath || typeof fetch !== "function") {
+    return { user: null, session: null };
+  }
+  try {
+    const res = await fetch(`${bffBasePath}/session`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return { user: null, session: null };
+    const data = (await res.json().catch(() => null)) as {
+      user?: SessionUser | null;
+      session?: Record<string, unknown> | null;
+    } | null;
+    return {
+      user: data?.user ?? null,
+      session: data?.session && typeof data.session === "object" ? data.session : null,
+    };
+  } catch {
+    return { user: null, session: null };
+  }
+}
+
 /** 原地站内登录弹窗：支持焦点陷阱、Escape 关闭、引用计数锁滚、Portal 作用域同步与无 iframe 换票桥 */
 export function SignInModal({
   open, onOpenChange, bffBasePath = "/api/auth", oauthPopup, returnTo, loadingFallback, banner,
-  portalContainer, onLifecycleLogin, onSuccess, className, classNames, ...formProps
+  portalContainer, closeOnSuccess = true, onLifecycleLogin, onSuccess, className, classNames, ...formProps
 }: SignInModalProps): JSX.Element | null {
   const auth = useBandAuth();
   const branding = useBranding();
@@ -68,14 +96,27 @@ export function SignInModal({
   const [bridgeError, setBridgeError] = useState("");
   const [bridging, setBridging] = useState(false);
 
+  const rawBff = bffBasePath?.trim().replace(/\/+$/, "") || "";
+  const trimmedBff = !rawBff ? "" : rawBff.startsWith("/") ? rawBff : `/${rawBff}`;
+
   const openRef = useRef(open);
   openRef.current = open;
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const bridgingRef = useRef(bridging);
   bridgingRef.current = bridging;
+  const closeOnSuccessRef = useRef(closeOnSuccess);
+  closeOnSuccessRef.current = closeOnSuccess;
+  const trimmedBffRef = useRef(trimmedBff);
+  trimmedBffRef.current = trimmedBff;
   const onLifecycleLoginRef = useRef(onLifecycleLogin);
   onLifecycleLoginRef.current = onLifecycleLogin;
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
+  const onErrorRef = useRef(formProps.onError);
+  onErrorRef.current = formProps.onError;
+  const refreshSessionRef = useRef(auth.refreshSession);
+  refreshSessionRef.current = auth.refreshSession;
 
   const policyLoading = open && (!auth.loginMethodsLoaded || !auth.brandingLoaded);
   const loaderPhase = useProgressiveLoaderState({ loading: policyLoading });
@@ -83,15 +124,39 @@ export function SignInModal({
     if (!bridgingRef.current) onOpenChangeRef.current(false);
   };
 
+  async function handleLifecycleEvent(evt: AuthLifecycleEvent) {
+    if (!openRef.current) return;
+    if (onLifecycleLoginRef.current) {
+      await onLifecycleLoginRef.current(evt);
+      return;
+    }
+    if (bridgingRef.current) return;
+    try {
+      const [session, bffState] = await Promise.all([
+        refreshSessionRef.current(),
+        trimmedBffRef.current
+          ? fetchBffSessionState(trimmedBffRef.current)
+          : Promise.resolve({ user: null, session: null }),
+      ]);
+      const bffUser = bffState.user;
+      await onSuccessRef.current?.({
+        result: { user: session?.user ?? bffUser },
+        session,
+      });
+      if (closeOnSuccessRef.current !== false) {
+        onOpenChangeRef.current(false);
+      }
+    } catch (err) {
+      onErrorRef.current?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
   useAuthLifecycleChannel({
     onLogin: (evt) => {
-      if (!openRef.current) return;
-      if (onLifecycleLoginRef.current) {
-        void onLifecycleLoginRef.current(evt);
-        return;
-      }
-      void auth.refreshSession();
-      onOpenChangeRef.current(false);
+      void handleLifecycleEvent(evt);
+    },
+    onAccountSwitched: (evt) => {
+      void handleLifecycleEvent(evt);
     },
   });
 
@@ -152,7 +217,7 @@ export function SignInModal({
     () => [auth.appearance?.className, auth.classNames?.root] as const,
     [auth.appearance?.className, auth.classNames?.root],
   );
-  const isDarkTheme = resolveEffectiveDarkTheme({ darkMode, classTokens });
+  const isDarkTheme = auth.isDarkTheme ?? resolveEffectiveDarkTheme({ darkMode, classTokens });
   const cssVariables = useMemo(
     () => resolveThemeCssVariables(branding.data, auth.appearance, isDarkTheme),
     [branding.data, auth.appearance, isDarkTheme],
@@ -164,18 +229,22 @@ export function SignInModal({
   const fallbackNode = loadingFallback ?? auth.loadingFallback;
   const msg = br?.loading?.message?.trim() || auth.localization.common.loading;
   const legalView = resolveLegalLinksView(br?.legalLinks);
-  const trimmedBff = bffBasePath?.trim() || "";
   const effectiveOAuthPopup = oauthPopup ?? Boolean(trimmedBff);
   const hasCssVariables = Object.keys(cssVariables).length > 0;
 
   async function handleFormSuccess(payload: SignInSuccessPayload) {
     setBridgeError("");
-    if (!trimmedBff) { await onSuccess?.(payload); return; }
+    if (!trimmedBff) {
+      await onSuccess?.(payload);
+      if (closeOnSuccess !== false) onOpenChangeRef.current(false);
+      return;
+    }
     setBridging(true);
     try {
       const bridgeResult = await completeSilentOidcBridge({ client: auth.client, bffBasePath: trimmedBff, returnTo });
       await auth.refreshSession();
       await onSuccess?.({ ...payload, bridgeResult });
+      if (closeOnSuccess !== false) onOpenChangeRef.current(false);
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       setBridgeError(e.message);
@@ -195,7 +264,7 @@ export function SignInModal({
     >
       <div
         data-band-auth-modal=""
-        className={cn("ba-modal-backdrop", resolveSlotClassName("root", undefined, auth.classNames, classNames))}
+        className={cn("ba-modal-backdrop", classNames?.root)}
         onPointerDown={(e) => {
           backdropPointerDownRef.current = e.target === e.currentTarget;
         }}

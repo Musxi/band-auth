@@ -55,9 +55,11 @@ function shouldTransformUiStringNode(node: ts.Node): boolean {
         }
         return true;
       }
+      return false;
     }
     if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name) && UI_CLASS_VAR_NAMES.has(p.name.text)) return true;
     if (ts.isParameter(p) && ts.isIdentifier(p.name) && UI_CLASS_VAR_NAMES.has(p.name.text)) return true;
+    if (ts.isBindingElement(p) && p.initializer === cur && ts.isIdentifier(p.name) && UI_CLASS_VAR_NAMES.has(p.name.text)) return true;
     if (
       ts.isArrayLiteralExpression(p) &&
       p.parent &&

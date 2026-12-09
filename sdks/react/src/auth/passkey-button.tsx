@@ -1,7 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useState, type JSX } from "react";
-import type { AuthSessionResult } from "@band-auth/js";
+import { abortPendingPasskeyRequest, type AuthSessionResult } from "@band-auth/js";
 import { Badge, Button } from "@idp/ui/atoms";
 import { KeyRound } from "lucide-react";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
@@ -35,6 +35,7 @@ export function PasskeyButton({
 
   async function handleClick() {
     if (busy || disabled) return;
+    abortPendingPasskeyRequest();
     setBusy(true);
     try {
       const res = await client.signInWithPasskey();

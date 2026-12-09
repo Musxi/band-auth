@@ -218,7 +218,7 @@ export function OrganizationApiKeysCard({
             {apiKeys.map((item) => (
               <div
                 key={item.id}
-                className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between")}
+                className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between")}
               >
                 <div className="ba:min-w-0 ba:space-y-1">
                   <div className="ba:flex ba:items-center ba:gap-2">
@@ -265,7 +265,7 @@ export function OrganizationApiKeysCard({
                       disabled={busy}
                       aria-label={t.revokeApiKey}
                       onClick={() => setRevokingKey(item)}
-                      className="ba:inline-flex ba:h-7 ba:items-center ba:gap-1 ba:rounded-md ba:border ba:border-destructive/40 ba:px-2.5 ba:text-xs ba:text-destructive ba:cursor-pointer hover:ba:bg-destructive/10"
+                      className="ba:inline-flex ba:h-7 ba:items-center ba:gap-1 ba:rounded-md ba:border ba:border-destructive/40 ba:px-2.5 ba:text-xs ba:text-destructive ba:cursor-pointer ba:hover:bg-destructive/10"
                     >
                       <Trash2 className="ba:size-3" aria-hidden="true" />
                       <span>{t.revokeApiKey}</span>

@@ -58,6 +58,7 @@ export {
   type HttpTransport,
 } from "./http.js";
 export type { BandAuthTransport } from "./transport.js";
+export { abortPendingPasskeyRequest } from "./passkey.js";
 export {
   createPhoneApi,
   type PhoneApi,

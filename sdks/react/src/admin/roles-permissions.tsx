@@ -283,7 +283,7 @@ export function RolesPermissions({
       </CardHeader>
 
       <CardContent className={slot("content", "ba:space-y-4")}>
-        <div className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-2">
+        <div className="ba:grid ba:grid-cols-1 ba:gap-2 ba:sm:grid-cols-2">
           <div className="ba:space-y-1">
             <Label>{t.roles.orgIdLabel}</Label>
             <Input value={orgId} onChange={(e) => setOrgId(e.target.value)} placeholder="org_..." className={slot("input")} />
@@ -404,7 +404,7 @@ export function RolesPermissions({
             {!readOnly && (
               <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3">
                 <Label>{t.roles.assignOrgRole}</Label>
-                <form onSubmit={handleAssignOrgRole} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-3">
+                <form onSubmit={handleAssignOrgRole} className="ba:grid ba:grid-cols-1 ba:gap-2 ba:sm:grid-cols-3">
                   <Input value={targetSub} onChange={(e) => setTargetSub(e.target.value)} placeholder={t.roles.targetSub} required />
                   <Input value={assignRole} onChange={(e) => setAssignRole(e.target.value)} placeholder="member / admin / custom" required />
                   <Button type="submit" size="sm" disabled={busy || !orgId.trim()}>
@@ -417,7 +417,7 @@ export function RolesPermissions({
             {isConsole && !readOnly && (
               <div className="ba:space-y-2 ba:rounded-lg ba:border ba:border-border ba:p-3">
                 <Label>{t.roles.assignPlatformRole}</Label>
-                <form onSubmit={handleAssignPlatformRole} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-3">
+                <form onSubmit={handleAssignPlatformRole} className="ba:grid ba:grid-cols-1 ba:gap-2 ba:sm:grid-cols-3">
                   <Input value={platformAssignId} onChange={(e) => setPlatformAssignId(e.target.value)} placeholder={t.roles.targetUserId} required />
                   <select value={platformRole} onChange={(e) => setPlatformRole(e.target.value)} className="ba:h-9 ba:rounded-md ba:border ba:border-input ba:bg-background ba:px-2 ba:text-xs">
                     <option value="user">user</option>
@@ -442,7 +442,7 @@ export function RolesPermissions({
                 )}
               </div>
               {!readOnly && (
-                <form onSubmit={handleWriteSubClaim} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-4">
+                <form onSubmit={handleWriteSubClaim} className="ba:grid ba:grid-cols-1 ba:gap-2 ba:sm:grid-cols-4">
                   <Input value={targetSub} onChange={(e) => setTargetSub(e.target.value)} placeholder={t.roles.targetSub} required />
                   <Input value={writeClaimName} onChange={(e) => setWriteClaimName(e.target.value)} placeholder={t.roles.claimName} required />
                   <Input value={writeClaimValue} onChange={(e) => setWriteClaimValue(e.target.value)} placeholder='值（如 "vip" 或 ["a"]）' required />

@@ -126,6 +126,7 @@ export interface BandAuthContextValue {
   capabilitiesOverride?: Partial<BandAuthCapabilities>;
   lastLoginMethod: string | null;
   appearance?: BandAuthAppearance;
+  isDarkTheme?: boolean;
   locale: BandAuthLocale;
   localization: BandAuthResolvedLocalization;
   classNames?: BandAuthClassNames;

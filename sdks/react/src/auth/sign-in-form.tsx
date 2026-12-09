@@ -1,7 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX } from "react";
-import type { AuthSessionResult } from "@band-auth/js";
+import { abortPendingPasskeyRequest, type AuthSessionResult } from "@band-auth/js";
 import { Badge, Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
 import {
   AuthLoadingBarPreset,
@@ -39,6 +39,7 @@ import { SignInOtpSection } from "./sign-in-otp-section.js";
 import { SignInTwoFactorStep } from "./sign-in-two-factor-step.js";
 import { SsoDiscovery } from "./sso-discovery.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
+import { usePasskeyAutofill } from "./use-passkey-autofill.js";
 
 export type { SignInTab };
 
@@ -170,6 +171,7 @@ export function SignInForm({
   const resetChallenge = () => { setResetSignal((n) => n + 1); setCaptchaToken(""); };
   const focusOtpInput = () => { setTimeout(() => otpInputRef.current?.focus(), 0); };
   const switchMode = (nextMode: PrimarySignInMode) => {
+    abortPendingPasskeyRequest();
     setActiveMode(nextMode);
     setOtpCode("");
     setOtpSent(false);
@@ -210,6 +212,7 @@ export function SignInForm({
   }
 
   async function runAction(fn: () => Promise<void>, otpSend = false) {
+    abortPendingPasskeyRequest();
     setError("");
     setNotice("");
     if (otpSend) setSendingOtp(true); else setBusy(true);
@@ -243,6 +246,7 @@ export function SignInForm({
   async function handlePrimarySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    abortPendingPasskeyRequest();
     if (identifierDecision.kind !== "ready") {
       setError(identifierDecision.kind === "empty" ? t.defaultError : identifierDecision.message);
       return;
@@ -268,6 +272,17 @@ export function SignInForm({
       await finalizeLogin(await executePrimarySignInRequest({ client, method: m, target: identifierDecision.target, password, otpCode, captchaToken }));
     });
   }
+
+  const passkeyAutofillActive = usePasskeyAutofill({
+    client,
+    capabilityPasskey: capabilities.passkey,
+    policyLoading,
+    canPasskey: Boolean(loginMethods?.effectiveMethods?.includes("passkey")),
+    twoFactorStep,
+    activeMode,
+    onSuccess: finalizeLogin,
+    onError: handleFailure,
+  });
 
   if (policyLoading) {
     if (loaderPhase === "hidden") {
@@ -379,7 +394,7 @@ export function SignInForm({
                 type={fieldDesc.inputType}
                 inputMode={fieldDesc.inputMode}
                 required
-                autoComplete={fieldDesc.autoComplete}
+                autoComplete={passkeyAutofillActive ? `${fieldDesc.autoComplete} webauthn` : fieldDesc.autoComplete}
                 placeholder={fieldDesc.placeholder}
                 value={identifier}
                 disabled={busy}

@@ -2,10 +2,36 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { CheckCircle2, X } from "lucide-react";
 import { useBandAuth } from "../auth-context.js";
 import type { BandAuthClassNames } from "../class-names.js";
-import { getAuthLifecycleTabId, useAuthLifecycleChannel, type AuthLifecycleEvent } from "../lifecycle-channel.js";
+import { useAuthLifecycleChannel, type AuthLifecycleEvent } from "../lifecycle-channel.js";
 import { SignInModal, type SignInModalSuccessPayload } from "./sign-in-modal.js";
 
-/** 校验重登或跨标签恢复后的用户 ID 是否已变更为其他账号 */
+/** 从同源 BFF `/session` 提取当前站点 pairwise `sub`（与 OIDC 坐标系严格对齐） */
+export async function fetchBffSessionSubject(
+  bffBasePath: string,
+  fetchImpl: typeof fetch | undefined = typeof globalThis.fetch === "function" ? globalThis.fetch : undefined,
+): Promise<string | null> {
+  const rawBase = bffBasePath?.trim().replace(/\/+$/, "") || "";
+  const normalized = !rawBase ? "" : rawBase.startsWith("/") ? rawBase : `/${rawBase}`;
+  if (!normalized || typeof fetchImpl !== "function") return null;
+  try {
+    const res = await fetchImpl(`${normalized}/session`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      user?: { sub?: unknown } | null;
+      session?: { sub?: unknown } | null;
+    } | null;
+    const sub = data?.user?.sub ?? data?.session?.sub ?? null;
+    return typeof sub === "string" && sub.trim() ? sub.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 校验重登或跨标签恢复后的用户标识是否已变更为其他账号 */
 export function hasAccountChanged(
   prevUserId?: string | null,
   nextUserId?: string | null,
@@ -77,6 +103,7 @@ export function SessionExpiredRecoveryBanner({
 export function SessionExpiredModal({
   open: controlledOpen,
   onOpenChange,
+  bffBasePath = "/api/auth",
   retryIdempotentQuery,
   onRecovered,
   showRecoveryNotice = true,
@@ -91,12 +118,18 @@ export function SessionExpiredModal({
   const open = isControlled ? controlledOpen : internalOpen;
   const openRef = useRef(open);
   openRef.current = open;
-  const prevUserIdRef = useRef<string | null>(null);
+  const prevSubjectRef = useRef<string | null>(null);
+  const recoveringRef = useRef(false);
 
-  if (!open && !accountChangedNotice && user?.id) {
-    prevUserIdRef.current = user.id;
-  } else if (open && prevUserIdRef.current === null && user?.id) {
-    prevUserIdRef.current = user.id;
+  const rawBff = bffBasePath?.trim().replace(/\/+$/, "") || "";
+  const trimmedBff = !rawBff ? "" : rawBff.startsWith("/") ? rawBff : `/${rawBff}`;
+
+  if (!trimmedBff) {
+    if (!open && !accountChangedNotice && user?.id) {
+      prevSubjectRef.current = user.id;
+    } else if (open && prevSubjectRef.current === null && user?.id) {
+      prevSubjectRef.current = user.id;
+    }
   }
 
   const setOpen = (next: boolean) => {
@@ -114,13 +147,26 @@ export function SessionExpiredModal({
   }, [open]);
 
   useEffect(() => {
+    if (open || accountChangedNotice || !trimmedBff) return;
+    let active = true;
+    void fetchBffSessionSubject(trimmedBff).then((sub) => {
+      if (active && sub && !openRef.current) {
+        prevSubjectRef.current = sub;
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, accountChangedNotice, trimmedBff, user?.id]);
+
+  useEffect(() => {
     if (!recoveredVisible || recoveryNoticeDurationMs <= 0 || typeof window === "undefined") return;
     const timer = window.setTimeout(() => setRecoveredVisible(false), recoveryNoticeDurationMs);
     return () => window.clearTimeout(timer);
   }, [recoveredVisible, recoveryNoticeDurationMs]);
 
-  async function verifyAndRecover(nextUserId: string | null) {
-    if (hasAccountChanged(prevUserIdRef.current, nextUserId)) {
+  async function verifyAndRecover(nextSubject: string | null) {
+    if (hasAccountChanged(prevSubjectRef.current, nextSubject)) {
       setRecoveredVisible(false);
       setAccountChangedNotice(localization.auth.sessionAccountChangedNotice);
       return;
@@ -135,32 +181,36 @@ export function SessionExpiredModal({
     });
   }
 
-  async function handleCrossTabRecovery(evt: AuthLifecycleEvent) {
-    if (!openRef.current) return;
-    const refreshed = await refreshSession();
-    const nextUserId = refreshed?.user?.id ?? evt.sub ?? null;
-    await verifyAndRecover(nextUserId);
+  async function handleLifecycleRecovery(evt: AuthLifecycleEvent) {
+    if (!openRef.current || recoveringRef.current) return;
+    recoveringRef.current = true;
+    try {
+      if (trimmedBff) {
+        const [, bffSub] = await Promise.all([
+          refreshSession(),
+          fetchBffSessionSubject(trimmedBff),
+        ]);
+        await verifyAndRecover(bffSub ?? evt.sub ?? null);
+      } else {
+        const refreshed = await refreshSession();
+        await verifyAndRecover(refreshed?.user?.id ?? null);
+      }
+    } finally {
+      recoveringRef.current = false;
+    }
   }
 
   useAuthLifecycleChannel({
     includeSelf: true,
-    onSessionExpired: () => {
-      if (user?.id && !accountChangedNotice) prevUserIdRef.current = user.id;
+    onSessionExpired: (evt) => {
+      if (!trimmedBff) {
+        if (user?.id && !accountChangedNotice) prevSubjectRef.current = user.id;
+      } else if (prevSubjectRef.current === null && evt.sub) {
+        prevSubjectRef.current = evt.sub;
+      }
       setAccountChangedNotice("");
       setRecoveredVisible(false);
       setOpen(true);
-    },
-    onLogin: (evt) => {
-      if (openRef.current && evt.tabId !== getAuthLifecycleTabId()) {
-        void handleCrossTabRecovery(evt);
-        return;
-      }
-      setOpen(false);
-    },
-    onAccountSwitched: (evt) => {
-      if (openRef.current) {
-        void handleCrossTabRecovery(evt);
-      }
     },
   });
 
@@ -172,10 +222,12 @@ export function SessionExpiredModal({
         <div data-band-auth-session-expired-modal="">
           <SignInModal
             {...modalProps}
+            bffBasePath={trimmedBff}
             open={open}
             onOpenChange={setOpen}
+            closeOnSuccess={false}
             oauthPopup={true}
-            onLifecycleLogin={handleCrossTabRecovery}
+            onLifecycleLogin={handleLifecycleRecovery}
             banner={
               <div role={accountChangedNotice ? "alert" : "status"} aria-live="polite">
                 <div className="ba-session-title">{localization.auth.sessionExpiredTitle}</div>
@@ -188,12 +240,23 @@ export function SessionExpiredModal({
               </div>
             }
             onSuccess={async (payload: SignInModalSuccessPayload) => {
-              const nextUserId =
-                payload.session?.user?.id ??
-                (typeof payload.bridgeResult?.user?.sub === "string" ? payload.bridgeResult.user.sub : null) ??
-                user?.id ??
-                null;
-              await verifyAndRecover(nextUserId);
+              if (recoveringRef.current) return;
+              recoveringRef.current = true;
+              try {
+                let nextSubject: string | null = null;
+                if (trimmedBff) {
+                  const bridgeSub =
+                    typeof payload.bridgeResult?.user?.sub === "string"
+                      ? payload.bridgeResult.user.sub
+                      : null;
+                  nextSubject = bridgeSub ?? (await fetchBffSessionSubject(trimmedBff));
+                } else {
+                  nextSubject = payload.session?.user?.id ?? payload.result?.user?.id ?? null;
+                }
+                await verifyAndRecover(nextSubject);
+              } finally {
+                recoveringRef.current = false;
+              }
             }}
           />
         </div>

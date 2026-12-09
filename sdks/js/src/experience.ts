@@ -246,7 +246,7 @@ export function createExperienceApi(
       });
     },
 
-    signInWithPasskey(input?: { autoFill?: boolean }) {
+    signInWithPasskey(input?: { autoFill?: boolean; signal?: AbortSignal }) {
       return performPasskeyAuthentication(transport, credentialsContainer, input);
     },
 

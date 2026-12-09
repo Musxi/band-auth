@@ -150,7 +150,7 @@ export function OrganizationSwitcher({
         onClick={() => setMenuOpen((prev) => !prev)}
         className={slot(
           "outlineButton",
-          "ba:inline-flex ba:h-10 ba:min-w-48 ba:items-center ba:justify-between ba:gap-2.5 ba:rounded-lg ba:border ba:border-border ba:bg-card ba:px-3 ba:text-left ba:text-sm ba:font-medium ba:text-foreground ba:shadow-xs ba:cursor-pointer hover:ba:bg-accent",
+          "ba:inline-flex ba:h-10 ba:min-w-48 ba:items-center ba:justify-between ba:gap-2.5 ba:rounded-lg ba:border ba:border-border ba:bg-card ba:px-3 ba:text-left ba:text-sm ba:font-medium ba:text-foreground ba:shadow-xs ba:cursor-pointer ba:hover:bg-accent",
         )}
       >
         <span className="ba:flex ba:min-w-0 ba:items-center ba:gap-2">
@@ -198,7 +198,7 @@ export function OrganizationSwitcher({
                 setMenuOpen(false);
                 onManageClick(activeOrg);
               }}
-              className="ba:mb-1 ba:flex ba:w-full ba:items-center ba:gap-2 ba:rounded-md ba:border-b ba:border-border ba:px-2.5 ba:py-2 ba:text-xs ba:font-medium ba:text-muted-foreground ba:cursor-pointer hover:ba:bg-accent hover:ba:text-foreground"
+              className="ba:mb-1 ba:flex ba:w-full ba:items-center ba:gap-2 ba:rounded-md ba:border-b ba:border-border ba:px-2.5 ba:py-2 ba:text-xs ba:font-medium ba:text-muted-foreground ba:cursor-pointer ba:hover:bg-accent ba:hover:text-foreground"
             >
               <Settings className="ba:size-3.5" aria-hidden="true" />
               <span>{t.title}</span>
@@ -211,7 +211,7 @@ export function OrganizationSwitcher({
               role="menuitem"
               disabled={switchingId !== null}
               onClick={() => void handleSwitch(null)}
-              className="ba:flex ba:w-full ba:items-center ba:justify-between ba:gap-2 ba:rounded-md ba:px-2.5 ba:py-2 ba:text-left ba:text-xs ba:cursor-pointer hover:ba:bg-accent"
+              className="ba:flex ba:w-full ba:items-center ba:justify-between ba:gap-2 ba:rounded-md ba:px-2.5 ba:py-2 ba:text-left ba:text-xs ba:cursor-pointer ba:hover:bg-accent"
             >
               <span className="ba:flex ba:items-center ba:gap-2 ba:min-w-0">
                 <User className="ba:size-4 ba:shrink-0 ba:text-muted-foreground" aria-hidden="true" />
@@ -230,7 +230,7 @@ export function OrganizationSwitcher({
                 role="menuitem"
                 disabled={switchingId !== null}
                 onClick={() => void handleSwitch(org)}
-                className="ba:flex ba:w-full ba:items-center ba:justify-between ba:gap-2 ba:rounded-md ba:px-2.5 ba:py-2 ba:text-left ba:text-xs ba:cursor-pointer hover:ba:bg-accent"
+                className="ba:flex ba:w-full ba:items-center ba:justify-between ba:gap-2 ba:rounded-md ba:px-2.5 ba:py-2 ba:text-left ba:text-xs ba:cursor-pointer ba:hover:bg-accent"
               >
                 <span className="ba:flex ba:min-w-0 ba:items-center ba:gap-2">
                   <OrgAvatar org={org} />
@@ -256,7 +256,7 @@ export function OrganizationSwitcher({
                 setMenuOpen(false);
                 setCreateOpen(true);
               }}
-              className="ba:mt-1 ba:flex ba:w-full ba:items-center ba:gap-2 ba:rounded-md ba:border-t ba:border-border ba:px-2.5 ba:py-2 ba:text-xs ba:font-medium ba:text-primary ba:cursor-pointer hover:ba:bg-accent"
+              className="ba:mt-1 ba:flex ba:w-full ba:items-center ba:gap-2 ba:rounded-md ba:border-t ba:border-border ba:px-2.5 ba:py-2 ba:text-xs ba:font-medium ba:text-primary ba:cursor-pointer ba:hover:bg-accent"
             >
               <Plus className="ba:size-3.5" aria-hidden="true" />
               <span>{t.createOrg}</span>

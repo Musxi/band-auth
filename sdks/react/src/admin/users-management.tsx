@@ -274,7 +274,7 @@ export function UsersManagement({
 
         <AdminNoticeBanner error={error} notice={notice} />
 
-        <div className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row sm:ba:items-center">
+        <div className="ba:flex ba:flex-col ba:gap-2 ba:sm:flex-row ba:sm:items-center">
           <div className="ba:relative ba:flex-1">
             <Search className="ba:pointer-events-none ba:absolute ba:left-2.5 ba:top-2.5 ba:size-4 ba:text-muted-foreground" />
             <Input
@@ -317,7 +317,7 @@ export function UsersManagement({
                   key={key}
                   className={slot(
                     "row",
-                    "ba:flex ba:flex-col ba:gap-3 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between",
+                    "ba:flex ba:flex-col ba:gap-3 ba:p-3.5 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between",
                   )}
                 >
                   <div className="ba:min-w-0 ba:space-y-1">

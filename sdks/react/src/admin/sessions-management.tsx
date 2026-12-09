@@ -153,7 +153,7 @@ export function SessionsManagement({
         <AdminNoticeBanner error={error} notice={notice} />
 
         {!readOnly && (
-          <form onSubmit={handleRevokeAllForUser} className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row">
+          <form onSubmit={handleRevokeAllForUser} className="ba:flex ba:flex-col ba:gap-2 ba:sm:flex-row">
             <Input
               value={batchTarget}
               onChange={(e) => setBatchTarget(e.target.value)}
@@ -171,8 +171,8 @@ export function SessionsManagement({
           <p className="ba:text-xs ba:text-muted-foreground">{t.common.consoleOnlyNotice}</p>
         ) : (
           <>
-            <div className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-3">
-              <div className="ba:relative sm:ba:col-span-2">
+            <div className="ba:grid ba:grid-cols-1 ba:gap-2 ba:sm:grid-cols-3">
+              <div className="ba:relative ba:sm:col-span-2">
                 <Search className="ba:pointer-events-none ba:absolute ba:left-2.5 ba:top-2.5 ba:size-4 ba:text-muted-foreground" />
                 <Input
                   value={query}
@@ -197,7 +197,7 @@ export function SessionsManagement({
                 {sessions.map((s) => (
                   <div
                     key={s.id}
-                    className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
+                    className="ba:flex ba:flex-col ba:gap-2 ba:p-3.5 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between"
                   >
                     <div className="ba:space-y-1">
                       <div className="ba:flex ba:items-center ba:gap-2">

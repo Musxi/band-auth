@@ -199,7 +199,7 @@ export function InvitationsCard({
 
   return (
     <Card className={slot("card", `ba:rounded-xl ba:border ba:border-border ba:bg-card ba:text-card-foreground ba:shadow-xs ${className ?? ""}`)}>
-      <CardHeader className={slot("header", "ba:flex ba:flex-col ba:gap-3 ba:border-b ba:border-border ba:px-6 ba:py-5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between")}>
+      <CardHeader className={slot("header", "ba:flex ba:flex-col ba:gap-3 ba:border-b ba:border-border ba:px-6 ba:py-5 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between")}>
         <CardTitle className={slot("title", "ba:text-base ba:font-semibold")}>
           {t.invitations} ({invitations.length})
         </CardTitle>
@@ -244,7 +244,7 @@ export function InvitationsCard({
               return (
                 <div
                   key={inv.id}
-                  className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between")}
+                  className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between")}
                 >
                   <div className="ba:min-w-0 ba:space-y-1">
                     <div className="ba:flex ba:flex-wrap ba:items-center ba:gap-2">

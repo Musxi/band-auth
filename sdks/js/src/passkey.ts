@@ -41,72 +41,132 @@ function assertWebAuthnError(code: string, message: string): never {
   });
 }
 
+let activeConditionalController: AbortController | null = null;
+
+/** 中止当前挂起的 Conditional Passkey 自动填充请求 */
+export function abortPendingPasskeyRequest(): void {
+  if (activeConditionalController) {
+    try {
+      activeConditionalController.abort();
+    } finally {
+      activeConditionalController = null;
+    }
+  }
+}
+
 export async function performPasskeyAuthentication(
   transport: HttpTransport,
   customCredentials?: PasskeyCredentialsAdapter,
-  options?: { autoFill?: boolean },
+  options?: { autoFill?: boolean; signal?: AbortSignal },
 ): Promise<AuthSessionResult> {
+  abortPendingPasskeyRequest();
+
   const creds = resolveCredentialsAdapter(customCredentials);
   if (!creds?.get) {
     assertWebAuthnError("webauthn_unsupported", "当前运行时不支持 WebAuthn / Passkey 登录");
   }
 
-  const opts = await transport.request<Record<string, unknown>>(
-    "GET",
-    "/passkey/generate-authenticate-options",
-  );
-  if (!opts || typeof opts.challenge !== "string") {
-    assertWebAuthnError("passkey_options_invalid", "无法生成 Passkey 登录质询参数");
+  let controller: AbortController | null = null;
+  let onExternalAbort: (() => void) | null = null;
+  if (options?.autoFill) {
+    controller = new AbortController();
+    activeConditionalController = controller;
+    if (options.signal) {
+      onExternalAbort = () => controller?.abort();
+      if (options.signal.aborted) {
+        controller.abort();
+      } else {
+        options.signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
   }
 
-  const allowList = Array.isArray(opts.allowCredentials)
-    ? (opts.allowCredentials as Array<Record<string, unknown>>)
-    : [];
+  const effectiveSignal = controller?.signal ?? options?.signal;
 
-  const publicKey: PublicKeyCredentialRequestOptions = {
-    ...(opts as unknown as PublicKeyCredentialRequestOptions),
-    challenge: b64uToBytes(opts.challenge) as BufferSource,
-    ...(allowList.length > 0
-      ? {
-          allowCredentials: allowList.map((item) => ({
-            ...(item as unknown as PublicKeyCredentialDescriptor),
-            id: b64uToBytes(String(item.id ?? "")) as BufferSource,
-          })),
-        }
-      : {}),
-  };
-
-  let credential: PublicKeyCredential | null;
   try {
-    credential = (await creds.get({
-      publicKey,
-      ...(options?.autoFill ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
-    })) as PublicKeyCredential | null;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Passkey 登录已取消";
-    assertWebAuthnError("passkey_cancelled", msg);
-  }
-  if (!credential) {
-    assertWebAuthnError("passkey_empty", "未选择 Passkey 凭证");
-  }
+    if (effectiveSignal?.aborted) {
+      const abortErr = new Error("Passkey request aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
 
-  const assertion = credential.response as AuthenticatorAssertionResponse;
-  return transport.request<AuthSessionResult>("POST", "/passkey/verify-authentication", {
-    body: {
-      response: {
-        id: credential.id,
-        rawId: bytesToB64u(credential.rawId),
-        type: credential.type,
-        authenticatorAttachment: credential.authenticatorAttachment ?? undefined,
+    const opts = await transport.request<Record<string, unknown>>(
+      "GET",
+      "/passkey/generate-authenticate-options",
+    );
+    if (effectiveSignal?.aborted) {
+      const abortErr = new Error("Passkey request aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+    if (!opts || typeof opts.challenge !== "string") {
+      assertWebAuthnError("passkey_options_invalid", "无法生成 Passkey 登录质询参数");
+    }
+
+    const allowList = Array.isArray(opts.allowCredentials)
+      ? (opts.allowCredentials as Array<Record<string, unknown>>)
+      : [];
+
+    const publicKey: PublicKeyCredentialRequestOptions = {
+      ...(opts as unknown as PublicKeyCredentialRequestOptions),
+      challenge: b64uToBytes(opts.challenge) as BufferSource,
+      ...(allowList.length > 0
+        ? {
+            allowCredentials: allowList.map((item) => ({
+              ...(item as unknown as PublicKeyCredentialDescriptor),
+              id: b64uToBytes(String(item.id ?? "")) as BufferSource,
+            })),
+          }
+        : {}),
+    };
+
+    let credential: PublicKeyCredential | null;
+    try {
+      credential = (await creds.get({
+        publicKey,
+        ...(options?.autoFill ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
+        ...(effectiveSignal ? { signal: effectiveSignal } : {}),
+      })) as PublicKeyCredential | null;
+    } catch (err) {
+      if (
+        options?.autoFill &&
+        err instanceof Error &&
+        (err.name === "AbortError" || err.name === "NotAllowedError")
+      ) {
+        throw err;
+      }
+      const msg = err instanceof Error ? err.message : "Passkey 登录已取消";
+      assertWebAuthnError("passkey_cancelled", msg);
+    }
+    if (!credential) {
+      assertWebAuthnError("passkey_empty", "未选择 Passkey 凭证");
+    }
+
+    const assertion = credential.response as AuthenticatorAssertionResponse;
+    return await transport.request<AuthSessionResult>("POST", "/passkey/verify-authentication", {
+      body: {
         response: {
-          clientDataJSON: bytesToB64u(assertion.clientDataJSON),
-          authenticatorData: bytesToB64u(assertion.authenticatorData),
-          signature: bytesToB64u(assertion.signature),
-          ...(assertion.userHandle ? { userHandle: bytesToB64u(assertion.userHandle) } : {}),
+          id: credential.id,
+          rawId: bytesToB64u(credential.rawId),
+          type: credential.type,
+          authenticatorAttachment: credential.authenticatorAttachment ?? undefined,
+          response: {
+            clientDataJSON: bytesToB64u(assertion.clientDataJSON),
+            authenticatorData: bytesToB64u(assertion.authenticatorData),
+            signature: bytesToB64u(assertion.signature),
+            ...(assertion.userHandle ? { userHandle: bytesToB64u(assertion.userHandle) } : {}),
+          },
         },
       },
-    },
-  });
+    });
+  } finally {
+    if (onExternalAbort && options?.signal) {
+      options.signal.removeEventListener("abort", onExternalAbort);
+    }
+    if (controller && activeConditionalController === controller) {
+      activeConditionalController = null;
+    }
+  }
 }
 
 export async function performPasskeyRegistration(

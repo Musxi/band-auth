@@ -523,8 +523,33 @@ function verifySiteSnippetsEnv() {
   );
 }
 
+function verifyReactVariantOrder() {
+  const reactSrcDir = join(repoRoot, "sdks/react/src");
+  const files = collectFiles(reactSrcDir, isTsSource);
+  const BAD_VARIANT_PREFIX_RE = /(?<=^|[\s"'`])[a-z0-9_\-[\]>&=*:./]+:ba:/g;
+  const violations = [];
+
+  for (const absPath of files) {
+    const relPath = relative(repoRoot, absPath);
+    const lines = readFileSync(absPath, "utf8").split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const matches = lines[i].match(BAD_VARIANT_PREFIX_RE);
+      if (matches) {
+        violations.push(`${relPath}:${i + 1} (${matches.join(", ")})`);
+      }
+    }
+  }
+
+  record(
+    violations.length === 0,
+    `sdks/react/src Tailwind v4 变体词序校验 (${files.length} files, 禁止 <variant>:ba:)`,
+    violations.length ? violations.join("; ") : "all valid",
+  );
+}
+
 verifyDocsAndExamples();
 verifySiteSnippetsEnv();
+verifyReactVariantOrder();
 
 if (failures.length > 0) {
   console.error(`[sdk] FAIL — ${failures.length} 项 SDK 校验未通过`);

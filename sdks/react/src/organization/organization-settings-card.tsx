@@ -208,7 +208,7 @@ export function OrganizationSettingsCard({
               </div>
             </div>
 
-            <div className="ba:grid ba:gap-4 sm:ba:grid-cols-2">
+            <div className="ba:grid ba:gap-4 ba:sm:grid-cols-2">
               <div className="ba:flex ba:flex-col ba:gap-1.5">
                 <Label htmlFor="band-auth-org-name" className={slot("label", "ba:text-xs ba:font-medium")}>
                   {t.orgName}
@@ -270,7 +270,7 @@ export function OrganizationSettingsCard({
             </CardDescription>
           </CardHeader>
           <CardContent className="ba:flex ba:flex-col ba:gap-4 ba:px-6 ba:py-5">
-            <div className="ba:flex ba:flex-col ba:gap-3 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between">
+            <div className="ba:flex ba:flex-col ba:gap-3 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between">
               <div className="ba:space-y-0.5">
                 <p className="ba:text-sm ba:font-medium">{t.leaveOrg}</p>
                 <p className="ba:text-xs ba:text-muted-foreground">{t.leaveOrgDesc}</p>
@@ -279,7 +279,7 @@ export function OrganizationSettingsCard({
                 type="button"
                 variant="outline"
                 onClick={() => setLeaveOpen(true)}
-                className="ba:inline-flex ba:h-8 ba:shrink-0 ba:items-center ba:gap-1.5 ba:rounded-md ba:border ba:border-destructive/40 ba:px-3 ba:text-xs ba:font-medium ba:text-destructive ba:cursor-pointer hover:ba:bg-destructive/10"
+                className="ba:inline-flex ba:h-8 ba:shrink-0 ba:items-center ba:gap-1.5 ba:rounded-md ba:border ba:border-destructive/40 ba:px-3 ba:text-xs ba:font-medium ba:text-destructive ba:cursor-pointer ba:hover:bg-destructive/10"
               >
                 <LogOut className="ba:size-3.5" aria-hidden="true" />
                 <span>{t.leaveOrg}</span>
@@ -287,7 +287,7 @@ export function OrganizationSettingsCard({
             </div>
 
             {canDelete && (
-              <div className="ba:flex ba:flex-col ba:gap-3 ba:border-t ba:border-border ba:pt-4 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between">
+              <div className="ba:flex ba:flex-col ba:gap-3 ba:border-t ba:border-border ba:pt-4 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between">
                 <div className="ba:space-y-0.5">
                   <p className="ba:text-sm ba:font-medium">{t.deleteOrg}</p>
                   <p className="ba:text-xs ba:text-muted-foreground">{t.deleteOrgDesc}</p>

@@ -61,7 +61,7 @@ export function SiteClaimsDictionarySection({
   return (
     <div className="ba:space-y-4">
       {!readOnly && (
-        <form onSubmit={handleSave} className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-4">
+        <form onSubmit={handleSave} className="ba:grid ba:grid-cols-1 ba:gap-2 ba:sm:grid-cols-4">
           <Input
             value={claimName}
             onChange={(e) => setClaimName(e.target.value)}

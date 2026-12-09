@@ -201,7 +201,7 @@ export function MembersCard({
 
   return (
     <Card className={slot("card", `ba:rounded-xl ba:border ba:border-border ba:bg-card ba:text-card-foreground ba:shadow-xs ${className ?? ""}`)}>
-      <CardHeader className={slot("header", "ba:flex ba:flex-col ba:gap-3 ba:border-b ba:border-border ba:px-6 ba:py-5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between")}>
+      <CardHeader className={slot("header", "ba:flex ba:flex-col ba:gap-3 ba:border-b ba:border-border ba:px-6 ba:py-5 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between")}>
         <CardTitle className={slot("title", "ba:text-base ba:font-semibold")}>
           {t.members} ({members.length})
         </CardTitle>
@@ -252,7 +252,7 @@ export function MembersCard({
               return (
                 <div
                   key={member.id}
-                  className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between")}
+                  className={slot("row", "ba:flex ba:flex-col ba:gap-3 ba:px-4 ba:py-3 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between")}
                 >
                   <div className="ba:flex ba:min-w-0 ba:items-center ba:gap-3">
                     <span className="ba:inline-flex ba:size-8 ba:shrink-0 ba:items-center ba:justify-center ba:rounded-full ba:bg-primary/10 ba:text-xs ba:font-semibold ba:text-primary">
@@ -300,7 +300,7 @@ export function MembersCard({
                         size="sm"
                         aria-label={t.removeMember}
                         onClick={() => setRemovingMember(member)}
-                        className="ba:inline-flex ba:h-7 ba:items-center ba:gap-1 ba:rounded-md ba:border ba:border-destructive/40 ba:px-2 ba:text-xs ba:text-destructive ba:cursor-pointer hover:ba:bg-destructive/10"
+                        className="ba:inline-flex ba:h-7 ba:items-center ba:gap-1 ba:rounded-md ba:border ba:border-destructive/40 ba:px-2 ba:text-xs ba:text-destructive ba:cursor-pointer ba:hover:bg-destructive/10"
                       >
                         <Trash2 className="ba:size-3" aria-hidden="true" />
                         <span>{t.removeMember}</span>
@@ -335,7 +335,7 @@ export function MembersCard({
               return (
                 <label
                   key={roleKey}
-                  className="ba:flex ba:cursor-pointer ba:items-center ba:justify-between ba:rounded-lg ba:border ba:border-border ba:px-3 ba:py-2.5 ba:text-sm hover:ba:bg-accent/40"
+                  className="ba:flex ba:cursor-pointer ba:items-center ba:justify-between ba:rounded-lg ba:border ba:border-border ba:px-3 ba:py-2.5 ba:text-sm ba:hover:bg-accent/40"
                 >
                   <span className="ba:flex ba:items-center ba:gap-2">
                     <ShieldCheck className="ba:size-4 ba:text-primary" aria-hidden="true" />

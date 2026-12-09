@@ -249,7 +249,7 @@ export function AuditLogViewer({
         <AdminNoticeBanner error={error} notice={notice} />
 
         {isConsole && (
-          <div className="ba:grid ba:grid-cols-1 ba:gap-2 sm:ba:grid-cols-4">
+          <div className="ba:grid ba:grid-cols-1 ba:gap-2 ba:sm:grid-cols-4">
             <div className="ba:relative">
               <Search className="ba:pointer-events-none ba:absolute ba:left-2.5 ba:top-2.5 ba:size-4 ba:text-muted-foreground" />
               <Input
@@ -303,7 +303,7 @@ export function AuditLogViewer({
             {items.map((item) => (
               <div
                 key={item.id}
-                className="ba:flex ba:min-w-0 ba:max-w-full ba:flex-col ba:gap-2 ba:p-3.5 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between"
+                className="ba:flex ba:min-w-0 ba:max-w-full ba:flex-col ba:gap-2 ba:p-3.5 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between"
               >
                 <div className="ba:min-w-0 ba:max-w-full ba:space-y-1">
                   <div className="ba:flex ba:flex-wrap ba:items-center ba:gap-2">
@@ -321,7 +321,7 @@ export function AuditLogViewer({
                     <Badge variant="outline">{item.targetType}</Badge>
                   </div>
                   <MetadataRow
-                    className="ba:min-w-0 ba:max-w-full [&>span]:ba:min-w-0 [&>span]:ba:max-w-full [&>span]:ba:flex-wrap [&_span]:ba:break-all"
+                    className="ba:min-w-0 ba:max-w-full ba:[&>span]:min-w-0 ba:[&>span]:max-w-full ba:[&>span]:flex-wrap ba:[&_span]:break-all"
                     items={[
                       ...(item.actorId ? [{ label: "Actor", value: item.actorId, mono: true }] : []),
                       ...(item.targetId ? [{ label: "Target", value: item.targetId, mono: true }] : []),

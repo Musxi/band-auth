@@ -311,7 +311,7 @@ export function WebhooksManagement({
               <div className="ba:divide-y ba:divide-border ba:rounded-lg ba:border ba:border-border">
                 {webhooks.map((wh) => (
                   <div key={wh.id} className="ba:space-y-2 ba:p-3.5">
-                    <div className="ba:flex ba:flex-col ba:gap-2 sm:ba:flex-row sm:ba:items-center sm:ba:justify-between">
+                    <div className="ba:flex ba:flex-col ba:gap-2 ba:sm:flex-row ba:sm:items-center ba:sm:justify-between">
                       <div className="ba:space-y-1">
                         <div className="ba:flex ba:flex-wrap ba:items-center ba:gap-2">
                           <span className="ba:font-mono ba:text-xs ba:font-medium">{wh.url}</span>

@@ -458,7 +458,7 @@ export interface IdpClient {
   getSocialSignInUrl(input: Omit<SocialSignInInput, "disableRedirect">): Promise<string>;
   signInSocial(input: SocialSignInInput): Promise<{ url?: string; redirect?: boolean; token?: string; user?: SessionUser }>;
   signInWithOneTap(input: SignInWithOneTapInput): Promise<AuthSessionResult>;
-  signInWithPasskey(input?: { autoFill?: boolean }): Promise<AuthSessionResult>;
+  signInWithPasskey(input?: { autoFill?: boolean; signal?: AbortSignal }): Promise<AuthSessionResult>;
   verifyTotp(input: { code: string; trustDevice?: boolean }): Promise<AuthSessionResult>;
   verifyBackupCode(input: {
     code: string;

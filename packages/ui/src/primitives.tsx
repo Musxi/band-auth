@@ -309,6 +309,8 @@ export function StatePanel({
 const FOCUSABLE_SELECTOR =
   'input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
+const openModalStack: symbol[] = [];
+
 export function Modal({
   open,
   title,
@@ -332,6 +334,8 @@ export function Modal({
 
   React.useEffect(() => {
     if (!open || typeof document === "undefined") return;
+    const modalToken = Symbol("modal");
+    openModalStack.push(modalToken);
     const prevFocused = document.activeElement as HTMLElement | null;
     const releaseScrollLock = acquireBodyScrollLock();
 
@@ -344,11 +348,13 @@ export function Modal({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (openModalStack[openModalStack.length - 1] !== modalToken) return;
         e.stopPropagation();
         onCloseRef.current();
         return;
       }
       if (e.key === "Tab" && dialogRef.current) {
+        if (openModalStack[openModalStack.length - 1] !== modalToken) return;
         const nodes = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
         if (nodes.length === 0) {
           e.preventDefault();
@@ -368,6 +374,8 @@ export function Modal({
 
     document.addEventListener("keydown", handleKeyDown);
     return () => {
+      const idx = openModalStack.lastIndexOf(modalToken);
+      if (idx !== -1) openModalStack.splice(idx, 1);
       document.removeEventListener("keydown", handleKeyDown);
       releaseScrollLock();
       prevFocused?.focus?.();

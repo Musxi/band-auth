@@ -31,6 +31,7 @@ export {
   SessionExpiredModal,
   SessionExpiredRecoveryBanner,
   executeSessionRecovery,
+  fetchBffSessionSubject,
   hasAccountChanged,
   type SessionExpiredModalProps,
 } from "./session-expired-modal.js";
@@ -66,3 +67,10 @@ export { SignInOtpSection, type SignInOtpSectionProps } from "./sign-in-otp-sect
 export { SignUpForm } from "./sign-up-form.js";
 export { SsoDiscovery, type SsoDiscoveryProps } from "./sso-discovery.js";
 export { TurnstileSlot, type TurnstileSlotProps } from "./turnstile-slot.js";
+export {
+  canActivatePasskeyAutofill,
+  isSameOriginPasskeyTarget,
+  isSilentPasskeyAbortError,
+  usePasskeyAutofill,
+  type UsePasskeyAutofillOptions,
+} from "./use-passkey-autofill.js";
