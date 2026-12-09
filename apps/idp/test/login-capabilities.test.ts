@@ -1114,5 +1114,12 @@ describe("P4 全量登录能力与三层策略强制（workerd + D1）", () => {
       admin.jar,
     );
     expect(okEmailFirst.status).toBe(200);
+
+    // 6. 平台已保存 email_otp / magic_link，但运行时缺 MAILER / RESEND_API_KEY 时，公开登录方式自动隐藏二者
+    const hiddenNoMailRes = await workerFetch(smsOnlyEnv, "/api/platform/login-methods", { method: "GET" });
+    expect(hiddenNoMailRes.status).toBe(200);
+    const hiddenBody = (await hiddenNoMailRes.json()) as { effectiveMethods: string[] };
+    expect(hiddenBody.effectiveMethods).not.toContain("email_otp");
+    expect(hiddenBody.effectiveMethods).not.toContain("magic_link");
   });
 });

@@ -1,7 +1,7 @@
 {
   "name": "@band-auth/js",
   "version": "1.0.0",
-  "buildVersion": "20261209v2",
+  "buildVersion": "20261209v3",
   "description": "浏览器与无头客户端 SDK（Experience API 与 Account API），纯 ESM + TypeScript 声明，零运行时依赖。",
   "type": "module",
   "sideEffects": false,

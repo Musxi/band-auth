@@ -18,6 +18,7 @@ import {
 } from "@idp/contracts";
 import type { Env } from "../src/index";
 import {
+  CookieJar,
   IDP_ORIGIN,
   generatePkce,
   registerVerifyAndSignIn,
@@ -736,5 +737,86 @@ describe("OIDC 组织身份与站点自定义 Claim 自动透出（零迁移）"
     expect(secondFlow.idTokenClaims.email).toBeUndefined();
     expect(secondFlow.userInfo.email).toBe("claim-site-user@example.com");
     expect(secondFlow.idTokenClaims.iss).toBe(setup.poolIssuer);
+
+    // 放开 roles：支持登记/写入并随 token & userinfo 透出；同时 PUT 拦截保留字 sub/org_id
+    const defRoles = await workerFetch(
+      env,
+      `/platform/sites/${setup.site.id}/claims`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claimName: "roles", valueType: "string[]", tenantWritable: true }),
+      },
+      admin.jar,
+    );
+    expect(defRoles.status).toBe(201);
+    const writeRoles = await workerFetch(env, `/platform/sites/${setup.site.id}/claims`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Basic ${basic}` },
+      body: JSON.stringify({ sub: userSub, claimName: "roles", value: ["platform:admin"] }),
+    });
+    expect(writeRoles.status).toBe(200);
+    for (const reserved of ["sub", "org_id"]) {
+      const denyRes = await workerFetch(env, `/platform/sites/${setup.site.id}/claims`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Basic ${basic}` },
+        body: JSON.stringify({ sub: userSub, claimName: reserved, value: "x" }),
+      });
+      expect(denyRes.status).toBe(400);
+    }
+
+    // 多组织双设备隔离：设备1注销后残留 Bearer Token 调 /userinfo 仅返 org_ids，绝不串读设备2组织
+    const org2R = await workerFetch(
+      env,
+      `${setup.poolPath}/organization/create`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "第二组织", slug: "org-two" }) },
+      user.jar,
+    );
+    expect(org2R.status).toBe(200);
+    const org2 = (await org2R.json()) as { id: string };
+    await workerFetch(
+      env,
+      `${setup.poolPath}/organization/set-active`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: org.id }) },
+      user.jar,
+    );
+    const dev1Flow = await runOidcAuthFlow(env, {
+      poolPath: setup.poolPath, poolIssuer: setup.poolIssuer, clientId: setup.site.clientId, clientSecret: setup.clientSecret, redirectUri: setup.redirectUri, user,
+    });
+    expect(dev1Flow.idTokenClaims.roles).toEqual(["platform:admin"]);
+    expect(dev1Flow.userInfo.roles).toEqual(["platform:admin"]);
+    expect(dev1Flow.userInfo.org_id).toBe(org.id);
+
+    const dev2Jar = new CookieJar();
+    const dev2SignIn = await workerFetch(
+      env,
+      `${setup.poolPath}/sign-in/email`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "claim-site-user@example.com", password: "ClaimSiteUser#2026!" }),
+      },
+      dev2Jar,
+    );
+    expect(dev2SignIn.status).toBe(200);
+    await workerFetch(
+      env,
+      `${setup.poolPath}/organization/set-active`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: org2.id }) },
+      dev2Jar,
+    );
+    // 仅删除设备1会话行（触发 ON DELETE SET NULL 使残留 access_token 的 sessionId=NULL），同时保留设备2活跃会话
+    await env.DB.prepare(`DELETE FROM "session" WHERE "userId" = ? AND ("activeOrganizationId" = ? OR "activeOrganizationId" IS NULL)`)
+      .bind(user.userId, org.id)
+      .run();
+    const staleUiRes = await workerFetch(env, `${setup.poolPath}/oauth2/userinfo`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${dev1Flow.accessToken}` },
+    });
+    expect(staleUiRes.status).toBe(200);
+    const staleUi = (await staleUiRes.json()) as Record<string, unknown>;
+    expect(staleUi.org_id).toBeUndefined();
+    expect(staleUi.org_role).toBeUndefined();
+    expect(new Set(staleUi.org_ids as string[])).toEqual(new Set([org.id, org2.id]));
   });
 });

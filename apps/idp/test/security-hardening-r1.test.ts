@@ -19,6 +19,7 @@ import type { PublicLoginMethodsResponse, SsoDiscoveryResultDto } from "@idp/con
 import type { Env } from "../src/index";
 import {
   CookieJar,
+  createTestMailSink,
   registerVerifyAndSignIn,
   workerFetch,
   type RegisteredUser,
@@ -809,7 +810,7 @@ describe("R1 安全防线加固回归测试套件（workerd + D1）", () => {
           poolId: defaultPool.id,
           siteId: site1.site.id,
           url: "https://hooks1.acme.example/events",
-          events: ["user.banned"],
+          events: ["user.banned", "user.created"],
           totpCode: await generateTotpCode(superAdmin.totpSecret),
         }),
       },
@@ -828,7 +829,7 @@ describe("R1 安全防线加固回归测试套件（workerd + D1）", () => {
           poolId: defaultPool.id,
           siteId: site2.site.id,
           url: "https://hooks2.acme.example/events",
-          events: ["user.banned"],
+          events: ["user.banned", "user.created"],
           totpCode: await generateTotpCode(superAdmin.totpSecret),
         }),
       },
@@ -859,7 +860,7 @@ describe("R1 安全防线加固回归测试套件（workerd + D1）", () => {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          events: ["user.banned"],
+          events: ["user.banned", "user.created"],
           totpCode: await generateTotpCode(superAdmin.totpSecret),
         }),
       },
@@ -867,13 +868,48 @@ describe("R1 安全防线加固回归测试套件（workerd + D1）", () => {
     );
     expect(patchWithStepUp.status).toBe(200);
 
-    // 2. 通过 site2 发起 M2M 封禁触发 user.banned 事件 -> 仅 wh2 入队，wh1 不收他站事件，载荷含 sub 不含内部 userId
+    // 2. 站点作用域事件（site2 user.created）-> 仅 wh2 入队，wh1 不收他站事件
+    const scopedRes = await workerFetch(
+      { ...env, MAILER: createTestMailSink().mailer },
+      `/t/${slug}/sign-up/email?client_id=${encodeURIComponent(site2.credentials.clientId)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: `${nextId("r1-wh-scoped")}@example.com`,
+          password: "ScopedPass#2026!",
+          name: "Scoped Signup",
+        }),
+      },
+    );
+    expect(scopedRes.status).toBe(200);
+    const wh1Created = await env.DB.prepare(
+      `SELECT "id" FROM "cidEventOutbox" WHERE "webhookId" = ? AND "eventType" = 'webhook:user.created'`,
+    )
+      .bind(wh1.id)
+      .all();
+    expect((wh1Created.results ?? []).length).toBe(0);
+    const wh2Created = await env.DB.prepare(
+      `SELECT "id" FROM "cidEventOutbox" WHERE "webhookId" = ? AND "eventType" = 'webhook:user.created'`,
+    )
+      .bind(wh2.id)
+      .all();
+    expect((wh2Created.results ?? []).length).toBe(1);
+
+    // 3. 通过 site2 发起 M2M 全局封禁触发 user.banned -> wh1 与 wh2 均收到且各自独立派生站点 pairwise sub（不含 userId）
     const victim = await registerVerifyAndSignIn(
       env,
       { email: `${nextId("r1-wh-victim")}@example.com`, password: "VictimPass#2026!", name: "WH Victim" },
       undefined,
       `/t/${slug}`,
     );
+    const sub1Res = await workerFetch(
+      env,
+      `/platform/sites/${site1.site.id}/sub-resolve`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: victim.userId }) },
+      superAdmin.jar,
+    );
+    const victimSub1 = ((await sub1Res.json()) as { sub: string }).sub;
     const subRes = await workerFetch(
       env,
       `/platform/sites/${site2.site.id}/sub-resolve`,
@@ -895,14 +931,16 @@ describe("R1 安全防线加固回归测试套件（workerd + D1）", () => {
     expect(banRes.status).toBe(200);
 
     const wh1Outbox = await env.DB.prepare(
-      `SELECT "id" FROM "cidEventOutbox" WHERE "webhookId" = ?`,
+      `SELECT "payloadJson" FROM "cidEventOutbox" WHERE "webhookId" = ? AND "eventType" = 'webhook:user.banned'`,
     )
       .bind(wh1.id)
-      .all();
-    expect((wh1Outbox.results ?? []).length).toBe(0);
+      .first<{ payloadJson: string }>();
+    expect(wh1Outbox).not.toBeNull();
+    expect(wh1Outbox!.payloadJson).toContain(victimSub1);
+    expect(wh1Outbox!.payloadJson).not.toContain(victim.userId);
 
     const wh2Outbox = await env.DB.prepare(
-      `SELECT "payloadJson" FROM "cidEventOutbox" WHERE "webhookId" = ?`,
+      `SELECT "payloadJson" FROM "cidEventOutbox" WHERE "webhookId" = ? AND "eventType" = 'webhook:user.banned'`,
     )
       .bind(wh2.id)
       .first<{ payloadJson: string }>();

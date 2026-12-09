@@ -1,7 +1,7 @@
 {
   "name": "@band-auth/server",
   "version": "1.0.0",
-  "buildVersion": "20261209v2",
+  "buildVersion": "20261209v3",
   "description": "Web 标准服务端认证 SDK：OIDC 会话路由处理器、D1/内存会话存储、M2M 管理客户端、Widget Token 签发、Standard Webhooks 与自定义短信网关验签。",
   "type": "module",
   "sideEffects": false,
