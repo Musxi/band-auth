@@ -1,0 +1,6 @@
+#!/bin/sh
+# 不是 release 命令发起的提交，不允许改版本号。逻辑在 scripts/release.mjs。
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT" || exit 0
+[ -f scripts/release.mjs ] || exit 0
+exec node scripts/release.mjs --hook pre-commit

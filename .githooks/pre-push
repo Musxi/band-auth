@@ -1,0 +1,6 @@
+#!/bin/sh
+# 推送 v* Tag 时核对 Tag、版本文件与更新日志。逻辑在 scripts/release.mjs。
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT" || exit 0
+[ -f scripts/release.mjs ] || exit 0
+exec node scripts/release.mjs --hook pre-push "$@"

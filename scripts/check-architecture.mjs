@@ -225,6 +225,27 @@ ok(
   brandViolations.length ? brandViolations.join(", ") : "brand-neutral",
 );
 
+// 更新日志、更新碎片、AGENTS.md 等与发版相关的公开文档：禁止出现私有项目/站点名。
+// 词表用 Base64 存放，避免本检查脚本自身把私有名字以明文写进公开仓库。
+const RELEASE_DOC_PRIVATE_WORDS = ["YmlxdWFu", "5biB5ZyI6YeM", "dGxwdQ==", "bml1eC5jb20=", "ZmVlZC5hcGkuYmFuZA=="].map((b64) =>
+  Buffer.from(b64, "base64").toString("utf8").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+);
+const RELEASE_DOC_PRIVATE_RE = new RegExp(RELEASE_DOC_PRIVATE_WORDS.join("|"), "i");
+const releaseDocTargets = [
+  "CHANGELOG.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  ...walkFiles(join(repoRoot, ".changes"), (_full, name) => name.endsWith(".md")).map((f) => relative(repoRoot, f)),
+].filter((rel) => existsSync(join(repoRoot, rel)));
+const releaseDocViolations = releaseDocTargets.filter((rel) =>
+  RELEASE_DOC_PRIVATE_RE.test(readFileSync(join(repoRoot, rel), "utf8")),
+);
+ok(
+  "更新日志 / 更新碎片 / AGENTS.md 不含私有项目或站点名",
+  releaseDocViolations.length === 0,
+  releaseDocViolations.length ? releaseDocViolations.join(", ") : "clean",
+);
+
 const sandboxArtifacts = ["metadata.json", "public/assets/aistudio", ".aistudio"].filter((rel) =>
   existsSync(join(repoRoot, rel)),
 );

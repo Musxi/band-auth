@@ -45,11 +45,16 @@ const SEMVER_RX = /^(\d+)\.(\d+)\.(\d+)$/;
 const BUILD_RX = /^(\d{8})v([1-9]\d*)$/;
 const DATE_RX = /^(\d{4})(\d{2})(\d{2})$/;
 
+// 构建号日期统一按北京时间（Asia/Shanghai）计算，避免北京凌晨 0～8 点发版落到前一天。
 function formatTodayYyyymmdd(now = new Date()) {
-  const y = String(now.getUTCFullYear());
-  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(now.getUTCDate()).padStart(2, "0");
-  return `${y}${m}${d}`;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const pick = (type) => parts.find((p) => p.type === type).value;
+  return `${pick("year")}${pick("month")}${pick("day")}`;
 }
 
 function isValidCalendarDate(dateStr) {
@@ -82,6 +87,7 @@ function parseArgs(argv) {
   let modeExplicit = false;
   let explicitVersion = null;
   let dateOverride = null;
+  let buildOverride = null;
   let dryRun = false;
   let checkOnly = false;
 
@@ -117,11 +123,17 @@ function parseArgs(argv) {
         throw new Error("--date 缺少 YYYYMMDD 参数");
       }
       dateOverride = assertValidDate(next.trim());
+    } else if (arg === "--build" || arg.startsWith("--build=")) {
+      const next = arg === "--build" ? argv[++i] : arg.slice("--build=".length);
+      if (!next || !BUILD_RX.test(next.trim())) {
+        throw new Error(`--build 需要 YYYYMMDDvN 格式，收到："${next ?? ""}"`);
+      }
+      buildOverride = next.trim();
     } else if (arg === "--help" || arg === "-h") {
       console.log(
         [
           "Band Auth 版本号推进与校验工具",
-          "用法: node scripts/bump-version.mjs [--same|--patch|--minor|--major|--set x.y.z] [--date YYYYMMDD] [--dry-run] [--check]",
+          "用法: node scripts/bump-version.mjs [--same|--patch|--minor|--major|--set x.y.z] [--date YYYYMMDD] [--build YYYYMMDDvN] [--dry-run] [--check]",
         ].join("\n"),
       );
       process.exit(0);
@@ -130,7 +142,7 @@ function parseArgs(argv) {
     }
   }
 
-  if (checkOnly && (modeExplicit || dateOverride !== null || dryRun)) {
+  if (checkOnly && (modeExplicit || dateOverride !== null || buildOverride !== null || dryRun)) {
     throw new Error("--check 模式不能与版本推进参数（--same/--patch/--minor/--major/--set/--date/--dry-run）混用");
   }
 
@@ -138,6 +150,7 @@ function parseArgs(argv) {
     mode,
     explicitVersion,
     todayYyyymmdd: dateOverride ?? formatTodayYyyymmdd(),
+    buildOverride,
     dryRun,
     checkOnly,
   };
@@ -265,6 +278,20 @@ function runCheck() {
     }
   }
 
+  // 更新日志必须包含当前版本的章节（由 release 命令归档生成）
+  const changelogPath = join(ROOT_DIR, "CHANGELOG.md");
+  if (meta.displayVersion) {
+    if (!existsSync(changelogPath)) {
+      errors.push("CHANGELOG.md: 文件缺失");
+    } else {
+      const esc = meta.displayVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const headingRe = new RegExp(`^##\\s+\\[?${esc}\\]?(?:\\s|$)`, "m");
+      if (!headingRe.test(readFileSync(changelogPath, "utf8"))) {
+        errors.push(`CHANGELOG.md: 缺少当前版本 ${meta.displayVersion} 的章节（用 node scripts/release.mjs 发版会自动生成）`);
+      }
+    }
+  }
+
   if (errors.length > 0) {
     console.error(`[version] FAIL — 发现 ${errors.length} 处版本号不一致或格式错误：`);
     for (const err of errors) {
@@ -337,7 +364,7 @@ function buildUpdatedPackageJson(relPath, nextVersion, nextBuild) {
 }
 
 function main() {
-  const { mode, explicitVersion, todayYyyymmdd, dryRun, checkOnly } = parseArgs(process.argv.slice(2));
+  const { mode, explicitVersion, todayYyyymmdd, buildOverride, dryRun, checkOnly } = parseArgs(process.argv.slice(2));
 
   if (checkOnly) {
     runCheck();
@@ -350,11 +377,9 @@ function main() {
   }
 
   const nextVersion = computeNextSemver(current.appVersion, mode, explicitVersion);
-  const nextBuild = computeNextBuild(
-    current.buildVersion,
-    todayYyyymmdd,
-    nextVersion !== current.appVersion,
-  );
+  const nextBuild =
+    buildOverride ??
+    computeNextBuild(current.buildVersion, todayYyyymmdd, nextVersion !== current.appVersion);
   const nextMeta = deriveMeta(nextVersion, nextBuild);
 
   // 原子预构建所有变更，全部成功后再统一写盘

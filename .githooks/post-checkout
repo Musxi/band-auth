@@ -1,0 +1,17 @@
+#!/bin/sh
+# 新建 Git worktree（如 /swarm 的 share 或 branch 模式）时，把主仓 .agents/ 物理复制进去，让代码硬门禁在 worktree 里同样生效；
+# 单包仓库再共享主仓 node_modules。幂等、失败不影响 checkout。
+if [ "${3:-1}" = "1" ] && [ -f ".git" ]; then
+  COMMON_DIR="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+  if [ -n "$COMMON_DIR" ]; then
+    ABS_COMMON="$(cd "$COMMON_DIR" 2>/dev/null && pwd || true)"
+    MAIN_REPO="$(dirname "$ABS_COMMON")"
+    if [ -d "$MAIN_REPO/.agents" ] && [ ! -e ".agents" ]; then
+      cp -R "$MAIN_REPO/.agents" ".agents" 2>/dev/null || true
+    fi
+    if [ ! -f "$MAIN_REPO/pnpm-workspace.yaml" ] && [ -d "$MAIN_REPO/node_modules" ] && [ ! -e "node_modules" ]; then
+      ln -s "$MAIN_REPO/node_modules" "node_modules" 2>/dev/null || true
+    fi
+  fi
+fi
+exit 0
