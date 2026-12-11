@@ -3,4 +3,6 @@
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT" || exit 0
 [ -f scripts/release.mjs ] || exit 0
+# 没装 Node 的环境（如部分图形界面应用的精简 PATH）直接放行，由 GitHub CI 兜底，避免钩子把正常提交挡死
+command -v node >/dev/null 2>&1 || exit 0
 exec node scripts/release.mjs --hook pre-commit
