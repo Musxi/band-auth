@@ -21,15 +21,23 @@ import {
 } from "./crypto.ts";
 
 export interface D1PreparedStatementLike {
-  bind(...values: unknown[]): {
-    all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
-    first?<T = Record<string, unknown>>(): Promise<T | null>;
-    run?(): Promise<{ success?: boolean; meta?: { changes?: number } }>;
-  };
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
+  first?<T = Record<string, unknown>>(): Promise<T | null>;
+  run?(): Promise<{ success?: boolean; meta?: { changes?: number } }>;
+}
+
+export interface D1ResultLike<T = Record<string, unknown>> {
+  success?: boolean;
+  results?: T[];
+  meta?: { changes?: number };
 }
 
 export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatementLike;
+  batch?<T = Record<string, unknown>>(
+    statements: D1PreparedStatementLike[],
+  ): Promise<D1ResultLike<T>[]>;
 }
 
 export interface PluginMailerLike {
@@ -70,6 +78,8 @@ export interface GovernancePluginOptions {
   twoFactorCrypto?: TwoFactorCryptoProvider;
   /** 可选 D1 实例，用于真 SQL 游标分页、原子配额自增与高效过滤下推 */
   db?: D1DatabaseLike;
+  /** 工作空间管理员邀请邮件落地的用户门户接受页 */
+  workspaceInviteBaseUrl?: string;
   /** 按目标 poolId 获取绑定该池作用域的适配器（供平台治理跨池操作目标池内数据） */
   getPoolAdapter?: (poolId: string) => GenericAdapter;
   /** P2/ADR-004: Cloudflare for SaaS 自定义域名签发与状态轮询配置 */

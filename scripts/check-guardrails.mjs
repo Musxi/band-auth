@@ -36,7 +36,13 @@ const pluginModule = await import(
   pathToFileURL(join(repoRoot, "packages/governance/src/index.ts")).href
 );
 const schema = pluginModule.governanceSchema;
-const ddl = await read("apps/idp/migrations/0001_init.sql");
+const migrationDir = join(repoRoot, "apps/idp/migrations");
+const migrationFiles = readdirSync(migrationDir)
+  .filter((name) => /^\d{4}_.+\.sql$/i.test(name))
+  .sort((a, b) => a.localeCompare(b));
+const ddl = (
+  await Promise.all(migrationFiles.map((file) => read(`apps/idp/migrations/${file}`)))
+).join("\n");
 const expectedRefs = [];
 for (const [table, definition] of Object.entries(schema)) {
   for (const [field, attribute] of Object.entries(definition.fields)) {
@@ -53,20 +59,25 @@ for (const [table, definition] of Object.entries(schema)) {
 ok("governanceSchema 声明了外键", expectedRefs.length >= 14, `count=${expectedRefs.length}`);
 
 for (const ref of expectedRefs) {
-  const line = ddl
-    .split("\n")
-    .find((row) => row.startsWith(`create table "${ref.table}" (`));
+  const tableMatch = new RegExp(
+    `create\\s+table\\s+"${escapeRe(ref.table)}"\\s*\\(([\\s\\S]*?)\\);`,
+    "i",
+  ).exec(ddl);
+  const tableBody = tableMatch?.[1] ?? "";
   const pattern = new RegExp(
     `"${escapeRe(ref.field)}"[^,]*references\\s+"${escapeRe(ref.model)}"\\s*\\("${escapeRe(ref.refField)}"\\)`,
     "i",
   );
-  ok(`DDL 外键 ${ref.table}.${ref.field} → ${ref.model}.${ref.refField}`, Boolean(line && pattern.test(line)));
+  ok(
+    `DDL 外键 ${ref.table}.${ref.field} → ${ref.model}.${ref.refField}`,
+    Boolean(tableBody && pattern.test(tableBody)),
+  );
 }
 
 // cidSiteRegistry 已合并进 cidTenantSite：不能两套 client 级配置并存
 ok("cidSiteRegistry 已移除", !/^\s*cidSiteRegistry\s*:/m.test(schemaSource));
 ok("cidTenantSite 承载 subStrategy", /subStrategy:\s*\{\s*type:\s*"string"/.test(schemaSource));
-ok("迁移不含 cidSiteRegistry 表", !ddl.includes('create table "cidSiteRegistry"'));
+ok("迁移链不含 cidSiteRegistry 表", !ddl.includes('create table "cidSiteRegistry"'));
 
 // ---------- 2. 协议、会话与 select_account 运行时配置断言 ----------
 const authModule = await import(

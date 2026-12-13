@@ -323,10 +323,10 @@ ok(
       : "gitignored & untracked",
 );
 
-// ---------- 8. Better Auth 模型隔离登记覆盖率校验（MODEL_SCOPE 全覆盖 0001_init.sql） ----------
+// ---------- 8. Better Auth 模型隔离登记覆盖率校验（MODEL_SCOPE 全覆盖迁移链） ----------
 const VALID_MODEL_SCOPES = new Set(["pool", "global", "key_prefixed"]);
 const poolScopePath = join(repoRoot, "packages/auth/src/pool-scope.ts");
-const initSqlPath = join(repoRoot, "apps/idp/migrations/0001_init.sql");
+const migrationsDir = join(repoRoot, "apps/idp/migrations");
 
 const modelScopeMap = new Map();
 const invalidScopeEntries = [];
@@ -353,11 +353,16 @@ if (existsSync(poolScopePath)) {
 }
 
 const sqlTables = [];
-if (existsSync(initSqlPath)) {
-  const initSqlText = readFileSync(initSqlPath, "utf8");
+if (existsSync(migrationsDir)) {
+  const migrationFiles = readdirSync(migrationsDir)
+    .filter((name) => /^\d{4}_.+\.sql$/i.test(name))
+    .sort((a, b) => a.localeCompare(b));
+  const migrationText = migrationFiles
+    .map((name) => readFileSync(join(migrationsDir, name), "utf8"))
+    .join("\n");
   const createTableRe = /create\s+table\s+(?:if\s+not\s+exists\s+)?["`]?([A-Za-z0-9_]+)["`]?/gi;
   const seen = new Set();
-  for (const match of initSqlText.matchAll(createTableRe)) {
+  for (const match of migrationText.matchAll(createTableRe)) {
     const tableName = match[1];
     if (!seen.has(tableName)) {
       seen.add(tableName);
@@ -374,12 +379,12 @@ const modelCoverageOk =
   missingModelScopes.length === 0;
 
 ok(
-  "Better Auth 模型隔离登记覆盖率校验（MODEL_SCOPE 全覆盖 0001_init.sql）",
+  "Better Auth 模型隔离登记覆盖率校验（MODEL_SCOPE 全覆盖迁移链）",
   modelCoverageOk,
   modelScopeMap.size === 0
     ? "packages/auth/src/pool-scope.ts 缺少有效 MODEL_SCOPE 登记"
     : sqlTables.length === 0
-      ? "apps/idp/migrations/0001_init.sql 未解析到建表语句"
+      ? "apps/idp/migrations/ 未解析到建表语句"
       : invalidScopeEntries.length
         ? `非法作用域值: ${invalidScopeEntries.join(", ")}`
         : missingModelScopes.length

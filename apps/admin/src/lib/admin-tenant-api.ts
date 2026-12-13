@@ -14,6 +14,7 @@ import type {
   TenantDomainKind,
   TenantDomainsListResponse,
   UserPoolItem,
+  WorkspaceAdminInvitationItem,
 } from "./admin-types.ts";
 
 export interface CreateTenantPoolInput {
@@ -40,7 +41,45 @@ export interface CreateTenantDomainInput {
   totpCode?: string;
 }
 
+const invitationsPath = (tenantId: string) =>
+  `/platform/tenants/${encodeURIComponent(tenantId)}/invitations`;
+
+type PendingInvitation = Pick<WorkspaceAdminInvitationItem, "id" | "email" | "expiresAt" | "updatedAt"> & {
+  status: "pending";
+};
+
 export const adminTenantApi = {
+  // ---------------- 工作空间管理员邀请 ----------------
+  listWorkspaceInvitations: (tenantId: string, params?: { limit?: number; offset?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    return apiFetch<{
+      invitations: WorkspaceAdminInvitationItem[];
+      limit?: number;
+      offset?: number;
+      hasMore?: boolean;
+    }>(`${invitationsPath(tenantId)}${query.size ? `?${query}` : ""}`);
+  },
+
+  createWorkspaceInvitation: (tenantId: string, body: { email: string }) =>
+    apiFetch<{ invitation: PendingInvitation & { role: "tenant_admin" } }>(
+      invitationsPath(tenantId),
+      { method: "POST", body },
+    ),
+
+  resendWorkspaceInvitation: (tenantId: string, invitationId: string, expectedUpdatedAt: string) =>
+    apiFetch<{ invitation: PendingInvitation }>(
+      `${invitationsPath(tenantId)}/${encodeURIComponent(invitationId)}/resend`,
+      { method: "POST", body: { expectedUpdatedAt } },
+    ),
+
+  revokeWorkspaceInvitation: (tenantId: string, invitationId: string, expectedUpdatedAt: string) =>
+    apiFetch<{ revoked: boolean; invitationId: string }>(
+      `${invitationsPath(tenantId)}/${encodeURIComponent(invitationId)}`,
+      { method: "DELETE", body: { expectedUpdatedAt } },
+    ),
+
   // ---------------- 用户池 ----------------
   listTenantPools: (tenantId: string) =>
     apiFetch<{ tenantId: string; pools: UserPoolItem[] }>(

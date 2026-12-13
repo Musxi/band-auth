@@ -55,6 +55,7 @@ function buildUiPagePathSet(env: UiHostingEnv): Set<string> {
     "/error",
     "/organization",
     "/accept-invitation",
+    "/workspace-invitations",
   ]);
 }
 

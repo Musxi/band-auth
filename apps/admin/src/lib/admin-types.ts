@@ -219,6 +219,20 @@ export interface TenantListItem {
   updatedAt: string;
 }
 
+export interface WorkspaceAdminInvitationItem {
+  id: string;
+  tenantId: string;
+  email: string;
+  role: "tenant_admin";
+  status: "pending" | "accepted" | "revoked" | "expired";
+  expiresAt: string;
+  inviterId: string;
+  createdAt: string;
+  updatedAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+}
+
 export interface SiteItem {
   id: string;
   tenantId: string;

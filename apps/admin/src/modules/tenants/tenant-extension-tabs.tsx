@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { SsoScimPortal, WebhooksManagement } from "@band-auth/react/admin";
-import { Building2, Globe, Layers, MessageSquare, Palette, Sliders, Users, Webhook } from "lucide-react";
+import { Building2, Globe, Layers, MailPlus, MessageSquare, Palette, Sliders, Users, Webhook } from "lucide-react";
 import { Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@idp/ui";
 import {
   adminApi,
@@ -14,6 +14,7 @@ import { PoolSmsGatewayPanel } from "@/modules/tenants/pool-sms-gateway-panel";
 import { TenantDomainsPanel } from "@/modules/tenants/tenant-domains-panel";
 import { TenantOrgWorkspace } from "@/modules/tenants/tenant-org-workspace";
 import { TenantPoolsPanel } from "@/modules/tenants/tenant-pools-panel";
+import { WorkspaceInvitationsPanel } from "@/modules/tenants/workspace-invitations-panel";
 
 export interface TenantExtensionTabsProps {
   tenant: TenantListItem;
@@ -28,7 +29,7 @@ export interface TenantExtensionTabsProps {
 
 /**
  * 租户扩展治理 Tabs 容器：
- * 集中挂载用户池、池能力、短信网关、自定义域名、品牌白标、企业 SSO/SCIM、组织与角色及 Webhook 管理。
+ * 集中挂载用户池、池能力、短信网关、自定义域名、品牌白标、管理员邀请、组织与角色、企业 SSO/SCIM 及 Webhook 管理。
  */
 export function TenantExtensionTabs({
   tenant,
@@ -79,6 +80,10 @@ export function TenantExtensionTabs({
         <TabsTrigger value="branding" className="gap-1.5">
           <Palette className="h-3.5 w-3.5" />
           品牌白标
+        </TabsTrigger>
+        <TabsTrigger value="workspace-invitations" className="gap-1.5">
+          <MailPlus className="h-3.5 w-3.5" aria-hidden="true" />
+          管理员邀请
         </TabsTrigger>
         <TabsTrigger value="org-workspace" className="gap-1.5">
           <Users className="h-3.5 w-3.5" />
@@ -149,6 +154,10 @@ export function TenantExtensionTabs({
             onReloadSites?.();
           }}
         />
+      </TabsContent>
+
+      <TabsContent value="workspace-invitations" className="mt-0">
+        <WorkspaceInvitationsPanel key={tenant.id} tenant={tenant} canManageTenant={canManageTenant} />
       </TabsContent>
 
       <TabsContent value="org-workspace" className="mt-0">
