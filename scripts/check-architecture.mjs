@@ -183,8 +183,17 @@ ok(
 
 // ---------- 5. 开源代码、文档、示例与测试内部代号/私人域名拦截与外部沙箱元数据校验 ----------
 // 正式放行对外 SDK 包名与导入前缀 @band-auth/* 及全大写公开常量（如 BAND_AUTH_LOCALIZATIONS），继续严禁小写内部前缀 band_auth_ 与内部代号
-const BRAND_COUPLED_ID_RE =
-  /BandAuth-PasswordChecker|@zeph\/|zeph-auth|aistudio|biquan\.li|biquanli\.com|niux\.com|tlpu\.tl\.edu\.kg|feed\.api\.band/i;
+const BRAND_COUPLED_ID_RE = /BandAuth-PasswordChecker|@zeph\/|zeph-auth|aistudio/i;
+// 仅从 Git 忽略的本机文件读取私有词表；日志只报告文件名。
+const termsFile = join(repoRoot, "docs/internal/private-terms.txt");
+const privateTerms = existsSync(termsFile)
+  ? readFileSync(termsFile, "utf8").split(/\r?\n/).map((term) => term.trim().toLowerCase()).filter(Boolean)
+  : [];
+if (!privateTerms.length) console.warn("[arch] 未配置本机私有词表，仅执行通用公开内容检查");
+function containsPrivateTerm(text) {
+  const normalized = text.toLowerCase().replaceAll("\\.", ".");
+  return privateTerms.some((term) => normalized.includes(term));
+}
 const BRAND_COUPLED_LOWER_RE = /band_auth_/;
 const BRAND_SCAN_EXT_RE = /\.(ts|tsx|js|mjs|json|jsonc|md|yaml|yml|html|css|sql|toml)$/;
 const BRAND_SCAN_ALLOWLIST = new Set(["scripts/check-architecture.mjs"]);
@@ -215,7 +224,7 @@ const brandScanTargets = [
 for (const file of brandScanTargets) {
   const rel = relative(repoRoot, file);
   const text = readFileSync(file, "utf8");
-  if (BRAND_COUPLED_ID_RE.test(text) || BRAND_COUPLED_LOWER_RE.test(text)) {
+  if (BRAND_COUPLED_ID_RE.test(text) || BRAND_COUPLED_LOWER_RE.test(text) || containsPrivateTerm(text)) {
     brandViolations.push(rel);
   }
 }
@@ -226,20 +235,18 @@ ok(
 );
 
 // 更新日志、更新碎片、AGENTS.md 等与发版相关的公开文档：禁止出现私有项目/站点名。
-// 词表用 Base64 存放，避免本检查脚本自身把私有名字以明文写进公开仓库。
-const RELEASE_DOC_PRIVATE_WORDS = ["YmlxdWFu", "5biB5ZyI6YeM", "dGxwdQ==", "bml1eC5jb20=", "ZmVlZC5hcGkuYmFuZA=="].map((b64) =>
-  Buffer.from(b64, "base64").toString("utf8").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-);
-const RELEASE_DOC_PRIVATE_RE = new RegExp(RELEASE_DOC_PRIVATE_WORDS.join("|"), "i");
+// 公开发版文档不得包含本机路径、私库地址或未审核的外链。
+const RELEASE_DOC_INTERNAL_RE = /(?:\/Users\/|\/home\/|[a-z]:\\Users\\|git@[^\s:]+:|https?:\/\/(?!github\.com\/Musxi\/band-auth(?:[\s/#?]|$)))/i;
 const releaseDocTargets = [
   "CHANGELOG.md",
   "AGENTS.md",
   "CLAUDE.md",
   ...walkFiles(join(repoRoot, ".changes"), (_full, name) => name.endsWith(".md")).map((f) => relative(repoRoot, f)),
 ].filter((rel) => existsSync(join(repoRoot, rel)));
-const releaseDocViolations = releaseDocTargets.filter((rel) =>
-  RELEASE_DOC_PRIVATE_RE.test(readFileSync(join(repoRoot, rel), "utf8")),
-);
+const releaseDocViolations = releaseDocTargets.filter((rel) => {
+  const text = readFileSync(join(repoRoot, rel), "utf8");
+  return RELEASE_DOC_INTERNAL_RE.test(text) || containsPrivateTerm(text);
+});
 ok(
   "更新日志 / 更新碎片 / AGENTS.md 不含私有项目或站点名",
   releaseDocViolations.length === 0,

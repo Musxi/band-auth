@@ -6,11 +6,10 @@
 - 只用 `pnpm`（通过 `corepack pnpm@10.15.0`），**禁止** `npm install` / `yarn` / `bun install`。
 - 全量校验：`corepack pnpm@10.15.0 run verify`；IdP 运行时测试：`corepack pnpm@10.15.0 run test:idp`。
 
-## 开工与收工（跨设备、跨应用共享的工作记录）
-工作记录和待办不在本仓库，在与本仓库并排的 `../workstodo/`（Gitee 私库 `musxi/workstodo`，各设备一份克隆）：
-1. **开工**：读 `../workstodo/AGENTS.md`，然后按其中的开工协议执行并读 `../workstodo/projects/auth-api-band/TODO.md` 与最近两天的 `worklog`。
-2. **收工**：用 `../workstodo/scripts/log.sh auth-api-band <你的应用名> --done ... --verified ... --todo ... --next ...` 追加一条记录，更新 `TODO.md`，再执行 `../workstodo/scripts/sync.sh`。
-3. 如果读不到 `../workstodo/`（没克隆或当前工具只能访问本目录），在回复里说明，不要编造待办。
+## 开工与收工
+- 工作记录与待办独立于公开仓库。开工先读本机 `docs/internal/work-records.md`，按其中的协议同步并核对待办、近期记录与代码；收工追加记录、更新待办并同步。
+- 若本机没有工作记录指引或无法访问记录库，在回复中说明，不要编造待办。
+- 本机私有词表为 `docs/internal/private-terms.txt`，一行一词。上述文件均受 Git 忽略，禁止提交。维护者发布前应配置词表并检查 `verify` 的输出。
 
 ## 版本与发版（重要）
 - 版本格式 `1.0.0 (20261209v3)`（`<SemVer> (<YYYYMMDD>v<N>)`），日期按**北京时间**；Git Tag `v1.0.0-20261209v3`。

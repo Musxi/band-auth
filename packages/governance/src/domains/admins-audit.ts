@@ -2,7 +2,8 @@ import { createAuthEndpoint } from "@better-auth/core/api";
 import {
 AppError
 } from "@idp/contracts";
-import { decodeAuditCursor,encodeAuditCursor,writeAuditLog } from "../audit.ts";
+import { decodeAuditCursor, encodeAuditCursor, writeAuditLog } from "../audit.ts";
+import { grantWorkspaceAdmin } from "./workspace-admin-grant.ts";
 import {
 canAccessTenant,getClientIp,safeParseJsonObject,
 toEpochMs,
@@ -290,11 +291,26 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               }
             }
 
+            if (role === "tenant_admin") {
+              const grantId = await grantWorkspaceAdmin({
+                db: options.db,
+                tenantId,
+                actor,
+                targetUser,
+                reason: typeof body.reason === "string" ? body.reason : null,
+                requestIp: getClientIp(getRequestHeaders(ctx)),
+              });
+              return jsonResponse(
+                { granted: true, scope: role, grantId, userId: targetUser.id, tenantId, siteId: null },
+                201,
+              );
+            }
+
             const createdGrant = await adapter.create<{ id: string }>({
               model: "cidTenantAdmin",
               data: {
                 tenantId,
-                siteId: role === "site_admin" ? siteId : null,
+                siteId,
                 userId: targetUser.id,
                 role,
                 grantedBy: actor.userId,
@@ -305,7 +321,7 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
             const grantId = createdGrant.id;
 
             // 若为 site_admin，同步写入 cidClientAdminGrant（支持 P0-1 候选集反查）
-            if (role === "site_admin" && siteRow) {
+            if (siteRow) {
               const existingClientGrant = await adapter.findOne<{ id: string }>({
                 model: "cidClientAdminGrant",
                 where: [
@@ -338,7 +354,7 @@ export function buildAdminsAndAuditEndpoints(options: GovernancePluginOptions = 
               actorRole: actor.effectiveRole,
               action: "admin.role.grant",
               tenantId,
-              siteId: role === "site_admin" ? siteId : null,
+              siteId,
               targetType: "tenant_admin",
               targetId: grantId,
               result: "success",
