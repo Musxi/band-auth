@@ -24,6 +24,9 @@ jobs:
     name: Verify & deploy Cloudflare Worker
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      display_version: ${{ steps.version.outputs.display_version }}
+      git_tag: ${{ steps.version.outputs.git_tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -167,3 +170,39 @@ jobs:
               process.exit(1);
             })();
           '
+
+  release:
+    name: Publish GitHub Release
+    needs: deploy
+    # 只在推送 v* Tag 时发布；手动触发（workflow_dispatch）没有 Tag，不创建 Release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Extract release notes from CHANGELOG
+        env:
+          DISPLAY_VERSION: ${{ needs.deploy.outputs.display_version }}
+        run: node scripts/release.mjs --notes "$DISPLAY_VERSION" > release-notes.md
+
+      - name: Create or update GitHub Release (idempotent)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          TITLE: Band Auth ${{ needs.deploy.outputs.display_version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --verify-tag --title "$TITLE" --notes-file release-notes.md
+          fi

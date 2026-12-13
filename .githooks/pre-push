@@ -1,0 +1,8 @@
+#!/bin/sh
+# 推送 v* Tag 时核对 Tag、版本文件与更新日志。逻辑在 scripts/release.mjs。
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT" || exit 0
+[ -f scripts/release.mjs ] || exit 0
+# 没装 Node 的环境直接放行，由 GitHub CI 兜底
+command -v node >/dev/null 2>&1 || exit 0
+exec node scripts/release.mjs --hook pre-push "$@"
