@@ -88,6 +88,8 @@ export function UsersManagement({
     !readOnly && isConsole && adminClient.canImpersonate && allowImpersonate !== false;
 
   const loadUsers = useCallback(async () => {
+    // 切换到用户视图后，暂停搜索防抖和手动刷新；返回管理视图时再加载。
+    if (activeImpersonation) return;
     setLoading(true);
     setError("");
     try {
@@ -114,7 +116,7 @@ export function UsersManagement({
     } finally {
       setLoading(false);
     }
-  }, [adminClient, baseProps.onError, debouncedQuery, formatErr, isConsole, poolId, statusFilter, tenantId]);
+  }, [activeImpersonation, adminClient, baseProps.onError, debouncedQuery, formatErr, isConsole, poolId, statusFilter, tenantId]);
 
   useEffect(() => {
     if (initialUsers === undefined && typeof window !== "undefined") {
@@ -237,7 +239,7 @@ export function UsersManagement({
           description={t.users.description}
           actions={
             <div className="ba:flex ba:flex-wrap ba:items-center ba:gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => void loadUsers()}>
+              <Button type="button" variant="outline" size="sm" disabled={Boolean(activeImpersonation)} onClick={() => void loadUsers()}>
                 <RefreshCw className="ba:size-3.5" />
                 {t.common.refresh}
               </Button>
