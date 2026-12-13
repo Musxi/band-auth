@@ -124,7 +124,7 @@ async function fetchStrictStaticAsset(
   }
   const contentType = (assetResponse.headers.get("Content-Type") ?? "").toLowerCase();
   if (!HTML_EXT_RE.test(pathname) && contentType.includes("text/html")) {
-    await assetResponse.body?.cancel().catch(() => {});
+    await assetResponse.body?.cancel();
     return Response.json(
       { error: "not_found", errorDescription: "静态资源不存在" },
       { status: 404 },
@@ -239,7 +239,7 @@ export async function handleUiHostingRequest(
       const htmlHeaders = new Headers(assetFetchRequest.headers);
       htmlHeaders.delete("if-none-match");
       htmlHeaders.delete("if-modified-since");
-      const htmlReq = new Request(assetFetchRequest.url, {
+      const htmlReq = new Request(new URL("/", assetFetchRequest.url), {
         method: assetFetchRequest.method,
         headers: htmlHeaders,
       });

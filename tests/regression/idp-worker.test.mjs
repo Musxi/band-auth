@@ -64,7 +64,7 @@ test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async ()
       baseEnv({ ASSETS: assets }),
     );
     assert.equal(res.status, 200, `expected 200 for ${path}`);
-    assert.deepEqual(assets.calls, [path]);
+    assert.deepEqual(assets.calls, ["/"]);
     assert.equal(res.headers.get("X-Frame-Options"), "DENY");
     assert.equal(res.headers.get("Content-Security-Policy"), "frame-ancestors 'none'");
     assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
@@ -79,7 +79,7 @@ test("TC-FR-B48-A1: embedded 模式未登录访问 /workspace-invitations 返回
     baseEnv({ UI_HOSTING_MODE: "embedded", ASSETS: assets }),
   );
   assert.equal(res.status, 200);
-  assert.deepEqual(assets.calls, ["/workspace-invitations"]);
+  assert.deepEqual(assets.calls, ["/"]);
   assert.match(res.headers.get("Content-Type"), /^text\/html\b/i);
   assert.match(await res.text(), /workspace portal/);
 });
@@ -176,7 +176,7 @@ test("TC-FR-B48-A1: prod 即使误配 AUTH_UI_ORIGIN 也不 302 跳转", async (
     baseEnv({ AUTH_UI_ORIGIN: "https://evil.example", ASSETS: assets }),
   );
   assert.equal(res.status, 200);
-  assert.deepEqual(assets.calls, ["/login"]);
+  assert.deepEqual(assets.calls, ["/"]);
 });
 
 test("TC-FR-B48-A1: dev 模式 AUTH_UI_ORIGIN 同源不 302，跨源保留 query 跳到 Vite", async () => {
@@ -478,6 +478,7 @@ test("TC-EDGE-ROUTING: render-wrangler 在 embedded 模式仅排除静态资源�
       UI_LOGIN_PATH: "/custom-login",
     });
     const embeddedParsed = parseWranglerJsonc(await readFile(deployConfigPath, "utf8"));
+    assert.equal(embeddedParsed.assets.not_found_handling, "none");
     assert.deepEqual(embeddedParsed.assets.run_worker_first, [
       "/*",
       "!/assets/*",

@@ -105,7 +105,7 @@ const wranglerConfig = {
   assets: {
     directory: assetsDir,
     binding: "ASSETS",
-    not_found_handling: "single-page-application",
+    not_found_handling: "none",
     run_worker_first: ["/*", "!/assets/*", "!/admin/assets/*"],
   },
   vars: {
@@ -160,6 +160,7 @@ for (const key of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "al
 const wranglerEnv = {
   ...cleanChildEnv,
   CI: "1",
+  WRANGLER_HIDE_BANNER: "true",
   WRANGLER_SEND_METRICS: "false",
   XDG_CONFIG_HOME: workDir,
 };
