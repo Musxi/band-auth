@@ -247,49 +247,46 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
     const userPage = await userContext.newPage();
     const userErrors = trackPageErrors(userPage);
 
-    let restored = false;
     const restorePolicies = async () => {
-      if (restored) return;
-      restored = true;
-      await page
-        .evaluate(
-          async ({ code }) => {
-            const sRes = await fetch("/platform/sites/site_e2e_ref_rp_001/policy", {
-              method: "PUT",
-              credentials: "include",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ loginMethods: null }),
-            });
-            const pRes = await fetch("/platform/policy", {
-              method: "PUT",
-              credentials: "include",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                loginMethods: ["email_password"],
-                reason: "P4 E2E 测试结束恢复默认策略",
-                totpCode: code,
-              }),
-            });
-            return { siteStatus: sRes.status, platformStatus: pRes.status };
-          },
-          { code: computeTotp(policyAdminTotpSecret) },
-        )
-        .catch(() => {});
+      const restoreRes = await page.evaluate(
+        async ({ code }) => {
+          const sRes = await fetch("/platform/sites/site_e2e_ref_rp_001/policy", {
+            method: "PUT",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ loginMethods: null }),
+          });
+          const pRes = await fetch("/platform/policy", {
+            method: "PUT",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              loginMethods: ["email_password"],
+              reason: "P4 E2E 测试结束恢复默认策略",
+              totpCode: code,
+            }),
+          });
+          return { siteStatus: sRes.status, platformStatus: pRes.status };
+        },
+        { code: computeTotp(policyAdminTotpSecret) },
+      );
+      expect(restoreRes.siteStatus).toBe(200);
+      expect(restoreRes.platformStatus).toBe(200);
     };
 
     try {
       // 2. TC-P4-19 & TC-P4-02: 访问 ?client_id=reference-rp 站点登录页 -> 只出现邮箱验证码发送入口和 Passkey，绝不出现密码框或未配置社交按钮
       await userPage.goto(`${IDP_URL}/login?client_id=reference-rp`);
       await expect(userPage.getByRole("button", { name: /使用 Passkey 通行密钥登录/ })).toBeVisible();
-      await expect(userPage.getByRole("button", { name: "发送验证码" })).toBeVisible();
+      await expect(userPage.getByRole("button", { name: "获取验证码" })).toBeVisible();
       await expect(userPage.locator('input[type="password"]')).toHaveCount(0);
       await expect(userPage.getByRole("button", { name: /GitHub/ })).toHaveCount(0);
       await expect(userPage.getByRole("button", { name: /Discord/ })).toHaveCount(0);
 
       // 3. TC-P4-09 & TC-P4-20: 使用 Email OTP 在真实浏览器登录 USER_EMAIL -> 检查 lastLoginMethod 徽标
-      await userPage.getByLabel("邮箱").fill(USER_EMAIL);
-      await userPage.getByRole("button", { name: "发送验证码" }).click();
-      await expect(userPage.getByText("已发送一次性邮箱验证码")).toBeVisible();
+      await userPage.getByLabel("邮箱", { exact: true }).fill(USER_EMAIL);
+      await userPage.getByRole("button", { name: "获取验证码" }).click();
+      await expect(userPage.getByText(/验证码已发送至 .*分钟内有效/)).toBeVisible();
 
       let emailOtpCode = "";
       await expect
@@ -313,14 +310,14 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
         )
         .toBe(true);
 
-      await userPage.getByLabel("6 位验证码").fill(emailOtpCode);
-      await userPage.getByRole("button", { name: "登录", exact: true }).click();
-      await userPage.waitForURL((u) => u.pathname !== "/login");
+      await userPage.getByLabel("6 位邮箱验证码").fill(emailOtpCode);
+      await userPage.getByRole("button", { name: "验证并登录", exact: true }).click();
+      await expect(userPage).toHaveURL(`${IDP_URL}/account`);
 
       // 4. TC-P4-14 & TC-P4-15: 启用 CDP WebAuthn 虚拟认证器，在 /account 注册 Passkey -> 退出 -> 使用 Passkey 无密码登录 -> 删除后恢复
       const cdp = await userContext.newCDPSession(userPage);
       await cdp.send("WebAuthn.enable");
-      await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
         options: {
           protocol: "ctap2",
           transport: "internal",
@@ -331,7 +328,6 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
         },
       });
 
-      await userPage.goto(`${IDP_URL}/account`);
       await userPage.getByRole("button", { name: "安全设置" }).click();
       await expect(userPage.getByText(/Passkey 通行密钥/)).toBeVisible();
       await userPage.getByPlaceholder("设备名称（可选）").fill("E2E 虚拟密钥");
@@ -339,6 +335,8 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
       await expect(userPage.getByText("Passkey 注册成功")).toBeVisible();
       await expect(userPage.getByText("E2E 虚拟密钥")).toBeVisible();
 
+      // 先让自动填充保持等待，避免虚拟认证器在手动点击之前自行登录。
+      await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: false });
       // 退出后切回通用 /login（无 client_id，走平台全开策略），确认 lastLoginMethod 徽标可见，并用 Passkey 登录
       await userPage.evaluate(async () => {
         await fetch("/sign-out", { method: "POST", credentials: "include" });
@@ -348,14 +346,23 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
       await expect(userPage.getByRole("button", { name: /微信扫码登录/ })).toBeVisible();
       await expect(userPage.getByRole("button", { name: /GitHub/ })).toHaveCount(0);
 
+      let assertions = 0;
+      let accountNavigations = 0;
+      userPage.on("request", (req) => {
+        if (req.url() === `${IDP_URL}/passkey/verify-authentication`) assertions++;
+        if (req.isNavigationRequest() && req.url() === `${IDP_URL}/account`) accountNavigations++;
+      });
       await userPage.getByRole("button", { name: /使用 Passkey 通行密钥登录/ }).click();
-      await userPage.waitForURL((u) => u.pathname === "/" || u.pathname === "/account");
+      await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: true });
+      await expect(userPage).toHaveURL(`${IDP_URL}/account`);
+      expect(assertions).toBe(1);
+      expect(accountNavigations).toBe(1);
 
-      // TC-P4-15: 删除 Passkey 后确认仍存在邮箱密码账号（可正常登录恢复）
-      await userPage.goto(`${IDP_URL}/account`);
+      // TC-P4-15: 在登录后的账户页删除 Passkey 并核对恢复提示
       await userPage.getByRole("button", { name: "安全设置" }).click();
       await userPage.getByRole("button", { name: "删除" }).first().click();
       await expect(userPage.getByText(/已删除该 Passkey/)).toBeVisible();
+      await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
 
       // 5. TC-P4-05/01 浏览器：点击「使用 微信扫码登录 登录」完成 Mock 微信扫码全流程（375x812 移动端视口同时校验零溢出）
       await userPage.evaluate(async () => {
@@ -378,31 +385,7 @@ test.describe.serial("P4 全量登录能力与三层策略浏览器 E2E（TC-P4-
     }
 
     // 6. 再次确认恢复结果（幂等）
-    const restoreRes = await page.evaluate(
-      async ({ code }) => {
-        const sRes = await fetch("/platform/sites/site_e2e_ref_rp_001/policy", {
-          method: "PUT",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ loginMethods: null }),
-        });
-        const pRes = await fetch("/platform/policy", {
-          method: "PUT",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            loginMethods: ["email_password"],
-            reason: "P4 E2E 测试结束恢复默认策略",
-            totpCode: code,
-          }),
-        });
-        return { siteStatus: sRes.status, platformStatus: pRes.status };
-      },
-      { code: computeTotp(policyAdminTotpSecret) },
-    );
-    expect(restoreRes.siteStatus).toBe(200);
-    expect(restoreRes.platformStatus).toBe(200);
-
+    await restorePolicies();
     expect(errors).toEqual([]);
   });
 });

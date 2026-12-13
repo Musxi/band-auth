@@ -176,6 +176,8 @@ test.describe("P6 管理后台系统升级控制台与双人审批 E2E（TC-P6-2
           aud: IDP_URL,
           repository: "example-org/idp-platform",
           workflow_ref: "example-org/idp-platform/.github/workflows/upgrade-verify.yml@refs/heads/main",
+          ref: "refs/heads/main",
+          event_name: "workflow_dispatch",
           run_id: "e2e_wfr_1",
           sha: "e2e_sha_88",
           jti: `e2e_jti_${Date.now()}`,

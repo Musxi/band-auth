@@ -180,6 +180,8 @@ export default function LoginPage() {
         onSuccess={(payload) => {
           const redirectUrl = "redirectUrl" in payload ? payload.redirectUrl : undefined;
           if (redirectUrl && safeNavigate(redirectUrl)) return;
+          // 已刷新的会话由上方 effect 统一跳转，避免并发请求管理权限并重复导航。
+          if (!isOAuthFlow && !forceLogin && "session" in payload && payload.session?.user?.id) return;
           if (isOAuthFlow || hasExplicitReturn) {
             safeNavigate(resolvePostLoginUrl());
             return;
