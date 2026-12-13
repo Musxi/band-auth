@@ -72,6 +72,18 @@ test("TC-FR-B48-A1: 同域托管页面走 ASSETS 且无 302 死循环", async ()
   }
 });
 
+test("TC-FR-B48-A1: embedded 模式未登录访问 /workspace-invitations 返回门户 HTML", async () => {
+  const assets = makeAssets("<!doctype html><html><body>workspace portal</body></html>");
+  const res = await worker.fetch(
+    new Request("https://auth.api.band/workspace-invitations", { headers: { Accept: "text/html" } }),
+    baseEnv({ UI_HOSTING_MODE: "embedded", ASSETS: assets }),
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(assets.calls, ["/workspace-invitations"]);
+  assert.match(res.headers.get("Content-Type"), /^text\/html\b/i);
+  assert.match(await res.text(), /workspace portal/);
+});
+
 test("TC-FR-B48-A1: embedded 模式无有效会话 Cookie 访问 GET / 直接 302 跳转登录页且不命中 ASSETS", async () => {
   const unauthenticatedCookies = [
     null,

@@ -56,6 +56,7 @@ export function buildGovernanceBridgePlugin(params: {
   appName: string;
   baseUrl?: string;
   poolContext?: PoolContext;
+  workspaceInviteBaseUrl?: string;
   getPoolAdapter?: GovernancePluginOptions["getPoolAdapter"];
   resolveDynamicOrigins?: () => Promise<readonly string[]>;
   capabilities: PlatformCapabilities;
@@ -70,6 +71,7 @@ export function buildGovernanceBridgePlugin(params: {
     appName,
     baseUrl,
     poolContext,
+    workspaceInviteBaseUrl,
     getPoolAdapter,
     resolveDynamicOrigins,
     capabilities,
@@ -90,6 +92,7 @@ export function buildGovernanceBridgePlugin(params: {
     appName,
     baseUrl: baseUrl || env.BETTER_AUTH_URL,
     ...(poolContext ? { poolContext } : {}),
+    ...(workspaceInviteBaseUrl ? { workspaceInviteBaseUrl } : {}),
     ...(getPoolAdapter ? { getPoolAdapter } : {}),
     ...(resolveDynamicOrigins ? { resolveAccountTrustedOrigins: resolveDynamicOrigins } : {}),
     ...((env.CF_SAAS_ZONE_ID?.trim() ||

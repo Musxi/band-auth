@@ -241,6 +241,44 @@ export const governanceSchema = {
     },
     indexes: [{ fields: ["tenantId", "userId"] }, { fields: ["userId"] }],
   },
+  /** 工作空间管理员邀请；与用户池内的 Better Auth organization invitation 分开存储。 */
+  cidTenantAdminInvitation: {
+    fields: {
+      tenantId: {
+        type: "string",
+        required: true,
+        references: { model: "cidTenant", field: "id" },
+      },
+      email: { type: "string", required: true },
+      role: { type: "string", required: true, defaultValue: "tenant_admin" },
+      accountPoolId: { type: "string", required: true, defaultValue: "platform" },
+      tokenHash: { type: "string", required: true, unique: true },
+      activeKey: { type: "string", required: false, unique: true },
+      lastMutationId: { type: "string", required: false },
+      status: { type: "string", required: true, defaultValue: "pending" },
+      expiresAt: { type: "date", required: true },
+      inviterId: {
+        type: "string",
+        required: true,
+        references: { model: "user", field: "id" },
+      },
+      invitedUserId: {
+        type: "string",
+        required: false,
+        references: { model: "user", field: "id" },
+      },
+      createdAt: { type: "date", required: true, defaultValue: now },
+      updatedAt: { type: "date", required: true, defaultValue: now },
+      acceptedAt: { type: "date", required: false },
+      revokedAt: { type: "date", required: false },
+      acceptanceId: { type: "string", required: false },
+    },
+    indexes: [
+      { fields: ["tenantId", "status"] },
+      { fields: ["tenantId", "email"] },
+      { fields: ["inviterId"] },
+    ],
+  },
   cidClientAdminGrant: {
     fields: {
       clientId: {

@@ -186,8 +186,8 @@ test("TC-FR-B57-hooks: buildAuthOptions 验证与重置钩子接线且合成邮�
   assert.equal(bobMails[1].template, "reset_password");
 });
 
-test("TC-P3-21: 10 类中英双语模板全覆盖、HTML/纯文本、XSS 转义与发信失败 fail closed 审计", async () => {
-  assert.equal(MAIL_TEMPLATES.length, 10);
+test("TC-P3-21: 11 类中英双语模板全覆盖、HTML/纯文本、XSS 转义与发信失败 fail closed 审计", async () => {
+  assert.equal(MAIL_TEMPLATES.length, 11);
 
   const sampleData = {
     url: "https://auth.api.band/action?token=tok_123",

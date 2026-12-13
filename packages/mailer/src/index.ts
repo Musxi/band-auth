@@ -23,6 +23,7 @@ export const MAIL_TEMPLATES = [
   "reset_password",
   "two_factor_otp",
   "tenant_invite",
+  "workspace_admin_invite",
   "email_change_verify",
   "email_changed_notice",
   "password_changed_notice",
@@ -292,6 +293,39 @@ export function renderMailTemplate(
              : `<strong>${escapeHtml(org)}</strong> 邀请你加入并完成身份确认：`
          }</p>
          ${renderButtonHtml(safeUrl, isEn ? "Accept Invitation" : "接受邀请")}`,
+        locale,
+        appName,
+        safeLogoUrl,
+      );
+      return { subject, text, html, locale };
+    }
+
+    case "workspace_admin_invite": {
+      if (!safeUrl) {
+        throw new AppError("invalid_request", "工作空间邀请邮件缺少合法链接");
+      }
+      const workspace = data.tenantName?.trim() || (isEn ? "a workspace" : "一个工作空间");
+      const ttl = data.expiresMinutes ?? 10_080;
+      const subject = isEn
+        ? `Workspace administrator invitation from ${workspace}`
+        : `来自 ${workspace} 的工作空间管理员邀请`;
+      const text = isEn
+        ? `${greeting}\n\n${workspace} invited you to become a workspace administrator. Sign in with the invited email address and accept within ${ttl} minutes:\n${safeUrl}\n`
+        : `${greeting}\n\n${workspace} 邀请你成为工作空间管理员。请使用受邀邮箱登录，并在 ${ttl} 分钟内接受邀请：\n${safeUrl}\n`;
+      const html = wrapHtml(
+        subject,
+        `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${safeGreeting}</p>
+         <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${
+           isEn
+             ? `<strong>${escapeHtml(workspace)}</strong> invited you to become a workspace administrator.`
+             : `<strong>${escapeHtml(workspace)}</strong> 邀请你成为工作空间管理员。`
+         }</p>
+         <p style="margin:0 0 16px;font-size:13px;line-height:1.6;">${
+           isEn
+             ? `Sign in with this email address and accept within ${ttl} minutes.`
+             : `请使用此邮箱登录，并在 ${ttl} 分钟内接受邀请。`
+         }</p>
+         ${renderButtonHtml(safeUrl, isEn ? "Accept workspace invitation" : "接受工作空间邀请")}`,
         locale,
         appName,
         safeLogoUrl,

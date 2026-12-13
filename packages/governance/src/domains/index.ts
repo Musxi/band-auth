@@ -26,6 +26,7 @@ import { buildTenantWebhookEndpoints } from "./tenant-webhooks.ts";
 import { buildTenantEndpoints } from "./tenants.ts";
 import { buildUpgradeLifecycleEndpoints } from "./upgrades-lifecycle.ts";
 import { buildUpgradeTriggerEndpoints } from "./upgrades-trigger.ts";
+import { buildWorkspaceInvitationEndpoints } from "./workspace-invitations.ts";
 import { buildUserCreateEndpoint } from "./users-create.ts";
 import { buildUserManageEndpoints } from "./users-manage.ts";
 import { buildUserGovernanceEndpoints } from "./users.ts";
@@ -37,6 +38,7 @@ export function buildAllGovernanceEndpoints(options: GovernancePluginOptions = {
     ...buildPlatformSettingsEndpoints(options),
     ...buildPolicyEndpoints(options),
     ...buildTenantEndpoints(options),
+    ...buildWorkspaceInvitationEndpoints(options),
     ...buildTenantDomainEndpoints(options),
     ...buildTenantWebhookEndpoints(options),
     ...buildBrandingEndpoints(options),

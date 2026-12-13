@@ -25,6 +25,7 @@ const ResetPasswordPage = lazy(() => import("./reset-password-page"));
 const VerifyEmailPage = lazy(() => import("./verify-email-page"));
 const OrganizationPage = lazy(() => import("./organization-page"));
 const AcceptInvitationPage = lazy(() => import("./accept-invitation-page"));
+const WorkspaceInvitationPage = lazy(() => import("./workspace-invitation-page"));
 const DevicePage = lazy(() => import("./device-page"));
 const ErrorPage = lazy(() => import("./error-page"));
 
@@ -112,6 +113,8 @@ const page =
     <OrganizationPage />
   ) : activeRoute === "acceptInvitation" ? (
     <AcceptInvitationPage />
+  ) : activeRoute === "workspaceInvitations" ? (
+    <WorkspaceInvitationPage />
   ) : activeRoute === "device" ? (
     <DevicePage />
   ) : activeRoute === "error" ? (

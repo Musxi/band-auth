@@ -88,6 +88,7 @@ export const MODEL_SCOPE: Record<string, ModelScopeType> = {
   cidTenantPolicy: "global",
   cidSitePolicy: "global",
   cidTenantAdmin: "global",
+  cidTenantAdminInvitation: "global",
   cidClientAdminGrant: "global",
   cidClientUserBlock: "global",
   cidLoginMethod: "global",

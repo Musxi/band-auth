@@ -13,6 +13,7 @@ export type PortalRouteKey =
   | "home"
   | "organization"
   | "acceptInvitation"
+  | "workspaceInvitations"
   | "device"
   | "error";
 
@@ -46,6 +47,7 @@ export function matchesConfiguredPath(
 function matchKnownPortalRoute(pathname: string): PortalRouteKey | null {
   if (matchesConfiguredPath(pathname, "/organization")) return "organization";
   if (matchesConfiguredPath(pathname, "/accept-invitation")) return "acceptInvitation";
+  if (matchesConfiguredPath(pathname, "/workspace-invitations")) return "workspaceInvitations";
   if (matchesConfiguredPath(pathname, "/device")) return "device";
   if (matchesConfiguredPath(pathname, "/error")) return "error";
   if (matchesConfiguredPath(pathname, PORTAL_ROUTES.consent)) return "consent";

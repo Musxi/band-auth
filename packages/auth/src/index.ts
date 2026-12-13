@@ -448,6 +448,10 @@ export function buildAuthOptions(
         env,
         appName,
         baseUrl: poolBaseUrlWithPath,
+        workspaceInviteBaseUrl:
+          poolContext.mode === "platform"
+            ? `${ui.replace(/\/$/, "")}/workspace-invitations`
+            : `${poolBaseUrlWithPath}/workspace-invitations`,
         poolContext,
         ...(getPoolAdapter ? { getPoolAdapter } : {}),
         capabilities,

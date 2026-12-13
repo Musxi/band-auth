@@ -1,6 +1,6 @@
 // Playwright E2E 容器运行环境启动器：
 // 1. 生成临时 wrangler.e2e.jsonc（同域托管合并后的 apps/idp/.assets）
-// 2. 应用 apps/idp/migrations/0001_init.sql 到本地隔离 D1
+// 2. 应用并核对 apps/idp/migrations 中的全部 SQL 迁移
 // 3. 写入种子管理员用户（真 scrypt 密码哈希）与 Reference RP OAuth Client（SHA-256 base64url secret hash）
 // 4. 启动真实 wrangler dev (workerd + D1 + Static Assets) 与 Reference RP HTTP 服务
 import { spawn } from "node:child_process";
@@ -179,8 +179,12 @@ function findSqliteFile(dir) {
   return null;
 }
 
-// 1. 应用 D1 迁移（Wrangler 4.x 在 Node 24 下执行完迁移后句柄偶发滞留不退出，检测到迁移成功落盘后主动收口）
+// Wrangler 会逐份打印成功标记。等命令正常结束后，再按文件名核对已提交的迁移。
 async function applyLocalD1Migrations() {
+  const expected = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort();
+  if (!expected.length) throw new Error(`[e2e-harness] 未找到 SQL 迁移：${migrationsDir}`);
+
+  const timeoutMs = 120_000;
   await new Promise((resolve, reject) => {
     const proc = spawn(
       wranglerBin,
@@ -199,72 +203,54 @@ async function applyLocalD1Migrations() {
     );
     let stdout = "";
     let stderr = "";
-    let settled = false;
-    let closeTimer = null;
+    const timeout = setTimeout(() => {
+      proc.kill("SIGTERM");
+      reject(new Error(`wrangler d1 migrations apply 超时（${timeoutMs} ms）：\n${stdout}\n${stderr}`));
+    }, timeoutMs);
 
-    const finish = (err) => {
-      if (settled) return;
-      settled = true;
-      if (closeTimer) clearTimeout(closeTimer);
-      clearTimeout(hardTimer);
-      if (err) reject(err);
-      else resolve();
-    };
-
-    const hardTimer = setTimeout(() => {
-      proc.kill("SIGKILL");
-      finish(new Error(`wrangler d1 migrations apply 超时:\n${stdout}\n${stderr}`));
-    }, 30_000);
-
-    const scheduleEarlyExit = () => {
-      if (closeTimer || settled) return;
-      if (!stdout.includes("✅") && !stdout.includes("No migrations to apply")) return;
-      closeTimer = setTimeout(() => {
-        if (!settled && findSqliteFile(persistDir)) {
-          proc.kill("SIGTERM");
-          setTimeout(() => {
-            if (!proc.killed) proc.kill("SIGKILL");
-          }, 300).unref();
-          finish();
-        }
-      }, 400);
-    };
-
-    proc.stdout.on("data", (chunk) => {
-      stdout += chunk.toString("utf8");
-      scheduleEarlyExit();
+    proc.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+    proc.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+    proc.once("error", (err) => {
+      clearTimeout(timeout);
+      reject(new Error(`无法执行 wrangler d1 migrations apply：${err.message}`, { cause: err }));
     });
-    proc.stderr.on("data", (chunk) => {
-      stderr += chunk.toString("utf8");
-    });
-    proc.on("error", (err) => finish(err));
-    proc.on("exit", (code) => {
-      if (settled) return;
-      if (code === 0) {
-        finish();
+    proc.once("close", (code, signal) => {
+      clearTimeout(timeout);
+      if (code === 0 && !signal) {
+        resolve();
       } else {
-        finish(new Error(`wrangler d1 migrations apply 失败 (exit=${code}):\n${stdout}\n${stderr}`));
+        const reason = signal ? `signal=${signal}` : `exit=${code}`;
+        reject(new Error(`wrangler d1 migrations apply 失败 (${reason})：\n${stdout}\n${stderr}`));
       }
     });
   });
+
+  const path = findSqliteFile(persistDir);
+  if (!path) throw new Error(`[e2e-harness] 未找到本地 D1 sqlite 文件：${persistDir}`);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const applied = new Set(db.prepare("SELECT name FROM d1_migrations").all().map((row) => row.name));
+    const missing = expected.filter((name) => !applied.has(name));
+    if (missing.length) {
+      throw new Error(`d1_migrations 缺少：${missing.join(", ")}`);
+    }
+  } finally {
+    db.close();
+  }
+  console.log(`[e2e-harness] 本地 D1 已核对 ${expected.length} 份迁移：${expected.join(", ")}`);
+  return path;
 }
 
+let sqlitePath;
 try {
-  await applyLocalD1Migrations();
+  sqlitePath = await applyLocalD1Migrations();
 } catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
+  console.error("[e2e-harness] 本地 D1 迁移失败：", err instanceof Error ? err.message : String(err));
   await rm(workDir, { recursive: true, force: true });
   process.exit(1);
 }
 
-// 2. 定位本地 D1 sqlite 文件并写入种子账号 + Reference RP Client
-const sqlitePath = findSqliteFile(persistDir);
-if (!sqlitePath) {
-  console.error("[e2e-harness] 未找到本地 D1 sqlite 文件");
-  await rm(workDir, { recursive: true, force: true });
-  process.exit(1);
-}
-
+// 2. 在已核对迁移的本地 D1 中写入种子账号 + Reference RP Client
 // 动态加载 packages/auth 锁定的 better-auth/crypto hashPassword（真 scrypt）
 const cryptoEntry = join(
   repoRoot,
@@ -507,7 +493,9 @@ rpProc.stderr.on("data", (d) => process.stderr.write(`[rp] ${d}`));
 async function cleanup() {
   idpProc.kill("SIGTERM");
   rpProc.kill("SIGTERM");
-  await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  await rm(workDir, { recursive: true, force: true }).catch((err) => {
+    console.warn("[e2e-harness] 清理临时目录失败：", err);
+  });
 }
 
 process.on("SIGINT", async () => {
@@ -521,16 +509,18 @@ process.on("SIGTERM", async () => {
 
 async function waitForHealth(url, label, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
+  let lastError;
   while (Date.now() < deadline) {
     try {
       const res = await fetch(`${url}/health`);
       if (res.ok) return;
-    } catch {
-      // retry
+      lastError = `HTTP ${res.status}`;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
     }
     await new Promise((r) => setTimeout(r, 300));
   }
-  throw new Error(`timeout waiting for ${label} at ${url}/health`);
+  throw new Error(`timeout waiting for ${label} at ${url}/health: ${lastError}`);
 }
 
 try {
