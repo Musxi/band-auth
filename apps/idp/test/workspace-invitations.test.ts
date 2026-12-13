@@ -35,12 +35,13 @@ async function setupWorkspace() {
       jar,
     );
     expect(verify.status).toBe(200);
+    return secret;
   }
 
   await env.DB.prepare(`UPDATE "user" SET "role" = 'super_admin' WHERE "id" = ?`)
     .bind(admin.userId)
     .run();
-  await enableAdmin2FA(admin.jar);
+  const adminTotpSecret = await enableAdmin2FA(admin.jar);
 
   const name = "Workspace Test";
   const created = await write("/platform/tenants", { name, slug }, admin.jar);
@@ -51,6 +52,17 @@ async function setupWorkspace() {
   }>();
   const path = `/platform/tenants/${tenant.id}/invitations`;
   const create = (email: string) => write(path, { email }, admin.jar);
+  const grantTenantAdmin = async (userId = invitee.userId) =>
+    write(
+      "/platform/admins",
+      {
+        userId,
+        role: "tenant_admin",
+        tenantId: tenant.id,
+        totpCode: await generateTotpCode(adminTotpSecret),
+      },
+      admin.jar,
+    );
 
   const poolPrefix = `/t/${slug}/${defaultPool.slug}`;
   async function registerPoolUser(name: string) {
@@ -133,6 +145,7 @@ async function setupWorkspace() {
     admin,
     invitee,
     sink,
+    grantTenantAdmin,
     setupPoolAdmin,
     registerPoolUser,
     poolId: defaultPool.id,
@@ -303,6 +316,67 @@ describe("Workspace admin invitations (workerd + D1)", () => {
       .bind(id).first<string>("updatedAt");
     expect(invitations[0]!.updatedAt).toBe(stored);
     expect(new Date(invitations[0]!.updatedAt).toISOString()).toBe(stored);
+  });
+
+  it("serializes a direct workspace grant against invitation creation", async () => {
+    const ws = await setupWorkspace();
+    const [invitation, direct] = await Promise.all([
+      ws.create(ws.invitee.email),
+      ws.grantTenantAdmin(),
+    ]);
+    expect([invitation.status, direct.status].sort()).toEqual([201, 409]);
+
+    if (invitation.status === 201) {
+      const token = ws.mailedToken();
+      expect(await ws.grants()).toEqual([]);
+      expect((await ws.accept(token)).status).toBe(200);
+      expect(await ws.grants()).toEqual([ws.expectedGrant]);
+      expect((await ws.grantTenantAdmin()).status).toBe(409);
+    } else {
+      expect(await ws.list()).toEqual([]);
+      expect(await ws.grants()).toEqual([ws.expectedGrant]);
+    }
+  });
+
+  it("keeps same-email accounts in different pools independent", async () => {
+    const ws = await setupWorkspace();
+    const other = await ws.registerPoolUser("invitee");
+    const { token } = await ws.pendingInvitation();
+    expect((await ws.grantTenantAdmin()).status).toBe(409);
+    expect((await ws.grantTenantAdmin(other.userId)).status).toBe(201);
+    expect((await ws.accept(token)).status).toBe(200);
+    expect(await ws.grants()).toEqual(expect.arrayContaining([
+      ws.expectedGrant, { ...ws.expectedGrant, userId: other.userId },
+    ]));
+  });
+
+  it("rolls back a direct grant on audit failure and records only one success after expiry", async () => {
+    const ws = await setupWorkspace();
+    const { id } = await ws.pendingInvitation();
+    await baseEnv.DB.prepare(`UPDATE "cidTenantAdminInvitation" SET "expiresAt" = ? WHERE "id" = ?`)
+      .bind(new Date(Date.now() - 60_000).toISOString(), id).run();
+    await baseEnv.DB.prepare(`
+      CREATE TRIGGER fail_workspace_grant_audit BEFORE INSERT ON "cidAuditLog"
+      WHEN NEW."action" = 'admin.role.grant' AND NEW."result" = 'success'
+      BEGIN SELECT RAISE(ABORT, 'forced audit write failure'); END;
+    `).run();
+    try {
+      expect((await ws.grantTenantAdmin()).status).toBe(500);
+      expect(await ws.grants()).toEqual([]);
+    } finally {
+      await baseEnv.DB.prepare("DROP TRIGGER fail_workspace_grant_audit").run();
+    }
+    const direct = await ws.grantTenantAdmin();
+    expect(direct.status).toBe(201);
+    const { grantId } = await direct.json<{ grantId: string }>();
+    expect((await ws.grantTenantAdmin()).status).toBe(409);
+    expect((await ws.create(ws.invitee.email)).status).toBe(409);
+    expect(await ws.grants()).toEqual([ws.expectedGrant]);
+    const logs = await baseEnv.DB.prepare(`
+      SELECT "targetId", "actorId" FROM "cidAuditLog"
+      WHERE "tenantId" = ? AND "action" = 'admin.role.grant' AND "result" = 'success'
+    `).bind(ws.workspace.id).all();
+    expect(logs.results).toEqual([{ targetId: grantId, actorId: ws.admin.userId }]);
   });
 
   it("forbids creation and re-invitation by a workspace admin on a tenant pool entry", async () => {
