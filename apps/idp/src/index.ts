@@ -41,6 +41,7 @@ import {
   resolvePublicCachePolicy,
   shouldUseEdgeCache,
   storeInEdgeCache,
+  withEdgeCacheTimeout,
 } from "./public-cache.ts";
 import { clearTenantResolverCache, resolvePoolRoute } from "./tenant-resolver.ts";
 import { handleUiHostingRequest, isAdminPath } from "./ui-hosting.ts";
@@ -156,7 +157,7 @@ function trackEdgeCacheKey(cacheKeyReq: Request): void {
   trackedEdgeCacheKeys.add(cacheKeyReq.url);
 }
 
-async function invalidateEdgePublicCaches(ctx?: ExecutionContext): Promise<void> {
+async function invalidateEdgePublicCaches(): Promise<void> {
   clearTenantResolverCache();
   publicCacheEpoch += 1;
 
@@ -172,10 +173,7 @@ async function invalidateEdgePublicCaches(ctx?: ExecutionContext): Promise<void>
   const deleteAll = Promise.allSettled(
     urls.map((keyUrl) => defaultCache.delete(new Request(keyUrl, { method: "GET" }))),
   );
-  if (ctx && typeof ctx.waitUntil === "function") {
-    ctx.waitUntil(deleteAll);
-  }
-  await deleteAll;
+  await withEdgeCacheTimeout(deleteAll, undefined);
 }
 
 export default {
@@ -528,7 +526,7 @@ export default {
         response.status < 400 &&
         isPlatformGovernanceOrDocPath(effectivePathname)
       ) {
-        await invalidateEdgePublicCaches(ctx);
+        await invalidateEdgePublicCaches();
       }
       if (publicCachePolicy) {
         response = applyPublicCacheHeaders(response, publicCachePolicy);
