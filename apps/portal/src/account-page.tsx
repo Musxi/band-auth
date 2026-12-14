@@ -222,11 +222,10 @@ export default function AccountPage() {
                 size="sm"
                 aria-label="退出登录"
                 className="h-9 px-2.5 sm:h-8 sm:px-3"
-                onClick={() =>
-                  void signOut().then(() => {
-                    safeNavigate(loginUrl);
-                  })
-                }
+                onClick={() => {
+                  // 会话清空后由上面的 RedirectToSignIn 守卫统一跳转，避免两次导航竞态。
+                  void signOut();
+                }}
               >
                 <LogOut className="size-3.5 sm:mr-1.5" aria-hidden="true" />
                 <span className="hidden sm:inline">退出登录</span>

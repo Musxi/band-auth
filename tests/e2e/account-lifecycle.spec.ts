@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Frame, type Page } from "@playwright/test";
 
 const IDP_URL = `http://localhost:${process.env.E2E_IDP_PORT || 8787}`;
 const RP_URL = `http://127.0.0.1:${process.env.E2E_RP_PORT || 8788}`;
@@ -128,6 +128,33 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await page.goto(`${IDP_URL}/verify-email`);
     await expect(page.getByText("查收或重发验证邮件")).toBeVisible();
     await assertNoHorizontalOverflow(page, "P3 验证页移动端");
+    expect(errors).toEqual([]);
+  });
+
+  test("TC-P3-25b: 退出登录只触发一次登录页跳转且无导航竞态", async ({ page, context }) => {
+    const errors = trackPageErrors(page);
+    await context.route(`${IDP_URL}/**`, async (route) => {
+      const headers = { ...route.request().headers(), "cf-connecting-ip": "198.51.100.127" };
+      await route.continue({ headers });
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.goto(`${IDP_URL}/account`);
+    await page.waitForURL((u) => u.pathname === "/login");
+    await signIn(page, P3_USER_EMAIL);
+    await page.waitForURL((u) => u.pathname === "/account");
+
+    const loginHops: string[] = [];
+    const onFrameNavigated = (frame: Frame) => {
+      if (frame === page.mainFrame()) loginHops.push(frame.url());
+    };
+    page.on("framenavigated", onFrameNavigated);
+    await page.getByRole("button", { name: "退出登录", exact: true }).click();
+    await page.waitForURL((u) => u.pathname === "/login");
+    page.off("framenavigated", onFrameNavigated);
+
+    expect(loginHops.filter((u) => new URL(u).pathname === "/login")).toHaveLength(1);
+    expect(new URL(page.url()).searchParams.get("return_to")).toBe("/account");
     expect(errors).toEqual([]);
   });
 
