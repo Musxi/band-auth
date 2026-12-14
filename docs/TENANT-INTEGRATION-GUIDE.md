@@ -107,9 +107,9 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 | `loading.showTopProgress` | 是否显示顶部 `2.5px` 品牌主色进度条（默认 `true`） | 托管页/后台建议开启 |
 
 ### 第 4 步：创建应用并配置策略与跨域白名单
-1. 在「新建应用」填写 `redirect_uri`（生产必须 `https://`，同应用所有回调必须共享同一主机名）、`post_logout_redirect_uri` 与 `backchannel_logout_uri`；
+1. 在「新建应用」填写 `redirect_uri`（生产必须 `https://`，同应用所有回调必须共享同一主机名）、`post_logout_redirect_uri` 与 `backchannel_logout_uri`。其中 `post_logout_redirect_uri` 必须与已登记的 `postLogoutRedirectUris` 中某一项逐字符完全一致，例如根路径 `/` 与 `/console` 是两个独立回调，不能互相覆盖；
 2. 确认登录方式策略：平台默认启用 `email_password`，按需开启 `username_password`、`email_otp`、`phone_otp`、社交登录或 Passkey（`magic_link` 默认关闭，即使开启也会自动收敛至底部次要区，不会干扰主 Tab）；
-3. **跨域白名单（`allowedCorsOrigins`，仅形态 B / C / D 浏览器跨域必需）**：**形态 A（服务端 `302` 托管页直跳）无需配置 CORS / `allowedCorsOrigins`**；仅当接入**形态 B / C / D**（存在浏览器跨域请求认证域）时，才需在应用详情把业务前端的精确 Origin（如 `https://news.example.com` 或 `https://app.example.com`，**不含尾部斜杠与路径**）加入 `allowedCorsOrigins`；
+3. **跨域白名单（`allowedCorsOrigins`，仅形态 B / C / D 浏览器跨域必需）**：**形态 A（服务端 `302` 托管页直跳）无需配置 CORS / `allowedCorsOrigins`**；仅当接入**形态 B / C / D**（存在浏览器跨域请求认证域）时，才需在应用详情把业务前端的精确 Origin（如 `https://news.example.com` 或 `https://app.example.com`，**不含尾部斜杠与路径**）加入 `allowedCorsOrigins`。白名单按用户池聚合：同一用户池下所有 active 站点登记的 Origin 会共同生效，只登记确需浏览器跨域调用的来源；
 4. 保存后立刻将一次性展示的 `client_id` 与 `client_secret` 存入服务端环境变量（`client_secret` 仅存哈希，严禁写入前端产物）。
 
 > **小提示**：应用详情抽屉的「**快速接入**」标签页已按下方 4 种形态自动填好你的真实 `issuer`、`clientId` 与 `redirectUri`，并生成对应的安装命令、`.env` 与 `npx band-auth-selfcheck` 自检指令，可直接一键复制。
