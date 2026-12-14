@@ -110,6 +110,8 @@ npx wrangler d1 migrations apply idp-db --remote --config apps/idp/wrangler.depl
 npx wrangler deploy --config apps/idp/wrangler.deploy.jsonc
 ```
 
+迁移前记录 `d1_migrations` 书签并备份数据库，迁移后先核对表、索引与迁移记录再部署 Worker。完整步骤见 [`apps/idp/migrations/README.md`](../apps/idp/migrations/README.md)。
+
 ### 5. 首个平台管理员安全引导与在线冒烟
 
 1. 在目标域名使用注册页完成首个管理员邮箱注册并点击验证邮件（确保 D1 中该用户 `emailVerified = 1`），然后通过离线引导脚本生成带外 `wrangler d1 execute` 提权命令：
