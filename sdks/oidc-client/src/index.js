@@ -88,8 +88,22 @@ export async function createPkcePair() {
   return { verifier, challenge: await createCodeChallenge(verifier) };
 }
 
-function normalizeIssuer(issuer) {
-  if (typeof issuer !== "string" || !/^https:\/\//u.test(issuer)) {
+function isLoopbackHttpIssuer(issuer) {
+  if (typeof issuer !== "string" || !/^http:\/\//u.test(issuer)) return false;
+  try {
+    const url = new URL(issuer);
+    return (
+      url.protocol === "http:" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizeIssuer(issuer, allowInsecureIssuer = false) {
+  const httpsOk = typeof issuer === "string" && /^https:\/\//u.test(issuer);
+  if (!httpsOk && !(allowInsecureIssuer === true && isLoopbackHttpIssuer(issuer))) {
     throw new OidcClientError("invalid_config", "issuer 必须是 https 绝对地址");
   }
   return issuer.replace(/\/+$/u, "");
@@ -99,7 +113,7 @@ function requireConfig(config) {
   if (!config || typeof config !== "object") {
     throw new OidcClientError("invalid_config", "缺少配置对象");
   }
-  const issuer = normalizeIssuer(config.issuer);
+  const issuer = normalizeIssuer(config.issuer, config.allowInsecureIssuer === true);
   if (!config.clientId) throw new OidcClientError("invalid_config", "缺少 clientId");
   let redirect;
   try {
@@ -115,6 +129,7 @@ function requireConfig(config) {
     redirectUri: redirect.href,
     scope: config.scope || DEFAULT_SCOPE,
     fetchImpl: config.fetch || globalThis.fetch,
+    allowInsecureIssuer: config.allowInsecureIssuer === true,
   };
 }
 
@@ -169,7 +184,7 @@ export async function discover(config) {
     throw new OidcClientError("discovery_failed", `discovery 返回 ${response.status}`);
   }
   const document = await response.json();
-  if (normalizeIssuer(document.issuer) !== cfg.issuer) {
+  if (normalizeIssuer(document.issuer, cfg.allowInsecureIssuer) !== cfg.issuer) {
     throw new OidcClientError("discovery_failed", "discovery 的 issuer 与配置不一致");
   }
   return document;
@@ -436,15 +451,16 @@ function audienceMatches(aud, clientId) {
  * @param {{issuer: string, clientId: string, nonce?: string, jwks?: object|JwksCache, clockToleranceSec?: number}} options
  */
 export async function verifyIdToken(token, options = {}) {
-  const issuer = normalizeIssuer(options.issuer);
+  const allowInsecureIssuer = options.allowInsecureIssuer === true;
+  const issuer = normalizeIssuer(options.issuer, allowInsecureIssuer);
   const tolerance = options.clockToleranceSec ?? CLOCK_TOLERANCE_SEC;
   if (!options.clientId) throw new OidcClientError("invalid_config", "缺少 clientId");
   const { payload } = await verifySignature(token, issuer, options.jwks);
 
   if (
     typeof payload.iss !== "string" ||
-    !/^https:\/\//u.test(payload.iss) ||
-    normalizeIssuer(payload.iss) !== issuer
+    (!/^https:\/\//u.test(payload.iss) && !(allowInsecureIssuer && isLoopbackHttpIssuer(payload.iss))) ||
+    normalizeIssuer(payload.iss, allowInsecureIssuer) !== issuer
   ) {
     throw new OidcClientError("invalid_issuer", "ID Token 的 iss 与配置不一致");
   }
@@ -473,7 +489,8 @@ export async function verifyIdToken(token, options = {}) {
  * 校验通过后调用方应按 sid（仅该会话）或 sub（全部会话）删除本地会话。
  */
 export async function verifyLogoutToken(token, options = {}) {
-  const issuer = normalizeIssuer(options.issuer);
+  const allowInsecureIssuer = options.allowInsecureIssuer === true;
+  const issuer = normalizeIssuer(options.issuer, allowInsecureIssuer);
   const tolerance = options.clockToleranceSec ?? CLOCK_TOLERANCE_SEC;
   const maxAgeSec = options.maxAgeSec ?? DEFAULT_LOGOUT_MAX_AGE_SEC;
   if (!options.clientId) throw new OidcClientError("invalid_config", "缺少 clientId");
@@ -490,8 +507,8 @@ export async function verifyLogoutToken(token, options = {}) {
 
   if (
     typeof payload.iss !== "string" ||
-    !/^https:\/\//u.test(payload.iss) ||
-    normalizeIssuer(payload.iss) !== issuer
+    (!/^https:\/\//u.test(payload.iss) && !(allowInsecureIssuer && isLoopbackHttpIssuer(payload.iss))) ||
+    normalizeIssuer(payload.iss, allowInsecureIssuer) !== issuer
   ) {
     throw new OidcClientError("invalid_issuer", "logout_token 的 iss 不匹配");
   }

@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useBandAuth, pickContrastForeground, resolveAdaptivePrimaryColor } from "@band-auth/react";
+import { resolveThemeCssVariables } from "@band-auth/js/theme";
 import { BandAuthMark } from "@idp/ui";
 import {
   TENANT_FALLBACK_PRIMARY_DARK,
@@ -31,7 +32,6 @@ const FAVICON_LINK_ELEMENT_ID = "idp-tenant-favicon";
 
 const SAFE_COLOR_RE =
   /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*[0-9.%\s,/]+\)|hsla?\(\s*[0-9.a-zA-Z%\s,/]+\)|oklch\(\s*[0-9.%\s,/]+\))$/;
-const SAFE_RADIUS_RE = /^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/;
 
 export interface BrandingContextValue {
   loaded: boolean;
@@ -157,22 +157,26 @@ export function applyBrandingTheme(
   const cfg = dto?.branding;
   const hidePlatformBrand = dto ? Boolean(cfg?.hidePlatformBrand) : true;
 
-  if (cfg?.borderRadius && SAFE_RADIUS_RE.test(cfg.borderRadius.trim())) {
-    const radius = cfg.borderRadius.trim();
-    root.style.setProperty("--radius", radius);
-    root.style.setProperty("--idp-radius", radius);
-  } else {
-    root.style.removeProperty("--radius");
-    root.style.removeProperty("--idp-radius");
-  }
-
+  let appliedThemeVars: string[] = [];
   let lastAppliedDark: boolean | null = null;
   const syncBrandingForDark = (active: boolean, toggleClass: boolean) => {
     lastAppliedDark = active;
     if (toggleClass && root.classList.contains("dark") !== active) {
       root.classList.toggle("dark", active);
     }
-    setOrClearBrandingColor(root, cfg?.primaryColor, active, hidePlatformBrand);
+    const themeVars = resolveThemeCssVariables({ branding: cfg ?? null, isDark: active });
+    if (themeVars["--primary"]) {
+      root.removeAttribute("data-brand");
+    } else {
+      setOrClearBrandingColor(root, cfg?.primaryColor, active, hidePlatformBrand);
+    }
+    for (const key of appliedThemeVars) {
+      if (!(key in themeVars)) root.style.removeProperty(key);
+    }
+    for (const [key, value] of Object.entries(themeVars)) {
+      root.style.setProperty(key, value);
+    }
+    appliedThemeVars = Object.keys(themeVars);
     onDarkChange?.(active);
   };
 

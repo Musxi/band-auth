@@ -29,3 +29,5 @@ npx band-auth-selfcheck \
   --redirect-uri https://app.example.com/api/auth/callback \
   --origin https://app.example.com
 ```
+
+> 需要无 React 宿主依赖的登录弹窗（Web Component + Shadow DOM + 按需加载）与 JSON 换票桥完整示例，见 [`examples/astro-modal/`](../astro-modal/README.md)。

@@ -93,6 +93,7 @@ export function createHttpTransport(options: IdpClientOptions): HttpTransport {
     const init: RequestInit = {
       method: method.toUpperCase(),
       headers,
+      cache: "no-store",
       ...(defaultCredentials !== undefined ? { credentials: defaultCredentials } : {}),
       ...(bodyStr !== undefined ? { body: bodyStr } : {}),
     };

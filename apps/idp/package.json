@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@band-auth/js": "workspace:*",
     "@idp/auth": "workspace:*",
     "@idp/events": "workspace:*",
     "@idp/contracts": "workspace:*"

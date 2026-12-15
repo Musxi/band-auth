@@ -85,6 +85,8 @@ export function buildBrandingPreviewConfig(
 
 export interface BrandingPreviewCardProps {
   config: BrandingPreviewConfig;
+  /** 共享主题解析器输出的 CSS 变量（含预设展开、自适应前景色、字体/密度/阴影） */
+  themeVars?: Record<string, string>;
   effectiveDarkPreview: boolean;
   darkModeSetting: TenantBrandingDarkMode;
   previewDark: boolean;
@@ -111,12 +113,18 @@ function BrandBadgeMark({
   logoLoadError,
   onLogoLoadError,
   sizeClass = "h-9 w-9",
+  primaryColor,
+  primaryForeground,
+  borderRadius,
 }: {
   config: BrandingPreviewConfig;
   effectiveDarkPreview: boolean;
   logoLoadError: boolean;
   onLogoLoadError: () => void;
   sizeClass?: string;
+  primaryColor?: string;
+  primaryForeground?: string;
+  borderRadius?: string;
 }) {
   if (config.logoUrl && !logoLoadError) {
     return (
@@ -129,8 +137,9 @@ function BrandBadgeMark({
     );
   }
   const initial = extractBrandInitial(config.brandName, "A");
-  const fgColor = effectiveDarkPreview ? "#0F172A" : "#FFFFFF";
+  const fgColor = primaryForeground ?? (effectiveDarkPreview ? "#0F172A" : "#FFFFFF");
   const bgColor =
+    primaryColor ||
     config.primaryColor ||
     (effectiveDarkPreview ? TENANT_FALLBACK_PRIMARY_DARK : TENANT_FALLBACK_PRIMARY_LIGHT);
   return (
@@ -139,7 +148,7 @@ function BrandBadgeMark({
       style={{
         backgroundColor: bgColor,
         color: fgColor,
-        borderRadius: config.borderRadius,
+        borderRadius: borderRadius ?? config.borderRadius,
       }}
     >
       {initial}
@@ -153,6 +162,7 @@ function BrandBadgeMark({
  */
 export function BrandingPreviewCard({
   config,
+  themeVars,
   effectiveDarkPreview,
   darkModeSetting,
   previewDark,
@@ -163,18 +173,39 @@ export function BrandingPreviewCard({
   const [previewMode, setPreviewMode] = useState<BrandingPreviewMode>("form");
   const loadingMessage = config.loading.message?.trim() || "正在确认登录状态…";
   const messageCharCount = Array.from(config.loading.message ?? "").length;
-  const primaryTextColor = effectiveDarkPreview ? "#0F172A" : "#FFFFFF";
+  const vars = themeVars ?? {};
+  const primaryColor = vars["--primary"] ?? config.primaryColor;
+  const primaryTextColor = vars["--primary-foreground"] ?? (effectiveDarkPreview ? "#0F172A" : "#FFFFFF");
+  const borderRadius = vars["--radius"] ?? config.borderRadius;
+  const surfaceBg = vars["--background"] ?? (effectiveDarkPreview ? "#09090b" : "#fafafa");
+  const cardBg = vars["--card"] ?? (effectiveDarkPreview ? "#18181b" : "#ffffff");
+  const subtleBg = vars["--background"] ?? surfaceBg;
+  const borderColor = vars["--border"] ?? (effectiveDarkPreview ? "#27272a" : "#e4e4e7");
+  const foreground = vars["--foreground"] ?? (effectiveDarkPreview ? "#f4f4f5" : "#18181b");
+  const mutedForeground = vars["--muted-foreground"] ?? (effectiveDarkPreview ? "#a1a1aa" : "#71717a");
+  const surfaceStyle: React.CSSProperties = {
+    backgroundColor: surfaceBg,
+    color: foreground,
+    borderColor,
+    fontFamily: vars["--font-sans"],
+  };
+  const cardStyle: React.CSSProperties = {
+    backgroundColor: cardBg,
+    color: foreground,
+    borderColor,
+    borderRadius,
+  };
+  const subtleStyle: React.CSSProperties = {
+    backgroundColor: subtleBg,
+    color: mutedForeground,
+    borderColor,
+    borderRadius,
+  };
 
-  const surfaceCls = effectiveDarkPreview
-    ? "border-zinc-800 bg-zinc-950 text-zinc-100"
-    : "border-zinc-200 bg-zinc-50 text-zinc-900";
-  const cardCls = effectiveDarkPreview
-    ? "border-zinc-800 bg-zinc-900 text-zinc-100"
-    : "border-zinc-200 bg-white text-zinc-900";
-  const subtleBoxCls = effectiveDarkPreview
-    ? "border-zinc-700 bg-zinc-950 text-zinc-400"
-    : "border-zinc-200 bg-zinc-50 text-zinc-500";
-  const skeletonBlockCls = effectiveDarkPreview ? "bg-zinc-800" : "bg-zinc-200/80";
+  const surfaceCls = "transition-colors";
+  const cardCls = "";
+  const subtleBoxCls = "";
+  const skeletonBlockCls = "";
 
   return (
     <div className="space-y-3 lg:col-span-5">
@@ -218,16 +249,17 @@ export function BrandingPreviewCard({
 
       <div
         className={`relative flex min-h-[410px] flex-col items-center justify-center overflow-hidden rounded-lg border p-6 transition-colors ${surfaceCls}`}
+        style={surfaceStyle}
       >
         {previewMode !== "form" && config.loading.showTopProgress && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] overflow-hidden"
-            style={{ backgroundColor: `${config.primaryColor}24` }}
+            style={{ backgroundColor: `${primaryColor}24` }}
           >
             <div
               className="h-full w-2/5 rounded-r-full"
-              style={{ backgroundColor: config.primaryColor }}
+              style={{ backgroundColor: primaryColor }}
             />
           </div>
         )}
@@ -235,7 +267,7 @@ export function BrandingPreviewCard({
         {previewMode === "form" && (
           <div
             className={`w-full max-w-xs border p-5 shadow-sm transition-all ${cardCls}`}
-            style={{ borderRadius: config.borderRadius }}
+            style={cardStyle}
           >
             <div className="mb-4 flex flex-col items-center text-center">
               <div className="mb-2.5">
@@ -244,6 +276,9 @@ export function BrandingPreviewCard({
                   effectiveDarkPreview={effectiveDarkPreview}
                   logoLoadError={logoLoadError}
                   onLogoLoadError={onLogoLoadError}
+                  primaryColor={primaryColor}
+                  primaryForeground={primaryTextColor}
+                  borderRadius={borderRadius}
                 />
               </div>
               <div className="text-xs font-medium opacity-70">{config.brandName}</div>
@@ -253,13 +288,13 @@ export function BrandingPreviewCard({
             <div className="space-y-2.5">
               <div
                 className={`border px-3 py-2 text-xs ${subtleBoxCls}`}
-                style={{ borderRadius: config.borderRadius }}
+                style={subtleStyle}
               >
                 user@example.com
               </div>
               <div
                 className={`flex items-center justify-between border px-3 py-2 text-xs ${subtleBoxCls}`}
-                style={{ borderRadius: config.borderRadius }}
+                style={subtleStyle}
               >
                 <span>••••••••</span>
                 <span className="text-[11px] opacity-60">显示</span>
@@ -267,9 +302,9 @@ export function BrandingPreviewCard({
               <div
                 className="flex h-9 w-full items-center justify-center text-xs font-medium shadow-xs"
                 style={{
-                  backgroundColor: config.primaryColor,
+                  backgroundColor: primaryColor,
                   color: primaryTextColor,
-                  borderRadius: config.borderRadius,
+                  borderRadius,
                 }}
               >
                 登录
@@ -304,7 +339,7 @@ export function BrandingPreviewCard({
                 <div className="mt-4 h-1 w-40 overflow-hidden rounded-full bg-current/10">
                   <div
                     className="h-full w-1/2 rounded-full"
-                    style={{ backgroundColor: config.primaryColor }}
+                    style={{ backgroundColor: primaryColor }}
                   />
                 </div>
                 <p className="mt-3 text-xs font-medium opacity-80">{loadingMessage}</p>
@@ -314,12 +349,12 @@ export function BrandingPreviewCard({
             {config.loading.preset === "skeleton" && (
               <div
                 className={`w-full border p-5 shadow-sm ${cardCls}`}
-                style={{ borderRadius: config.borderRadius }}
+                style={cardStyle}
               >
                 <div className="mb-4 flex flex-col items-center gap-2">
                   <div
                     className={`h-9 w-9 ${skeletonBlockCls}`}
-                    style={{ borderRadius: config.borderRadius }}
+                    style={{ ...subtleStyle, borderRadius }}
                   />
                   <div className={`h-3.5 w-24 rounded ${skeletonBlockCls}`} />
                   <div className={`h-3 w-36 rounded ${skeletonBlockCls}`} />
@@ -327,17 +362,17 @@ export function BrandingPreviewCard({
                 <div className="space-y-2.5">
                   <div
                     className={`h-9 w-full ${skeletonBlockCls}`}
-                    style={{ borderRadius: config.borderRadius }}
+                    style={{ ...subtleStyle, borderRadius }}
                   />
                   <div
                     className={`h-9 w-full ${skeletonBlockCls}`}
-                    style={{ borderRadius: config.borderRadius }}
+                    style={{ ...subtleStyle, borderRadius }}
                   />
                   <div
                     className="h-9 w-full opacity-25"
                     style={{
-                      backgroundColor: config.primaryColor,
-                      borderRadius: config.borderRadius,
+                      backgroundColor: primaryColor,
+                      borderRadius,
                     }}
                   />
                 </div>
@@ -348,7 +383,7 @@ export function BrandingPreviewCard({
             {config.loading.preset === "ring" && (
               <div
                 className={`relative flex w-full flex-col items-center justify-center border px-5 py-10 text-center shadow-sm ${cardCls}`}
-                style={{ borderRadius: config.borderRadius }}
+                style={cardStyle}
               >
                 <span
                   aria-hidden="true"
@@ -359,7 +394,7 @@ export function BrandingPreviewCard({
                 <div className="relative flex h-14 w-14 items-center justify-center">
                   <span
                     className="absolute inset-0 rounded-full border-2 border-current/10"
-                    style={{ borderTopColor: config.primaryColor }}
+                    style={{ borderTopColor: primaryColor }}
                   />
                   <BrandBadgeMark
                     config={config}
@@ -385,7 +420,7 @@ export function BrandingPreviewCard({
         {previewMode === "timeout" && (
           <div
             className={`w-full max-w-xs border p-5 text-center shadow-sm ${cardCls}`}
-            style={{ borderRadius: config.borderRadius }}
+            style={cardStyle}
           >
             <div className="mb-3 flex flex-col items-center">
               <div className="mb-2">
@@ -394,6 +429,9 @@ export function BrandingPreviewCard({
                   effectiveDarkPreview={effectiveDarkPreview}
                   logoLoadError={logoLoadError}
                   onLogoLoadError={onLogoLoadError}
+                  primaryColor={primaryColor}
+                  primaryForeground={primaryTextColor}
+                  borderRadius={borderRadius}
                 />
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-medium opacity-75">
@@ -408,9 +446,9 @@ export function BrandingPreviewCard({
               <div
                 className="flex h-9 w-full items-center justify-center gap-1.5 text-xs font-medium shadow-xs"
                 style={{
-                  backgroundColor: config.primaryColor,
+                  backgroundColor: primaryColor,
                   color: primaryTextColor,
-                  borderRadius: config.borderRadius,
+                  borderRadius,
                 }}
               >
                 <RotateCw className="h-3.5 w-3.5" />
@@ -418,7 +456,7 @@ export function BrandingPreviewCard({
               </div>
               <div
                 className={`flex h-9 w-full items-center justify-center border text-xs font-medium ${subtleBoxCls}`}
-                style={{ borderRadius: config.borderRadius }}
+                style={{ ...subtleStyle, borderRadius }}
               >
                 直接前往登录
               </div>

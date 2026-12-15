@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "declarationMap": false,
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "allowImportingTsExtensions": false,
+    "baseUrl": ".",
+    "paths": {
+      "@band-auth/js": ["../js/dist/index.d.ts"],
+      "@band-auth/js/auth": ["../js/dist/auth/index.d.ts"],
+      "@band-auth/js/theme": ["../js/dist/theme/index.d.ts"],
+      "@band-auth/react": ["../react/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/index.ts", "src/element.ts", "src/types.ts", "src/css.d.ts"]
+}

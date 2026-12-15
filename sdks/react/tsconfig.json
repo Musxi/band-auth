@@ -3,7 +3,11 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
@@ -14,11 +18,28 @@
     "esModuleInterop": true,
     "isolatedModules": true,
     "paths": {
-      "@band-auth/js": ["../js/src/index.ts"],
-      "@idp/ui": ["../../packages/ui/src/index.ts"],
-      "@idp/ui/utils": ["../../packages/ui/src/utils.ts"],
-      "@idp/ui/*": ["../../packages/ui/src/*.tsx"]
+      "@band-auth/js": [
+        "../js/src/index.ts"
+      ],
+      "@idp/ui": [
+        "../../packages/ui/src/index.ts"
+      ],
+      "@idp/ui/utils": [
+        "../../packages/ui/src/utils.ts"
+      ],
+      "@idp/ui/*": [
+        "../../packages/ui/src/*.tsx"
+      ],
+      "@band-auth/js/auth": [
+        "../js/src/auth/index.ts"
+      ],
+      "@band-auth/js/theme": [
+        "../js/src/theme/index.ts"
+      ]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ]
 }

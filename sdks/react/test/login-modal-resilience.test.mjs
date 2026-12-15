@@ -503,9 +503,18 @@ test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外�
       hv.unmount();
     }
 
-    // 关闭弹窗再打开时卸载并重新挂载 AuthView，视图复位回登录
+    // 关闭弹窗后先进入 closed 状态播放退场动画，animationend 后卸载并复位视图
     open = false;
     await h.rerender();
+    const closingSheet = findElement(h.getOutput(), (el) => el.props?.["data-band-auth-modal-sheet"] === "");
+    assert.ok(closingSheet, "关闭动画期间应保留弹窗 DOM");
+    assert.equal(closingSheet.props["data-state"], "closed");
+    closingSheet.props.onAnimationEnd({
+      target: closingSheet,
+      currentTarget: closingSheet,
+      animationName: "ba-modal-sheet-fade-scale-out",
+    });
+    await h.flush();
     assert.equal(h.getOutput(), null);
     open = true;
     await h.rerender();
@@ -763,6 +772,7 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
 
     // 1. 脚本加载失败 -> 可见错误提示 + 重试按钮，不放行提交
     firstScript.dispatch("error");
+    await h.flush();
     assert.equal(expires, 1, "加载失败应通知 onExpire 清理旧 token");
     assert.equal(pendingTimeouts.size, 0, "失败后必须清理超时定时器");
     assert.equal(doc.getElementById("band-auth-turnstile-script"), null);
@@ -772,7 +782,7 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
     );
     assert.ok(errorBox);
     assert.ok(
-      [].concat(errorBox.props.children).includes(sdk.zhCN.common.unknownError),
+      findElement(errorBox, (el) => el.props?.children === sdk.zhCN.auth.turnstileFailed),
       "应展示加载失败文案",
     );
     let retryBtn = findElement(
@@ -808,6 +818,13 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
     assert.equal(typeof widgetOptions.callback, "function");
     assert.equal(typeof widgetOptions["error-callback"], "function");
     assert.equal(typeof widgetOptions["expired-callback"], "function");
+    assert.equal(typeof widgetOptions["timeout-callback"], "function");
+    assert.equal(typeof widgetOptions["unsupported-callback"], "function");
+    assert.equal(widgetOptions.size, "flexible");
+    assert.equal(widgetOptions.retry, "auto");
+    assert.equal(widgetOptions["retry-interval"], 8000);
+    assert.equal(widgetOptions["refresh-expired"], "auto");
+    assert.equal(widgetOptions["refresh-timeout"], "auto");
     assert.equal(pendingTimeouts.size, 0, "widget 渲染成功后不应继续保留加载超时定时器");
 
     widgetOptions.callback("token-abc");
@@ -895,8 +912,8 @@ test("TurnstileSlot: 脚本加载超时展示超时错误与重试入口", async
     );
     assert.ok(errorBox);
     assert.ok(
-      [].concat(errorBox.props.children).includes(sdk.zhCN.common.unknownError),
-      "超时应展示失败文案与重试入口",
+      findElement(errorBox, (el) => el.props?.children === sdk.zhCN.auth.turnstileTimeout),
+      "超时应展示超时文案与重试入口",
     );
     assert.ok(
       findElement(

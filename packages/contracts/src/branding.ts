@@ -52,6 +52,33 @@ export const DEFAULT_TENANT_LOADING_CONFIG: TenantLoadingConfig = {
   showTopProgress: true,
 };
 
+/** 统一主题令牌（与 @band-auth/js/theme、门户、Web 弹窗、管理台预览共享契约） */
+export type TenantThemePreset = "minimal-saas" | "dark-terminal" | "soft-glass" | "enterprise-slate" | "custom";
+export type TenantThemeFont = "system" | "serif" | "rounded" | "mono";
+export type TenantThemeDensity = "compact" | "comfortable";
+export type TenantThemeShadow = "none" | "soft" | "elevated";
+
+export interface TenantThemeColorTokens {
+  primary?: string | null;
+  background?: string | null;
+  surface?: string | null;
+  foreground?: string | null;
+  muted?: string | null;
+  border?: string | null;
+  ring?: string | null;
+  danger?: string | null;
+  success?: string | null;
+}
+
+export interface TenantThemeTokens {
+  preset?: TenantThemePreset;
+  color?: TenantThemeColorTokens | null;
+  radius?: string | null;
+  font?: TenantThemeFont;
+  density?: TenantThemeDensity;
+  shadow?: TenantThemeShadow;
+}
+
 /** 零配置租户保底主色常量（与 docs/brand/tokens.css 中 --tenant-fallback-primary 对齐） */
 export const TENANT_FALLBACK_PRIMARY_LIGHT = "#1E293B";
 export const TENANT_FALLBACK_PRIMARY_FG_LIGHT = "#FFFFFF";
@@ -71,6 +98,7 @@ export interface TenantBrandingConfig {
   copy?: TenantBrandingCopy | null;
   legalLinks?: TenantBrandingLegalLinks | null;
   loading?: TenantLoadingConfig | null;
+  theme?: TenantThemeTokens | null;
   mailFromName?: string | null;
   mailFromEmail?: string | null;
   hidePlatformBrand: boolean;

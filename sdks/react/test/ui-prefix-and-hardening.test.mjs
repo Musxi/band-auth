@@ -214,12 +214,22 @@ test("P0-6 + P1-7 + P1-8: acquireBodyScrollLock 引用计数、零污染主题�
   const modalSrc = readFileSync(join(pkgRoot, "src", "auth", "sign-in-modal.tsx"), "utf8");
   assert.ok(modalSrc.includes("createPortal(scopedModal, portalContainer ?? document.body)"));
   assert.ok(modalSrc.includes("onPointerDown"));
-  assert.ok(modalSrc.includes("}, [open]);"), "SignInModal 锁滚与焦点陷阱 useEffect 依赖仅保留 [open]");
+  assert.ok(modalSrc.includes("}, [present]);"), "SignInModal 锁滚与焦点陷阱 useEffect 依赖弹窗存在态 [present]");
+  assert.ok(modalSrc.includes("acquireBackgroundIsolation"), "SignInModal 必须对背景节点应用 inert/aria-hidden 隔离");
 
   const turnstileSrc = readFileSync(join(pkgRoot, "src", "auth", "turnstile-slot.tsx"), "utf8");
   assert.ok(
-    turnstileSrc.includes("script?.removeEventListener(\"load\", mountWidget)") &&
-      turnstileSrc.includes("win.turnstile.remove(widgetIdRef.current)"),
-    "TurnstileSlot 卸载 cleanup 必须同时移除监听与 widget",
+    turnstileSrc.includes("loadTurnstileScript") &&
+      turnstileSrc.includes("resetTurnstileScriptLoader") &&
+      turnstileSrc.includes("api?.remove"),
+    "TurnstileSlot 卸载 cleanup 必须移除 widget，并由脚本加载器统一管理脚本生命周期",
+  );
+  assert.ok(
+    turnstileSrc.includes('"timeout-callback"') && turnstileSrc.includes('"unsupported-callback"'),
+    "TurnstileSlot 必须接入完整官方回调",
+  );
+  assert.ok(
+    !turnstileSrc.includes('resetTurnstileScriptLoader();\n      } catch'),
+    "挑战级错误不得主动移除 Turnstile 脚本",
   );
 });

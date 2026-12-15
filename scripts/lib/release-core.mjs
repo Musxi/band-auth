@@ -296,6 +296,8 @@ export function checkPreCommit(root, config, env = process.env) {
       continue;
     }
     if (basename(file) === "package.json") {
+      const existed = git(root, ["cat-file", "-e", `HEAD:${file}`], { allowFail: true });
+      if (existed.status !== 0) continue;
       const diff = git(root, ["diff", "--cached", "-U0", "--", file]).stdout;
       if (/^[+-]\s*"(version|buildVersion)"\s*:/m.test(diff)) {
         problems.push(`${file}：version / buildVersion 只能由 release 命令修改`);

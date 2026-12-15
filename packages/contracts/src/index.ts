@@ -594,6 +594,12 @@ export {
   type TenantLoadingConfig,
   type TenantLoadingConfigPatch,
   type TenantLoadingPreset,
+  type TenantThemeColorTokens,
+  type TenantThemeDensity,
+  type TenantThemeFont,
+  type TenantThemePreset,
+  type TenantThemeShadow,
+  type TenantThemeTokens,
 } from "./branding.ts";
 export {
   OIDC_RESERVED_CLAIMS,

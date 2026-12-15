@@ -39,6 +39,7 @@ const WORKSPACE_PACKAGE_JSONS = [
   "sdks/pages/package.json",
   "sdks/react/package.json",
   "sdks/server/package.json",
+  "sdks/web/package.json",
 ];
 
 const SEMVER_RX = /^(\d+)\.(\d+)\.(\d+)$/;

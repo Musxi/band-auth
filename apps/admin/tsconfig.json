@@ -3,7 +3,11 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
@@ -13,15 +17,40 @@
     "resolveJsonModule": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"],
-      "@band-auth/react": ["../../sdks/react/src/index.ts"],
-      "@band-auth/react/admin": ["../../sdks/react/src/admin/index.ts"],
-      "@band-auth/react/styles.css": ["../../sdks/react/src/styles/band-auth.css"],
-      "@band-auth/js": ["../../sdks/js/src/index.ts"],
-      "@idp/ui": ["../../packages/ui/src/index.ts"],
-      "@idp/ui/utils": ["../../packages/ui/src/utils.ts"],
-      "@idp/ui/*": ["../../packages/ui/src/*.tsx"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@band-auth/react": [
+        "../../sdks/react/src/index.ts"
+      ],
+      "@band-auth/react/admin": [
+        "../../sdks/react/src/admin/index.ts"
+      ],
+      "@band-auth/react/styles.css": [
+        "../../sdks/react/src/styles/band-auth.css"
+      ],
+      "@band-auth/js": [
+        "../../sdks/js/src/index.ts"
+      ],
+      "@idp/ui": [
+        "../../packages/ui/src/index.ts"
+      ],
+      "@idp/ui/utils": [
+        "../../packages/ui/src/utils.ts"
+      ],
+      "@idp/ui/*": [
+        "../../packages/ui/src/*.tsx"
+      ],
+      "@band-auth/js/auth": [
+        "../../sdks/js/src/auth/index.ts"
+      ],
+      "@band-auth/js/theme": [
+        "../../sdks/js/src/theme/index.ts"
+      ]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": [
+    "src",
+    "vite.config.ts"
+  ]
 }

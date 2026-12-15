@@ -39,6 +39,8 @@ import { SignInOtpSection } from "./sign-in-otp-section.js";
 import { SignInTwoFactorStep } from "./sign-in-two-factor-step.js";
 import { SsoDiscovery } from "./sso-discovery.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
+import { focusTurnstileRegion, isTurnstileRequired } from "./turnstile-guard.js";
+import { usePolicyResourcesRetry } from "./use-policy-resources-retry.js";
 import { usePasskeyAutofill } from "./use-passkey-autofill.js";
 
 export type { SignInTab };
@@ -128,11 +130,9 @@ export function SignInForm({
   const baseId = useId();
   const otpInputRef = useRef<HTMLInputElement | null>(null);
   const policyLoading = !auth.brandingLoaded || !auth.loginMethodsLoaded;
-  const loaderPhase = useProgressiveLoaderState({ loading: policyLoading });
-  const retryResources = () => {
-    void auth.refreshBranding();
-    void auth.refreshLoginMethods();
-  };
+  const { retrying, restartKey, retry: retryResources } = usePolicyResourcesRetry(auth);
+  const loaderPhase = useProgressiveLoaderState({ loading: policyLoading, restartKey });
+  const captchaRequired = isTurnstileRequired(capabilities);
 
   const summary = useMemo(() => summarizeSignInCapabilities(loginMethods?.effectiveMethods ?? []), [loginMethods]);
   const otpTiming = resolveOtpTimingPolicy(loginMethods);
@@ -173,6 +173,12 @@ export function SignInForm({
   const identifierDecision = evaluateIdentifierAction({ rawIdentifier: identifier, mode: activeMode, summary, t });
 
   const resetChallenge = () => { setResetSignal((n) => n + 1); setCaptchaToken(""); };
+  const ensureCaptchaToken = () => {
+    if (!captchaRequired || captchaToken) return true;
+    setError(localization.auth.turnstileRequired);
+    focusTurnstileRegion();
+    return false;
+  };
   const focusOtpInput = () => { setTimeout(() => otpInputRef.current?.focus(), 0); };
   const switchMode = (nextMode: PrimarySignInMode) => {
     abortPendingPasskeyRequest();
@@ -230,6 +236,7 @@ export function SignInForm({
       return;
     }
     const { method, target } = identifierDecision;
+    if (!ensureCaptchaToken()) return;
     await runAction(async () => {
       await sendOtpAndStartCooldown(method, target);
       focusOtpInput();
@@ -240,6 +247,7 @@ export function SignInForm({
     if (busy) return;
     const raw = identifier.trim();
     if (!raw.includes("@")) { setError(t.invalidEmailError); return; }
+    if (!ensureCaptchaToken()) return;
     await runAction(async () => {
       await dispatchChallengeRequest(client, "magic_link", raw, captchaToken, callbackURL || (typeof location !== "undefined" ? location.href : "/"));
       setNotice(t.magicLinkSent);
@@ -265,6 +273,7 @@ export function SignInForm({
         return;
       }
       if (otpAction.kind === "send_code") {
+        if (!ensureCaptchaToken()) return;
         await runAction(async () => {
           await sendOtpAndStartCooldown(m, identifierDecision.target);
           focusOtpInput();
@@ -272,6 +281,7 @@ export function SignInForm({
         return;
       }
     }
+    if (!ensureCaptchaToken()) return;
     await runAction(async () => {
       await finalizeLogin(await executePrimarySignInRequest({ client, method: m, target: identifierDecision.target, password, otpCode, captchaToken }));
     });
@@ -289,6 +299,18 @@ export function SignInForm({
   });
 
   if (policyLoading) {
+    if (retrying || loaderPhase === "timeout") {
+      return (
+        <AuthTimeoutRecoveryCard
+          message={localization.common.loadingOptionsTimeoutMessage}
+          retryLabel={retrying ? localization.common.loadingRetrying : localization.common.loadingRetry}
+          directLoginLabel={localization.common.loadingDirectLogin}
+          retrying={retrying}
+          onRetry={retryResources}
+          className={slot("card", className)}
+        />
+      );
+    }
     if (loaderPhase === "hidden") {
       return (
         <div
@@ -297,17 +319,6 @@ export function SignInForm({
           aria-busy="true"
           className={slot("card", className)}
           style={{ ...cardStyle, minHeight: "22rem", visibility: "hidden" }}
-        />
-      );
-    }
-    if (loaderPhase === "timeout") {
-      return (
-        <AuthTimeoutRecoveryCard
-          message={localization.common.loadingOptionsTimeoutMessage}
-          retryLabel={localization.common.loadingRetry}
-          directLoginLabel={localization.common.loadingDirectLogin}
-          onRetry={retryResources}
-          className={slot("card", className)}
         />
       );
     }
@@ -433,14 +444,28 @@ export function SignInForm({
               <SignInOtpSection inputId={`${baseId}-otp`} otpInputRef={otpInputRef} otpLabel={fieldDesc.otpLabel} otpCode={otpCode} onOtpCodeChange={setOtpCode} cooldownRemaining={cooldownRemaining} sendingCode={sendingOtp} busy={busy} canSend={canSendOtp} otpSent={otpSent} invalid={Boolean(error)} onSendCode={() => handleSendOtpClick()} t={t} slot={slot} />
             )}
 
-            <TurnstileSlot onToken={setCaptchaToken} onExpire={() => setCaptchaToken("")} resetSignal={resetSignal} />
+            <TurnstileSlot
+              action="sign_in"
+              onToken={(token) => {
+                setCaptchaToken(token);
+                setError((prev) => (prev === localization.auth.turnstileRequired ? "" : prev));
+              }}
+              onExpire={() => setCaptchaToken("")}
+              resetSignal={resetSignal}
+            />
             {(error || auth.error) && (
               <div role="alert" className={cn("ba-alert-row", slot("error"))} style={alertErrorStyle}>
                 <AlertCircle aria-hidden="true" className="ba-alert-icon" />
                 <span>{error || localization.common.unknownError}</span>
                 {!error && (
-                  <button type="button" onClick={retryResources} className="ba-muted-link ba-link-reset">
-                    {localization.common.retry}
+                  <button
+                    type="button"
+                    onClick={retryResources}
+                    disabled={retrying}
+                    aria-busy={retrying ? true : undefined}
+                    className="ba-muted-link ba-link-reset"
+                  >
+                    {retrying ? localization.common.loadingRetrying : localization.common.retry}
                   </button>
                 )}
               </div>

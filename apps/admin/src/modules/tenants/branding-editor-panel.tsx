@@ -17,12 +17,13 @@ import {
   type UserPoolItem,
 } from "@/lib/admin-auth";
 import {
-  BRANDING_THEME_PRESETS,
   LOADING_PRESET_OPTIONS,
   RECOMMENDED_LOADING_MESSAGES,
   matchBrandingThemePresetId,
   type BrandingThemePreset,
 } from "./branding-presets";
+import { BrandingThemeSection } from "./branding-theme-section";
+import { resolveThemeCssVariables, type TenantThemeTokens } from "@band-auth/js/theme";
 import {
   BrandingPreviewCard,
   buildBrandingPreviewConfig,
@@ -42,19 +43,20 @@ interface BrandingFormState extends BrandingPreviewFormInput {
   faviconUrl: string;
   darkMode: TenantBrandingDarkMode;
   customCss: string;
+  theme: TenantThemeTokens;
 }
 
 const EMPTY_FORM: BrandingFormState = {
   brandName: "", logoUrl: "", darkLogoUrl: "", faviconUrl: "", primaryColor: "",
   borderRadius: "", darkMode: "auto", loginTitle: "", loginSubtitle: "", footerText: "",
-  termsUrl: "", privacyUrl: "", hidePlatformBrand: false, customCss: "",
+  termsUrl: "", privacyUrl: "", hidePlatformBrand: false, customCss: "", theme: {},
   loadingPreset: DEFAULT_TENANT_LOADING_CONFIG.preset, loadingMessage: "",
   loadingShowTopProgress: DEFAULT_TENANT_LOADING_CONFIG.showTopProgress,
 };
 
 type TextFieldKey = Exclude<
   keyof BrandingFormState,
-  "primaryColor" | "darkMode" | "hidePlatformBrand" | "customCss" | "loadingPreset" | "loadingMessage" | "loadingShowTopProgress"
+  "primaryColor" | "darkMode" | "hidePlatformBrand" | "customCss" | "theme" | "loadingPreset" | "loadingMessage" | "loadingShowTopProgress"
 >;
 
 const EXTRA_TEXT_FIELDS: Array<{ key: TextFieldKey; label: string; placeholder: string }> = [
@@ -88,6 +90,7 @@ function patchToForm(
     loginSubtitle: patch.copy?.loginSubtitle ?? "", footerText: patch.copy?.footerText ?? "",
     termsUrl: patch.legalLinks?.termsUrl ?? "", privacyUrl: patch.legalLinks?.privacyUrl ?? "",
     hidePlatformBrand: Boolean(patch.hidePlatformBrand), customCss: patch.customCss ?? "",
+    theme: patch.theme ?? {},
   };
 }
 
@@ -95,6 +98,10 @@ const nullableTrim = (v: string) => v.trim() || null;
 const undefinedTrim = (v: string) => v.trim() || undefined;
 
 function formToPatch(form: BrandingFormState): TenantBrandingPatch {
+  const hasTheme = Boolean(
+    form.theme.preset || form.theme.radius || form.theme.font || form.theme.density || form.theme.shadow ||
+    Object.values(form.theme.color ?? {}).some((value) => typeof value === "string" && value.trim()),
+  );
   return {
     brandName: nullableTrim(form.brandName), logoUrl: nullableTrim(form.logoUrl),
     darkLogoUrl: nullableTrim(form.darkLogoUrl), faviconUrl: nullableTrim(form.faviconUrl),
@@ -103,6 +110,7 @@ function formToPatch(form: BrandingFormState): TenantBrandingPatch {
     copy: { loginTitle: undefinedTrim(form.loginTitle), loginSubtitle: undefinedTrim(form.loginSubtitle), footerText: undefinedTrim(form.footerText) },
     legalLinks: { termsUrl: nullableTrim(form.termsUrl), privacyUrl: nullableTrim(form.privacyUrl) },
     loading: { preset: form.loadingPreset, message: sanitizeTenantLoadingMessage(form.loadingMessage), showTopProgress: form.loadingShowTopProgress },
+    theme: hasTheme ? form.theme : null,
   };
 }
 
@@ -205,9 +213,30 @@ export function BrandingEditorPanel({
     () => buildBrandingPreviewConfig(form, targetType === "site" ? poolBaseBranding : null, effectiveDarkPreview),
     [effectiveDarkPreview, form, poolBaseBranding, targetType],
   );
+  const previewThemeVars = useMemo(
+    () =>
+      resolveThemeCssVariables({
+        branding: {
+          primaryColor: previewConfig.primaryColor,
+          borderRadius: previewConfig.borderRadius,
+          darkMode: form.darkMode,
+          theme: form.theme,
+        },
+        isDark: effectiveDarkPreview,
+      }),
+    [effectiveDarkPreview, form.darkMode, form.theme, previewConfig.borderRadius, previewConfig.primaryColor],
+  );
 
   const updateField = <K extends keyof BrandingFormState>(key: K, value: BrandingFormState[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    setForm((prev) => {
+      if (prev.theme.preset && key === "primaryColor" && typeof value === "string") {
+        return { ...prev, primaryColor: value, theme: { ...prev.theme, color: { ...(prev.theme.color ?? {}), primary: value } } };
+      }
+      if (prev.theme.preset && key === "borderRadius" && typeof value === "string") {
+        return { ...prev, borderRadius: value, theme: { ...prev.theme, radius: value } };
+      }
+      return { ...prev, [key]: value };
+    });
   };
 
   const applyThemePreset = (preset: BrandingThemePreset) => {
@@ -216,14 +245,15 @@ export function BrandingEditorPanel({
       primaryColor: preset.primaryColor,
       borderRadius: preset.borderRadius,
       darkMode: preset.darkMode,
-      customCss: preset.customCss,
+      customCss: "",
+      theme: { preset: preset.id },
     }));
     setNotice(`已套用「${preset.name}」视觉预设（保留品牌名、Logo、文案与加载配置，请点击保存生效）。`);
   };
 
   const activeThemePresetId = useMemo(
     () => matchBrandingThemePresetId(form),
-    [form.primaryColor, form.borderRadius, form.darkMode, form.customCss],
+    [form.primaryColor, form.borderRadius, form.darkMode, form.theme],
   );
 
   async function submitBranding(branding: TenantBrandingPatch | null, successMsg: string, resetForm: boolean) {
@@ -318,57 +348,13 @@ export function BrandingEditorPanel({
 
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
-            <div className="space-y-2.5 rounded-lg border border-border/70 bg-[var(--surface-header)] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-medium text-foreground">一键视觉主题预设</div>
-                  <p className="text-xs text-muted-foreground">
-                    仅更新主色、圆角、主题模式与自定义 CSS，不会覆盖已填的品牌名称、Logo、文案、法律链接与加载配置。
-                  </p>
-                </div>
-                {activeThemePresetId && <Badge variant="secondary">已匹配预设</Badge>}
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {BRANDING_THEME_PRESETS.map((preset) => {
-                  const selected = activeThemePresetId === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      disabled={formDisabled}
-                      aria-pressed={selected}
-                      onClick={() => applyThemePreset(preset)}
-                      className={`rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
-                        selected
-                          ? "border-primary bg-background text-foreground"
-                          : "border-border/70 bg-background/70 text-foreground hover:border-border hover:bg-background"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 text-xs font-medium">
-                          <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-                            {preset.swatches.map((hex, idx) => (
-                              <span
-                                key={`${preset.id}-${idx}`}
-                                className="h-3 w-3 rounded-sm border border-border/80"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </span>
-                          <span>{preset.name}</span>
-                        </span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {preset.borderRadius} · {preset.darkMode}
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-                        {preset.description}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <BrandingThemeSection
+              theme={form.theme}
+              activePresetId={activeThemePresetId}
+              disabled={formDisabled}
+              onApplyPreset={applyThemePreset}
+              onChange={(theme) => updateField("theme", theme)}
+            />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -571,6 +557,7 @@ export function BrandingEditorPanel({
 
           <BrandingPreviewCard
             config={previewConfig}
+        themeVars={previewThemeVars}
             effectiveDarkPreview={effectiveDarkPreview}
             darkModeSetting={form.darkMode}
             previewDark={previewDark}

@@ -520,3 +520,54 @@ test("verifyIdToken 与 verifyLogoutToken 对非法 Base64URL 签名抛 invalid_
   assert.equal(cache.keys.size, 1);
   assert.equal(cache.keys.has(`${ISSUER}#k1#RS256`), true);
 });
+
+test("allowInsecureIssuer 仅显式允许回环 http issuer，其他 http 与默认行为仍拒绝", async () => {
+  const loopback = "http://localhost:8787";
+  const fetchDoc = async (url) => {
+    const issuer = new URL(url).origin;
+    return new Response(JSON.stringify({ issuer }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  await assert.rejects(
+    discover({ issuer: loopback, clientId: CLIENT_ID, redirectUri: "http://localhost:8788/cb", fetch: fetchDoc }),
+    (err) => err instanceof OidcClientError && err.code === "invalid_config",
+  );
+  const ok = await discover({
+    issuer: loopback,
+    clientId: CLIENT_ID,
+    redirectUri: "http://localhost:8788/cb",
+    allowInsecureIssuer: true,
+    fetch: fetchDoc,
+  });
+  assert.equal(ok.issuer, loopback);
+  const loopbackV6 = await discover({
+    issuer: "http://127.0.0.1:8787",
+    clientId: CLIENT_ID,
+    redirectUri: "http://127.0.0.1:8788/cb",
+    allowInsecureIssuer: true,
+    fetch: fetchDoc,
+  });
+  assert.equal(loopbackV6.issuer, "http://127.0.0.1:8787");
+  await assert.rejects(
+    discover({
+      issuer: "http://auth.example.test",
+      clientId: CLIENT_ID,
+      redirectUri: "http://localhost:8788/cb",
+      allowInsecureIssuer: true,
+      fetch: fetchDoc,
+    }),
+    (err) => err instanceof OidcClientError && err.code === "invalid_config",
+  );
+  await assert.rejects(
+    discover({
+      issuer: "http://localhost.evil.test",
+      clientId: CLIENT_ID,
+      redirectUri: "http://localhost:8788/cb",
+      allowInsecureIssuer: true,
+      fetch: fetchDoc,
+    }),
+    (err) => err instanceof OidcClientError && err.code === "invalid_config",
+  );
+});

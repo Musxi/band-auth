@@ -45,6 +45,7 @@ export {
   SignInModal,
   resolveLegalLinksView,
   type LegalLinksView,
+  type SignInModalMotion,
   type SignInModalProps,
   type SignInModalSuccessPayload,
 } from "./sign-in-modal.js";
@@ -66,7 +67,13 @@ export {
 export { SignInOtpSection, type SignInOtpSectionProps } from "./sign-in-otp-section.js";
 export { SignUpForm } from "./sign-up-form.js";
 export { SsoDiscovery, type SsoDiscoveryProps } from "./sso-discovery.js";
-export { TurnstileSlot, type TurnstileSlotProps } from "./turnstile-slot.js";
+export {
+  TurnstileSlot,
+  resolveTurnstileLanguage,
+  type TurnstileFailure,
+  type TurnstileSlotProps,
+  type TurnstileStatus,
+} from "./turnstile-slot.js";
 export {
   canActivatePasskeyAutofill,
   isSameOriginPasskeyTarget,

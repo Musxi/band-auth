@@ -17,6 +17,7 @@ import {
   type BrandingResponseDto,
   type PublicLoginMethodsResponse,
 } from "@idp/contracts";
+import { resolveThemeCssVariables } from "@band-auth/js/theme";
 
 const SAFE_RADIUS_RE = /^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/;
 const CLIENT_ID_INVALID_RE = /[\s\x00-\x1f\x7f]/;
@@ -267,6 +268,45 @@ export function rewritePortalHtmlString(
   return html;
 }
 
+/** 计算门户首包内联 CSS 变量：新主题令牌走共享解析器，旧品牌字段保持兼容兜底 */
+export function buildBrandingCssVars(branding: BrandingResponseDto | null): string[] {
+  const cfg = branding?.branding ?? null;
+  const isForcedDark = cfg?.darkMode === "dark";
+  const identity = branding
+    ? resolveEffectiveBrandIdentity({
+        branding: branding.branding,
+        siteDisplayName: branding.client?.displayName,
+        tenantSlug: branding.tenantSlug,
+        fallbackAppName: DEFAULT_APP_NAME,
+        isDark: isForcedDark,
+      })
+    : null;
+  const varMap = new Map<string, string>();
+  if (identity?.primaryColor) {
+    varMap.set("--primary", identity.primaryColor);
+    varMap.set("--ring", identity.primaryColor);
+    varMap.set("--idp-primary", identity.primaryColor);
+    varMap.set("--idp-ring", identity.primaryColor);
+  }
+  if (identity?.primaryForeground) {
+    varMap.set("--primary-foreground", identity.primaryForeground);
+    varMap.set("--idp-primary-foreground", identity.primaryForeground);
+  }
+  if (cfg?.borderRadius && SAFE_RADIUS_RE.test(cfg.borderRadius.trim())) {
+    const radius = cfg.borderRadius.trim();
+    varMap.set("--radius", radius);
+    varMap.set("--idp-radius", radius);
+  }
+  if (cfg?.theme) {
+    for (const [key, value] of Object.entries(
+      resolveThemeCssVariables({ branding: cfg, isDark: isForcedDark }),
+    )) {
+      varMap.set(key, value);
+    }
+  }
+  return Array.from(varMap, ([key, value]) => `${key}:${value}`);
+}
+
 /** 使用 HTMLRewriter（无该全局对象时降级纯 JS 改写）将品牌元数据、CSS 变量、Favicon 与 JSON Bootstrap 注入门户首包 HTML */
 export async function injectBrandingIntoPortalHtml(
   htmlResponse: Response,
@@ -281,35 +321,11 @@ export async function injectBrandingIntoPortalHtml(
   const allowHttpLocalhost = Boolean(params.allowHttpLocalhost);
   const cfg = branding?.branding ?? null;
   const isForcedDark = cfg?.darkMode === "dark";
-  const identity = branding
-    ? resolveEffectiveBrandIdentity({
-        branding: branding.branding,
-        siteDisplayName: branding.client?.displayName,
-        tenantSlug: branding.tenantSlug,
-        fallbackAppName: DEFAULT_APP_NAME,
-        isDark: isForcedDark,
-      })
-    : null;
 
   const pageTitle = resolveEdgePageTitle(pathname, branding);
   const favicon = resolveEdgeFavicon(branding, allowHttpLocalhost);
 
-  const cssVars: string[] = [];
-  if (identity?.primaryColor) {
-    cssVars.push(`--primary:${identity.primaryColor}`);
-    cssVars.push(`--ring:${identity.primaryColor}`);
-    cssVars.push(`--idp-primary:${identity.primaryColor}`);
-    cssVars.push(`--idp-ring:${identity.primaryColor}`);
-  }
-  if (identity?.primaryForeground) {
-    cssVars.push(`--primary-foreground:${identity.primaryForeground}`);
-    cssVars.push(`--idp-primary-foreground:${identity.primaryForeground}`);
-  }
-  if (cfg?.borderRadius && SAFE_RADIUS_RE.test(cfg.borderRadius.trim())) {
-    const radius = cfg.borderRadius.trim();
-    cssVars.push(`--radius:${radius}`);
-    cssVars.push(`--idp-radius:${radius}`);
-  }
+  const cssVars = buildBrandingCssVars(branding);
 
   const headChunks: string[] = [];
   const typeAttr = favicon.type ? ` type="${escapeHtml(favicon.type)}"` : "";

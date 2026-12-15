@@ -62,4 +62,8 @@ export default {
 
 ```bash
 npx band-auth-selfcheck --issuer https://auth.example.com --client-id cs_live_app_xxx --redirect-uri https://app.example.com/api/auth/callback --origin https://app.example.com
+# 额外探测 Astro / Server SDK 挂载的同源 BFF 路由（session / start?format=json / logout）
+npx band-auth-selfcheck --issuer https://auth.example.com --astro-bff https://app.example.com/api/auth
 ```
+
+本地开发若 IdP 位于回环 HTTP 地址（`localhost` / `127.0.0.1` / `[::1]`），仅可在服务端配置显式传 `allowInsecureIssuer: true`；默认强制 HTTPS，且非回环 HTTP issuer 始终被拒绝。

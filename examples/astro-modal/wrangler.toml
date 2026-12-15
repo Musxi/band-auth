@@ -1,0 +1,19 @@
+name = "example-astro-modal"
+main = "dist/_worker.js/index.js"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "example-auth-sessions"
+database_id = "replace_with_d1_database_id"
+
+[vars]
+APP_ORIGIN = "https://app.example.com"
+AUTH_BASE_URL = "https://auth.example.com"
+OIDC_ISSUER = "https://auth.example.com"
+OIDC_CLIENT_ID = "cs_live_app_demo"

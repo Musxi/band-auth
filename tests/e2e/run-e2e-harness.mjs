@@ -22,6 +22,7 @@ const IDP_PORT = Number(process.env.E2E_IDP_PORT || 8787);
 const RP_PORT = Number(process.env.E2E_RP_PORT || 8788);
 const IDP_URL = `http://localhost:${IDP_PORT}`;
 const RP_URL = `http://127.0.0.1:${RP_PORT}`;
+const RP_LOCALHOST_URL = `http://localhost:${RP_PORT}`;
 
 const SEED_USER_ID = "e2e_admin_user_001";
 const SEED_EMAIL = process.env.E2E_USER_EMAIL || "admin@example.com";
@@ -314,8 +315,8 @@ db.prepare(
   nowIso,
   nowIso,
   "Reference RP",
-  JSON.stringify([`${RP_URL}/callback`]),
-  JSON.stringify([`${RP_URL}/logged-out`]),
+  JSON.stringify([`${RP_URL}/callback`, `${RP_URL}/api/auth/callback`, `${RP_LOCALHOST_URL}/api/auth/callback`]),
+  JSON.stringify([`${RP_URL}/logged-out`, `${RP_LOCALHOST_URL}/web-modal`]),
   `${RP_URL}/backchannel-logout`,
   JSON.stringify(["authorization_code"]),
   JSON.stringify(["code"]),
@@ -371,9 +372,9 @@ db.prepare(
   demoSiteId,
   demoTenantId,
   RP_CLIENT_ID,
-  JSON.stringify([`127.0.0.1:${RP_PORT}`]),
+  JSON.stringify([`127.0.0.1:${RP_PORT}`, `localhost:${RP_PORT}`]),
   `127.0.0.1:${RP_PORT}`,
-  JSON.stringify([RP_URL]),
+  JSON.stringify([RP_URL, RP_LOCALHOST_URL]),
   JSON.stringify([
     "users:read",
     "users:manage",
@@ -390,7 +391,7 @@ db.prepare(
 ).run(
   randomUUID(),
   demoSiteId,
-  JSON.stringify([`${RP_URL}/callback`]),
+  JSON.stringify([`${RP_URL}/callback`, `${RP_URL}/api/auth/callback`, `${RP_LOCALHOST_URL}/api/auth/callback`]),
   SEED_USER_ID,
   nowIso,
 );

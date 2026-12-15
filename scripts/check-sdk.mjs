@@ -1,5 +1,5 @@
 // SDK 打包契约与 gzip 产物体积门禁：
-// 1. 校验全部 8 个 @band-auth/* 包的 type="module"、sideEffects、exports 映射、files 声明及对应产物/声明/SQL/README 文件存在性；
+// 1. 校验全部 9 个 @band-auth/* 包的 type="module"、sideEffects、exports 映射、files 声明及对应产物/声明/SQL/README 文件存在性；
 // 2. 扫描全部 sdks/*/dist/**（.js 与 .d.ts）严禁残留内部工作区引用 (@idp/)；
 // 3. 使用 zlib.gzipSync(..., { level: 9 }) 按字节数 (KB = 1024) 强制校验 gzip 体积上限；
 // 4. 校验文档、Admin 代码生成器与 examples 中引用的 SDK 导出符号、useSession() 解构字段及 .env 环境变量一致性。
@@ -15,6 +15,7 @@ const SDK_DIRS = [
   "oidc-client",
   "js",
   "react",
+  "web",
   "server",
   "astro",
   "hono",
@@ -76,7 +77,7 @@ function formatKiB(bytes) {
   return `${(bytes / KB).toFixed(2)} KiB (${bytes} B)`;
 }
 
-// 1. 校验 8 个 SDK 包清单与 exports 目标文件存在性
+// 1. 校验 9 个 SDK 包清单与 exports 目标文件存在性
 for (const dir of SDK_DIRS) {
   const pkgRoot = join(repoRoot, "sdks", dir);
   const pkgJsonPath = join(pkgRoot, "package.json");
@@ -97,7 +98,9 @@ for (const dir of SDK_DIRS) {
   const sideEffectsOk =
     pkgName === "@band-auth/react"
       ? Array.isArray(pkg.sideEffects) && pkg.sideEffects.includes("*.css")
-      : pkg.sideEffects === false;
+      : pkgName === "@band-auth/web"
+        ? Array.isArray(pkg.sideEffects) && pkg.sideEffects.includes("dist/index.js")
+        : pkg.sideEffects === false;
   record(
     sideEffectsOk,
     `${pkgName} sideEffects 配置`,
@@ -195,8 +198,21 @@ const BUDGETS = [
   },
   {
     label: "@band-auth/js (dist/*.js)",
-    files: () => collectFiles(join(repoRoot, "sdks/js/dist"), isJsFile),
+    files: () => collectFiles(join(repoRoot, "sdks/js/dist"), isJsFile).filter((file) => {
+      const rel = relative(join(repoRoot, "sdks/js/dist"), file).replace(/\\/gu, "/");
+      return !rel.startsWith("auth/") && !rel.startsWith("theme/");
+    }),
     maxKb: 15,
+  },
+  {
+    label: "@band-auth/js/auth (dist/auth/*.js)",
+    files: () => collectFiles(join(repoRoot, "sdks/js/dist/auth"), isJsFile),
+    maxKb: 10,
+  },
+  {
+    label: "@band-auth/js/theme (dist/theme/*.js)",
+    files: () => collectFiles(join(repoRoot, "sdks/js/dist/theme"), isJsFile),
+    maxKb: 7,
   },
   {
     label: "@band-auth/react (dist/index.js + chunks)",
@@ -220,6 +236,16 @@ const BUDGETS = [
     maxKb: 25,
   },
   {
+    label: "@band-auth/web loader (dist/index.js)",
+    files: () => [join(repoRoot, "sdks/web/dist/index.js")],
+    maxKb: 4,
+  },
+  {
+    label: "@band-auth/web modal chunk (dist/modal-bootstrap-*.js)",
+    files: () => collectFiles(join(repoRoot, "sdks/web/dist"), (name) => name.startsWith("modal-bootstrap-") && isJsFile(name)),
+    maxKb: 182,
+  },
+  {
     label: "@band-auth/server (dist/*.js)",
     files: () => collectFiles(join(repoRoot, "sdks/server/dist"), isJsFile),
     maxKb: 15,
@@ -227,7 +253,7 @@ const BUDGETS = [
   {
     label: "@band-auth/astro (dist/index.js)",
     files: () => [join(repoRoot, "sdks/astro/dist/index.js")],
-    maxKb: 3,
+    maxKb: 4,
   },
   {
     label: "@band-auth/hono (dist/index.js)",
@@ -278,8 +304,11 @@ const SDK_DTS_ENTRIES = {
     ? join(repoRoot, "sdks/oidc-client/dist/index.d.ts")
     : join(repoRoot, "sdks/oidc-client/src/index.d.ts"),
   "@band-auth/js": join(repoRoot, "sdks/js/dist/index.d.ts"),
+  "@band-auth/js/auth": join(repoRoot, "sdks/js/dist/auth/index.d.ts"),
+  "@band-auth/js/theme": join(repoRoot, "sdks/js/dist/theme/index.d.ts"),
   "@band-auth/react": join(repoRoot, "sdks/react/dist/index.d.ts"),
   "@band-auth/react/admin": join(repoRoot, "sdks/react/dist/admin/index.d.ts"),
+  "@band-auth/web": join(repoRoot, "sdks/web/dist/index.d.ts"),
   "@band-auth/server": join(repoRoot, "sdks/server/dist/index.d.ts"),
   "@band-auth/astro": join(repoRoot, "sdks/astro/dist/index.d.ts"),
   "@band-auth/hono": join(repoRoot, "sdks/hono/dist/index.d.ts"),
@@ -547,6 +576,23 @@ function verifyReactVariantOrder() {
   );
 }
 
+function verifyWebLoaderPurity() {
+  const loaderPath = join(repoRoot, "sdks/web/dist/index.js");
+  if (!existsSync(loaderPath)) {
+    record(false, "@band-auth/web loader 无 React 运行时依赖", "缺少 dist/index.js");
+    return;
+  }
+  const source = readFileSync(loaderPath, "utf8");
+  const reactImportRe = /(?:from\s*|import\s*\(\s*)["'](?:react|react-dom|@band-auth\/react)(?:\/[^"']*)?["']/;
+  const dynamicChunks = [...source.matchAll(/import\(\s*["'](\.\/[^"']+)["']\s*\)/g)].map((m) => m[1]);
+  record(
+    !reactImportRe.test(source) && dynamicChunks.length === 1 && dynamicChunks[0].startsWith("./modal-bootstrap-"),
+    "@band-auth/web loader 无 React 运行时依赖且仅懒加载弹窗 chunk",
+    reactImportRe.test(source) ? "检测到 React 静态/动态导入" : `lazy chunks: ${dynamicChunks.join(", ") || "none"}`,
+  );
+}
+
+verifyWebLoaderPurity();
 verifyDocsAndExamples();
 verifySiteSnippetsEnv();
 verifyReactVariantOrder();
@@ -555,4 +601,4 @@ if (failures.length > 0) {
   console.error(`[sdk] FAIL — ${failures.length} 项 SDK 校验未通过`);
   process.exit(1);
 }
-console.log("[sdk] OK — 全部 8 个 @band-auth/* 包契约、gzip 体积预算及文档/生成器一致性校验通过");
+console.log("[sdk] OK — 全部 9 个 @band-auth/* 包契约、gzip 体积预算及文档/生成器一致性校验通过");

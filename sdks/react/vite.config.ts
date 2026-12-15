@@ -392,6 +392,7 @@ export default defineConfig({
         "react-dom",
         "react/jsx-runtime",
         "@band-auth/js",
+        /^@band-auth\/js\/.*$/,
         /^@radix-ui\//,
         "class-variance-authority",
         "clsx",

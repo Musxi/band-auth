@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createBandAuthHandlers } from "../../sdks/server/dist/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(dirname(here));
@@ -93,6 +94,7 @@ async function getWidgetBundleJs() {
 const PORT = Number(process.env.RP_PORT || 8788);
 const IDP_URL = (process.env.IDP_URL || "http://localhost:8787").replace(/\/$/, "");
 const RP_ORIGIN = (process.env.RP_ORIGIN || `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
+const BFF_ORIGIN = (process.env.BFF_ORIGIN || `http://localhost:${PORT}`).replace(/\/$/, "");
 const CLIENT_ID = process.env.RP_CLIENT_ID || "reference-rp";
 const CLIENT_SECRET = process.env.RP_CLIENT_SECRET || "reference-rp-secret-for-e2e-only";
 
@@ -103,6 +105,17 @@ const mockMails = [];
 const mockSmsList = [];
 const mockWebhookEvents = [];
 const mockWechatCodes = new Map();
+const bffHandlers = createBandAuthHandlers({
+  issuer: IDP_URL,
+  allowInsecureIssuer: true,
+  clientId: CLIENT_ID,
+  clientSecret: CLIENT_SECRET,
+  redirectUri: `${BFF_ORIGIN}/api/auth/callback`,
+  cookieSecret: "e2e-reference-rp-bff-cookie-secret-32chars!",
+  cookieSecure: false,
+  basePath: "/api/auth",
+  postLogoutRedirectUri: `${BFF_ORIGIN}/web-modal`,
+});
 
 const oidcKeyPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const oidcPubJwk = {
@@ -166,6 +179,87 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, service: "reference-rp" }));
+    return;
+  }
+
+  // 真实 @band-auth/server BFF 路由（与 Astro 示例相同的 JSON bridge + HttpOnly Cookie 契约）
+  if (url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/")) {
+    const method = (req.method || "GET").toUpperCase();
+    const rawBody = method === "GET" || method === "HEAD" ? undefined : await readBody(req);
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (value === undefined) continue;
+      headers.set(key, Array.isArray(value) ? value.join(", ") : value);
+    }
+    const requestOrigin = req.headers.host ? `http://${req.headers.host}` : BFF_ORIGIN;
+    const request = new Request(new URL(req.url || "/", requestOrigin).toString(), {
+      method,
+      headers,
+      body: rawBody,
+    });
+    const response = await bffHandlers.handler(request);
+    const outHeaders = {};
+    response.headers.forEach((value, key) => {
+      if (key !== "set-cookie") outHeaders[key] = value;
+    });
+    const cookies = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
+    if (cookies.length > 0) outHeaders["set-cookie"] = cookies;
+    res.writeHead(response.status, outHeaders);
+    res.end(Buffer.from(await response.arrayBuffer()));
+    return;
+  }
+
+  // 真实 @band-auth/web 弹窗宿主页（加载真实 dist chunk，真实 IdP + 真实 BFF，不走路由 mock）
+  if (url.pathname === "/web-modal" || url.pathname === "/web-modal/") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(`<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="utf-8" /><title>Real Web Modal E2E</title></head>
+  <body style="margin:0;font-family:sans-serif;background:#e2e8f0">
+    <main>
+      <button id="open-btn" type="button">打开登录弹窗</button>
+      <div id="auth-root"></div>
+    </main>
+    <script type="module">
+      import { mountBandAuthModal } from "/web-modal/index.js";
+      const modal = mountBandAuthModal("#auth-root", {
+        baseUrl: ${JSON.stringify(IDP_URL)},
+        bffBasePath: "/api/auth",
+        clientId: ${JSON.stringify(CLIENT_ID)},
+        returnTo: "/web-modal",
+        locale: "zh-CN",
+        themeMode: "light",
+        hidePlatformBrand: true,
+        onSuccess(detail) { window.__modalSuccess = detail; document.body.dataset.modalSuccess = "1"; },
+        onError(detail) { window.__modalError = detail; },
+      });
+      window.__modal = modal;
+      document.getElementById("open-btn").addEventListener("click", () => modal.open());
+    </script>
+  </body>
+</html>`);
+    return;
+  }
+  if (url.pathname.startsWith("/web-modal/")) {
+    const assetName = decodeURIComponent(url.pathname.slice("/web-modal/".length));
+    if (!/^[A-Za-z0-9._-]+$/.test(assetName)) {
+      res.writeHead(400);
+      res.end("Bad Request");
+      return;
+    }
+    const assetPath = join(repoRoot, "sdks/web/dist", assetName);
+    if (!existsSync(assetPath)) {
+      res.writeHead(404);
+      res.end("Not Found");
+      return;
+    }
+    const contentType = assetName.endsWith(".js")
+      ? "text/javascript; charset=utf-8"
+      : assetName.endsWith(".css")
+        ? "text/css; charset=utf-8"
+        : "application/octet-stream";
+    res.writeHead(200, { "Content-Type": contentType, "Cache-Control": "no-store" });
+    res.end(readFileSync(assetPath));
     return;
   }
 

@@ -15,17 +15,27 @@ import { extractSafeOrigin, sanitizeNavigationUrl } from "../safe-url.js";
 import { resolveThemeCssVariables } from "../styles.js";
 import { resolveBaThemeAttribute, resolveEffectiveDarkTheme } from "../theme-mode.js";
 import type { SessionUser } from "@band-auth/js";
-import type { AppShellSkeletonProps, AuthHeaderSlotProps, SignInSuccessPayload } from "../types.js";
+import type { AppShellSkeletonProps, AuthHeaderSlotProps, AuthViewProps, SignInSuccessPayload } from "../types.js";
 import { completeSilentOidcBridge, type CompleteSilentOidcBridgeResult } from "./oidc-bridge.js";
 import { AuthView } from "./auth-view.js";
+import { acquireBackgroundIsolation } from "./background-isolation.js";
 import {
   LegalLinksNotice,
   renderAuthLoadingPreset,
   resolveLegalLinksView,
   type LegalLinksView,
 } from "./sign-in-form.js";
+import {
+  isNarrowModalViewport,
+  resolveModalExitFallbackMs,
+  useModalPresence,
+  usePrefersReducedMotion,
+  type SignInModalMotion,
+} from "./use-modal-presence.js";
+import { usePolicyResourcesRetry } from "./use-policy-resources-retry.js";
 
 export { resolveLegalLinksView, type LegalLinksView };
+export type { SignInModalMotion };
 
 export interface SignInModalSuccessPayload extends SignInSuccessPayload {
   bridgeResult?: CompleteSilentOidcBridgeResult;
@@ -47,6 +57,11 @@ export interface SignInModalProps {
   banner?: ReactNode;
   portalContainer?: Element | DocumentFragment | null;
   closeOnSuccess?: boolean;
+  closeOnBackdrop?: boolean;
+  /** 弹窗进出场动效预设；默认 "fade-scale" */
+  motion?: SignInModalMotion;
+  /** 受控起始/当前认证视图（透传 AuthView） */
+  view?: AuthViewProps["view"];
   onLifecycleLogin?: (event: AuthLifecycleEvent) => void | Promise<void>;
   onSuccess?: (payload: SignInModalSuccessPayload) => void | Promise<void>;
   onError?: (error: Error) => void;
@@ -57,6 +72,11 @@ export interface SignInModalProps {
 const FOCUSABLE =
   'a[href],button:not(:disabled),input:not([type="hidden"]):not(:disabled),select:not(:disabled),textarea:not([type="hidden"]):not(:disabled),[tabindex]:not([tabindex="-1"]),[contenteditable]:not([contenteditable="false"])';
 const PRIMARY_INPUT = 'input:not([type="hidden"]):enabled';
+
+function getActiveElementInScope(scope: HTMLElement | null): Element | null {
+  const root = scope?.getRootNode();
+  return (root instanceof ShadowRoot ? root.activeElement : document.activeElement) ?? null;
+}
 
 
 async function fetchBffSessionState(
@@ -87,16 +107,25 @@ async function fetchBffSessionState(
 
 /** 原地站内登录弹窗：支持焦点陷阱、Escape 关闭、引用计数锁滚、Portal 作用域同步与无 iframe 换票桥 */
 export function SignInModal({
-  open, onOpenChange, bffBasePath = "/api/auth", oauthPopup, returnTo, loadingFallback, banner,
-  portalContainer, closeOnSuccess = true, onLifecycleLogin, onSuccess, className, classNames, ...formProps
+  open, motion = "fade-scale", onOpenChange, bffBasePath = "/api/auth", oauthPopup, returnTo, loadingFallback, banner,
+  portalContainer, closeOnSuccess = true, closeOnBackdrop = true, onLifecycleLogin, onSuccess, className, classNames, ...formProps
 }: SignInModalProps): JSX.Element | null {
   const auth = useBandAuth();
   const branding = useBranding();
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const modalRootRef = useRef<HTMLDivElement | null>(null);
   const backdropPointerDownRef = useRef(false);
   const [bridgeError, setBridgeError] = useState("");
   const [bridging, setBridging] = useState(false);
+
+  const reducedMotion = usePrefersReducedMotion();
+  const exitFallbackMs = resolveModalExitFallbackMs(motion, isNarrowModalViewport());
+  const { present, state, finishExit } = useModalPresence({
+    open,
+    reducedMotion,
+    exitFallbackMs,
+  });
 
   const rawBff = bffBasePath?.trim().replace(/\/+$/, "") || "";
   const trimmedBff = !rawBff ? "" : rawBff.startsWith("/") ? rawBff : `/${rawBff}`;
@@ -120,10 +149,12 @@ export function SignInModal({
   const refreshSessionRef = useRef(auth.refreshSession);
   refreshSessionRef.current = auth.refreshSession;
 
-  const policyLoading = open && (!auth.loginMethodsLoaded || !auth.brandingLoaded);
-  const loaderPhase = useProgressiveLoaderState({ loading: policyLoading });
+  const policyLoading = present && (!auth.loginMethodsLoaded || !auth.brandingLoaded);
+  const { retrying, restartKey, retry: retryResources } = usePolicyResourcesRetry(auth);
+  const loaderPhase = useProgressiveLoaderState({ loading: policyLoading, restartKey });
   const close = () => {
-    if (!bridgingRef.current) onOpenChangeRef.current(false);
+    if (bridgingRef.current || !openRef.current) return;
+    onOpenChangeRef.current(false);
   };
 
   async function handleLifecycleEvent(evt: AuthLifecycleEvent) {
@@ -163,11 +194,23 @@ export function SignInModal({
   });
 
   useEffect(() => {
-    if (!open || typeof document === "undefined") return;
+    if (!present || typeof document === "undefined") return;
+    const root = modalRootRef.current;
+    if (!root) return;
+    return acquireBackgroundIsolation(root, root.ownerDocument ?? document);
+  }, [present]);
+
+  useEffect(() => {
+    if (!present || typeof document === "undefined") return;
+    let active = true;
     const releaseScrollLock = acquireBodyScrollLock();
-    const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const box = dialogRef.current;
-    queueMicrotask(() => (box?.querySelector<HTMLElement>(PRIMARY_INPUT) ?? box?.querySelector<HTMLElement>(FOCUSABLE) ?? box)?.focus());
+    const activeBefore = getActiveElementInScope(box);
+    const prevActive = activeBefore instanceof HTMLElement ? activeBefore : null;
+    queueMicrotask(() => {
+      if (!active) return;
+      (box?.querySelector<HTMLElement>(PRIMARY_INPUT) ?? box?.querySelector<HTMLElement>(FOCUSABLE) ?? box)?.focus();
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -177,60 +220,64 @@ export function SignInModal({
         return;
       }
       if (e.key !== "Tab" || !box) return;
-      const active = document.activeElement;
-      const els = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === active);
+      const activeElement = getActiveElementInScope(box);
+      const els = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === activeElement);
       if (els.length === 0) {
         e.preventDefault();
         box.focus();
         return;
       }
       const [first, last] = [els[0]!, els[els.length - 1]!];
-      if (!active || active === box || !box.contains(active)) {
+      if (!activeElement || activeElement === box || !box.contains(activeElement)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
         return;
       }
-      if ((e.shiftKey && active === first) || (!e.shiftKey && active === last)) {
+      if ((e.shiftKey && activeElement === first) || (!e.shiftKey && activeElement === last)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      active = false;
       window.removeEventListener("keydown", onKeyDown);
       releaseScrollLock();
-      prevActive?.focus?.();
+      if (prevActive?.isConnected) prevActive.focus();
+      else if (portalContainer instanceof HTMLElement) portalContainer.focus();
     };
-  }, [open]);
+  }, [present]);
 
   useEffect(() => {
-    if (!open || policyLoading || typeof document === "undefined") return;
+    if (!present || policyLoading || typeof document === "undefined") return;
     const box = dialogRef.current;
     if (!box) return;
-    const active = document.activeElement;
+    const active = getActiveElementInScope(box);
     const shouldShiftToInput =
       !active ||
       active === document.body ||
       active === box ||
       (active instanceof HTMLElement && active.classList.contains("ba-modal-close"));
     if (shouldShiftToInput) box.querySelector<HTMLElement>(PRIMARY_INPUT)?.focus();
-  }, [open, policyLoading]);
+  }, [present, policyLoading]);
 
   const br = branding.data?.branding;
   const darkMode = br?.darkMode;
-  const baTheme = resolveBaThemeAttribute(darkMode);
-  const isTenantNeutral = Boolean(br?.hidePlatformBrand);
+  const effectiveDarkMode =
+    auth.themeModeOverride === "light" || auth.themeModeOverride === "dark" ? auth.themeModeOverride : darkMode;
+  const baTheme = resolveBaThemeAttribute(effectiveDarkMode);
+  const isTenantNeutral = auth.hidePlatformBrandOverride ?? Boolean(br?.hidePlatformBrand);
   const classTokens = useMemo(
     () => [auth.appearance?.className, auth.classNames?.root] as const,
     [auth.appearance?.className, auth.classNames?.root],
   );
-  const isDarkTheme = auth.isDarkTheme ?? resolveEffectiveDarkTheme({ darkMode, classTokens });
+  const isDarkTheme = auth.isDarkTheme ?? resolveEffectiveDarkTheme({ darkMode: effectiveDarkMode, classTokens });
   const cssVariables = useMemo(
     () => resolveThemeCssVariables(branding.data, auth.appearance, isDarkTheme),
     [branding.data, auth.appearance, isDarkTheme],
   );
 
-  if (!open) return null;
+  if (!present) return null;
 
   const t = auth.localization.signIn;
   const fallbackNode = loadingFallback ?? auth.loadingFallback;
@@ -268,7 +315,10 @@ export function SignInModal({
 
   const scopedModal = (
     <div
+      ref={modalRootRef}
       data-band-auth-modal-portal=""
+      data-band-auth-modal-state={state}
+      data-band-auth-motion={motion}
       data-ba-theme={baTheme}
       data-tenant-neutral={isTenantNeutral ? "" : undefined}
       className={cn("band-auth", auth.appearance?.className, auth.classNames?.root)}
@@ -276,6 +326,7 @@ export function SignInModal({
     >
       <div
         data-band-auth-modal=""
+        data-band-auth-modal-backdrop=""
         className={cn("ba-modal-backdrop", classNames?.root)}
         onPointerDown={(e) => {
           backdropPointerDownRef.current = e.target === e.currentTarget;
@@ -283,10 +334,24 @@ export function SignInModal({
         onClick={(e) => {
           const startedOnBackdrop = backdropPointerDownRef.current;
           backdropPointerDownRef.current = false;
-          if (startedOnBackdrop && e.target === e.currentTarget) close();
+          if (closeOnBackdrop && startedOnBackdrop && e.target === e.currentTarget) close();
         }}
       >
-        <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={cn("ba-modal-sheet", className)}>
+        <div
+          ref={dialogRef}
+          data-band-auth-modal-sheet=""
+          data-state={state}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          tabIndex={-1}
+          className={cn("ba-modal-sheet", className)}
+          onAnimationEnd={(e) => {
+            if (state !== "closed" || e.target !== e.currentTarget) return;
+            if (e.animationName && !e.animationName.startsWith("ba-modal-")) return;
+            finishExit();
+          }}
+        >
           <span id={titleId} className="ba-sr">{t.signInButton}</span>
           <button type="button" aria-label={auth.localization.common.close} disabled={bridging} onClick={close} className="ba-modal-close">
             <X aria-hidden="true" />
@@ -295,28 +360,29 @@ export function SignInModal({
           {banner && <div className="ba-modal-banner">{banner}</div>}
 
           {policyLoading ? (
-            loaderPhase === "hidden" ? (
-              <div data-band-auth-loading-delay="" aria-busy="true" className="ba-modal-pad" style={{ minHeight: "16rem" }} />
+            retrying || loaderPhase === "timeout" ? (
+              <div className="ba-modal-pad">
+                <AuthTimeoutRecoveryCard
+                  message={auth.localization.common.loadingOptionsTimeoutMessage}
+                  retryLabel={retrying ? auth.localization.common.loadingRetrying : auth.localization.common.loadingRetry}
+                  directLoginLabel={auth.localization.common.loadingDirectLogin}
+                  retrying={retrying}
+                  onRetry={retryResources}
+                />
+              </div>
+            ) : loaderPhase === "hidden" ? (
+              <div data-band-auth-loading-delay="" aria-busy="true" className="ba-modal-pad ba-modal-loading-pad" />
             ) : (
               <div className="ba-modal-pad">
-                {loaderPhase === "timeout"
-                  ? (
-                    <AuthTimeoutRecoveryCard
-                      message={auth.localization.common.loadingOptionsTimeoutMessage}
-                      retryLabel={auth.localization.common.loadingRetry}
-                      directLoginLabel={auth.localization.common.loadingDirectLogin}
-                      onRetry={() => { void auth.refreshBranding(); void auth.refreshLoginMethods(); }}
-                    />
-                  )
-                  : fallbackNode ?? renderAuthLoadingPreset({
-                      preset: br?.loading?.preset ?? "ring",
-                      logoUrl: branding.logoUrl,
-                      brandName: branding.brandName,
-                      hidePlatformBrand: branding.hidePlatformBrand,
-                      primaryColor: branding.primaryColor,
-                      message: msg,
-                      showTopProgress: br?.loading?.showTopProgress ?? false,
-                    })}
+                {fallbackNode ?? renderAuthLoadingPreset({
+                    preset: br?.loading?.preset ?? "ring",
+                    logoUrl: branding.logoUrl,
+                    brandName: branding.brandName,
+                    hidePlatformBrand: branding.hidePlatformBrand,
+                    primaryColor: branding.primaryColor,
+                    message: msg,
+                    showTopProgress: br?.loading?.showTopProgress ?? false,
+                  })}
               </div>
             )
           ) : (

@@ -2,7 +2,7 @@
 // - --version <semver>  校验版本与全仓基线版本一致性（严禁单独改写 sdks/*/package.json）
 // - --dry-run           仅校验包配置并输出预览摘要（不写盘、不打包、不发布）
 // - --skip-build        跳过打包前的默认 pnpm build + check-sdk.mjs 预检（用于刚完成 build 的流水线）
-// - 默认（无参数）      先执行 pnpm build 与 check-sdk.mjs，再重建 dist-sdk/、打包 8 个 .tgz 并核验 tarball 内容
+// - 默认（无参数）      先执行 pnpm build 与 check-sdk.mjs，再重建 dist-sdk/、打包 9 个 .tgz 并核验 tarball 内容
 // - --publish           按依赖拓扑顺序执行 pnpm publish --access public --no-git-checks
 // - --tag <distTag>     可选发布 dist-tag（如 next / beta）
 import { execFileSync } from "node:child_process";
@@ -25,6 +25,7 @@ const RELEASE_ORDER = [
   "js",
   "server",
   "react",
+  "web",
   "astro",
   "hono",
   "pages",
@@ -255,7 +256,7 @@ function main() {
   const baselineVersion = readBaselineVersion();
   if (version && version !== baselineVersion) {
     console.error(
-      `[release-sdk] 错误：传入的 --version ${version} 与全仓统一基线版本 (${baselineVersion}) 不一致。严禁单独改写 sdks/*/package.json 破坏 18 个工作区版本号一致性，请改用: node scripts/bump-version.mjs --set ${version}`,
+      `[release-sdk] 错误：传入的 --version ${version} 与全仓统一基线版本 (${baselineVersion}) 不一致。严禁单独改写 sdks/*/package.json 破坏 19 个工作区版本号一致性，请改用: node scripts/bump-version.mjs --set ${version}`,
     );
     process.exit(1);
   }
@@ -297,7 +298,7 @@ function main() {
     console.log("[release-sdk] 已指定 --skip-build，跳过预构建与 check-sdk.mjs");
   }
 
-  // 默认打包全部 8 个 .tgz 到 dist-sdk/ 并生成 CHANGELOG.md
+  // 默认打包全部 9 个 .tgz 到 dist-sdk/ 并生成 CHANGELOG.md
   rmSync(distSdkDir, { recursive: true, force: true });
   mkdirSync(distSdkDir, { recursive: true });
 
@@ -325,7 +326,7 @@ function main() {
       console.log(`[release-sdk] 发布 ${pkg.name}@${pkg.version}...`);
       runPnpm(publishArgs, pkgDir);
     }
-    console.log("[release-sdk] 全部 8 个 @band-auth/* 包发布完成");
+    console.log("[release-sdk] 全部 9 个 @band-auth/* 包发布完成");
   }
 }
 

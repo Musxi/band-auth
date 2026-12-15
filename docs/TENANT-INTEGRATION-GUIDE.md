@@ -128,6 +128,7 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 | **形态 C · 站内弹窗 `<SignInModal />`** | `@band-auth/react` | `@band-auth/server` + 对应框架适配器 | `@band-auth/react` 自动依赖 `@band-auth/js`，含无刷新换票桥 |
 | **形态 B · 站内嵌入 `<SignIn />`** | `@band-auth/react` | `@band-auth/server` + 对应框架适配器 | 跨根域部署时需使用适配器提供的同源反代 |
 | **形态 D · Headless 自建 UI** | `@band-auth/js` | 跨根域反代用 `@band-auth/hono` / `@band-auth/next`（需 BFF 会话再加 `@band-auth/server`） | 完全自绘表单，配合 `oauth_query` 或同源反代 |
+| **形态 E · 无 React 弹窗 Web Component** | `@band-auth/web` | `@band-auth/server` + 对应框架适配器（如 `@band-auth/astro`） | `<band-auth-signin-modal>` 或 `mountBandAuthModal`，Shadow DOM 隔离、按需加载，宿主无需 React；示例见 `examples/astro-modal` |
 
 ```bash
 # 形态 A（以 Hono / Workers 为例）：
@@ -510,7 +511,14 @@ npx band-auth-selfcheck \
   --redirect-uri https://news.example.com/api/auth/callback \
   --origin https://news.example.com
 
-# 3. CI 流水线输出结构化 JSON 报告（每项附带 remediation 修复指引）
+# 3. Astro / BFF 形态追加探测同源接口契约（session / start?format=json / logout）
+npx band-auth-selfcheck \
+  --issuer https://auth.example.com \
+  --client-id cs_live_news_xxx \
+  --redirect-uri https://news.example.com/api/auth/callback \
+  --astro-bff https://news.example.com/api/auth
+
+# 4. CI 流水线输出结构化 JSON 报告（每项附带 remediation 修复指引）
 npx band-auth-selfcheck \
   --issuer https://auth.example.com \
   --client-id cs_live_news_xxx \

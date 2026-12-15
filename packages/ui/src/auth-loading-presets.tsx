@@ -14,6 +14,7 @@ export interface UseProgressiveLoaderStateOptions {
   delayMs?: number;
   minDisplayMs?: number;
   timeoutMs?: number;
+  restartKey?: number;
 }
 
 const MR = "motion-reduce:animate-none";
@@ -31,28 +32,37 @@ function Box({ cls, w, sk = "sk-bar" }: { cls: string; w?: number; sk?: string }
 
 /** 统一渐进加载时间护栏状态机（150ms 防闪 / 300ms 防频闪 / 5000ms 超时恢复） */
 export function useProgressiveLoaderState({
-  loading, delayMs = 150, minDisplayMs = 300, timeoutMs = 5000,
+  loading, delayMs = 150, minDisplayMs = 300, timeoutMs = 5000, restartKey = 0,
 }: UseProgressiveLoaderStateOptions): ProgressiveLoaderPhase {
-  const [phase, setPhase] = React.useState<ProgressiveLoaderPhase>(() => (loading && delayMs <= 0 ? "active" : "hidden"));
+  const [phase, setPhase] = React.useState<ProgressiveLoaderPhase>(loading && delayMs <= 0 ? "active" : "hidden");
   const shownAt = React.useRef<number | null>(loading && delayMs <= 0 ? Date.now() : null);
 
   React.useEffect(() => {
-    if (loading) {
-      const show = (next: ProgressiveLoaderPhase) => {
-        shownAt.current ??= Date.now();
-        setPhase((p) => (p === "timeout" && next === "active" ? "timeout" : next));
-      };
-      const a = delayMs > 0 ? setTimeout(() => show("active"), delayMs) : (show("active"), 0);
-      const b = timeoutMs > 0 ? setTimeout(() => show("timeout"), timeoutMs) : 0;
-      return () => { clearTimeout(a); clearTimeout(b); };
+    if (!loading) {
+      if (shownAt.current === null) return;
+      const rem = minDisplayMs - (Date.now() - shownAt.current);
+      const hide = () => { shownAt.current = null; setPhase("hidden"); };
+      if (rem <= 0) { hide(); return; }
+      const h = setTimeout(hide, rem);
+      return () => clearTimeout(h);
     }
-    if (phase === "hidden") { shownAt.current = null; return; }
-    const hide = () => { shownAt.current = null; setPhase("hidden"); };
-    const rem = phase === "timeout" ? 0 : minDisplayMs - (Date.now() - (shownAt.current ?? Date.now()));
-    if (rem <= 0) { hide(); return; }
-    const h = setTimeout(hide, rem);
-    return () => clearTimeout(h);
-  }, [loading, phase, delayMs, minDisplayMs, timeoutMs]);
+
+    const show = (next: ProgressiveLoaderPhase) => {
+      if (next === "timeout") shownAt.current = 0;
+      else shownAt.current ??= Date.now();
+      setPhase((p) => (p === "timeout" && next === "active" ? "timeout" : next));
+    };
+    shownAt.current = null;
+    let a: ReturnType<typeof setTimeout> | undefined;
+    if (delayMs > 0) {
+      setPhase("hidden");
+      a = setTimeout(() => show("active"), delayMs);
+    } else {
+      show("active");
+    }
+    const b = timeoutMs > 0 ? setTimeout(() => show("timeout"), timeoutMs) : undefined;
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [loading, delayMs, minDisplayMs, timeoutMs, restartKey]);
 
   return phase;
 }
@@ -182,6 +192,7 @@ export interface AuthTimeoutRecoveryCardProps {
   retryLabel?: string;
   directLoginLabel?: string;
   onRetry?: () => void;
+  retrying?: boolean;
   onDirectLogin?: () => void;
   directLoginHref?: string;
   className?: string;
@@ -191,14 +202,30 @@ export interface AuthTimeoutRecoveryCardProps {
 export function AuthTimeoutRecoveryCard({
   message = "登录状态确认耗时较长，请重试或直接前往登录。",
   retryLabel = "重新检测", directLoginLabel = "直接前往登录",
-  onRetry, onDirectLogin, directLoginHref, className,
+  onRetry, retrying = false, onDirectLogin, directLoginHref, className,
 }: AuthTimeoutRecoveryCardProps) {
   const pri = cn(BTN, "bg-primary font-semibold text-primary-foreground");
+  const busy = retrying || undefined;
   return (
-    <div data-loading-timeout="" className={cn(FADE, CARD_BOX, "max-w-md p-6 text-center", className)}>
+    <div
+      data-loading-timeout=""
+      role="status"
+      aria-busy={busy}
+      className={cn(FADE, CARD_BOX, "max-w-md p-6 text-center", className)}
+    >
       <p className="text-sm font-medium">{message}</p>
       <div className="mt-4 flex justify-center gap-2">
-        {onRetry && <button type="button" onClick={onRetry} className={cn(BTN, "border border-border bg-card")}>{retryLabel}</button>}
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={retrying}
+            aria-busy={busy}
+            className={cn(BTN, "border border-border bg-card", retrying && "cursor-not-allowed opacity-60")}
+          >
+            {retryLabel}
+          </button>
+        )}
         {onDirectLogin ? <button type="button" onClick={onDirectLogin} className={pri}>{directLoginLabel}</button> : directLoginHref && <a href={directLoginHref} className={pri}>{directLoginLabel}</a>}
       </div>
     </div>

@@ -31,6 +31,8 @@ import {
 
 export interface BandAuthServerConfig {
   issuer: string;
+  /** 仅本地开发/测试：允许 http://localhost / 127.0.0.1 / [::1] issuer，默认 false */
+  allowInsecureIssuer?: boolean;
   clientId: string;
   clientSecret: string;
   redirectUri: string;
@@ -85,6 +87,8 @@ export interface ResolvedServerSession {
 }
 
 export interface BandAuthHandlers {
+  /** 规范化后的认证路由挂载前缀（如 `/api/auth`，根路径时为 `""`） */
+  basePath: string;
   start(req: Request): Promise<Response>;
   callback(req: Request): Promise<Response>;
   logout(req: Request): Promise<Response>;
@@ -215,6 +219,7 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
   const fs = flightState;
   const oidc = {
     issuer: config.issuer,
+    allowInsecureIssuer: config.allowInsecureIssuer,
     clientId: config.clientId,
     clientSecret: config.clientSecret,
     redirectUri: config.redirectUri,
@@ -366,6 +371,7 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
       tokens = await exchangeCode(oidc, { code, codeVerifier: pending.verifier });
       claims = await verifyIdToken(tokens.idToken, {
         issuer: config.issuer,
+        allowInsecureIssuer: config.allowInsecureIssuer,
         clientId: config.clientId,
         nonce: pending.nonce,
         jwks,
@@ -457,7 +463,12 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
 
     let claims;
     try {
-      claims = await verifyLogoutToken(tok, { issuer: config.issuer, clientId: config.clientId, jwks });
+      claims = await verifyLogoutToken(tok, {
+        issuer: config.issuer,
+        allowInsecureIssuer: config.allowInsecureIssuer,
+        clientId: config.clientId,
+        jwks,
+      });
     } catch (e) {
       return errRes("invalid_logout_token", e instanceof Error ? e.message : "Invalid logout_token", 400);
     }
@@ -530,6 +541,7 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
   };
 
   return {
+    basePath,
     start,
     callback,
     logout,

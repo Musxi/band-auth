@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "paths": {
+      "@band-auth/js": ["../js/src/index.ts"],
+      "@band-auth/js/auth": ["../js/src/auth/index.ts"],
+      "@band-auth/js/theme": ["../js/src/theme/index.ts"],
+      "@band-auth/react": ["../react/dist/index.d.ts"],
+      "@band-auth/react/styles.css": ["../react/dist/styles.css"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

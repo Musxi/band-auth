@@ -1,0 +1,54 @@
+---
+import { buildInitialSession } from "@band-auth/astro";
+import { readPublicAuthEnv, requireRuntimeEnv } from "../lib/app-env";
+
+const env = requireRuntimeEnv(Astro);
+const { clientId, authBaseUrl } = readPublicAuthEnv(env);
+// middleware 已对 /dashboard 做强校验并 302 到 /api/auth/start，此处只读取安全快照。
+const initialSession = buildInitialSession(Astro.locals.authSession);
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>受保护页面</title>
+  </head>
+  <body>
+    <main>
+      <h1>Dashboard</h1>
+      <p>欢迎，{initialSession?.user.email ?? initialSession?.user.id}</p>
+      <a href="/">返回首页</a>
+      <button type="button" data-sign-out>退出登录</button>
+    </main>
+    <div id="auth-root"></div>
+    <script is:inline define:vars={{ initialSession, clientId, authBaseUrl }}>
+      window.__BAND_AUTH_PAGE__ = { initialSession, clientId, authBaseUrl };
+    </script>
+    <script>
+      import { mountBandAuthModal } from "@band-auth/web";
+
+      type PageData = {
+        initialSession: unknown;
+        clientId: string;
+        authBaseUrl: string;
+      };
+      const page = (window as unknown as { __BAND_AUTH_PAGE__: PageData }).__BAND_AUTH_PAGE__;
+      const modal = mountBandAuthModal("#auth-root", {
+        baseUrl: page.authBaseUrl,
+        bffBasePath: "/api/auth",
+        clientId: page.clientId,
+        returnTo: "/dashboard",
+        locale: "zh-CN",
+        initialSession: page.initialSession as never,
+        onSuccess() {
+          window.location.reload();
+        },
+      });
+      document.querySelector("button[data-sign-out]")?.addEventListener("click", () => {
+        void modal.signOut().then(() => window.location.assign("/"));
+      });
+    </script>
+  </body>
+</html>

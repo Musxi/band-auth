@@ -89,6 +89,10 @@ export interface BandAuthProviderProps {
   cookiePrefix?: string;
   /** 外观与主题 CSS 变量配置 */
   appearance?: BandAuthAppearance;
+  /** 强制覆盖白标隐藏平台品牌（undefined 时沿用品牌配置） */
+  hidePlatformBrand?: boolean;
+  /** 强制覆盖明暗主题（auto 时跟随品牌配置与宿主环境） */
+  themeMode?: "auto" | "light" | "dark";
   /** 界面语言（默认 "zh-CN"） */
   locale?: BandAuthLocale;
   /** 局部文案覆盖（支持深层部分字段覆盖） */
@@ -126,6 +130,8 @@ export interface BandAuthContextValue {
   capabilitiesOverride?: Partial<BandAuthCapabilities>;
   lastLoginMethod: string | null;
   appearance?: BandAuthAppearance;
+  hidePlatformBrandOverride?: boolean;
+  themeModeOverride?: "auto" | "light" | "dark";
   isDarkTheme?: boolean;
   locale: BandAuthLocale;
   localization: BandAuthResolvedLocalization;

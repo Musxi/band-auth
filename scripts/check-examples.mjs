@@ -54,6 +54,9 @@ function buildWorkspacePaths(honoStubPath) {
   const candidates = {
     "@band-auth/oidc-client": ["./sdks/oidc-client/src/index.d.ts"],
     "@band-auth/js": ["./sdks/js/dist/index.d.ts"],
+    "@band-auth/js/auth": ["./sdks/js/dist/auth/index.d.ts"],
+    "@band-auth/js/theme": ["./sdks/js/dist/theme/index.d.ts"],
+    "@band-auth/web": ["./sdks/web/dist/index.d.ts"],
     "@band-auth/server": ["./sdks/server/dist/index.d.ts"],
     "@band-auth/astro": ["./sdks/astro/dist/index.d.ts"],
     "@band-auth/hono": ["./sdks/hono/dist/index.d.ts"],

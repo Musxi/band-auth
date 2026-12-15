@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
 import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
-import { useBandAuth } from "../auth-context.js";
+import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import {
   alertErrorStyle,
@@ -13,6 +13,7 @@ import {
 } from "../styles.js";
 import { AuthCardHeader } from "./auth-card-brand.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
+import { focusTurnstileRegion, isTurnstileRequired } from "./turnstile-guard.js";
 
 export interface ForgotPasswordFormProps {
   redirectTo?: string;
@@ -35,7 +36,9 @@ export function ForgotPasswordForm({
   classNames,
 }: ForgotPasswordFormProps): JSX.Element {
   const { client, localization, classNames: providerClassNames } = useBandAuth();
+  const capabilities = useCapabilities();
   const t = localization.auth;
+  const captchaRequired = isTurnstileRequired(capabilities);
   const [email, setEmail] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
   const [resetSignal, setResetSignal] = useState(0);
@@ -49,8 +52,13 @@ export function ForgotPasswordForm({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    setBusy(true);
     setError("");
+    if (captchaRequired && !captchaToken) {
+      setError(t.turnstileRequired);
+      focusTurnstileRegion();
+      return;
+    }
+    setBusy(true);
     try {
       await client.requestPasswordReset({
         email: email.trim(),
@@ -95,7 +103,11 @@ export function ForgotPasswordForm({
               />
             </Label>
             <TurnstileSlot
-              onToken={setCaptchaToken}
+              action="password_reset"
+              onToken={(token) => {
+                setCaptchaToken(token);
+                setError((prev) => (prev === t.turnstileRequired ? "" : prev));
+              }}
               onExpire={() => setCaptchaToken("")}
               resetSignal={resetSignal}
             />

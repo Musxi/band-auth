@@ -341,6 +341,59 @@
 
 .band-auth .ba-modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 1rem; background-color: rgba(15, 23, 42, 0.56); backdrop-filter: blur(4px); }
 .band-auth .ba-modal-sheet { position: relative; width: 100%; max-width: 26rem; max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--idp-radius, var(--radius, 8px)); background-color: var(--card, #FFFFFF); color: var(--foreground, #0F172A); border: 1px solid var(--border, #E2E7F0); box-shadow: 0 20px 44px -16px rgba(15, 23, 42, 0.28); }
+
+.band-auth[data-band-auth-modal-portal] {
+  --ba-modal-enter-duration: 180ms;
+  --ba-modal-exit-duration: 160ms;
+  --ba-modal-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ba-modal-sheet-in: ba-modal-sheet-fade-scale-in;
+  --ba-modal-sheet-out: ba-modal-sheet-fade-scale-out;
+}
+.band-auth[data-band-auth-motion="slide-up"] {
+  --ba-modal-enter-duration: 220ms;
+  --ba-modal-exit-duration: 180ms;
+  --ba-modal-easing: cubic-bezier(0.32, 0.72, 0, 1);
+  --ba-modal-sheet-in: ba-modal-sheet-slide-up-in;
+  --ba-modal-sheet-out: ba-modal-sheet-slide-up-out;
+}
+.band-auth[data-band-auth-motion="spring-scale"] {
+  --ba-modal-enter-duration: 220ms;
+  --ba-modal-exit-duration: 160ms;
+  --ba-modal-easing: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --ba-modal-sheet-in: ba-modal-sheet-spring-scale-in;
+  --ba-modal-sheet-out: ba-modal-sheet-spring-scale-out;
+}
+.band-auth[data-band-auth-motion="fade"] {
+  --ba-modal-enter-duration: 160ms;
+  --ba-modal-exit-duration: 140ms;
+  --ba-modal-sheet-in: ba-modal-sheet-fade-in;
+  --ba-modal-sheet-out: ba-modal-sheet-fade-out;
+}
+@media (max-width: 640px) {
+  .band-auth[data-band-auth-motion="auto"] {
+    --ba-modal-enter-duration: 220ms;
+    --ba-modal-exit-duration: 180ms;
+    --ba-modal-easing: cubic-bezier(0.32, 0.72, 0, 1);
+    --ba-modal-sheet-in: ba-modal-sheet-slide-up-in;
+    --ba-modal-sheet-out: ba-modal-sheet-slide-up-out;
+  }
+}
+@keyframes ba-modal-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ba-modal-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ba-modal-sheet-fade-scale-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes ba-modal-sheet-fade-scale-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@keyframes ba-modal-sheet-slide-up-in { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ba-modal-sheet-slide-up-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(28px); } }
+@keyframes ba-modal-sheet-spring-scale-in { from { opacity: 0; transform: scale(0.88); } to { opacity: 1; transform: scale(1); } }
+@keyframes ba-modal-sheet-spring-scale-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.94); } }
+@keyframes ba-modal-sheet-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ba-modal-sheet-fade-out { from { opacity: 1; } to { opacity: 0; } }
+.band-auth [data-band-auth-modal-backdrop] { animation: ba-modal-backdrop-in var(--ba-modal-enter-duration, 180ms) var(--ba-modal-easing, ease) both; }
+.band-auth [data-band-auth-modal-sheet][data-state="open"] { animation: var(--ba-modal-sheet-in) var(--ba-modal-enter-duration, 180ms) var(--ba-modal-easing, ease) both; }
+.band-auth[data-band-auth-modal-state="closed"] [data-band-auth-modal-backdrop] { animation: ba-modal-backdrop-out var(--ba-modal-exit-duration, 160ms) var(--ba-modal-easing, ease) forwards; }
+.band-auth [data-band-auth-modal-sheet][data-state="closed"] { animation: var(--ba-modal-sheet-out) var(--ba-modal-exit-duration, 160ms) var(--ba-modal-easing, ease) forwards; }
+.band-auth[data-band-auth-motion="none"] [data-band-auth-modal-backdrop],
+.band-auth[data-band-auth-motion="none"] [data-band-auth-modal-sheet] { animation: none; }
 .band-auth .ba-modal-close { position: absolute; top: 0.5rem; right: 0.5rem; z-index: 10; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: var(--idp-radius, var(--radius-md, 6px)); background-color: transparent; color: var(--muted-foreground, #5B677A); cursor: pointer; }
 .band-auth .ba-modal-close:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .band-auth .ba-modal-close:disabled { cursor: not-allowed; }
@@ -400,6 +453,9 @@
 .band-auth .ba-pw-input { padding-right: 2.25rem !important; }
 .band-auth .ba-magic-btn { font-size: 0.8125rem !important; color: var(--muted-foreground, #5B677A) !important; }
 .band-auth .ba-modal-pad { padding: 1.25rem; }
+.band-auth .ba-modal-loading-pad { min-height: 22rem; }
+.band-auth .ba-turnstile-slot { display: flex; align-items: center; width: 100%; min-height: 65px; }
+.band-auth .ba-turnstile-slot > div { width: 100%; }
 .band-auth .ba-legal-link { color: inherit; text-decoration: underline; }
 .band-auth .ba-session-title { font-size: 0.8125rem; font-weight: 600; color: var(--foreground, #0F172A); }
 .band-auth .ba-session-sub { font-size: 0.75rem; color: var(--muted-foreground, #5B677A); }

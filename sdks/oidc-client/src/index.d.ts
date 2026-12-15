@@ -4,6 +4,8 @@
 
 export interface OidcClientConfig {
   issuer: string;
+  /** 仅本地开发/测试：允许 http://localhost / 127.0.0.1 / [::1] issuer，默认 false */
+  allowInsecureIssuer?: boolean;
   clientId: string;
   clientSecret?: string;
   redirectUri: string;
@@ -103,6 +105,7 @@ export function verifyIdToken(
   token: string,
   options: {
     issuer: string;
+    allowInsecureIssuer?: boolean;
     clientId: string;
     nonce?: string;
     jwks?: { keys: JsonWebKey[] } | JwksCache;
@@ -114,6 +117,7 @@ export function verifyLogoutToken(
   token: string,
   options: {
     issuer: string;
+    allowInsecureIssuer?: boolean;
     clientId: string;
     jwks?: { keys: JsonWebKey[] } | JwksCache;
     clockToleranceSec?: number;

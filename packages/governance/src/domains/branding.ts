@@ -9,11 +9,10 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
   AppError, DEFAULT_APP_NAME, PLATFORM_POOL_ID, buildDefaultPlatformPoolContext,
-  isSafePublicUrl, isTenantLoadingPreset, normalizeTenantLoadingConfig,
-  sanitizeOptionalAppName, sanitizeTenantLoadingMessage,
+  isSafePublicUrl, normalizeTenantLoadingConfig,
+  sanitizeOptionalAppName,
   type BrandingResponseDto, type TenantBrandingConfig, type TenantBrandingCopy,
   type TenantBrandingDarkMode, type TenantBrandingLegalLinks, type TenantBrandingPatch,
-  type TenantLoadingConfigPatch,
 } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import { validateOptionalHttpsUrl } from "../policy.ts";
@@ -22,6 +21,8 @@ import {
   type GenericAdapter, type GovernancePluginOptions,
 } from "../security.ts";
 import { resolveSafeSiteUiInfo } from "./site-ui-config.ts";
+import { CSS_COLOR_RE, CSS_RADIUS_RE, mergeThemeLayers, sanitizeThemePatch } from "./branding-theme.ts";
+import { sanitizeLoadingPatch } from "./branding-loading.ts";
 import {
   EMAIL_FORMAT_RE, errorResponse, getAdapter, getBaseUrl, getRequestHeaders,
   guardWriteRequest, jsonResponse, readJsonBody, readParam, readQueryParam,
@@ -30,9 +31,6 @@ import {
 
 export const MAX_CUSTOM_CSS_LENGTH = 16384;
 
-const CSS_COLOR_RE =
-  /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*[0-9.%\s,/]+\)|hsla?\(\s*[0-9.a-zA-Z%\s,/]+\)|oklch\(\s*[0-9.%\s,/]+\))$/;
-const CSS_RADIUS_RE = /^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/;
 const SAFE_SELECTOR_RE = /^[a-zA-Z0-9\s.,#:_\-\[\]="'~+*()]+$/;
 const SAFE_MEDIA_PRELUDE_RE = /^@media\s+[a-zA-Z0-9\s():\-.,]+$/;
 const CSS_CUSTOM_PROP_RE = /^--[a-z0-9][a-z0-9-]{0,63}$/;
@@ -239,38 +237,6 @@ function sanitizeLegalLinks(
   };
 }
 
-function sanitizeLoadingPatch(raw: unknown): TenantLoadingConfigPatch | null | undefined {
-  if (raw === undefined) return undefined;
-  if (raw === null) return null;
-  if (typeof raw !== "object" || Array.isArray(raw)) {
-    throw new AppError("invalid_request", "loading 必须为对象或 null");
-  }
-  const obj = raw as Record<string, unknown>;
-  const patch: TenantLoadingConfigPatch = {};
-  if (obj.preset !== undefined) {
-    if (!isTenantLoadingPreset(obj.preset)) {
-      throw new AppError("invalid_request", "loading.preset 仅允许 bar / skeleton / ring");
-    }
-    patch.preset = obj.preset;
-  }
-  if (obj.message !== undefined) {
-    if (obj.message === null || obj.message === "") {
-      patch.message = null;
-    } else if (typeof obj.message === "string") {
-      patch.message = sanitizeTenantLoadingMessage(obj.message);
-    } else {
-      throw new AppError("invalid_request", "loading.message 必须为字符串或 null");
-    }
-  }
-  if (obj.showTopProgress !== undefined) {
-    if (typeof obj.showTopProgress !== "boolean") {
-      throw new AppError("invalid_request", "loading.showTopProgress 必须为布尔值");
-    }
-    patch.showTopProgress = obj.showTopProgress;
-  }
-  return patch;
-}
-
 /** 校验并清洗来自 API 的品牌配置对象 */
 export function sanitizeBrandingPatch(
   raw: unknown,
@@ -345,6 +311,9 @@ export function sanitizeBrandingPatch(
   const loading = sanitizeLoadingPatch(obj.loading);
   if (loading !== undefined) patch.loading = loading;
 
+  const theme = sanitizeThemePatch(obj.theme);
+  if (theme !== undefined) patch.theme = theme;
+
   const mailFromName = sanitizeOptionalTextField(obj.mailFromName, "mailFromName", 80);
   if (mailFromName !== undefined) patch.mailFromName = mailFromName;
 
@@ -405,13 +374,17 @@ function mergeTwoBrandingLayers(
         ? { ...(base.loading ?? {}), ...(over.loading ?? {}) }
         : undefined;
 
-  return {
+  const mergedTheme = mergeThemeLayers(base.theme, over.theme);
+  const merged: TenantBrandingPatch = {
     ...base,
     ...over,
     ...(mergedCopy !== undefined ? { copy: mergedCopy } : {}),
     ...(mergedLegal !== undefined ? { legalLinks: mergedLegal } : {}),
     ...(mergedLoading !== undefined ? { loading: mergedLoading } : {}),
   };
+  if (mergedTheme === undefined) delete merged.theme;
+  else merged.theme = mergedTheme;
+  return merged;
 }
 
 /**
@@ -486,6 +459,7 @@ export async function resolveEffectiveBranding(params: {
     copy: merged.copy ?? null,
     legalLinks: merged.legalLinks ?? null,
     loading: normalizeTenantLoadingConfig(merged.loading),
+    theme: merged.theme ?? null,
     mailFromName: merged.mailFromName ?? effectiveBrandName ?? null,
     mailFromEmail: merged.mailFromEmail ?? null,
     hidePlatformBrand:

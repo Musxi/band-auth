@@ -163,9 +163,18 @@ export type {
   SignUpWithEmailInput,
   SocialProviderStatusItem,
   SocialSignInInput,
-  UnlinkAccountInput,
   UpdateProfileInput,
   UserPasskeyItem,
   VerifyEmailInput,
   VerifyEmailOtpInput,
 } from "./types.js";
+export type {
+  BrandingThemeInput,
+  NormalizedTenantThemeTokens,
+  TenantThemeColorTokens,
+  TenantThemeDensity,
+  TenantThemeFont,
+  TenantThemePreset,
+  TenantThemeShadow,
+  TenantThemeTokens,
+} from "./theme/tokens.js";

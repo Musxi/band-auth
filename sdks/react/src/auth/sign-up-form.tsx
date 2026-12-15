@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type JSX } from "react";
 import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
-import { useBandAuth, useBranding } from "../auth-context.js";
+import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
 import { formatMessage } from "../i18n.js";
 import { sanitizeNavigationUrl } from "../safe-url.js";
@@ -17,6 +17,7 @@ import {
 import type { SignUpProps } from "../types.js";
 import { AuthCardHeader } from "./auth-card-brand.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
+import { focusTurnstileRegion, isTurnstileRequired } from "./turnstile-guard.js";
 
 /**
  * 嵌入式注册表单：自动依据 `branding.signupEnabled` 展示注册表单或开放状态提示，支持 Turnstile。
@@ -34,7 +35,9 @@ export function SignUpForm({
 }: SignUpProps): JSX.Element {
   const { client, clientId, localization, classNames: providerClassNames } = useBandAuth();
   const branding = useBranding();
+  const capabilities = useCapabilities();
   const t = localization.signUp;
+  const captchaRequired = isTurnstileRequired(capabilities);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -114,6 +117,11 @@ export function SignUpForm({
     }
     if (password !== confirmPassword) {
       setError(t.passwordMismatchError);
+      return;
+    }
+    if (captchaRequired && !captchaToken) {
+      setError(localization.auth.turnstileRequired);
+      focusTurnstileRegion();
       return;
     }
 
@@ -255,7 +263,11 @@ export function SignUpForm({
             </Label>
 
             <TurnstileSlot
-              onToken={setCaptchaToken}
+              action="sign_up"
+              onToken={(token) => {
+                setCaptchaToken(token);
+                setError((prev) => (prev === localization.auth.turnstileRequired ? "" : prev));
+              }}
               onExpire={() => setCaptchaToken("")}
               resetSignal={resetSignal}
             />

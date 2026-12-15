@@ -82,6 +82,7 @@ export declare function useProgressiveLoaderState(options: {
   delayMs?: number;
   minDisplayMs?: number;
   timeoutMs?: number;
+  restartKey?: number;
 }): "hidden" | "active" | "timeout";
 export declare function AuthLoadingBarPreset(props: {
   logoUrl?: string | null;
@@ -117,6 +118,7 @@ export declare function AuthTimeoutRecoveryCard(props: {
   message?: string;
   retryLabel?: string;
   directLoginLabel?: string;
+  retrying?: boolean;
   onRetry?: () => void;
   onDirectLogin?: () => void;
   directLoginHref?: string;

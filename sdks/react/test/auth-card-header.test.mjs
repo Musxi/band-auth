@@ -356,7 +356,7 @@ test("SignInModal 打开时优先聚焦主输入框而非关闭按钮，且屏�
     "SignInModal 初始聚焦必须优先选择主输入框而非关闭按钮",
   );
   assert.ok(
-    modalSrc.includes("}, [open, policyLoading]);") && modalSrc.includes("ba-modal-close"),
+    modalSrc.includes("}, [present, policyLoading]);") && modalSrc.includes("ba-modal-close"),
     "SignInModal 在策略加载完成后若焦点停留在关闭按钮或弹窗容器，应自动移至主输入框",
   );
 

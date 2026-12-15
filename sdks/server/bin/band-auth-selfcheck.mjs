@@ -74,6 +74,7 @@ function printUsage(toStdout = false) {
       "  --client-id <id>      应用 client_id（启用单应用品牌、策略与授权跳转探测）",
       "  --redirect-uri <url>  已登记的 OIDC 回调地址（配合 --client-id 探测授权跳转）",
       "  --origin <origin>     业务前端 Origin（如 https://app.example.com，用于 CORS OPTIONS 预检探测；仅形态 B/C/D 弹窗/内嵌/Headless 需要，形态 A 托管页直跳无需配置）",
+      "  --astro-bff <url>     Astro BFF 基地址（如 https://app.example.com/api/auth，探测 session/start/logout 契约与 HttpOnly Cookie）",
       "  --json                以 JSON 格式输出结构化验收报告（含 remediation 修复指引）",
       "  --help                显示此帮助信息",
     ].join("\n"),
@@ -123,6 +124,26 @@ if (typeof args.origin === "string" && args.origin.trim()) {
     normalizedOrigin = new URL(args.origin.trim()).origin;
   } catch {
     console.error(`无效的 --origin 地址: ${args.origin}`);
+    process.exit(2);
+  }
+}
+
+let astroBff = null;
+if (typeof args["astro-bff"] === "string" && args["astro-bff"].trim()) {
+  try {
+    const parsedBff = new URL(args["astro-bff"].trim());
+    if (parsedBff.protocol !== "https:" && parsedBff.protocol !== "http:") {
+      console.error(`无效的 --astro-bff 地址协议: ${args["astro-bff"]}`);
+      process.exit(2);
+    }
+    const loopback = parsedBff.hostname === "127.0.0.1" || parsedBff.hostname === "localhost" || parsedBff.hostname === "[::1]";
+    if (parsedBff.protocol === "http:" && !loopback) {
+      console.error(`拒绝非 Loopback 的 http:// --astro-bff 地址: ${args["astro-bff"]}（生产必须使用 https://）`);
+      process.exit(2);
+    }
+    astroBff = parsedBff.toString().replace(/\/+$/u, "");
+  } catch {
+    console.error(`无效的 --astro-bff 地址: ${args["astro-bff"]}`);
     process.exit(2);
   }
 }
@@ -799,6 +820,104 @@ async function checkCorsPreflight() {
   }
 }
 
+async function checkAstroBff() {
+  if (!astroBff) {
+    warn("Astro BFF 契约探测", "未提供 --astro-bff，跳过（Astro 站点建议传入 https://<app-origin>/api/auth）");
+    return;
+  }
+  const bffRemediation =
+    "请确认 Astro 路由 src/pages/api/auth/[...bandauth].ts 使用 @band-auth/astro 的 createAstroAuthRoutes(config)；BFF 需与业务站点同源，Cookie 设置 HttpOnly + SameSite=Lax，logout 仅允许 POST";
+  try {
+    const sessionRes = await fetch(`${astroBff}/session`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      redirect: "manual",
+    });
+    const sessionCt = sessionRes.headers.get("content-type") || "";
+    const sessionCache = sessionRes.headers.get("cache-control") || "";
+    let sessionShapeOk = false;
+    try {
+      const body = await sessionRes.json();
+      sessionShapeOk =
+        body !== null &&
+        typeof body === "object" &&
+        typeof body.authenticated === "boolean" &&
+        "session" in body &&
+        "user" in body;
+    } catch {
+      sessionShapeOk = false;
+    }
+    record(
+      "Astro BFF GET /session 返回 JSON 会话契约且禁止缓存",
+      sessionRes.status === 200 &&
+        sessionCt.includes("application/json") &&
+        /no-store/i.test(sessionCache) &&
+        sessionShapeOk,
+      `status=${sessionRes.status} content-type=${sessionCt || "missing"} cache-control=${sessionCache || "missing"}`,
+      bffRemediation,
+    );
+  } catch (e) {
+    record(
+      "Astro BFF GET /session 返回 JSON 会话契约且禁止缓存",
+      false,
+      e instanceof Error ? e.message : String(e),
+      bffRemediation,
+    );
+  }
+  try {
+    const startRes = await fetch(`${astroBff}/start?format=json&return_to=%2F`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      redirect: "manual",
+    });
+    const ct = startRes.headers.get("content-type") || "";
+    const cookie = startRes.headers.get("set-cookie") || "";
+    let shapeOk = false;
+    let authorizeOriginOk = false;
+    try {
+      const body = await startRes.json();
+      shapeOk = body?.ok === true && typeof body.authorizeUrl === "string" && typeof body.state === "string";
+      if (shapeOk) {
+        const authUrl = new URL(body.authorizeUrl);
+        const expected = new URL(issuer);
+        authorizeOriginOk = authUrl.origin === expected.origin && authUrl.pathname.startsWith(expected.pathname.replace(/\/+$/u, ""));
+      }
+    } catch {
+      shapeOk = false;
+    }
+    const cookieOk = /httponly/i.test(cookie) && /samesite=lax/i.test(cookie);
+    record(
+      "Astro BFF GET /start?format=json 返回授权地址与 HttpOnly 同源待验证 Cookie",
+      startRes.status === 200 && ct.includes("application/json") && shapeOk && authorizeOriginOk && cookieOk,
+      `status=${startRes.status} authorizeOrigin=${authorizeOriginOk ? "ok" : "mismatch"} cookieFlags=${cookieOk ? "ok" : "missing"}`,
+      bffRemediation,
+    );
+  } catch (e) {
+    record(
+      "Astro BFF GET /start?format=json 返回授权地址与 HttpOnly 同源待验证 Cookie",
+      false,
+      e instanceof Error ? e.message : String(e),
+      bffRemediation,
+    );
+  }
+  try {
+    const logoutRes = await fetch(`${astroBff}/logout`, { method: "GET", redirect: "manual" });
+    record(
+      "Astro BFF GET /logout 拒绝（必须 POST 防 CSRF）",
+      logoutRes.status === 405,
+      `status=${logoutRes.status}`,
+      bffRemediation,
+    );
+  } catch (e) {
+    record(
+      "Astro BFF GET /logout 拒绝（必须 POST 防 CSRF）",
+      false,
+      e instanceof Error ? e.message : String(e),
+      bffRemediation,
+    );
+  }
+}
+
 async function main() {
   await checkDiscoveryAndOidc();
   const brandingCtx = await checkBranding();
@@ -806,6 +925,7 @@ async function main() {
   await checkLoginHtmlBootstrap(brandingCtx);
   await checkFaviconFallback(brandingCtx);
   await checkCorsPreflight();
+  await checkAstroBff();
 
   if (args.json) {
     console.log(
@@ -814,6 +934,7 @@ async function main() {
           issuer,
           clientId,
           origin: normalizedOrigin,
+          ...(astroBff ? { astroBff } : {}),
           passed: results.length - failed,
           failed,
           warnings,

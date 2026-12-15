@@ -63,6 +63,8 @@ export function BandAuthProvider({
   clientId,
   cookiePrefix,
   appearance,
+  hidePlatformBrand,
+  themeMode,
   locale = "zh-CN",
   localization: localizationOverrides,
   classNames,
@@ -111,6 +113,9 @@ export function BandAuthProvider({
   const [loginMethodsError, setLoginMethodsError] = useState<Error | null>(null);
   const [sessionError, setSessionError] = useState<Error | null>(null);
   const error = brandingError ?? loginMethodsError ?? sessionError;
+  const sessionSeqRef = useRef(0);
+  const brandingSeqRef = useRef(0);
+  const loginMethodsSeqRef = useRef(0);
 
   const syncLastLoginMethod = useCallback(async () => {
     if (!loginMethods?.lastLoginMethodEnabled || typeof document === "undefined") return;
@@ -126,17 +131,21 @@ export function BandAuthProvider({
     setData: (value: T) => void,
     setLoaded: (loaded: boolean) => void,
     setResError: (err: Error | null) => void,
+    seqRef: { current: number },
     after?: () => void,
   ): Promise<T | null> => {
+    const seq = ++seqRef.current;
     setResError(null);
     setLoaded(false);
     try {
       const next = await fetcher();
+      if (seq !== seqRef.current) return null;
       setData(next);
       setLoaded(true);
       after?.();
       return next;
     } catch (err) {
+      if (seq !== seqRef.current) return null;
       setLoaded(true);
       setResError(err instanceof Error ? err : new Error(String(err)));
       return null;
@@ -144,21 +153,22 @@ export function BandAuthProvider({
   };
 
   const refreshSession = useCallback(
-    () => loadResource(() => client.getSession(), setSession, setSessionLoaded, setSessionError, () => void syncLastLoginMethod()),
+    () => loadResource(() => client.getSession(), setSession, setSessionLoaded, setSessionError, sessionSeqRef, () => void syncLastLoginMethod()),
     [client, syncLastLoginMethod],
   );
   const refreshBranding = useCallback(
-    () => loadResource(() => client.getBranding(effectiveClientId), (next) => setBranding(mergeBrandingWithFallback(next, initialBranding ?? null)), setBrandingLoaded, setBrandingError),
+    () => loadResource(() => client.getBranding(effectiveClientId), (next) => setBranding(mergeBrandingWithFallback(next, initialBranding ?? null)), setBrandingLoaded, setBrandingError, brandingSeqRef),
     [client, effectiveClientId, initialBranding],
   );
   const refreshLoginMethods = useCallback(
-    () => loadResource(() => client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded, setLoginMethodsError),
+    () => loadResource(() => client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded, setLoginMethodsError, loginMethodsSeqRef),
     [client, effectiveClientId],
   );
 
   const signOut = useCallback(async () => {
     const prevSub = session?.user?.id;
     await client.signOut();
+    sessionSeqRef.current += 1;
     setSession(null);
     setSessionLoaded(true);
     setSessionError(null);
@@ -197,18 +207,19 @@ export function BandAuthProvider({
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const darkMode = branding?.branding?.darkMode;
-  const baTheme = resolveBaThemeAttribute(darkMode);
+  const effectiveDarkMode = themeMode === "light" || themeMode === "dark" ? themeMode : darkMode;
+  const baTheme = resolveBaThemeAttribute(effectiveDarkMode);
   const classTokens = useMemo(
     () => [appearance?.className, classNames?.root] as const,
     [appearance?.className, classNames?.root],
   );
   const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() =>
-    resolveEffectiveDarkTheme({ darkMode, classTokens }),
+    resolveEffectiveDarkTheme({ darkMode: effectiveDarkMode, classTokens }),
   );
 
   useEffect(() => {
     const update = () =>
-      setIsDarkTheme(resolveEffectiveDarkTheme({ darkMode, classTokens, hostEl: rootRef.current }));
+      setIsDarkTheme(resolveEffectiveDarkTheme({ darkMode: effectiveDarkMode, classTokens, hostEl: rootRef.current }));
     update();
     const observer =
       typeof document !== "undefined" && typeof MutationObserver !== "undefined"
@@ -220,7 +231,7 @@ export function BandAuthProvider({
     return () => {
       observer?.disconnect();
     };
-  }, [darkMode, classTokens]);
+  }, [effectiveDarkMode, classTokens]);
 
   const cssVariables = useMemo(
     () => resolveThemeCssVariables(branding, appearance, isDarkTheme),
@@ -244,6 +255,8 @@ export function BandAuthProvider({
       capabilitiesOverride,
       lastLoginMethod,
       appearance,
+      hidePlatformBrandOverride: hidePlatformBrand,
+      themeModeOverride: themeMode,
       isDarkTheme,
       locale,
       localization,
@@ -269,6 +282,8 @@ export function BandAuthProvider({
       capabilitiesOverride,
       lastLoginMethod,
       appearance,
+      hidePlatformBrand,
+      themeMode,
       isDarkTheme,
       locale,
       localization,
@@ -284,7 +299,7 @@ export function BandAuthProvider({
   );
 
   const hasCssVariables = Object.keys(cssVariables).length > 0;
-  const isTenantNeutral = Boolean(branding?.branding?.hidePlatformBrand);
+  const isTenantNeutral = hidePlatformBrand ?? Boolean(branding?.branding?.hidePlatformBrand);
 
   return (
     <BandAuthContext.Provider value={value}>
@@ -359,11 +374,11 @@ export function useBranding(): UseBrandingResult {
       signupEnabled: Boolean(data?.signupEnabled),
       primaryColor: b?.primaryColor ?? null,
       borderRadius: b?.borderRadius ?? null,
-      hidePlatformBrand: Boolean(b?.hidePlatformBrand),
+      hidePlatformBrand: ctx.hidePlatformBrandOverride ?? Boolean(b?.hidePlatformBrand),
       loading: b?.loading ?? undefined,
       refresh: ctx.refreshBranding,
     };
-  }, [ctx.branding, ctx.brandingLoaded, ctx.loginMethods, ctx.refreshBranding]);
+  }, [ctx.branding, ctx.brandingLoaded, ctx.hidePlatformBrandOverride, ctx.loginMethods, ctx.refreshBranding]);
 }
 
 /**

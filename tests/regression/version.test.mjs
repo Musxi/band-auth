@@ -41,6 +41,7 @@ const WORKSPACE_PACKAGE_JSONS = [
   "sdks/pages/package.json",
   "sdks/react/package.json",
   "sdks/server/package.json",
+  "sdks/web/package.json",
 ];
 
 // ---------------------------------------------------------------------------
@@ -134,10 +135,10 @@ test("TC-VERSION-compute-next-build: 同日顺延、跨日重置、旧值缺省�
 });
 
 // ---------------------------------------------------------------------------
-// 单一真相源常量与全仓 18 个工作区 package.json 一致性
+// 单一真相源常量与全仓 19 个工作区 package.json 一致性
 // ---------------------------------------------------------------------------
 
-test("TC-VERSION-ssot-consistency: contracts 常量派生关系与 18 个工作区 package.json 完全一致", () => {
+test("TC-VERSION-ssot-consistency: contracts 常量派生关系与 19 个工作区 package.json 完全一致", () => {
   const parsedVer = parseSemver(APP_VERSION);
   assert.ok(parsedVer, `APP_VERSION 必须是合法 SemVer: ${APP_VERSION}`);
   assert.ok(parseBuildVersion(BUILD_VERSION), `BUILD_VERSION 必须是合法 YYYYMMDDvN: ${BUILD_VERSION}`);
@@ -147,7 +148,7 @@ test("TC-VERSION-ssot-consistency: contracts 常量派生关系与 18 个工作�
   assert.equal(DOCKER_TAG, `${APP_VERSION}-${BUILD_VERSION}`);
   assert.equal(DOCKER_FLOATING_TAG, String(parsedVer.major));
 
-  assert.equal(WORKSPACE_PACKAGE_JSONS.length, 18);
+  assert.equal(WORKSPACE_PACKAGE_JSONS.length, 19);
   for (const relPath of WORKSPACE_PACKAGE_JSONS) {
     const pkg = JSON.parse(readFileSync(join(repoRoot, relPath), "utf8"));
     assert.equal(pkg.version, APP_VERSION, `${relPath} version 与 APP_VERSION 不一致`);
@@ -161,7 +162,7 @@ test("TC-VERSION-bump-script-cli: bump-version.mjs --check 与 --dry-run 行为�
     encoding: "utf8",
   });
   assert.match(checkOut, /\[version\] PASS/);
-  assert.match(checkOut, /18\/18/);
+  assert.match(checkOut, /19\/19/);
 
   const sameDayOut = execFileSync(
     process.execPath,

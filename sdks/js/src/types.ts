@@ -9,6 +9,7 @@ import type { OrganizationApi } from "./organization.js";
 import type { SendPhoneOtpInput, VerifyPhoneOtpInput } from "./phone.js";
 import type { SsoApi } from "./sso.js";
 import type { BandAuthTransport, HttpRequestOptions } from "./transport.js";
+import type { BrandingThemeInput } from "./theme/tokens.js";
 
 export type LoginMethod =
   | "email_password"
@@ -53,7 +54,7 @@ export interface BrandingLegalLinks {
   privacyUrl?: string | null;
 }
 
-export interface BrandingConfig {
+export interface BrandingConfig extends BrandingThemeInput {
   brandName?: string | null;
   logoUrl?: string | null;
   darkLogoUrl?: string | null;
