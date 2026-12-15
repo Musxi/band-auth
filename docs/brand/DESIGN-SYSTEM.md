@@ -29,6 +29,8 @@
 | **Band Mail** | `mail.api.band` | 事务性与触达邮件通道 | 天青（Sky Blue） | 预留槽位 |
 | **Band Pay** | `pay.api.band` | 计费与订阅结算原语 | 翡翠（Emerald） | 预留槽位 |
 
+> **官网与域名职责**：Band 家族的产品介绍与营销入口统一为 [`https://api.band/auth/`](https://api.band/auth/)；Band Auth 的访问域名 `auth.api.band` 仅承担认证服务入口（`/` 重定向 `/login`，保留登录、管理台与 API/OIDC 路径），不再托管旧版静态官网。
+
 ### 1.2 Logo 几何结构、双母版分工与资产路径
 
 全系 Logo 采用定制几何**「上彩顶盖 + 精确 `15°` 向上凹入柔角倒 V 折线双舱徽章」**体系，所有官方矢量资产均为 100% 纯闭合 `<path>` 几何轮廓（零 `<text>` 标签、零未展开 `stroke`、单色版采用单路径 `fill-rule="evenodd"` 真透明镂空）：

@@ -3,6 +3,8 @@
 > 适用版本：Band Auth v1.x（Better Auth 1.7.29 零 fork）  
 > 目标域名示例：`https://auth.example.com`（支持 `embedded` 同域托管门户 `/` 与管理台 `/admin/*`，或 `external` 独立子域无头模式）  
 > 配置模板：[apps/idp/wrangler.template.jsonc](../apps/idp/wrangler.template.jsonc)
+>
+> **域名职责固定**：生产 `https://auth.api.band` 只作为认证服务入口，`/` 保持重定向 `/login`，保留 `/login`、`/admin/*`、`/api/*`、`/oauth2/*`、`/t/{tenant}[/{pool}]/*`、`/healthz`；Band Auth 产品介绍统一由 `https://api.band/auth/` 承担。OIDC issuer 固定为 `https://auth.api.band`，不得变更。**不要**为旧官网新增任何可能影响 `/api`、`/oauth2`、OIDC 回调、邮件链接或 CORS 的跳转规则；租户白标域与平台兜底路径保持不变。
 
 ---
 

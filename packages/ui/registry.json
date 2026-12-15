@@ -1,7 +1,7 @@
 {
   "$schema": "https://ui.shadcn.com/schema/registry.json",
   "name": "api-band-ui",
-  "homepage": "https://api.band",
+  "homepage": "https://api.band/auth/",
   "items": [
     {
       "name": "api-band-tokens",

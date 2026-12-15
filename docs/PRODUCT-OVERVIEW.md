@@ -19,6 +19,12 @@
 | 技术栈 | Cloudflare Workers + D1，Better Auth 1.7.29（跟随上游，不 fork 核心） |
 | 业务租户关系 | 任何接入网站均为**租户应用**，不是平台本体 |
 
+### 官网与域名职责
+
+- **Band 家族官网入口**：`https://api.band/auth/`（产品介绍与接入说明统一由 Band 主站承担）。
+- **`https://auth.api.band`**：仅作为认证服务入口，不承担营销站点职责；`/` 保持重定向到 `/login`，保留登录、账户、管理台与 API/OIDC 路径。
+- **租户白标域**（如 `auth.<tenant>`）与平台兜底路径 `/t/{tenant}[/{pool}]` 不变；OIDC issuer 固定为 `https://auth.api.band`。
+
 ---
 
 ## 2. 要解决的问题
