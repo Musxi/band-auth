@@ -452,8 +452,10 @@ export async function resolveEffectiveBranding(params: {
   let merged = mergeTwoBrandingLayers(tenantTemplatePatch, poolPatch);
   merged = mergeTwoBrandingLayers(merged, sitePatch);
 
+  const customDomainBrand =
+    poolContext?.mode === "custom_domain" ? poolContext?.brandName?.trim() : undefined;
   const fallbackTenantBrand =
-    (poolContext?.mode === "custom_domain" ? poolContext?.brandName?.trim() : undefined) ||
+    (customDomainBrand && customDomainBrand !== "默认主池" ? customDomainBrand : undefined) ||
     (pool?.name && pool.name !== "默认主池" ? pool.name : undefined) ||
     tenant?.name ||
     poolContext?.brandName ||
