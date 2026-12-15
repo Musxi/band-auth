@@ -146,15 +146,49 @@ export function applyPublicCacheHeaders(
   });
 }
 
+export const EDGE_CACHE_OPERATION_TIMEOUT_MS = 1000;
+
 /**
- * 从 Cloudflare caches.default 安全读取公开缓存（失败静默回退回源）。
+ * 边缘缓存仅作尽力加速：为 caches.default 操作加有界等待，避免挂起 Promise 拖死请求或 waitUntil。
+ */
+export function withEdgeCacheTimeout<T>(
+  task: Promise<T>,
+  fallback: T,
+  timeoutMs = EDGE_CACHE_OPERATION_TIMEOUT_MS,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(fallback);
+    }, timeoutMs);
+    task.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * 从 Cloudflare caches.default 安全读取公开缓存（失败或超时静默回退回源）。
  */
 export async function matchEdgeCache(cacheKeyReq: Request): Promise<Response | null> {
   try {
     const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches;
     const defaultCache = cacheStorage?.default;
     if (!defaultCache) return null;
-    const hit = await defaultCache.match(cacheKeyReq);
+    const hit = await withEdgeCacheTimeout(defaultCache.match(cacheKeyReq), undefined);
     return hit ? new Response(hit.body, hit) : null;
   } catch {
     return null;
@@ -186,7 +220,7 @@ function writeEdgeCacheEntry(
 
   const writePromise = defaultCache.put(cacheKeyReq, pureResponse).catch(() => undefined);
   if (ctx && typeof ctx.waitUntil === "function") {
-    ctx.waitUntil(writePromise);
+    ctx.waitUntil(withEdgeCacheTimeout(writePromise, undefined));
   }
 }
 
