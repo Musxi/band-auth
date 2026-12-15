@@ -454,6 +454,10 @@ function parsePortedManifestFromNotices(markdown) {
     const defaultPrefix = dirHints.length >= 1 ? dirHints[0] : "";
     for (const m of itemsPart.matchAll(/`([^`]+\.(?:ts|tsx|js|mjs))`/g)) {
       const entry = m[1];
+      if (entry.startsWith("sdks/")) {
+        manifest.add(entry);
+        continue;
+      }
       const relFromReactSrc = entry.includes("/") ? entry : `${defaultPrefix}${entry}`;
       manifest.add(`sdks/react/src/${relFromReactSrc}`);
     }
