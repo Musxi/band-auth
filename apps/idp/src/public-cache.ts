@@ -203,6 +203,8 @@ function writeEdgeCacheEntry(
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches;
   const defaultCache = cacheStorage?.default;
   if (!defaultCache) return;
+  // 无 waitUntil 托管时跳过写入，避免后台 put 跨调用或测试隔离存储生命周期泄漏。
+  if (!ctx || typeof ctx.waitUntil !== "function") return;
 
   const cloned = response.clone();
   const headers = new Headers(cloned.headers);
@@ -219,9 +221,7 @@ function writeEdgeCacheEntry(
   });
 
   const writePromise = defaultCache.put(cacheKeyReq, pureResponse).catch(() => undefined);
-  if (ctx && typeof ctx.waitUntil === "function") {
-    ctx.waitUntil(withEdgeCacheTimeout(writePromise, undefined));
-  }
+  ctx.waitUntil(withEdgeCacheTimeout(writePromise, undefined));
 }
 
 /**

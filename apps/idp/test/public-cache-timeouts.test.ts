@@ -86,6 +86,29 @@ describe("边缘缓存超时与冷解析预检基线", () => {
     }
   });
 
+  it("storeInEdgeCache 无 waitUntil 时不发起后台缓存写入", async () => {
+    let putCalls = 0;
+    vi.stubGlobal("caches", {
+      default: {
+        put: () => {
+          putCalls += 1;
+          return Promise.resolve();
+        },
+      },
+    });
+    try {
+      const response = new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+      storeInEdgeCache(new Request("https://auth.example.test/cache-no-ctx"), response);
+      await Promise.resolve();
+      expect(putCalls).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("冷解析等待 D1 时 OPTIONS 会等待路由解析，但预检路径不注册 waitUntil", async () => {
     clearTenantResolverCache();
     const domainQuery = createDeferred<Record<string, unknown>>();
