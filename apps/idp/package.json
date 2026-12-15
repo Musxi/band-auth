@@ -1,7 +1,7 @@
 {
   "name": "@idp/worker",
   "version": "1.0.0",
-  "buildVersion": "20261215v2",
+  "buildVersion": "20261215v3",
   "private": true,
   "type": "module",
   "scripts": {
