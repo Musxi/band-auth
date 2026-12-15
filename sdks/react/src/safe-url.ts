@@ -103,6 +103,36 @@ export function sanitizeNavigationUrl(
   }
 }
 
+export interface ResolvePublicAssetUrlOptions {
+  /** 解析相对资源时使用的页面 origin（默认取浏览器 `window.location.origin`；SSR/无窗口时保留合法相对路径） */
+  baseOrigin?: string | null;
+}
+
+/**
+ * 校验并解析公开品牌资源 URL（Logo / Favicon / 自定义资源）：
+ * - 复用 `sanitizeNavigationUrl` 严格拦截危险协议、控制字符与 `//` 开放重定向；
+ * - 浏览器或显式 `baseOrigin` 下将 `/brand/logo.svg` 解析到当前页面 origin，避免嵌入站点相对路径误指向认证域；
+ * - SSR/无 origin 环境保留原始安全相对路径，便于服务端渲染与静态输出。
+ */
+export function resolvePublicAssetUrl(
+  rawUrl: string | null | undefined,
+  options: ResolvePublicAssetUrlOptions = {},
+): string | null {
+  const safe = sanitizeNavigationUrl(rawUrl, { allowExternalHttp: true, allowHash: false });
+  if (!safe) return null;
+  if (/^https?:\/\//i.test(safe)) return safe;
+
+  const origin = extractSafeOrigin(
+    options.baseOrigin ?? (typeof window === "undefined" ? null : window.location?.origin),
+  );
+  if (!origin) return safe;
+  try {
+    return new URL(safe, origin).href;
+  } catch {
+    return null;
+  }
+}
+
 /** 安全执行前端导航：校验通过后优先调用 SPA `navigate`，否则使用 `window.location.assign`。 */
 export function navigateSafely(
   rawUrl: string | null | undefined,

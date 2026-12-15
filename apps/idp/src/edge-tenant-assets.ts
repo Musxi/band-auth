@@ -218,22 +218,28 @@ export async function resolveEdgePortalBootstrap(
     }),
   ]);
 
-  // client_id 不存在或跨池时回退至当前池级配置，防止页面丢失白标或崩溃
-  if (context.clientId && !branding) {
-    branding = await fetchCachedPublicJson<BrandingResponseDto>({
-      canonicalPath: "/platform/branding",
-      clientId: null,
-      context,
-      getAuth,
-    });
-  }
-  if (context.clientId && !loginMethods) {
-    loginMethods = await fetchCachedPublicJson<PublicLoginMethodsResponse>({
-      canonicalPath: "/platform/login-methods",
-      clientId: null,
-      context,
-      getAuth,
-    });
+  // client_id 不存在或跨池时并行回退至当前池级配置，防止页面丢失白标或崩溃
+  if (context.clientId && (!branding || !loginMethods)) {
+    const [fallbackBranding, fallbackLoginMethods] = await Promise.all([
+      branding
+        ? Promise.resolve(branding)
+        : fetchCachedPublicJson<BrandingResponseDto>({
+            canonicalPath: "/platform/branding",
+            clientId: null,
+            context,
+            getAuth,
+          }),
+      loginMethods
+        ? Promise.resolve(loginMethods)
+        : fetchCachedPublicJson<PublicLoginMethodsResponse>({
+            canonicalPath: "/platform/login-methods",
+            clientId: null,
+            context,
+            getAuth,
+          }),
+    ]);
+    branding = fallbackBranding;
+    loginMethods = fallbackLoginMethods;
   }
 
   return { branding, loginMethods };

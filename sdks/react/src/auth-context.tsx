@@ -33,6 +33,33 @@ import type {
 
 const BandAuthContext = createContext<BandAuthContextValue | null>(null);
 
+function mergeBrandingWithFallback(
+  server: BrandingResponse | null,
+  fallback: BrandingResponse | null,
+): BrandingResponse | null {
+  if (!server || !fallback) return server ?? fallback;
+  const fb = fallback.branding as unknown as Record<string, unknown>;
+  const branding: Record<string, unknown> = { ...fb, ...(server.branding as unknown as Record<string, unknown>) };
+  for (const key in branding) {
+    const value = branding[key];
+    if (
+      value == null ||
+      (typeof value === "string" ? !value.trim() : typeof value === "object" && !Object.keys(value).length)
+    ) {
+      branding[key] = fb[key];
+    }
+  }
+  const legal = branding.legalLinks as { termsUrl?: string | null; privacyUrl?: string | null } | null | undefined;
+  if (!legal?.termsUrl && !legal?.privacyUrl) branding.legalLinks = fb.legalLinks;
+  return {
+    ...fallback,
+    ...server,
+    client: server.client ?? fallback.client,
+    ui: server.ui ?? fallback.ui,
+    branding: branding as unknown as BrandingResponse["branding"],
+  };
+}
+
 /**
  * 嵌入式身份认证上下文 Provider：
  * 自动加载 branding、loginMethods 与 session，支持 session / console / widget 三态传输模式，
@@ -90,7 +117,13 @@ export function BandAuthProvider({
     initialLoginMethods !== undefined,
   );
   const [lastLoginMethod, setLastLoginMethod] = useState<string | null>(null);
-  const [error, setError] = useState<Error | null>(null);
+  const [brandingError, setBrandingError] = useState<Error | null>(null);
+  const [loginMethodsError, setLoginMethodsError] = useState<Error | null>(null);
+  const [sessionError, setSessionError] = useState<Error | null>(null);
+  const brandingSeqRef = useRef(0);
+  const loginMethodsSeqRef = useRef(0);
+  const sessionSeqRef = useRef(0);
+  const error = brandingError ?? loginMethodsError ?? sessionError;
 
   const syncLastLoginMethod = useCallback(async () => {
     if (!loginMethods?.lastLoginMethodEnabled || typeof document === "undefined") return;
@@ -98,40 +131,50 @@ export function BandAuthProvider({
       const method = await client.getLastLoginMethod();
       setLastLoginMethod(method ?? null);
     } catch {
-      // ignore
+      // 上次登录方式仅为增强提示，读取失败不影响登录主流程
     }
   }, [client, loginMethods?.lastLoginMethodEnabled]);
+  const syncLastLoginMethodRef = useRef(syncLastLoginMethod);
+  syncLastLoginMethodRef.current = syncLastLoginMethod;
 
-  const loadResource = async <T,>(
-    fn: () => Promise<T>,
-    setData: (v: T) => void,
-    setLoaded: (b: boolean) => void,
+  const loadResource = useCallback(async <T,>(
+    seqRef: { current: number },
+    fetcher: () => Promise<T>,
+    setData: (value: T) => void,
+    setLoaded: (loaded: boolean) => void,
+    setResError: (err: Error | null) => void,
     after?: () => void,
-  ) => {
+  ): Promise<T | null> => {
+    const seq = ++seqRef.current;
+    setResError(null);
+    setLoaded(false);
     try {
-      const next = await fn();
+      const next = await fetcher();
+      if (seq !== seqRef.current) return null;
       setData(next);
       setLoaded(true);
       after?.();
       return next;
     } catch (err) {
-      setLoaded(true);
-      setError(err instanceof Error ? err : new Error(String(err)));
+      if (seq === seqRef.current) {
+        setLoaded(true);
+        setResError(err instanceof Error ? err : new Error(String(err)));
+      }
       return null;
     }
-  };
+  }, []);
 
   const refreshSession = useCallback(
-    () => loadResource(() => client.getSession(), setSession, setSessionLoaded, () => void syncLastLoginMethod()),
-    [client, syncLastLoginMethod],
+    () => loadResource(sessionSeqRef, () => client.getSession(), setSession, setSessionLoaded, setSessionError, () => void syncLastLoginMethodRef.current()),
+    [client, loadResource],
   );
   const refreshBranding = useCallback(
-    () => loadResource(() => client.getBranding(effectiveClientId), setBranding, setBrandingLoaded),
-    [client, effectiveClientId],
+    () => loadResource(brandingSeqRef, () => client.getBranding(effectiveClientId), (next) => setBranding(mergeBrandingWithFallback(next, initialBranding ?? null)), setBrandingLoaded, setBrandingError),
+    [client, effectiveClientId, initialBranding, loadResource],
   );
   const refreshLoginMethods = useCallback(
-    () => loadResource(() => client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded),
-    [client, effectiveClientId],
+    () => loadResource(loginMethodsSeqRef, () => client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded, setLoginMethodsError),
+    [client, effectiveClientId, loadResource],
   );
 
   const signOut = useCallback(async () => {
@@ -139,9 +182,10 @@ export function BandAuthProvider({
     await client.signOut();
     setSession(null);
     setSessionLoaded(true);
+    setSessionError(null);
     broadcastAuthLifecycleEvent({ type: "AUTH_LOGOUT", sub: prevSub });
-    void syncLastLoginMethod();
-  }, [client, session?.user?.id, syncLastLoginMethod]);
+    void syncLastLoginMethodRef.current();
+  }, [client, session?.user?.id]);
 
   useEffect(() => {
     completeOAuthPopupIfPresent();
@@ -162,14 +206,18 @@ export function BandAuthProvider({
 
   useEffect(() => {
     if (!autoLoad) return;
-    let active = true;
-    const run = <T,>(p: Promise<T>, onOk: (v: T) => void, onDone: (b: boolean) => void) =>
-      void p.then((res) => { if (active) { onOk(res); onDone(true); } }, () => { if (active) onDone(true); });
-    if (initialBranding === undefined) run(client.getBranding(effectiveClientId), setBranding, setBrandingLoaded);
-    if (initialLoginMethods === undefined) run(client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded);
-    if (initialSession === undefined) run(client.getSession(), setSession, setSessionLoaded);
-    return () => { active = false; };
-  }, [autoLoad, client, effectiveClientId, initialBranding, initialLoginMethods, initialSession]);
+    if (initialBranding === undefined) void refreshBranding();
+    if (initialLoginMethods === undefined) void refreshLoginMethods();
+    if (initialSession === undefined) void refreshSession();
+  }, [
+    autoLoad,
+    initialBranding,
+    initialLoginMethods,
+    initialSession,
+    refreshBranding,
+    refreshLoginMethods,
+    refreshSession,
+  ]);
 
   useEffect(() => {
     void syncLastLoginMethod();
@@ -231,6 +279,8 @@ export function BandAuthProvider({
       navigate,
       loadingFallback,
       error,
+      brandingError,
+      loginMethodsError,
       refreshSession,
       refreshBranding,
       refreshLoginMethods,
@@ -256,6 +306,8 @@ export function BandAuthProvider({
       navigate,
       loadingFallback,
       error,
+      brandingError,
+      loginMethodsError,
       refreshSession,
       refreshBranding,
       refreshLoginMethods,

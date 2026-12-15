@@ -31,6 +31,7 @@ export interface BandAuthLocalization {
     unknownError: string;
     loadingTimeoutMessage: string;
     loadingOptionsTimeoutMessage: string;
+    loadingFailedMessage: string;
     loadingRetry: string;
     loadingDirectLogin: string;
   };
@@ -172,6 +173,8 @@ export interface BandAuthLocalization {
     oneTapHint: string;
     turnstileLabel: string;
     turnstilePlaceholder: string;
+    turnstileLoadFailed: string;
+    turnstileTimeout: string;
     sessionExpiredTitle: string;
     sessionExpiredSubtitle: string;
     sessionRecoveredNotice: string;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 import { CardDescription, CardHeader, CardTitle } from "@idp/ui/atoms";
 import { useBandAuth, useBranding } from "../auth-context.js";
 import { cn, type BandAuthClassNameSlot } from "../class-names.js";
-import { sanitizeNavigationUrl } from "../safe-url.js";
+import { resolvePublicAssetUrl } from "../safe-url.js";
 import { resolveEffectiveDarkTheme } from "../theme-mode.js";
 
 /**
@@ -46,15 +46,8 @@ export function AuthCardHeader({
     resolveEffectiveDarkTheme({ darkMode, classTokens: [appearanceClass, rootSlotClass] }),
   );
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
-
-  const safeLightLogo = sanitizeNavigationUrl(branding.logoUrl, {
-    allowExternalHttp: true,
-    allowHash: false,
-  });
-  const safeDarkLogo = sanitizeNavigationUrl(branding.data?.branding?.darkLogoUrl, {
-    allowExternalHttp: true,
-    allowHash: false,
-  });
+  const safeLightLogo = resolvePublicAssetUrl(branding.logoUrl);
+  const safeDarkLogo = resolvePublicAssetUrl(branding.data?.branding?.darkLogoUrl);
 
   useEffect(() => {
     setFailedUrls([]);

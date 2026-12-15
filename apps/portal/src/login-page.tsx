@@ -16,7 +16,15 @@ import { safeNavigate } from "@/lib/safe-navigate";
  */
 export default function LoginPage() {
   const branding = useBranding();
-  const { loginMethods } = useBandAuth();
+  const auth = useBandAuth();
+  const {
+    loginMethods,
+    loginMethodsLoaded,
+    brandingError,
+    loginMethodsError,
+    refreshBranding,
+    refreshLoginMethods,
+  } = auth;
   const { loaded, isAuthenticated } = useSession();
   const [showTerms, setShowTerms] = useState(false);
 
@@ -72,10 +80,43 @@ export default function LoginPage() {
     );
   }
 
-  if (!branding.loaded || !loginMethods) {
+  const resolvedLoginMethodsLoaded = loginMethodsLoaded ?? Boolean(loginMethods);
+  const servicesPending = !branding.loaded || !resolvedLoginMethodsLoaded;
+  const servicesUnavailable =
+    (Boolean(brandingError) && !branding.data) || !loginMethods;
+  const retryPortalResources = () => {
+    if (!branding.loaded || brandingError) void refreshBranding();
+    if (!resolvedLoginMethodsLoaded || loginMethodsError || !loginMethods) {
+      void refreshLoginMethods();
+    }
+  };
+
+  if (servicesPending) {
     return (
       <main className="min-h-svh bg-background">
-        <PortalBrandLoader />
+        <PortalBrandLoader onRetry={retryPortalResources} />
+      </main>
+    );
+  }
+  if (servicesUnavailable) {
+    return (
+      <main className="min-h-svh bg-background">
+        <div
+          role="alert"
+          data-portal-login-error=""
+          className="mx-auto flex min-h-svh w-full max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
+        >
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {auth.localization.common.loadingFailedMessage}
+          </p>
+          <button
+            type="button"
+            onClick={retryPortalResources}
+            className="inline-flex min-h-9 items-center justify-center rounded-[8px] border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            {auth.localization.common.loadingRetry}
+          </button>
+        </div>
       </main>
     );
   }

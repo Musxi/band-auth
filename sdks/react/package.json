@@ -26,7 +26,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "node --input-type=module -e \"import{rmSync}from'node:fs';rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json --emitDeclarationOnly && vite build",
+    "build": "node --input-type=module -e \"import{rmSync}from'node:fs';rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json --emitDeclarationOnly && BAND_AUTH_BUILD_TARGET=index vite build && BAND_AUTH_BUILD_TARGET=admin vite build",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

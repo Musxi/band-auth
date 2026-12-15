@@ -8,7 +8,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker from "../../apps/idp/src/index.ts";
-import { isSafeNavigateUrl } from "../../apps/portal/src/lib/safe-navigate.ts";
+import { isSafeNavigateUrl, resolveSafePublicUrl } from "../../apps/portal/src/lib/safe-navigate.ts";
 import { resolvePostLoginUrl } from "../../apps/portal/src/lib/auth-api.ts";
 import {
   APP_VERSION,
@@ -236,6 +236,43 @@ test("TC-FR-B48-env: 必填环境变量异常返回 500 且不泄露字段名", 
     assert.equal(res.status, 500);
     const text = await res.text();
     assert.equal(/BETTER_AUTH_SECRET|PAIRWISE_SECRET|BETTER_AUTH_URL/.test(text), false);
+  }
+});
+
+test("resolveSafePublicUrl: 门户品牌资源相对路径解析到当前 origin，外链保留安全协议，危险协议拒绝", () => {
+  assert.equal(
+    resolveSafePublicUrl("/brand/logo-light.svg", "https://portal.example.com"),
+    "https://portal.example.com/brand/logo-light.svg",
+  );
+  assert.equal(
+    resolveSafePublicUrl("/favicon.svg?v=2", "https://portal.example.com/login"),
+    "https://portal.example.com/favicon.svg?v=2",
+  );
+  assert.equal(
+    resolveSafePublicUrl("https://cdn.example.com/logo.svg", "https://portal.example.com"),
+    "https://cdn.example.com/logo.svg",
+  );
+  assert.equal(
+    resolveSafePublicUrl("  https://cdn.example.com/logo.svg  ", "https://portal.example.com"),
+    "https://cdn.example.com/logo.svg",
+  );
+  // SSR 无 origin 时保留原始安全相对路径
+  assert.equal(resolveSafePublicUrl("/brand/logo-light.svg"), "/brand/logo-light.svg");
+
+  for (const bad of [
+    null,
+    undefined,
+    "",
+    "   ",
+    "javascript:alert(1)",
+    "data:image/png;base64,AA",
+    "//evil.example/a.svg",
+    "/\\evil.example/a.svg",
+    "http://evil.example/a.svg",
+    "https://user:pass@evil.example/a.svg",
+    "/%09/evil.example/a.svg",
+  ]) {
+    assert.equal(resolveSafePublicUrl(bad, "https://portal.example.com"), null, `should reject ${String(bad)}`);
   }
 });
 

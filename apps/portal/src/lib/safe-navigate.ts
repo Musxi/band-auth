@@ -51,3 +51,28 @@ export function safeNavigate(raw: string): boolean {
   window.location.assign(raw);
   return true;
 }
+
+/**
+ * 校验公开品牌/协议资源 URL，并在浏览器或显式 origin 下将站内相对路径解析为绝对地址：
+ * - 跨域绝对 URL 仅在通过安全协议校验后原样保留；
+ * - 同源相对路径解析到当前页面 origin，避免嵌入场景误指向认证域；
+ * - 无 origin（SSR）时保留原始安全路径。
+ */
+export function resolveSafePublicUrl(
+  raw: string | null | undefined,
+  currentOrigin?: string,
+): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const origin = currentOrigin ?? (typeof window !== "undefined" ? window.location.origin : undefined);
+  if (!isSafeNavigateUrl(trimmed, origin)) return null;
+  if (!origin) return trimmed;
+  try {
+    const parsedOrigin = new URL(origin).origin;
+    const resolved = new URL(trimmed, parsedOrigin);
+    return resolved.origin === parsedOrigin ? resolved.href : trimmed;
+  } catch {
+    return null;
+  }
+}

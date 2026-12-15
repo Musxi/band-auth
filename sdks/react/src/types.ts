@@ -133,6 +133,10 @@ export interface BandAuthContextValue {
   navigate?: (url: string) => void;
   loadingFallback?: ReactNode;
   error: Error | null;
+  /** 品牌配置加载失败错误（独立于登录方式与会话错误，便于局部重试） */
+  brandingError?: Error | null;
+  /** 登录方式加载失败错误 */
+  loginMethodsError?: Error | null;
   refreshSession: () => Promise<SessionPayload | null>;
   refreshBranding: () => Promise<BrandingResponse | null>;
   refreshLoginMethods: () => Promise<PublicLoginMethodsResponse | null>;

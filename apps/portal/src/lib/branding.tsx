@@ -23,7 +23,7 @@ import {
 } from "@idp/contracts";
 import { APP_HOST, APP_NAME } from "./app-config.ts";
 import { AUTH_BASE_URL } from "./http.ts";
-import { isSafeNavigateUrl } from "./safe-navigate.ts";
+import { resolveSafePublicUrl } from "./safe-navigate.ts";
 import { readStoredThemePreference, subscribeThemePreference } from "./theme-mode.ts";
 
 const CUSTOM_STYLE_ELEMENT_ID = "idp-tenant-custom-css";
@@ -45,15 +45,6 @@ export interface BrandingContextValue {
   copy: TenantBrandingCopy;
   legalLinks: TenantBrandingLegalLinks;
   loading: TenantLoadingConfig;
-}
-
-function isSafeBrandAssetUrl(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  return isSafeNavigateUrl(trimmed, typeof window !== "undefined" ? window.location.origin : undefined)
-    ? trimmed
-    : null;
 }
 
 function computeContrastForegroundForHex(hex: string): string | null {
@@ -225,8 +216,8 @@ export function applyBrandingTheme(
   }
 
   if (dto) {
-    const safeFavicon = isSafeBrandAssetUrl(cfg?.faviconUrl);
-    const safeLogo = isSafeBrandAssetUrl(cfg?.logoUrl);
+    const safeFavicon = resolveSafePublicUrl(cfg?.faviconUrl);
+    const safeLogo = resolveSafePublicUrl(cfg?.logoUrl);
     if (safeFavicon) {
       replaceDocumentFavicon(safeFavicon);
     } else if (safeLogo) {
@@ -298,13 +289,13 @@ function buildContextValue(
       ? rawBrandName || data?.tenantSlug || "认证中心"
       : rawBrandName || APP_NAME;
 
-  const lightLogo = isSafeBrandAssetUrl(data?.branding.logoUrl);
-  const darkLogo = isSafeBrandAssetUrl(data?.branding.darkLogoUrl);
+  const lightLogo = resolveSafePublicUrl(data?.branding.logoUrl);
+  const darkLogo = resolveSafePublicUrl(data?.branding.darkLogoUrl);
   const logoUrl = isDark ? (darkLogo ?? lightLogo) : lightLogo;
-  const faviconUrl = isSafeBrandAssetUrl(data?.branding.faviconUrl);
+  const faviconUrl = resolveSafePublicUrl(data?.branding.faviconUrl);
 
-  const rawTerms = isSafeBrandAssetUrl(data?.branding.legalLinks?.termsUrl);
-  const rawPrivacy = isSafeBrandAssetUrl(data?.branding.legalLinks?.privacyUrl);
+  const rawTerms = resolveSafePublicUrl(data?.branding.legalLinks?.termsUrl);
+  const rawPrivacy = resolveSafePublicUrl(data?.branding.legalLinks?.privacyUrl);
 
   return {
     loaded,

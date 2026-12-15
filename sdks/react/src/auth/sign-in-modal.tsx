@@ -11,11 +11,15 @@ import { X } from "lucide-react";
 import { useBandAuth, useBranding } from "../auth-context.js";
 import { cn, type BandAuthClassNames } from "../class-names.js";
 import { useAuthLifecycleChannel, type AuthLifecycleEvent } from "../lifecycle-channel.js";
+import { formatMessage } from "../i18n.js";
+import { sanitizeNavigationUrl } from "../safe-url.js";
 import { resolveThemeCssVariables } from "../styles.js";
 import { resolveBaThemeAttribute, resolveEffectiveDarkTheme } from "../theme-mode.js";
 import type { SessionUser } from "@band-auth/js";
 import type { AppShellSkeletonProps, AuthHeaderSlotProps, SignInSuccessPayload } from "../types.js";
 import { completeSilentOidcBridge, type CompleteSilentOidcBridgeResult } from "./oidc-bridge.js";
+import { ForgotPasswordForm } from "./password-recovery-views.js";
+import { SignUpForm } from "./sign-up-form.js";
 import {
   LegalLinksNotice,
   renderAuthLoadingPreset,
@@ -56,6 +60,8 @@ export interface SignInModalProps {
 const FOCUSABLE =
   'a[href],button:not(:disabled),input:not([type="hidden"]):not(:disabled),select:not(:disabled),textarea:not([type="hidden"]):not(:disabled),[tabindex]:not([tabindex="-1"]),[contenteditable]:not([contenteditable="false"])';
 const PRIMARY_INPUT = 'input:not([type="hidden"]):enabled';
+type SignInModalView = "sign-in" | "sign-up" | "forgot-password";
+
 
 async function fetchBffSessionState(
   bffBasePath: string,
@@ -85,8 +91,10 @@ async function fetchBffSessionState(
 
 /** 原地站内登录弹窗：支持焦点陷阱、Escape 关闭、引用计数锁滚、Portal 作用域同步与无 iframe 换票桥 */
 export function SignInModal({
-  open, onOpenChange, bffBasePath = "/api/auth", oauthPopup, returnTo, loadingFallback, banner,
-  portalContainer, closeOnSuccess = true, onLifecycleLogin, onSuccess, className, classNames, ...formProps
+  open, onOpenChange, bffBasePath = "/api/auth", oauthPopup, returnTo, oauthQuery, callbackURL,
+  forgotPasswordUrl, onForgotPasswordClick, signUpUrl, onSignUpClick,
+  loadingFallback, banner, portalContainer, closeOnSuccess = true, onLifecycleLogin, onSuccess, onError,
+  className, classNames,
 }: SignInModalProps): JSX.Element | null {
   const auth = useBandAuth();
   const branding = useBranding();
@@ -95,6 +103,7 @@ export function SignInModal({
   const backdropPointerDownRef = useRef(false);
   const [bridgeError, setBridgeError] = useState("");
   const [bridging, setBridging] = useState(false);
+  const [view, setView] = useState<SignInModalView>("sign-in");
 
   const rawBff = bffBasePath?.trim().replace(/\/+$/, "") || "";
   const trimmedBff = !rawBff ? "" : rawBff.startsWith("/") ? rawBff : `/${rawBff}`;
@@ -113,8 +122,8 @@ export function SignInModal({
   onLifecycleLoginRef.current = onLifecycleLogin;
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
-  const onErrorRef = useRef(formProps.onError);
-  onErrorRef.current = formProps.onError;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   const refreshSessionRef = useRef(auth.refreshSession);
   refreshSessionRef.current = auth.refreshSession;
 
@@ -159,6 +168,11 @@ export function SignInModal({
       void handleLifecycleEvent(evt);
     },
   });
+
+  useEffect(() => {
+    setView("sign-in");
+    setBridgeError("");
+  }, [open]);
 
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
@@ -236,6 +250,27 @@ export function SignInModal({
   const legalView = resolveLegalLinksView(br?.legalLinks);
   const effectiveOAuthPopup = oauthPopup ?? Boolean(trimmedBff);
   const hasCssVariables = Object.keys(cssVariables).length > 0;
+  let resetPasswordUrl: string | undefined;
+  try {
+    const base = new URL(auth.client.baseUrl);
+    resetPasswordUrl = /^https?:$/.test(base.protocol) ? `${base.origin}/reset-password` : undefined;
+  } catch {
+    resetPasswordUrl = undefined;
+  }
+  const allowedOrigins = [auth.client.baseUrl];
+  const hasExternalForgot = Boolean(onForgotPasswordClick || sanitizeNavigationUrl(forgotPasswordUrl, { allowedOrigins }));
+  const hasExternalSignUp = Boolean(onSignUpClick || sanitizeNavigationUrl(signUpUrl, { allowedOrigins }));
+  const openView = (next: SignInModalView) => {
+    setBridgeError("");
+    setView(next);
+    queueMicrotask(() => dialogRef.current?.querySelector<HTMLElement>(PRIMARY_INPUT)?.focus());
+  };
+  const dialogLabel =
+    view === "sign-up"
+      ? formatMessage(auth.localization.signUp.title, { brandName: branding.brandName })
+      : view === "forgot-password"
+        ? auth.localization.auth.forgotPasswordTitle
+        : t.signInButton;
 
   async function handleFormSuccess(payload: SignInSuccessPayload) {
     setBridgeError("");
@@ -253,7 +288,7 @@ export function SignInModal({
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       setBridgeError(e.message);
-      formProps.onError?.(e);
+      onError?.(e);
     } finally {
       setBridging(false);
     }
@@ -280,7 +315,7 @@ export function SignInModal({
         }}
       >
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={cn("ba-modal-sheet", className)}>
-          <span id={titleId} className="ba-sr">{t.signInButton}</span>
+          <span id={titleId} className="ba-sr">{dialogLabel}</span>
           <button type="button" aria-label={auth.localization.common.close} disabled={bridging} onClick={close} className="ba-modal-close">
             <X aria-hidden="true" />
           </button>
@@ -315,14 +350,38 @@ export function SignInModal({
           ) : (
             <>
               {bridgeError && <div role="alert" className="ba-modal-err">{bridgeError}</div>}
-              <SignInForm
-                {...formProps}
-                oauthPopup={effectiveOAuthPopup}
-                bffBasePath={trimmedBff}
-                hideLegalLinks
-                onSuccess={handleFormSuccess}
-                classNames={classNames}
-              />
+              {view === "sign-up" ? (
+                <SignUpForm
+                  callbackURL={callbackURL}
+                  onSignInClick={() => openView("sign-in")}
+                  onError={onError}
+                  classNames={classNames}
+                />
+              ) : view === "forgot-password" ? (
+                <ForgotPasswordForm
+                  redirectTo={resetPasswordUrl}
+                  onBackToSignIn={() => openView("sign-in")}
+                  onError={onError}
+                  classNames={classNames}
+                />
+              ) : (
+                <SignInForm
+                  oauthQuery={oauthQuery}
+                  callbackURL={callbackURL}
+                  oauthPopup={effectiveOAuthPopup}
+                  bffBasePath={trimmedBff}
+                  forgotPasswordUrl={hasExternalForgot ? forgotPasswordUrl : undefined}
+                  onForgotPasswordClick={
+                    hasExternalForgot ? onForgotPasswordClick : () => openView("forgot-password")
+                  }
+                  signUpUrl={hasExternalSignUp ? signUpUrl : undefined}
+                  onSignUpClick={hasExternalSignUp ? onSignUpClick : () => openView("sign-up")}
+                  hideLegalLinks
+                  onSuccess={handleFormSuccess}
+                  onError={onError}
+                  classNames={classNames}
+                />
+              )}
               {legalView && <LegalLinksNotice legalView={legalView} t={t} variant="modal" />}
             </>
           )}

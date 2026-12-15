@@ -406,6 +406,8 @@
 .band-auth .ba-no-head { padding-top: 1.5rem; }
 .band-auth .ba-rel { position: relative; }
 .band-auth .ba-alert-row { display: flex; align-items: flex-start; gap: 0.5rem; }
+.band-auth .ba-alert-stack { display: grid; gap: 0.5rem; justify-items: start; padding: 0.5rem 0.625rem; font-size: 0.75rem; line-height: 1.45; border-radius: var(--idp-radius, var(--radius-md, 6px)); border: 1px solid color-mix(in srgb, var(--status-danger, #BE123C) 30%, transparent); background: var(--status-danger-soft, rgba(190, 18, 60, 0.10)); color: var(--status-danger, #BE123C); }
+.band-auth .ba-link-reset { border: 0; background: none; padding: 0; cursor: pointer; text-decoration: underline; white-space: nowrap; }
 .band-auth .ba-alert-icon { width: 1rem; height: 1rem; flex-shrink: 0; margin-top: 0.125rem; }
 .band-auth .ba-recovered-banner {
   position: fixed; bottom: 1.5rem; right: 1.5rem; top: auto; left: auto; transform: none; z-index: 60;
