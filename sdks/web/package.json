@@ -1,7 +1,7 @@
 {
   "name": "@band-auth/web",
   "version": "1.0.0",
-  "buildVersion": "20261215v4",
+  "buildVersion": "20261216v1",
   "description": "框架无关的 Band Auth 登录弹窗 Web Component（Shadow DOM、按需加载，无 React 宿主依赖）。",
   "type": "module",
   "sideEffects": [

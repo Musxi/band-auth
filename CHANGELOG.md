@@ -5,6 +5,25 @@
 
 > 2026-12-10 之前的章节是根据 Git 提交记录回填的概要，细节以提交信息为准。
 
+## [1.0.0 (20261216v1)] - 2026-12-16
+
+### Added
+- 新增 `@band-auth/web` 框架无关登录弹窗 Web Component（`<band-auth-signin-modal>` / `mountBandAuthModal`），支持 Shadow DOM 隔离、按需加载、统一主题、SSR 导入安全与完整登录流程。
+
+  - 上线动作：无
+  - 下游影响：非 React 站点（含 Astro）可按需安装 `@band-auth/web`，无需引入 React 宿主依赖。
+- 新增 `@band-auth/js/auth` 与 `@band-auth/js/theme` 框架无关核心与统一主题解析器，完善 `@band-auth/astro` 的 JSON 换票桥、安全初始会话与 Astro 5 弹窗示例。
+
+  - 上线动作：无（示例接入 D1 时需按 README 初始化会话表）
+  - 下游影响：`@band-auth/react` 保留原有导出并由共享核心实现支撑，现有接入无需修改。
+
+### Changed
+- 明确 Band 家族官网入口为 Band 主站 `/auth/` 页面，`auth.api.band` 仅作为认证服务入口；退场未合并的旧静态官网分支并归档其工作树。
+
+  - 上线动作：无（不涉及运行时路由、OIDC issuer 或 CORS 配置变更）
+  - 下游影响：Band 家族官网统一由 Band 主站 `/auth/` 承担；旧入口不再由本仓库维护
+- 完善 React SDK 登录弹窗动效预设、背景隔离、请求防串写与 Turnstile 分级重试/校验
+
 ## [1.0.0 (20261215v4)] - 2026-12-15
 
 ### Fixed
