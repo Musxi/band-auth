@@ -17,8 +17,10 @@
       "@band-auth/js": ["../js/src/index.ts"],
       "@band-auth/js/auth": ["../js/src/auth/index.ts"],
       "@band-auth/js/theme": ["../js/src/theme/index.ts"],
-      "@band-auth/react": ["../react/dist/index.d.ts"],
-      "@band-auth/react/styles.css": ["../react/dist/styles.css"]
+      "@band-auth/react": ["../react/src/index.ts"],
+      "@idp/ui": ["../../packages/ui/src/index.ts"],
+      "@idp/ui/utils": ["../../packages/ui/src/utils.ts"],
+      "@idp/ui/*": ["../../packages/ui/src/*.tsx"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
