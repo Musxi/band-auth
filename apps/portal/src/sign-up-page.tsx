@@ -27,17 +27,6 @@ export default function SignUpPage() {
       pageTitle="注册账号"
       subtitle={signUpSubtitle}
       icon={<UserPlus className="size-5" aria-hidden="true" />}
-      footer={
-        <p>
-          已有账号？{" "}
-          <a
-            href={loginUrl}
-            className="underline underline-offset-4 hover:text-foreground"
-          >
-            立即登录
-          </a>
-        </p>
-      }
     >
       <AuthView
         view="sign-up"
