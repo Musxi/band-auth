@@ -46,6 +46,7 @@ interface DomainRow {
   subScope: string;
   brandingJson: string | null;
   capabilitiesJson?: string | null;
+  siteDisplayName?: string | null;
 }
 
 interface TenantRow {
@@ -312,7 +313,8 @@ async function resolveCustomDomainRoute(
              p."signupEnabled" AS signupEnabled,
              p."subScope" AS subScope,
              p."brandingJson" AS brandingJson,
-             p."capabilitiesJson" AS capabilitiesJson
+             p."capabilitiesJson" AS capabilitiesJson,
+             (SELECT s."displayName" FROM "cidTenantSite" s WHERE s."authDomainId" = d."id" AND s."deletedAt" IS NULL LIMIT 1) AS siteDisplayName
            FROM "cidTenantDomain" d
            INNER JOIN "cidTenant" t ON t."id" = d."tenantId"
            INNER JOIN "cidUserPool" p ON p."id" = d."poolId"
@@ -327,7 +329,8 @@ async function resolveCustomDomainRoute(
              p."signupEnabled" AS signupEnabled,
              p."subScope" AS subScope,
              p."brandingJson" AS brandingJson,
-             p."capabilitiesJson" AS capabilitiesJson
+             p."capabilitiesJson" AS capabilitiesJson,
+             (SELECT s."displayName" FROM "cidTenantSite" s WHERE s."authDomainId" = d."id" AND s."deletedAt" IS NULL LIMIT 1) AS siteDisplayName
            FROM "cidTenantDomain" d
            INNER JOIN "cidTenant" t ON t."id" = d."tenantId"
            INNER JOIN "cidUserPool" p ON p."id" = d."poolId"
@@ -345,7 +348,7 @@ async function resolveCustomDomainRoute(
   }
 
   const origin = `${url.protocol}//${rawHost}`;
-  const branding = parseBrandingJson(row.brandingJson, row.poolName);
+  const branding = parseBrandingJson(row.brandingJson, row.siteDisplayName || row.poolName);
   const rawPoolCapabilities = parsePoolCapabilitiesJson(row.capabilitiesJson);
   const effectiveCapabilities = resolveEffectiveCapabilities(
     resolveCapabilities(env),

@@ -14,6 +14,7 @@ import {
   type TenantDomainDto,
 } from "@idp/contracts";
 import type { Env } from "../src/index";
+import { clearTenantResolverCache } from "../src/tenant-resolver";
 import {
   CookieJar,
   IDP_ORIGIN,
@@ -324,6 +325,13 @@ describe("Phase 2: 自定义域名（Cloudflare for SaaS）、三层白标品牌
     });
     expect(site.authDomainId).toBe(domain.id);
 
+    clearTenantResolverCache();
+    const siteBrandingRes = await domainFetch(devEnv, `https://${hostname}`, "/api/platform/branding");
+    expect(siteBrandingRes.status).toBe(200);
+    const siteBranding = (await siteBrandingRes.json()) as BrandingResponseDto;
+    expect(siteBranding.mode).toBe("custom_domain");
+    expect(siteBranding.branding.brandName).toBe("Acme Portal App");
+
     const delRes = await workerFetch(
       devEnv,
       `/platform/domains/${domain.id}`,
@@ -344,6 +352,7 @@ describe("Phase 2: 自定义域名（Cloudflare for SaaS）、三层白标品牌
       .first<{ authDomainId: string | null }>();
     expect(siteRow?.authDomainId).toBeNull();
 
+    clearTenantResolverCache();
     const afterDelRes = await domainFetch(devEnv, `https://${hostname}`, "/api/platform/branding");
     expect(afterDelRes.status).toBe(404);
   });
