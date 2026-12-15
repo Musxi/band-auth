@@ -14,7 +14,7 @@ import { AlertCircle, Eye, EyeOff, Info } from "lucide-react";
 import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
 import { formatMessage, type BandAuthLocalization } from "../i18n.js";
-import { navigateSafely, resolvePublicAssetUrl, sanitizeNavigationUrl } from "../safe-url.js";
+import { navigateSafely, sanitizeNavigationUrl } from "../safe-url.js";
 import { alertErrorStyle, alertInfoStyle, cardStyle, inputStyle, outlineButtonStyle, primaryButtonStyle } from "../styles.js";
 import type { SignInProps } from "../types.js";
 import { AnonymousSignInButton } from "./anonymous-upgrade.js";
@@ -109,15 +109,7 @@ export function renderAuthLoadingPreset({
   showTopProgress?: boolean;
   className?: string;
 }): JSX.Element {
-  const props = {
-    logoUrl: resolvePublicAssetUrl(logoUrl),
-    brandName,
-    hidePlatformBrand,
-    primaryColor,
-    message,
-    showTopProgress,
-    className,
-  };
+  const props = { logoUrl, brandName, hidePlatformBrand, primaryColor, message, showTopProgress, className };
   if (preset === "bar") return <AuthLoadingBarPreset {...props} />;
   if (preset === "ring") return <AuthLoadingRingPreset {...props} />;
   return <AuthLoadingSkeletonPreset {...props} />;
@@ -137,6 +129,10 @@ export function SignInForm({
   const otpInputRef = useRef<HTMLInputElement | null>(null);
   const policyLoading = !auth.brandingLoaded || !auth.loginMethodsLoaded;
   const loaderPhase = useProgressiveLoaderState({ loading: policyLoading });
+  const retryResources = () => {
+    void auth.refreshBranding();
+    void auth.refreshLoginMethods();
+  };
 
   const summary = useMemo(() => summarizeSignInCapabilities(loginMethods?.effectiveMethods ?? []), [loginMethods]);
   const otpTiming = resolveOtpTimingPolicy(loginMethods);
@@ -310,10 +306,7 @@ export function SignInForm({
           message={localization.common.loadingOptionsTimeoutMessage}
           retryLabel={localization.common.loadingRetry}
           directLoginLabel={localization.common.loadingDirectLogin}
-          onRetry={() => {
-            void auth.refreshBranding();
-            void auth.refreshLoginMethods();
-          }}
+          onRetry={retryResources}
           className={slot("card", className)}
         />
       );
@@ -332,25 +325,6 @@ export function SignInForm({
           showTopProgress: brLoading?.showTopProgress,
           className: slot("card", className),
         })}
-      </div>
-    );
-  }
-
-  const resourceUnavailable =
-    (auth.brandingError && !branding.data) || (auth.loginMethodsError && !loginMethods);
-  const retryResources = () => {
-    void auth.refreshBranding();
-    void auth.refreshLoginMethods();
-  };
-  if (resourceUnavailable) {
-    return (
-      <div role="alert" data-auth-resource-error="" className="ba:grid ba:gap-3">
-        <AuthTimeoutRecoveryCard
-          message={localization.common.loadingFailedMessage}
-          retryLabel={localization.common.loadingRetry}
-          onRetry={retryResources}
-          className={slot("card", className)}
-        />
       </div>
     );
   }
@@ -460,13 +434,13 @@ export function SignInForm({
             )}
 
             <TurnstileSlot onToken={setCaptchaToken} onExpire={() => setCaptchaToken("")} resetSignal={resetSignal} />
-            {(error || auth.brandingError || auth.loginMethodsError) && (
+            {(error || auth.error) && (
               <div role="alert" className={cn("ba-alert-row", slot("error"))} style={alertErrorStyle}>
                 <AlertCircle aria-hidden="true" className="ba-alert-icon" />
-                <span>{error || localization.common.loadingFailedMessage}</span>
+                <span>{error || localization.common.unknownError}</span>
                 {!error && (
                   <button type="button" onClick={retryResources} className="ba-muted-link ba-link-reset">
-                    {localization.common.loadingRetry}
+                    {localization.common.retry}
                   </button>
                 )}
               </div>

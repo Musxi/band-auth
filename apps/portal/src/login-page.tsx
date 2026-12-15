@@ -20,8 +20,7 @@ export default function LoginPage() {
   const {
     loginMethods,
     loginMethodsLoaded,
-    brandingError,
-    loginMethodsError,
+    error,
     refreshBranding,
     refreshLoginMethods,
   } = auth;
@@ -83,10 +82,10 @@ export default function LoginPage() {
   const resolvedLoginMethodsLoaded = loginMethodsLoaded ?? Boolean(loginMethods);
   const servicesPending = !branding.loaded || !resolvedLoginMethodsLoaded;
   const servicesUnavailable =
-    (Boolean(brandingError) && !branding.data) || !loginMethods;
+    (Boolean(error) && !branding.data) || !loginMethods;
   const retryPortalResources = () => {
-    if (!branding.loaded || brandingError) void refreshBranding();
-    if (!resolvedLoginMethodsLoaded || loginMethodsError || !loginMethods) {
+    if (!branding.loaded || (Boolean(error) && !branding.data)) void refreshBranding();
+    if (!resolvedLoginMethodsLoaded || (Boolean(error) && !loginMethods)) {
       void refreshLoginMethods();
     }
   };
@@ -107,7 +106,7 @@ export default function LoginPage() {
           className="mx-auto flex min-h-svh w-full max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
         >
           <p className="text-sm leading-relaxed text-muted-foreground">
-            {auth.localization.common.loadingFailedMessage}
+            登录配置加载失败，请重试。
           </p>
           <button
             type="button"

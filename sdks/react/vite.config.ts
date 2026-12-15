@@ -361,40 +361,8 @@ function bandAuthCssIsolationPlugin(): Plugin {
   };
 }
 
-function buildEntries() {
-  const target = process.env.BAND_AUTH_BUILD_TARGET;
-  const index = resolve(currentDir, "src/index.ts");
-  const admin = resolve(currentDir, "src/admin/index.ts");
-  const styles = resolve(currentDir, "src/styles/band-auth.css");
-  if (target === "index") return { index, styles };
-  if (target === "admin") return { "admin/index": admin };
-  return { index, "admin/index": admin, styles };
-}
-
-function bandAuthAdminSharedContextPlugin(): Plugin {
-  return {
-    name: "band-auth-admin-shared-context",
-    enforce: "pre",
-    resolveId(source, importer) {
-      if (
-        source === "../auth-context.js" &&
-        importer?.replace(/\\/g, "/").includes("/sdks/react/src/admin/")
-      ) {
-        return { id: "../index.js", external: true };
-      }
-      return null;
-    },
-  };
-}
-
 export default defineConfig({
-  plugins: [
-    bandAuthUiPrefixPlugin(),
-    ...(process.env.BAND_AUTH_BUILD_TARGET === "admin" ? [bandAuthAdminSharedContextPlugin()] : []),
-    react(),
-    tailwindcss(),
-    bandAuthCssIsolationPlugin(),
-  ],
+  plugins: [bandAuthUiPrefixPlugin(), react(), tailwindcss(), bandAuthCssIsolationPlugin()],
   resolve: {
     alias: [
       { find: /^@idp\/ui\/utils(?:\.ts)?$/, replacement: resolve(currentDir, "../../packages/ui/src/utils.ts") },
@@ -406,7 +374,11 @@ export default defineConfig({
     emptyOutDir: false,
     cssCodeSplit: true,
     lib: {
-      entry: buildEntries(),
+      entry: {
+        index: resolve(currentDir, "src/index.ts"),
+        "admin/index": resolve(currentDir, "src/admin/index.ts"),
+        styles: resolve(currentDir, "src/styles/band-auth.css"),
+      },
       formats: ["es"],
       cssFileName: "styles",
     },

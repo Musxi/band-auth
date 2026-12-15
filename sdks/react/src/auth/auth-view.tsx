@@ -25,9 +25,13 @@ export function AuthView({
   signInUrl,
   signUpUrl,
   forgotPasswordUrl,
+  onForgotPasswordClick,
+  onSignUpClick,
   allowSignup,
   hideHeader,
   hideLegalLinks,
+  oauthPopup,
+  bffBasePath,
   onSuccess,
   onError,
   className,
@@ -126,10 +130,12 @@ export function AuthView({
       initialTwoFactorMode={initialTwoFactorMode}
       oauthQuery={oauthQuery}
       callbackURL={callbackURL}
+      oauthPopup={oauthPopup}
+      bffBasePath={bffBasePath}
       forgotPasswordUrl={forgotPasswordUrl}
-      onForgotPasswordClick={forgotPasswordUrl ? undefined : () => switchView("forgot-password")}
+      onForgotPasswordClick={onForgotPasswordClick ?? (forgotPasswordUrl ? undefined : () => switchView("forgot-password"))}
       signUpUrl={signUpUrl}
-      onSignUpClick={signUpUrl ? undefined : () => switchView("sign-up")}
+      onSignUpClick={onSignUpClick ?? (signUpUrl ? undefined : () => switchView("sign-up"))}
       hideHeader={hideHeader}
       hideLegalLinks={hideLegalLinks}
       onSuccess={onSuccess}

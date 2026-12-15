@@ -22,8 +22,6 @@ interface TurnstileWindowApi {
   reset?: (widgetId: string) => void;
 }
 
-type TurnstilePhase = "loading" | "ready" | "timeout" | "error";
-
 export interface TurnstileSlotProps {
   onToken: (token: string) => void;
   onExpire?: () => void;
@@ -45,33 +43,24 @@ export function TurnstileSlot({ onToken, onExpire, resetSignal, className }: Tur
   const onExpireRef = useRef(onExpire);
   onTokenRef.current = onToken;
   onExpireRef.current = onExpire;
-  const [phase, setPhase] = useState<TurnstilePhase>("loading");
-  const [retryNonce, setRetryNonce] = useState(0);
-  const resetSignalRef = useRef(resetSignal);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!capabilities.captcha || !capabilities.turnstileSiteKey || typeof window === "undefined") return;
     const siteKey = capabilities.turnstileSiteKey;
     const win = window as unknown as { turnstile?: TurnstileWindowApi };
     let active = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timer: ReturnType<typeof setTimeout>;
     let script: HTMLScriptElement | null = null;
 
-    const stop = () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const fail = (reason: "timeout" | "error") => {
+    const stop = () => clearTimeout(timer);
+    const fail = () => {
       if (!active) return;
       stop();
-      setPhase(reason);
+      setFailed(true);
       onExpireRef.current?.();
-      if (!win.turnstile && script) {
-        script.dataset.bandAuthFailed = "1";
-        script.remove();
-      }
+      script?.remove();
     };
     const mountWidget = () => {
       if (!active || !containerRef.current || !win.turnstile || widgetIdRef.current) return;
@@ -81,39 +70,29 @@ export function TurnstileSlot({ onToken, onExpire, resetSignal, className }: Tur
           callback: (token) => {
             if (!active) return;
             stop();
-            setPhase("ready");
             onTokenRef.current(token);
           },
-          "expired-callback": () => {
-            if (active) onExpireRef.current?.();
-          },
-          "error-callback": () => {
-            if (active) fail("error");
-          },
+          "expired-callback": () => onExpireRef.current?.(),
+          "error-callback": fail,
         });
         stop();
-        setPhase("ready");
       } catch {
-        fail("error");
+        fail();
       }
     };
 
-    setPhase("loading");
-    timer = setTimeout(() => fail("timeout"), LOAD_TIMEOUT_MS);
+    setFailed(false);
+    timer = setTimeout(fail, LOAD_TIMEOUT_MS);
     if (win.turnstile) {
       mountWidget();
     } else {
       script = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
-      if (script?.dataset.bandAuthFailed === "1") {
-        script.remove();
-        script = null;
-      }
       if (!script) {
         script = document.createElement("script");
         script.id = SCRIPT_ID;
         script.src = SCRIPT_SRC;
         script.async = script.defer = true;
-        script.onerror = () => fail("error");
+        script.onerror = fail;
         document.head.appendChild(script);
       }
       script.addEventListener("load", mountWidget);
@@ -123,49 +102,37 @@ export function TurnstileSlot({ onToken, onExpire, resetSignal, className }: Tur
       active = false;
       stop();
       script?.removeEventListener("load", mountWidget);
-      if (script) script.onerror = null;
       if (widgetIdRef.current && win.turnstile?.remove) {
         win.turnstile.remove(widgetIdRef.current);
         widgetIdRef.current = null;
       }
     };
-  }, [capabilities.captcha, capabilities.turnstileSiteKey, retryNonce]);
+  }, [capabilities.captcha, capabilities.turnstileSiteKey, attempt]);
 
   useEffect(() => {
-    if (resetSignal === undefined || resetSignal === resetSignalRef.current) return;
-    resetSignalRef.current = resetSignal;
-    if (!widgetIdRef.current || typeof window === "undefined") return;
+    if (resetSignal === undefined || !widgetIdRef.current || typeof window === "undefined") return;
     const win = window as unknown as { turnstile?: TurnstileWindowApi };
     try {
       win.turnstile?.reset?.(widgetIdRef.current);
     } catch {
-      setPhase("error");
+      setFailed(true);
     }
   }, [resetSignal]);
 
   if (!capabilities.captcha || !capabilities.turnstileSiteKey) return null;
 
-  const failed = phase !== "loading" && phase !== "ready";
-  const retry = () => {
-    setPhase("loading");
-    setRetryNonce((n) => n + 1);
-  };
-
   return (
     <div
       data-band-auth-turnstile=""
-      data-turnstile-status={failed ? "error" : phase}
       role="region"
       aria-label={localization.auth.turnstileLabel}
       className={cn("ba:my-1", className)}
     >
       <div ref={containerRef} hidden={failed} />
       {failed && (
-        <div role="alert" data-band-auth-turnstile-error="" className="ba-alert-stack">
-          <span>
-            {phase === "timeout" ? localization.auth.turnstileTimeout : localization.auth.turnstileLoadFailed}
-          </span>
-          <button type="button" onClick={retry} className="ba-muted-link ba-link-reset">
+        <div role="alert" className="ba-alert-stack">
+          {localization.common.unknownError}
+          <button type="button" onClick={() => setAttempt((n) => n + 1)} className="ba-muted-link ba-link-reset">
             {localization.common.retry}
           </button>
         </div>

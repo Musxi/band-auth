@@ -19,6 +19,7 @@ const {
   createBandAuthClient,
 } = jsSdk;
 const {
+  AuthView,
   BandAuthProvider,
   SessionExpiredModal,
   SignInForm,
@@ -321,9 +322,9 @@ test("SignInModal: closeOnSuccess 默认自动关窗、closeOnSuccess=false 保�
       ctxMap,
     );
     await h1.flush();
-    const form1 = findElement(h1.getOutput(), (el) => el.type === SignInForm);
-    assert.ok(form1);
-    await form1.props.onSuccess({ result: { user: { id: "u_1" } }, session: null });
+    const view1 = findElement(h1.getOutput(), (el) => el.type === AuthView);
+    assert.ok(view1);
+    await view1.props.onSuccess({ result: { user: { id: "u_1" } }, session: null });
     assert.equal(successPayloads.length, 1);
     assert.deepEqual(openCalls, [false]);
     h1.unmount();
@@ -342,8 +343,9 @@ test("SignInModal: closeOnSuccess 默认自动关窗、closeOnSuccess=false 保�
       ctxMap,
     );
     await h2.flush();
-    const form2 = findElement(h2.getOutput(), (el) => el.type === SignInForm);
-    await form2.props.onSuccess({ result: { user: { id: "u_1" } }, session: null });
+    const view2 = findElement(h2.getOutput(), (el) => el.type === AuthView);
+    assert.ok(view2);
+    await view2.props.onSuccess({ result: { user: { id: "u_1" } }, session: null });
     assert.deepEqual(openCalls, [], "closeOnSuccess=false 时不得自动关窗");
     h2.unmount();
 
@@ -434,8 +436,9 @@ test("SignInModal: closeOnSuccess 默认自动关窗、closeOnSuccess=false 保�
       ]),
     );
     await h4.flush();
-    const form4 = findElement(h4.getOutput(), (el) => el.type === SignInForm);
-    await form4.props.onSuccess({ result: { user: { id: "u_bridge" } }, session: null });
+    const view4 = findElement(h4.getOutput(), (el) => el.type === AuthView);
+    assert.ok(view4);
+    await view4.props.onSuccess({ result: { user: { id: "u_bridge" } }, session: null });
     assert.equal(bridgeSuccessCount, 1, "completeSilentOidcBridge 内部广播 AUTH_LOGIN 时 onSuccess 仅应触发 1 次");
     assert.deepEqual(bridgeOpenCalls, [false]);
     h4.unmount();

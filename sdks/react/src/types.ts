@@ -133,10 +133,6 @@ export interface BandAuthContextValue {
   navigate?: (url: string) => void;
   loadingFallback?: ReactNode;
   error: Error | null;
-  /** 品牌配置加载失败错误（独立于登录方式与会话错误，便于局部重试） */
-  brandingError?: Error | null;
-  /** 登录方式加载失败错误 */
-  loginMethodsError?: Error | null;
   refreshSession: () => Promise<SessionPayload | null>;
   refreshBranding: () => Promise<BrandingResponse | null>;
   refreshLoginMethods: () => Promise<PublicLoginMethodsResponse | null>;
@@ -267,11 +263,15 @@ export interface AuthViewProps {
   signInUrl?: string;
   signUpUrl?: string;
   forgotPasswordUrl?: string;
+  onForgotPasswordClick?: () => void;
+  onSignUpClick?: () => void;
   allowSignup?: boolean;
   /** 隐藏内嵌表单卡片内置标题（外层页面壳层已展示标题时使用） */
   hideHeader?: boolean;
   /** 隐藏内嵌登录卡片底部法律协议栏（外层壳层已渲染时使用，避免重复） */
   hideLegalLinks?: boolean;
+  oauthPopup?: boolean;
+  bffBasePath?: string;
   onSuccess?: (payload: SignInSuccessPayload | SignUpSuccessPayload | { verified?: boolean }) => void | Promise<void>;
   onError?: (error: Error) => void;
   className?: string;

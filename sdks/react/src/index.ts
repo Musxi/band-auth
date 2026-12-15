@@ -36,9 +36,7 @@ export { resolveBaThemeAttribute, resolveEffectiveDarkTheme, type BandAuthThemeM
 export {
   extractSafeOrigin,
   navigateSafely,
-  resolvePublicAssetUrl,
   sanitizeNavigationUrl,
-  type ResolvePublicAssetUrlOptions,
   type SanitizeNavigationUrlOptions,
 } from "./safe-url.js";
 export {

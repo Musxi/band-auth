@@ -46,7 +46,7 @@ export function AuthCardHeader({
     resolveEffectiveDarkTheme({ darkMode, classTokens: [appearanceClass, rootSlotClass] }),
   );
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
-  const safeLightLogo = resolvePublicAssetUrl(branding.logoUrl);
+  const safeLightLogo = branding.logoUrl;
   const safeDarkLogo = resolvePublicAssetUrl(branding.data?.branding?.darkLogoUrl);
 
   useEffect(() => {

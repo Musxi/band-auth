@@ -20,6 +20,7 @@ function loadReactDep(id) {
 const React = loadReactDep("react");
 const sdk = await import("../dist/index.js");
 const {
+  AuthView,
   BandAuthProvider,
   ForgotPasswordForm,
   SignInForm,
@@ -27,7 +28,6 @@ const {
   SignUpForm,
   TurnstileSlot,
   createBandAuthClient,
-  resolvePublicAssetUrl,
   useBranding,
 } = sdk;
 
@@ -264,10 +264,9 @@ function createBandAuthContextStub(overrides = {}) {
     sessionLoaded: true,
     branding,
     brandingLoaded: true,
-    brandingError: null,
     loginMethods,
     loginMethodsLoaded: true,
-    loginMethodsError: null,
+    error: null,
     lastLoginMethod: null,
     isDarkTheme: false,
     locale: "zh-CN",
@@ -280,25 +279,25 @@ function createBandAuthContextStub(overrides = {}) {
   };
 }
 
-test("resolvePublicAssetUrl: 相对品牌资源按页面 origin 解析，SSR 保留相对路径，危险协议一律拦截", () => {
-  assert.equal(
-    resolvePublicAssetUrl("/brand/logo-light.svg", { baseOrigin: "https://app.example.com" }),
-    "https://app.example.com/brand/logo-light.svg",
-  );
-  assert.equal(
-    resolvePublicAssetUrl("brand/logo.svg", { baseOrigin: "https://app.example.com/catalog" }),
-    "https://app.example.com/brand/logo.svg",
-  );
-  assert.equal(
-    resolvePublicAssetUrl("/favicon.svg?v=2", { baseOrigin: "https://portal.example.com/page" }),
-    "https://portal.example.com/favicon.svg?v=2",
-  );
-  assert.equal(
-    resolvePublicAssetUrl("https://cdn.example.com/logo.svg", { baseOrigin: "https://app.example.com" }),
-    "https://cdn.example.com/logo.svg",
-  );
+test("useBranding: 相对品牌资源按页面 origin 解析，SSR 保留相对路径，危险协议一律拦截", () => {
+  const renderLogo = (logoUrl) => {
+    const ctx = createBandAuthContextStub({
+      branding: {
+        ...initialBrandingFixture,
+        branding: { ...initialBrandingFixture.branding, logoUrl },
+      },
+    });
+    const h = mountHookHarness(() => useBranding(), new Map([[BandAuthContextObj, ctx]]));
+    try {
+      return h.getOutput().logoUrl;
+    } finally {
+      h.unmount();
+    }
+  };
+
   // SSR / 无 origin 时保留合法相对路径，避免服务端渲染丢失品牌 logo
-  assert.equal(resolvePublicAssetUrl("/brand/logo-light.svg"), "/brand/logo-light.svg");
+  assert.equal(renderLogo("/brand/logo-light.svg"), "/brand/logo-light.svg");
+  assert.equal(renderLogo("https://cdn.example.com/logo.svg"), "https://cdn.example.com/logo.svg");
   for (const bad of [
     "",
     "   ",
@@ -311,24 +310,16 @@ test("resolvePublicAssetUrl: 相对品牌资源按页面 origin 解析，SSR 保
     "/\\evil.example/logo.svg",
     "/brand/\u0000logo.svg",
   ]) {
-    assert.equal(
-      resolvePublicAssetUrl(bad, { baseOrigin: "https://app.example.com" }),
-      null,
-      `should reject ${String(bad)}`,
-    );
+    assert.equal(renderLogo(bad), null, `should reject ${String(bad)}`);
   }
 
   const prevWindow = globalThis.window;
   globalThis.window = { location: { origin: "https://host.example.com" } };
   try {
-    assert.equal(
-      resolvePublicAssetUrl("/brand/logo-light.svg"),
-      "https://host.example.com/brand/logo-light.svg",
-    );
-    assert.equal(
-      resolvePublicAssetUrl("https://cdn.example.com/logo.svg"),
-      "https://cdn.example.com/logo.svg",
-    );
+    assert.equal(renderLogo("/brand/logo-light.svg"), "https://host.example.com/brand/logo-light.svg");
+    assert.equal(renderLogo("brand/logo.svg"), "https://host.example.com/brand/logo.svg");
+    assert.equal(renderLogo("/favicon.svg?v=2"), "https://host.example.com/favicon.svg?v=2");
+    assert.equal(renderLogo("https://cdn.example.com/logo.svg"), "https://cdn.example.com/logo.svg");
   } finally {
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
@@ -387,28 +378,23 @@ test("BandAuthProvider: 资源加载失败显式暴露错误并可重试加载�
     assert.equal(ctx.loginMethodsLoaded, true);
     assert.equal(ctx.branding, null);
     assert.equal(ctx.loginMethods, null);
-    assert.ok(ctx.brandingError instanceof Error);
-    assert.ok(ctx.loginMethodsError instanceof Error);
-    assert.ok(ctx.error === ctx.brandingError || ctx.error === ctx.loginMethodsError);
+    assert.ok(ctx.error instanceof Error);
 
     brandingMode = "defer";
     const pendingBranding = ctx.refreshBranding();
     ctx = h.getOutput().props.value;
     assert.equal(ctx.brandingLoaded, false, "重试期间切回 loading 态");
-    assert.equal(ctx.brandingError, null, "重试应清除上一次错误");
     assert.equal(typeof resolveDeferredBranding, "function");
     resolveDeferredBranding();
     await pendingBranding;
     ctx = h.getOutput().props.value;
     assert.equal(ctx.brandingLoaded, true);
-    assert.equal(ctx.brandingError, null);
     assert.equal(ctx.branding.branding.brandName, "Server Demo");
 
     loginMode = "success";
     await ctx.refreshLoginMethods();
     ctx = h.getOutput().props.value;
     assert.equal(ctx.loginMethodsLoaded, true);
-    assert.equal(ctx.loginMethodsError, null);
     assert.deepEqual(ctx.loginMethods.effectiveMethods, ["email_password", "passkey"]);
     assert.equal(ctx.error, null);
 
@@ -464,7 +450,7 @@ test("BandAuthProvider: 资源加载失败显式暴露错误并可重试加载�
   }
 });
 
-test("SignInModal: 内置注册/找回密码视图切换、外部回调优先、资源失败重试与关闭复位", async () => {
+test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外部回调优先、关闭复位与资源失败重试", async () => {
   let open = true;
   const ctxMap = new Map([[BandAuthContextObj, createBandAuthContextStub()]]);
   const h = mountHookHarness(
@@ -479,45 +465,59 @@ test("SignInModal: 内置注册/找回密码视图切换、外部回调优先、
   );
   try {
     await h.flush();
-    let form = findElement(h.getOutput(), (el) => el.type === SignInForm);
-    assert.ok(form, "默认渲染登录表单");
-    assert.equal(typeof form.props.onForgotPasswordClick, "function", "未传外链时默认提供找回密码入口");
-    assert.equal(typeof form.props.onSignUpClick, "function", "未传外链时默认提供注册入口");
-    assert.equal(form.props.forgotPasswordUrl, undefined);
-    assert.equal(form.props.signUpUrl, undefined);
+    let authView = findElement(h.getOutput(), (el) => el.type === AuthView);
+    assert.ok(authView, "弹窗内部渲染 AuthView");
+    assert.equal(authView.props.hideLegalLinks, true);
+    assert.equal(authView.props.redirectTo, "https://auth.example.com/reset-password");
+    assert.equal(authView.props.forgotPasswordUrl, undefined, "未传外链时交由 AuthView 切换内置视图");
+    assert.equal(authView.props.signUpUrl, undefined);
 
-    form.props.onForgotPasswordClick();
-    await h.flush();
-    let forgot = findElement(h.getOutput(), (el) => el.type === ForgotPasswordForm);
-    assert.ok(forgot, "点击找回密码应切换到内置找回密码表单");
-    assert.equal(forgot.props.redirectTo, "https://auth.example.com/reset-password");
-    assert.equal(typeof forgot.props.onBackToSignIn, "function");
-    forgot.props.onBackToSignIn();
-    await h.flush();
-    form = findElement(h.getOutput(), (el) => el.type === SignInForm);
-    assert.ok(form, "找回密码表单可返回登录");
+    const hv = mountHookHarness(() => AuthView(authView.props), ctxMap);
+    try {
+      await hv.flush();
+      let form = findElement(hv.getOutput(), (el) => el.type === SignInForm);
+      assert.ok(form, "默认渲染登录表单");
+      assert.equal(typeof form.props.onForgotPasswordClick, "function", "未传外链时默认提供找回密码入口");
+      assert.equal(typeof form.props.onSignUpClick, "function", "未传外链时默认提供注册入口");
 
-    form.props.onSignUpClick();
-    await h.flush();
-    const signUp = findElement(h.getOutput(), (el) => el.type === SignUpForm);
-    assert.ok(signUp, "点击注册应切换到内置注册表单");
-    assert.equal(typeof signUp.props.onSignInClick, "function");
-    signUp.props.onSignInClick();
-    await h.flush();
-    form = findElement(h.getOutput(), (el) => el.type === SignInForm);
-    assert.ok(form, "注册表单可返回登录");
+      form.props.onForgotPasswordClick();
+      await hv.flush();
+      const forgot = findElement(hv.getOutput(), (el) => el.type === ForgotPasswordForm);
+      assert.ok(forgot, "点击找回密码应切换到内置找回密码表单");
+      assert.equal(forgot.props.redirectTo, "https://auth.example.com/reset-password");
+      assert.equal(typeof forgot.props.onBackToSignIn, "function");
+      forgot.props.onBackToSignIn();
+      await hv.flush();
+      form = findElement(hv.getOutput(), (el) => el.type === SignInForm);
+      assert.ok(form, "找回密码表单可返回登录");
 
-    // 关闭弹窗再打开时重置回登录视图
-    form.props.onSignUpClick();
-    await h.flush();
-    assert.ok(findElement(h.getOutput(), (el) => el.type === SignUpForm));
+      form.props.onSignUpClick();
+      await hv.flush();
+      const signUp = findElement(hv.getOutput(), (el) => el.type === SignUpForm);
+      assert.ok(signUp, "点击注册应切换到内置注册表单");
+      assert.equal(typeof signUp.props.onSignInClick, "function");
+      signUp.props.onSignInClick();
+      await hv.flush();
+      assert.ok(findElement(hv.getOutput(), (el) => el.type === SignInForm), "注册表单可返回登录");
+    } finally {
+      hv.unmount();
+    }
+
+    // 关闭弹窗再打开时卸载并重新挂载 AuthView，视图复位回登录
     open = false;
     await h.rerender();
     assert.equal(h.getOutput(), null);
     open = true;
     await h.rerender();
-    assert.ok(findElement(h.getOutput(), (el) => el.type === SignInForm));
-    assert.equal(findElement(h.getOutput(), (el) => el.type === SignUpForm), null);
+    authView = findElement(h.getOutput(), (el) => el.type === AuthView);
+    assert.ok(authView);
+    const hReset = mountHookHarness(() => AuthView(authView.props), ctxMap);
+    try {
+      await hReset.flush();
+      assert.ok(findElement(hReset.getOutput(), (el) => el.type === SignInForm));
+    } finally {
+      hReset.unmount();
+    }
   } finally {
     h.unmount();
   }
@@ -541,32 +541,40 @@ test("SignInModal: 内置注册/找回密码视图切换、外部回调优先、
   );
   try {
     await h2.flush();
-    const externalForm = findElement(h2.getOutput(), (el) => el.type === SignInForm);
-    assert.ok(externalForm);
-    assert.equal(externalForm.props.forgotPasswordUrl, "https://auth.example.com/forgot-password");
-    assert.equal(typeof externalForm.props.onForgotPasswordClick, "function");
-    externalForm.props.onForgotPasswordClick();
-    assert.equal(externalForgotClicks, 1, "外部回调应透传并优先生效");
-    assert.notEqual(externalForm.props.signUpUrl, "javascript:alert(1)");
-    assert.equal(externalForm.props.signUpUrl, undefined);
-    assert.equal(typeof externalForm.props.onSignUpClick, "function");
-    externalForm.props.onSignUpClick();
-    await h2.flush();
-    assert.ok(findElement(h2.getOutput(), (el) => el.type === SignUpForm), "危险注册 URL 应回退到内置注册视图");
+    const av2 = findElement(h2.getOutput(), (el) => el.type === AuthView);
+    assert.ok(av2);
+    assert.equal(av2.props.forgotPasswordUrl, "https://auth.example.com/forgot-password");
+    assert.equal(av2.props.signUpUrl, undefined, "危险 URL 不得下发");
+    const h2v = mountHookHarness(() => AuthView(av2.props), ctxMap);
+    try {
+      await h2v.flush();
+      const externalForm = findElement(h2v.getOutput(), (el) => el.type === SignInForm);
+      assert.ok(externalForm);
+      assert.equal(externalForm.props.forgotPasswordUrl, "https://auth.example.com/forgot-password");
+      assert.equal(typeof externalForm.props.onForgotPasswordClick, "function");
+      externalForm.props.onForgotPasswordClick();
+      assert.equal(externalForgotClicks, 1, "外部回调应透传并优先生效");
+      assert.equal(externalForm.props.signUpUrl, undefined);
+      assert.equal(typeof externalForm.props.onSignUpClick, "function");
+      externalForm.props.onSignUpClick();
+      await h2v.flush();
+      assert.ok(findElement(h2v.getOutput(), (el) => el.type === SignUpForm), "危险注册 URL 应回退到内置注册视图");
+    } finally {
+      h2v.unmount();
+    }
   } finally {
     h2.unmount();
   }
 
-  // 品牌与登录方式均失败且无兜底数据：显示可见错误与重试按钮
+  // 资源加载失败且无兜底数据：登录表单就地展示可见错误与重试按钮
   let refreshBrandingCalls = 0;
   let refreshLoginMethodsCalls = 0;
   const errorCtx = createBandAuthContextStub({
     branding: null,
     brandingLoaded: true,
-    brandingError: new Error("branding failed"),
     loginMethods: null,
     loginMethodsLoaded: true,
-    loginMethodsError: new Error("login-methods failed"),
+    error: new Error("resource load failed"),
     refreshBranding: async () => {
       refreshBrandingCalls += 1;
       return null;
@@ -582,21 +590,24 @@ test("SignInModal: 内置注册/找回密码视图切换、外部回调优先、
   );
   try {
     await h3.flush();
-    const errorForm = findElement(h3.getOutput(), (el) => el.type === SignInForm);
-    assert.ok(errorForm, "资源失败时由 SignInForm 渲染错误态与重试入口");
+    const av3 = findElement(h3.getOutput(), (el) => el.type === AuthView);
+    assert.ok(av3, "资源失败时仍渲染 AuthView");
     const h4 = mountHookHarness(
-      () => SignInForm(errorForm.props),
+      () => SignInForm(AuthView(av3.props).props),
       new Map([[BandAuthContextObj, errorCtx]]),
     );
     try {
-      const errorBox = findElement(h4.getOutput(), (el) => el.props?.["data-auth-resource-error"] !== undefined);
-      assert.ok(errorBox, "资源不可用时必须展示 data-auth-resource-error 错误态");
-      assert.equal(errorBox.props.role, "alert");
-      const retryCard = findElement(errorBox, (el) => typeof el.props?.onRetry === "function");
-      assert.ok(retryCard, "错误态必须提供重试入口");
-      assert.equal(retryCard.props.message, sdk.zhCN.common.loadingFailedMessage);
-      assert.equal(retryCard.props.retryLabel, sdk.zhCN.common.loadingRetry);
-      retryCard.props.onRetry();
+      await h4.flush();
+      const errorBox = findElement(h4.getOutput(), (el) => el.props?.role === "alert");
+      assert.ok(errorBox, "资源不可用时必须展示可见错误提示");
+      assert.ok(
+        findElement(errorBox, (el) => el.props?.children === sdk.zhCN.common.unknownError),
+        "应展示错误文案",
+      );
+      const retryBtn = findElement(errorBox, (el) => el.type === "button");
+      assert.ok(retryBtn, "错误提示内必须提供重试入口");
+      assert.equal(retryBtn.props.children, sdk.zhCN.common.retry);
+      retryBtn.props.onClick();
       assert.equal(refreshBrandingCalls, 1);
       assert.equal(refreshLoginMethodsCalls, 1);
     } finally {
@@ -741,7 +752,7 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
 
     await h.flush();
     assert.equal(h.getOutput().props["data-band-auth-turnstile"], "");
-    assert.equal(h.getOutput().props["data-turnstile-status"], "loading");
+    assert.equal(findElement(h.getOutput(), (el) => el.props?.role === "alert"), null, "加载中不应提前展示错误");
     const firstScript = doc.getElementById("band-auth-turnstile-script");
     assert.ok(firstScript, "应注入 Turnstile 脚本");
     assert.equal(
@@ -752,19 +763,16 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
 
     // 1. 脚本加载失败 -> 可见错误提示 + 重试按钮，不放行提交
     firstScript.dispatch("error");
-    assert.equal(h.getOutput().props["data-turnstile-status"], "error");
     assert.equal(expires, 1, "加载失败应通知 onExpire 清理旧 token");
     assert.equal(pendingTimeouts.size, 0, "失败后必须清理超时定时器");
     assert.equal(doc.getElementById("band-auth-turnstile-script"), null);
     let errorBox = findElement(
       h.getOutput(),
-      (el) => el.props?.["data-band-auth-turnstile-error"] !== undefined,
+      (el) => el.props?.role === "alert" && el.props?.className === "ba-alert-stack",
     );
     assert.ok(errorBox);
-    assert.equal(errorBox.props.role, "alert");
-    assert.equal(
-      findElement(errorBox, (el) => el.props?.children === sdk.zhCN.auth.turnstileLoadFailed) !== null,
-      true,
+    assert.ok(
+      [].concat(errorBox.props.children).includes(sdk.zhCN.common.unknownError),
       "应展示加载失败文案",
     );
     let retryBtn = findElement(
@@ -793,7 +801,7 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
     };
     retryBtn.props.onClick();
     await h.flush();
-    assert.equal(h.getOutput().props["data-turnstile-status"], "ready");
+    assert.equal(findElement(h.getOutput(), (el) => el.props?.role === "alert"), null, "重试成功后应清除错误提示");
     assert.equal(renderCalls.length, 1);
     assert.equal(renderCalls[0].container, fakeContainer);
     assert.equal(widgetOptions.sitekey, "site-key-demo");
@@ -804,7 +812,7 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
 
     widgetOptions.callback("token-abc");
     assert.deepEqual(tokens, ["token-abc"]);
-    assert.equal(h.getOutput().props["data-turnstile-status"], "ready");
+    assert.equal(findElement(h.getOutput(), (el) => el.props?.role === "alert"), null);
 
     // resetSignal 递增触发 widget reset
     resetSignal = 1;
@@ -813,10 +821,9 @@ test("TurnstileSlot: 脚本加载失败/超时展示错误与重试，成功渲�
 
     // widget 内部错误回调 -> 展示错误态，允许再次重试
     widgetOptions["error-callback"]();
-    assert.equal(h.getOutput().props["data-turnstile-status"], "error");
     errorBox = findElement(
       h.getOutput(),
-      (el) => el.props?.["data-band-auth-turnstile-error"] !== undefined,
+      (el) => el.props?.role === "alert" && el.props?.className === "ba-alert-stack",
     );
     assert.ok(errorBox);
 
@@ -882,16 +889,14 @@ test("TurnstileSlot: 脚本加载超时展示超时错误与重试入口", async
     const [[, timeoutFn]] = [...pendingTimeouts.entries()];
     pendingTimeouts.clear();
     timeoutFn({});
-    assert.equal(h.getOutput().props["data-turnstile-status"], "error");
     const errorBox = findElement(
       h.getOutput(),
-      (el) => el.props?.["data-band-auth-turnstile-error"] !== undefined,
+      (el) => el.props?.role === "alert" && el.props?.className === "ba-alert-stack",
     );
     assert.ok(errorBox);
-    assert.equal(
-      findElement(errorBox, (el) => el.props?.children === sdk.zhCN.auth.turnstileTimeout) !== null,
-      true,
-      "超时应展示对应提示文案",
+    assert.ok(
+      [].concat(errorBox.props.children).includes(sdk.zhCN.common.unknownError),
+      "超时应展示失败文案与重试入口",
     );
     assert.ok(
       findElement(
