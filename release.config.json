@@ -4,5 +4,5 @@
   "changelogPath": "CHANGELOG.md",
   "verify": ["corepack pnpm@10.15.0 run verify"],
   "afterVerify": ["node scripts/release-sdk.mjs --skip-build"],
-  "mirrors": ["xiaomi"]
+  "mirrors": []
 }
