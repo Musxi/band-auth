@@ -121,7 +121,7 @@ test("Web Component 弹窗：Shadow DOM、主题变量、portal 挂载、open/cl
     };
   });
   expect(hostTheme.primary).toBe("#0F766E");
-  expect(hostTheme.radius).toBe("10px");
+  expect(hostTheme.radius).toBe("8px");
   expect(hostTheme.surface).toBe("#FFFFFF");
   expect(hostTheme.theme).toBe("light");
 
