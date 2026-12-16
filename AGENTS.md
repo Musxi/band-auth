@@ -20,6 +20,17 @@
 - 发版只用一条命令：`node scripts/release.mjs`（先加 `--dry-run` 预览）。它会计算构建号（以 GitHub 上已有 Tag 为准，防两台机器撞号）、归档更新日志、跑全量校验、提交、打 Tag 并推送。**未经用户确认不要真正发版。**
 - 每台机器克隆后执行一次 `sh scripts/setup-hooks.sh` 启用仓库内的 Git 钩子。
 
+## 仓库同步顺序（强制）
+- 所有同步一律严格按顺序：**git 本地提交落盘 → 推送 Gitee（`gitee`）成功 → 再推送 GitHub（`origin`）**；不得跳过 Gitee 直接推 GitHub，不得只推 GitHub 后补 Gitee。
+- 发版脚本通过 `release.config.json` 的 `prePushRemotes: ["gitee"]` 强制执行：Gitee 推送失败即中止，不推 GitHub、不触发部署。
+- 手工推送同样适用：pre-push 钩子会校验 Gitee 已包含待推送的 `main`/Tag，否则拒绝推送 `origin`；修复后按 `git push gitee main [refs/tags/<tag>]` → `git push origin main [refs/tags/<tag>]` 重试。
+
+## 浏览器验证（用户可见优先，强制）
+- 涉及前台交互或用户可见内容（页面、样式、文案、组件、路由、交互与加载/错误状态）的改动，交付与上线验收必须通过用户可见的真实浏览器完成，不能以构建通过、单测或静态检查代替；未实际验证的项明确标为未测，不得声称已完成。
+- 本机验收优先用 Qoder 内置浏览器（Browser 面板可见，让用户实时看到操作与截图反馈），复用已有标签页，不新建窗口；面板未打开时先请用户打开。需要真实已登录的 Chrome 环境时只用已运行的 Chrome 进程并复用已有标签页，不要为常规检查另启 Chrome，不动无关标签页。
+- **禁止用 Playwright / Puppeteer / headless 等不可见自动化替代用户可见验收，也不得把自动化通过当作“已完成可见验收”**。Playwright 仅用于 CI 回归、隔离环境回归或辅助取证；报告中必须分开列明“可见浏览器验收”和“自动化测试”，未做可见验收的项标为未测。
+- 验证使用测试数据，不得自动输入真实凭据或读取 Cookie/Token；未测项明确标注。
+
 ## 禁止事项
 - 这是公开仓库：提交、更新日志、文档、代码注释里**不得出现任何私有项目名、私有站点域名、客户信息**（`scripts/check-architecture.mjs` 会检查）。
 - 不得提交密钥、Token、`.env`。

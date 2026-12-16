@@ -155,7 +155,7 @@ export function remoteHasTag(root, tag, remote = "origin") {
   return res.status === 0 && res.stdout.length > 0;
 }
 
-export function preflight(root, { remote = "origin", branch = "main" } = {}) {
+export function preflight(root, { remote = "origin", branch = "main", prePushRemotes = [] } = {}) {
   const current = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout;
   if (current !== branch) throw new Error(`必须在 ${branch} 分支发版，当前在 ${current}`);
   const dirty = git(root, ["status", "--porcelain"]).stdout;
@@ -168,6 +168,15 @@ export function preflight(root, { remote = "origin", branch = "main" } = {}) {
   const behind = Number(git(root, ["rev-list", "--count", `HEAD..${remote}/${branch}`]).stdout);
   if (behind > 0) {
     throw new Error(`本地落后 ${remote}/${branch} ${behind} 个提交（可能另一台机器已推送），先执行 git pull --rebase 再发版`);
+  }
+  for (const pre of prePushRemotes) {
+    if (!pre || pre === remote) continue;
+    const pf = git(root, ["fetch", pre, branch, "--quiet"], { allowFail: true });
+    if (pf.status !== 0) throw new Error(`无法从 ${pre} 拉取 ${branch}：${pf.stderr}`);
+    const preBehind = Number(git(root, ["rev-list", "--count", `HEAD..${pre}/${branch}`]).stdout);
+    if (preBehind > 0) {
+      throw new Error(`本地落后 ${pre}/${branch} ${preBehind} 个提交，先同步 ${pre} 再发版`);
+    }
   }
 }
 
@@ -310,6 +319,38 @@ export function checkPreCommit(root, config, env = process.env) {
 /** pre-push：推 v* Tag 时核对 Tag、版本文件与更新日志。stdinLines 是 git 传给钩子的每行。 */
 export function checkPrePush(root, config, stdinLines, remote = "origin") {
   const problems = [];
+  const branch = config.branch ?? "main";
+  const requiredRemotes = (config.prePushRemotes ?? []).filter((r) => r && r !== remote);
+  for (const required of requiredRemotes) {
+    const lsRemote = git(root, ["ls-remote", required], { allowFail: true });
+    if (lsRemote.status !== 0) {
+      problems.push(`无法校验前置远端 ${required}（${lsRemote.stderr || "ls-remote 失败"}）：推送 ${remote} 前必须先同步 ${required}`);
+      continue;
+    }
+    const refs = new Map();
+    for (const line of lsRemote.stdout.split("\n")) {
+      const [sha, ref] = line.trim().split(/\s+/);
+      if (sha && ref && !ref.endsWith("^{}")) refs.set(ref, sha);
+    }
+    for (const line of stdinLines) {
+      const [, localSha, remoteRef] = line.split(" ");
+      if (!remoteRef || /^0+$/.test(localSha || "")) continue;
+      const targetSha = refs.get(remoteRef);
+      if (remoteRef === `refs/heads/${branch}`) {
+        if (!targetSha) {
+          problems.push(`${required} 上还没有 ${branch} 分支：请先 git push ${required} ${branch}，再推送 ${remote}`);
+        } else if (git(root, ["merge-base", "--is-ancestor", localSha, targetSha], { allowFail: true }).status !== 0) {
+          problems.push(`待推送的 ${branch} 提交 ${localSha.slice(0, 7)} 尚未同步到 ${required}：请先 git push ${required} ${branch}，再推送 ${remote}`);
+        }
+      } else if (remoteRef.startsWith("refs/tags/")) {
+        if (!targetSha) {
+          problems.push(`${required} 上缺少 ${remoteRef}：请先推送该 Tag 到 ${required}，再推送 ${remote}`);
+        } else if (targetSha !== localSha) {
+          problems.push(`${required} 上的 ${remoteRef} 与本地不一致：先同步 ${required} 再推送 ${remote}`);
+        }
+      }
+    }
+  }
   const pushingMain = stdinLines.some((l) => l.split(" ")[2] === "refs/heads/main");
   for (const line of stdinLines) {
     const [, localSha, remoteRef] = line.split(" ");
@@ -381,14 +422,17 @@ export async function runRelease(config, argv, log = console.log) {
   const changelogPath = config.changelogPath ?? "CHANGELOG.md";
   const args = parseReleaseArgs(argv);
 
-  preflight(root, { remote, branch });
+  preflight(root, { remote, branch, prePushRemotes: config.prePushRemotes ?? [] });
   const current = readVersionTs(root, config.versionFile);
   const nextSemver = bumpSemver(current.version, args.mode, args.set);
   const date = args.date ?? beijingDate();
 
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const tags = listAllTags(root, remote);
+    const tags = [...new Set([
+      ...listAllTags(root, remote),
+      ...(config.prePushRemotes ?? []).filter((r) => r && r !== remote).flatMap((r) => listAllTags(root, r)),
+    ])];
     const build = args.build ?? nextBuildFor(tags, nextSemver, date);
     const meta = deriveMeta(nextSemver, build);
     if (tags.includes(meta.gitTag)) throw new Error(`Tag ${meta.gitTag} 已存在`);
@@ -444,6 +488,16 @@ export async function runRelease(config, argv, log = console.log) {
     }
 
     if (typeof config.beforePush === "function") config.beforePush(meta, attempt); // 仅供测试注入并发场景
+    for (const pre of config.prePushRemotes ?? []) {
+      if (!pre || pre === remote) continue;
+      const prePush = git(root, ["push", pre, branch, `refs/tags/${meta.gitTag}`], { allowFail: true });
+      if (prePush.status !== 0) {
+        throw new Error(
+          `推送前置远端 ${pre} 失败，已中止（未推 ${remote}）：${prePush.stderr}\n修复后手动执行：git push ${pre} ${branch} refs/tags/${meta.gitTag}`,
+        );
+      }
+      log(`[release] 已推送 ${meta.gitTag} 到 ${pre}`);
+    }
     const push = git(root, ["push", "--atomic", remote, branch, `refs/tags/${meta.gitTag}`], { allowFail: true });
     if (push.status !== 0) {
       if (!args.build && remoteHasTag(root, meta.gitTag, remote)) {
@@ -459,6 +513,7 @@ export async function runRelease(config, argv, log = console.log) {
     log(`[release] 已推送 ${meta.gitTag} 到 ${remote}`);
     if (!args.noMirror) {
       for (const mirror of config.mirrors ?? []) {
+        if ((config.prePushRemotes ?? []).includes(mirror)) continue;
         const m = git(root, ["push", mirror, branch, `refs/tags/${meta.gitTag}`], { allowFail: true });
         log(m.status === 0 ? `[release] 已同步镜像 ${mirror}` : `[release] 镜像 ${mirror} 同步失败（不影响上线，稍后手动推送）：${m.stderr.split("\n")[0]}`);
       }

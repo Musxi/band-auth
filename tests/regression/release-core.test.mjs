@@ -307,3 +307,35 @@ test("钩子：非 release 发起的版本字段修改被拒；pre-push 核对 T
     rmSync(w.base, { recursive: true, force: true });
   }
 });
+
+test("pre-push：推送 origin 前要求 main 与 Tag 已同步到 gitee（Gitee 优先）", async () => {
+  const w = makeWorld();
+  try {
+    const gitee = join(w.base, "gitee.git");
+    sh(w.base, `git init -q --bare -b main ${gitee}`);
+    sh(w.mac, `git remote add gitee ${gitee}`);
+    sh(w.mac, "git push -q gitee main --tags");
+    const config = cfg(w.mac, { prePushRemotes: ["gitee"] });
+    writeFileSync(join(w.mac, "notes.txt"), "a\n");
+    sh(w.mac, "git add notes.txt && git commit -q -m next");
+    const head = sh(w.mac, "git rev-parse HEAD");
+    const zero = "0".repeat(40);
+    const line = `refs/heads/main ${head} refs/heads/main ${zero}`;
+    const blocked = checkPrePush(w.mac, config, [line], "origin");
+    assert.ok(blocked.some((p) => /gitee/.test(p) && /尚未同步/.test(p)));
+    assert.deepEqual(checkPrePush(w.mac, config, [line], "gitee"), []);
+    sh(w.mac, "git push -q gitee main");
+    assert.deepEqual(checkPrePush(w.mac, config, [line], "origin"), []);
+
+    sh(w.mac, "git tag -a v1.0.0-20261210v1 -m r");
+    const tagSha = sh(w.mac, "git rev-parse refs/tags/v1.0.0-20261210v1");
+    const tagLine = `refs/tags/v1.0.0-20261210v1 ${tagSha} refs/tags/v1.0.0-20261210v1 ${zero}`;
+    const tagBlocked = checkPrePush(w.mac, config, [tagLine], "origin");
+    assert.ok(tagBlocked.some((p) => /gitee/.test(p) && /缺少/.test(p)));
+    sh(w.mac, "git push -q gitee refs/tags/v1.0.0-20261210v1");
+    const tagOk = checkPrePush(w.mac, config, [tagLine], "origin");
+    assert.ok(!tagOk.some((p) => /gitee/.test(p)));
+  } finally {
+    rmSync(w.base, { recursive: true, force: true });
+  }
+});
