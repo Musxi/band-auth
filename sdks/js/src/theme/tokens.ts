@@ -1,4 +1,12 @@
-import { DEFAULT_PRIMARY_COLOR, DEFAULT_RADIUS, sanitizeThemeColor, sanitizeThemeRadius } from "./contrast.js";
+import {
+  DEFAULT_PRIMARY_COLOR,
+  DEFAULT_RADIUS,
+  sanitizeThemeColor,
+  sanitizeThemeCssVar,
+  sanitizeThemeFontFamily,
+  sanitizeThemeLength,
+  sanitizeThemeRadius,
+} from "./contrast.js";
 
 export type TenantThemePreset = "minimal-saas" | "dark-terminal" | "soft-glass" | "enterprise-slate" | "custom";
 export type TenantThemeFont = "system" | "serif" | "rounded" | "mono";
@@ -17,22 +25,39 @@ export interface TenantThemeColorTokens {
   success?: string | null;
 }
 
+export interface TenantThemeLayoutTokens {
+  controlHeight?: string | null;
+  fontSize?: string | null;
+  spacing?: string | null;
+  maxWidth?: string | null;
+}
+
 export interface TenantThemeTokens {
   preset?: TenantThemePreset;
   color?: TenantThemeColorTokens | null;
+  colorDark?: TenantThemeColorTokens | null;
   radius?: string | null;
   font?: TenantThemeFont;
+  fontFamily?: string | null;
+  fontFamilyMono?: string | null;
   density?: TenantThemeDensity;
   shadow?: TenantThemeShadow;
+  layout?: TenantThemeLayoutTokens | null;
+  cssVars?: Record<string, string> | null;
 }
 
 export interface NormalizedTenantThemeTokens {
   preset?: TenantThemePreset;
   color: Record<keyof TenantThemeColorTokens, string | null>;
+  colorDark: Record<keyof TenantThemeColorTokens, string | null>;
   radius: string | null;
   font: TenantThemeFont | null;
+  fontFamily: string | null;
+  fontFamilyMono: string | null;
   density: TenantThemeDensity | null;
   shadow: TenantThemeShadow | null;
+  layout: Record<keyof TenantThemeLayoutTokens, string | null>;
+  cssVars: Record<string, string>;
 }
 
 export interface BrandingThemeInput {
@@ -48,8 +73,12 @@ export interface ResolvedThemeTokens {
   colors: Record<keyof TenantThemeColorTokens, string | null>;
   radius: string | null;
   font: TenantThemeFont;
+  fontFamily: string | null;
+  fontFamilyMono: string | null;
   density: TenantThemeDensity;
   shadow: TenantThemeShadow;
+  layout: Record<keyof TenantThemeLayoutTokens, string | null>;
+  cssVars: Record<string, string>;
 }
 
 export interface ResolveThemeTokensInput {
@@ -153,12 +182,19 @@ export const DEFAULT_THEME_TOKENS: ResolvedThemeTokens = {
   },
   radius: DEFAULT_RADIUS,
   font: "system",
+  fontFamily: null,
+  fontFamilyMono: null,
   density: "comfortable",
   shadow: "soft",
+  layout: { controlHeight: null, fontSize: null, spacing: null, maxWidth: null },
+  cssVars: {},
 };
 
 const COLOR_KEYS: Array<keyof TenantThemeColorTokens> = [
   "primary", "background", "surface", "foreground", "muted", "border", "ring", "danger", "success",
+];
+const LAYOUT_KEYS: Array<keyof TenantThemeLayoutTokens> = [
+  "controlHeight", "fontSize", "spacing", "maxWidth",
 ];
 const FONT_SET = new Set<string>(["system", "serif", "rounded", "mono"]);
 const DENSITY_SET = new Set<string>(["compact", "comfortable"]);
@@ -175,20 +211,43 @@ export function isTenantThemePreset(value: unknown): value is TenantThemePreset 
  */
 export function normalizeTenantThemeTokens(raw: unknown): NormalizedTenantThemeTokens {
   const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
-  const rawColor = obj?.color && typeof obj.color === "object" && !Array.isArray(obj.color)
-    ? (obj.color as Record<string, unknown>)
+  const normalizeColor = (input: unknown): Record<keyof TenantThemeColorTokens, string | null> => {
+    const rawColor = input && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+    return Object.fromEntries(
+      COLOR_KEYS.map((key) => [key, sanitizeThemeColor(typeof rawColor[key] === "string" ? rawColor[key] : null)]),
+    ) as Record<keyof TenantThemeColorTokens, string | null>;
+  };
+
+  const rawLayout = obj?.layout && typeof obj.layout === "object" && !Array.isArray(obj.layout)
+    ? (obj.layout as Record<string, unknown>)
     : {};
-  const color = Object.fromEntries(
-    COLOR_KEYS.map((key) => [key, sanitizeThemeColor(typeof rawColor[key] === "string" ? rawColor[key] : null)]),
-  ) as Record<keyof TenantThemeColorTokens, string | null>;
+  const layout = Object.fromEntries(
+    LAYOUT_KEYS.map((key) => [key, sanitizeThemeLength(typeof rawLayout[key] === "string" ? rawLayout[key] : null)]),
+  ) as Record<keyof TenantThemeLayoutTokens, string | null>;
+
+  const cssVars: Record<string, string> = {};
+  if (obj?.cssVars && typeof obj.cssVars === "object" && !Array.isArray(obj.cssVars)) {
+    for (const [name, value] of Object.entries(obj.cssVars as Record<string, unknown>)) {
+      if (typeof value !== "string") continue;
+      const cleaned = sanitizeThemeCssVar(name, value);
+      if (cleaned) cssVars[cleaned.name] = cleaned.value;
+    }
+  }
 
   return {
     preset: isTenantThemePreset(obj?.preset) ? obj.preset : undefined,
-    color,
+    color: normalizeColor(obj?.color),
+    colorDark: normalizeColor(obj?.colorDark),
     radius: sanitizeThemeRadius(typeof obj?.radius === "string" ? obj.radius : null),
     font: typeof obj?.font === "string" && FONT_SET.has(obj.font) ? (obj.font as TenantThemeFont) : null,
+    fontFamily: sanitizeThemeFontFamily(typeof obj?.fontFamily === "string" ? obj.fontFamily : null),
+    fontFamilyMono: sanitizeThemeFontFamily(typeof obj?.fontFamilyMono === "string" ? obj.fontFamilyMono : null),
     density: typeof obj?.density === "string" && DENSITY_SET.has(obj.density) ? (obj.density as TenantThemeDensity) : null,
     shadow: typeof obj?.shadow === "string" && SHADOW_SET.has(obj.shadow) ? (obj.shadow as TenantThemeShadow) : null,
+    layout,
+    cssVars,
   };
 }
 
@@ -225,9 +284,10 @@ export function resolveThemeTokens(input: ResolveThemeTokensInput): ResolvedThem
 
   const explicitPrimary =
     sanitizeThemeColor(vars.primaryColor) ??
+    (isDark ? theme?.colorDark.primary : null) ??
     theme?.color.primary ??
     sanitizeThemeColor(branding?.primaryColor) ??
-    (resolvedPreset(presetNormalized).color.primary ?? DEFAULT_THEME_TOKENS.colors.primary);
+    (presetNormalized?.color.primary ?? DEFAULT_THEME_TOKENS.colors.primary);
 
   const resolveColor = (key: keyof TenantThemeColorTokens, varKey?: string, legacyVarKey?: string): string | null => {
     if (varKey) {
@@ -238,7 +298,7 @@ export function resolveThemeTokens(input: ResolveThemeTokensInput): ResolvedThem
       const v = sanitizeThemeColor(vars[legacyVarKey]);
       if (v) return v;
     }
-    const fromTheme = theme?.color[key];
+    const fromTheme = (isDark ? theme?.colorDark[key] : null) ?? theme?.color[key];
     if (fromTheme) return fromTheme;
     if (key === "primary" || key === "ring") return explicitPrimary ?? null;
     const fromPreset = (presetNormalized?.color[key] ?? null);
@@ -263,11 +323,11 @@ export function resolveThemeTokens(input: ResolveThemeTokensInput): ResolvedThem
     sanitizeThemeRadius(vars.borderRadius) ??
     theme?.radius ??
     sanitizeThemeRadius(branding?.borderRadius) ??
-    (resolvedPreset(presetNormalized).radius ?? DEFAULT_THEME_TOKENS.radius);
+    (presetNormalized?.radius ?? DEFAULT_THEME_TOKENS.radius);
 
-  const font = theme?.font ?? resolvedPreset(presetNormalized).font ?? DEFAULT_THEME_TOKENS.font;
-  const density = theme?.density ?? resolvedPreset(presetNormalized).density ?? DEFAULT_THEME_TOKENS.density;
-  const shadow = theme?.shadow ?? resolvedPreset(presetNormalized).shadow ?? DEFAULT_THEME_TOKENS.shadow;
+  const font = theme?.font ?? presetNormalized?.font ?? DEFAULT_THEME_TOKENS.font;
+  const density = theme?.density ?? presetNormalized?.density ?? DEFAULT_THEME_TOKENS.density;
+  const shadow = theme?.shadow ?? presetNormalized?.shadow ?? DEFAULT_THEME_TOKENS.shadow;
 
   return {
     preset: presetName,
@@ -275,34 +335,13 @@ export function resolveThemeTokens(input: ResolveThemeTokensInput): ResolvedThem
     colors,
     radius,
     font,
+    fontFamily: theme?.fontFamily ?? null,
+    fontFamilyMono: theme?.fontFamilyMono ?? null,
     density,
     shadow,
+    layout: theme?.layout ?? { controlHeight: null, fontSize: null, spacing: null, maxWidth: null },
+    cssVars: theme?.cssVars ?? {},
     cssVariables: {},
     hasExplicitTheme: hasAnyThemeField,
-  };
-}
-
-function resolvedPreset(preset: NormalizedTenantThemeTokens | null): {
-  color: Record<keyof TenantThemeColorTokens, string | null>;
-  radius: string | null;
-  font: TenantThemeFont | null;
-  density: TenantThemeDensity | null;
-  shadow: TenantThemeShadow | null;
-} {
-  if (!preset) {
-    return { color: { ...emptyColors() }, radius: null, font: null, density: null, shadow: null };
-  }
-  return {
-    color: { ...preset.color },
-    radius: preset.radius,
-    font: preset.font,
-    density: preset.density,
-    shadow: preset.shadow,
-  };
-}
-
-function emptyColors(): Record<keyof TenantThemeColorTokens, string | null> {
-  return {
-    primary: null, background: null, surface: null, foreground: null, muted: null, border: null, ring: null, danger: null, success: null,
   };
 }

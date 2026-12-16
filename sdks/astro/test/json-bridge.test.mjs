@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { createBandAuthHandlers, d1SessionStore } from "@band-auth/server";
 import { buildInitialSession, createAstroAuthMiddleware, createAstroAuthRoutes } from "../dist/index.js";
+
+// node:sqlite 仅测试需要（Node ≥22.5）；SDK 运行时契约仍为 Node ≥20，故不收紧 engines
+const { DatabaseSync } = await import("node:sqlite").catch(() => {
+  throw new Error("json-bridge 测试需要 Node ≥22.5（node:sqlite）；SDK 运行时本身支持 Node ≥20");
+});
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = dirname(dirname(dirname(HERE)));
@@ -93,6 +97,12 @@ test("Astro JSON 换票桥：真实 D1(SQLite) 会话、自定义 basePath、cal
       });
       return new Response(
         JSON.stringify({ access_token: "at_astro", id_token: idToken, token_type: "Bearer", expires_in: 600 }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (String(target).endsWith("/oauth2/userinfo")) {
+      return new Response(
+        JSON.stringify({ sub: "user_astro_1", email: "astro@example.test", name: "Astro User" }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }

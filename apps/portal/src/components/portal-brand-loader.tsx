@@ -10,6 +10,7 @@ import { BrandPageLoader, type BrandPageLoaderProps } from "@idp/ui";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { resolveEffectiveDarkMode } from "@/lib/theme-mode";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 const SAFE_COLOR_RE =
   /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*[0-9.%\s,/]+\)|hsla?\(\s*[0-9.a-zA-Z%\s,/]+\)|oklch\(\s*[0-9.%\s,/]+\))$/;
@@ -68,6 +69,7 @@ export function PortalBrandLoader({
   ...restProps
 }: PortalBrandLoaderProps) {
   const branding = useBranding();
+  const { sdk } = usePortalI18n();
   const loadingConfig = branding?.loading ?? DEFAULT_TENANT_LOADING_CONFIG;
   const effectiveHidePlatformBrand = hidePlatformBrand ?? branding?.hidePlatformBrand ?? true;
   const effectiveBrandName =
@@ -99,6 +101,9 @@ export function PortalBrandLoader({
         primaryForeground !== undefined ? primaryForeground : effectiveColors.primaryForeground
       }
       label={resolvedLabel}
+      timeoutMessage={sdk.common.loadingTimeoutMessage}
+      timeoutRetryLabel={sdk.common.loadingRetry}
+      timeoutDirectLoginLabel={sdk.common.loadingDirectLogin}
       showTopProgress={
         showTopProgress ??
         loadingConfig.showTopProgress ??

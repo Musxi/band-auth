@@ -80,7 +80,7 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
 - 邮箱验证码（`emailOtp`）与免密魔法链接（`magicLink`）
 - 手机短信 OTP 登录与绑定（`phoneNumber`）
 - 社交登录按钮（Google / GitHub / Microsoft / Discord 等）与微信扫码（`wechatQr`）
-- Passkey WebAuthn（`passkey`，仅自定义域名模式下可用）
+- Passkey WebAuthn（`passkey`，仅自定义域名模式下可用；rpID 为认证域名，业务站内嵌在自有域名时不可用，可用 `<BandAuthProvider capabilities={{ passkey: false }}>` 全局隐藏登录与账户中心入口）
 - Google One Tap（`oneTap`）、记住上次登录方式（`lastLoginMethod`）、匿名试用升级（`anonymous`）
 - Turnstile 人机验证插槽（`captcha` + `turnstileSiteKey`）
 - 企业 SSO 邮箱域名自动发现跳转（`sso` + `ssoDomains`）
@@ -99,6 +99,8 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
 | `sessions` | `SessionsCard`、`AuthorizedAppsCard` | 查看活跃设备并踢出其他会话、查看与撤销已授权站点 Grant |
 | `api-keys` | `ApiKeysCard` | 当池开启 `apiKey` 能力时创建、复制、设置有效期及吊销个人 API Key |
 | `danger` | `DeleteAccountCard` | 发起账号注销申请（进入 7 天冷静期墓碑期）并在冷静期内撤销注销 |
+
+`<AccountView />` 支持 `hiddenCards?: readonly AccountViewCard[]` 按卡片过滤：可选值 `avatar`、`profile`、`email`、`phone`、`password`、`connectedAccounts`、`twoFactor`、`passkeys`、`sessions`、`authorizedApps`、`apiKeys`、`deleteAccount`。被隐藏的卡片不会渲染，也不触发对应数据请求（如隐藏 `passkeys` 不再调用 `listPasskeys`），对应导航项同步隐藏（`apiKeys` / `deleteAccount`）。典型用法：在租户自有域名内嵌账户中心时 `<AccountView hiddenCards={["passkeys"]} />`，因为 Passkey rpID 绑定认证域名，跨站内嵌必然不可用。
 
 ---
 

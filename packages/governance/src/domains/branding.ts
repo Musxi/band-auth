@@ -559,6 +559,8 @@ export function buildBrandingEndpoints(options: GovernancePluginOptions = {}) {
             loginUiMode: ui.mode,
             customLoginUrl: ui.customLoginUrl,
             customAccountUrl: ui.customAccountUrl,
+            accountUiMode: ui.accountMode,
+            siteUrl: ui.siteUrl,
             ui,
             client: site
               ? {

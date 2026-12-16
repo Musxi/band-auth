@@ -539,6 +539,74 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
   assert.ok(workspaceHtml.includes("双因素认证（TOTP 2FA）"));
 });
 
+test("AccountView hiddenCards 按卡片隐藏并联动导航；Provider capabilities 覆盖可隐藏内嵌 Passkey 入口", () => {
+  const client = createIdpClient({
+    baseUrl: "https://auth.acme.test",
+    clientId: "cid_acme",
+    fetch: mockFetch,
+  });
+
+  const noPasskeySecurityHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: sampleBranding,
+        initialLoginMethods: sampleMethods,
+        initialSession: sampleSession,
+      },
+      React.createElement(AccountView, {
+        view: "security",
+        layout: "workspace",
+        hideNav: true,
+        hiddenCards: ["passkeys"],
+      }),
+    ),
+  );
+  assert.ok(noPasskeySecurityHtml.includes("修改密码"));
+  assert.ok(noPasskeySecurityHtml.includes("双因素认证（TOTP 2FA）"));
+  assert.ok(!noPasskeySecurityHtml.includes("Passkey 通行密钥"), "hiddenCards=[passkeys] 时不应渲染 PasskeysCard");
+
+  const hiddenNavHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: sampleBranding,
+        initialLoginMethods: sampleMethods,
+        initialSession: sampleSession,
+        capabilities: { apiKey: true },
+      },
+      React.createElement(AccountView, {
+        view: "profile",
+        hiddenCards: ["apiKeys", "deleteAccount", "phone", "avatar"],
+      }),
+    ),
+  );
+  assert.ok(!hiddenNavHtml.includes("API Keys"), "隐藏 apiKeys 卡片时应同步隐藏对应导航");
+  assert.ok(!hiddenNavHtml.includes("账号注销"), "隐藏 deleteAccount 卡片时应同步隐藏危险区导航");
+  assert.ok(!hiddenNavHtml.includes("手机号"), "隐藏 phone 卡片时不应渲染 PhoneCard");
+  assert.ok(hiddenNavHtml.includes("个人资料"));
+
+  const compactAuthHtml = renderToStaticMarkup(
+    React.createElement(
+      BandAuthProvider,
+      {
+        client,
+        autoLoad: false,
+        initialBranding: sampleBranding,
+        initialLoginMethods: sampleMethods,
+        initialSession: null,
+        capabilities: { passkey: false },
+      },
+      React.createElement(AuthView, { view: "sign-in" }),
+    ),
+  );
+  assert.ok(!compactAuthHtml.includes("使用 Passkey 通行密钥登录"), "capabilities.passkey=false 应同时隐藏登录页 Passkey 入口");
+});
+
 test("TC-AUTO-02: 中英文词典标准成熟文案与 RSC \"use client\" 构建产物校验", () => {
   const signInDictCases = [
     ["emailPlaceholder", "name@example.com", "name@example.com"],

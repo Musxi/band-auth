@@ -62,6 +62,8 @@ export function buildInitialSession(record: ServerSessionRecord | null | undefin
 export interface AstroAuthContextLike {
   request: Request;
   locals: { authSession?: ServerSessionRecord | null; [key: string]: unknown };
+  /** Astro 构建期预渲染页面为 true，此时无 Workers 运行时绑定，宿主应跳过会话读取 */
+  isPrerendered?: boolean;
 }
 
 export interface AstroAuthMiddlewareOptions {

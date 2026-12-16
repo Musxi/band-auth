@@ -89,7 +89,7 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     await page.getByLabel("邮箱").fill("fake@no-reply.idp.internal");
     await page.getByLabel(/密码（8–128 位）/).fill("ValidSignupPass#2026!");
     await page.getByLabel("确认密码").fill("ValidSignupPass#2026!");
-    await page.getByRole("button", { name: "注册并发送验证邮件" }).click();
+    await page.getByRole("button", { name: "创建账号" }).click();
     await expect(page.getByText(/禁止使用平台保留合成邮箱域|保留域名|no-reply\.idp\.internal/)).toBeVisible();
     // 保留域前端拦截后会收到服务端预期返回的 400 BAD_REQUEST，此处消费该预期错误，保留对后续流程的严格零错校验
     const reservedDomain400Idx = errors.findIndex((msg) => msg.includes("400 (BAD_REQUEST)"));
@@ -101,11 +101,11 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     registeredConflictEmail = newEmail;
     await page.getByLabel("显示名称").fill("新注册同学");
     await page.getByLabel("邮箱").fill(newEmail);
-    await page.getByRole("button", { name: "注册并发送验证邮件" }).click();
+    await page.getByRole("button", { name: "创建账号" }).click();
     await expect(page.getByText(/已向.*发送邮箱验证链接/)).toBeVisible();
 
     // 3. 点击重发验证邮件按钮
-    await page.getByRole("button", { name: "重发验证邮件" }).click();
+    await page.getByRole("button", { name: "重新发送验证邮件" }).click();
     await expect(page.getByText(/验证邮件已重新发送/)).toBeVisible();
 
     // 4. 从本地 Mock Mail Sink 读取验证链接，打开完成激活并成功登录
@@ -117,8 +117,8 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     expect(urlMatch).not.toBeNull();
 
     await page.goto(urlMatch![0]);
-    await expect(page.getByText("邮箱验证完成")).toBeVisible();
-    await page.getByRole("button", { name: "前往登录" }).click();
+    await expect(page.getByText(/邮箱验证成功/).first()).toBeVisible();
+    await page.getByRole("button", { name: "返回登录" }).click();
     await signIn(page, newEmail, "ValidSignupPass#2026!");
     await page.waitForURL((u) => u.pathname === "/account");
     await expect(page.getByRole("heading", { name: "账号自助中心" })).toBeVisible();
@@ -126,7 +126,8 @@ test.describe.serial("P3 账号生命周期、自助中心与后台用户/事件
     // 移动端 375x812 检查零横向溢出
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(`${IDP_URL}/verify-email`);
-    await expect(page.getByText("查收或重发验证邮件")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "邮箱验证" })).toBeVisible();
+    await expect(page.getByText(/请从你邮箱收到的验证邮件链接打开此页面/)).toBeVisible();
     await assertNoHorizontalOverflow(page, "P3 验证页移动端");
     expect(errors).toEqual([]);
   });

@@ -248,6 +248,8 @@ export interface SiteRow {
   loginUiMode?: string | null;
   customLoginUrl?: string | null;
   customAccountUrl?: string | null;
+  accountUiMode?: string | null;
+  siteUrl?: string | null;
   allowedCorsOriginsJson?: string | null;
   m2mScopesJson?: string | null;
   verified?: boolean | number | null;
@@ -493,6 +495,8 @@ export function formatSiteSummary(
     loginUiMode: site.loginUiMode ?? "hosted",
     customLoginUrl: site.customLoginUrl ?? null,
     customAccountUrl: site.customAccountUrl ?? null,
+    accountUiMode: site.accountUiMode ?? "hosted",
+    siteUrl: site.siteUrl ?? null,
     allowedCorsOrigins: safeParseJsonArray(site.allowedCorsOriginsJson),
     m2mScopes: safeParseJsonArray(site.m2mScopesJson),
     verified: Boolean(site.verified),

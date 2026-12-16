@@ -12,7 +12,7 @@ import { useBandAuth, useCapabilities, useSession } from "../auth-context.js";
 import { AnonymousUpgradeBanner } from "../auth/anonymous-upgrade.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
 import { cardStyle } from "../styles.js";
-import type { AccountViewProps, AccountViewTab } from "../types.js";
+import type { AccountViewCard, AccountViewProps, AccountViewTab } from "../types.js";
 import { ApiKeysCard } from "./api-keys-card.js";
 import { AuthorizedAppsCard } from "./authorized-apps-card.js";
 import { AvatarCard } from "./avatar-card.js";
@@ -36,6 +36,7 @@ export function AccountView({
   onViewChange,
   layout = "card",
   hideNav = false,
+  hiddenCards,
   upgradeUrl,
   onUpgradeClick,
   onUpdate,
@@ -55,6 +56,9 @@ export function AccountView({
 
   const activeView = controlledView ?? internalView;
   const isWorkspaceNoNav = layout === "workspace" && hideNav;
+  const hiddenCardSet = useMemo(() => new Set<AccountViewCard>(hiddenCards ?? []), [hiddenCards]);
+  const isHidden = useCallback((card: AccountViewCard) => hiddenCardSet.has(card), [hiddenCardSet]);
+  const hidePasskeys = hiddenCardSet.has("passkeys");
 
   const navItems = useMemo(() => {
     const list: Array<{ id: AccountViewTab; label: string }> = [
@@ -62,19 +66,23 @@ export function AccountView({
       { id: "security", label: localization.account.navSecurity },
       { id: "sessions", label: localization.account.navSessions },
     ];
-    if (capabilities.apiKey) {
+    if (capabilities.apiKey && !hiddenCardSet.has("apiKeys")) {
       list.push({ id: "api-keys", label: localization.account.navApiKeys });
     }
-    list.push({ id: "danger", label: localization.account.navDanger });
+    if (!hiddenCardSet.has("deleteAccount")) {
+      list.push({ id: "danger", label: localization.account.navDanger });
+    }
     return list;
-  }, [localization.account, capabilities.apiKey]);
+  }, [localization.account, capabilities.apiKey, hiddenCardSet]);
 
   const reloadAccountData = useCallback(async () => {
     try {
       const [profileRes, sessionList, passkeyList] = await Promise.all([
         client.getAccountProfile().catch(() => null),
         client.listSessions().catch(() => []),
-        capabilities.passkey ? client.listPasskeys().catch(() => []) : Promise.resolve([]),
+        capabilities.passkey && !hidePasskeys
+          ? client.listPasskeys().catch(() => [])
+          : Promise.resolve([]),
       ]);
       setProfile(profileRes);
       setSessions(sessionList);
@@ -88,7 +96,7 @@ export function AccountView({
     } catch (err) {
       onError?.(err instanceof Error ? err : new Error(String(err)));
     }
-  }, [client, capabilities.passkey, onError]);
+  }, [client, capabilities.passkey, hidePasskeys, onError]);
 
   useEffect(() => {
     if (isAuthenticated && typeof window !== "undefined") {
@@ -144,50 +152,76 @@ export function AccountView({
         >
           {activeView === "profile" && (
             <>
-              <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
-                <AvatarCard classNames={classNames} />
-                <ProfileCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-              </div>
-              <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
-                <EmailCard profile={profile} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-                <PhoneCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-              </div>
+              {(!isHidden("avatar") || !isHidden("profile")) && (
+                <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
+                  {!isHidden("avatar") && <AvatarCard classNames={classNames} />}
+                  {!isHidden("profile") && (
+                    <ProfileCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+                  )}
+                </div>
+              )}
+              {(!isHidden("email") || !isHidden("phone")) && (
+                <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
+                  {!isHidden("email") && (
+                    <EmailCard profile={profile} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+                  )}
+                  {!isHidden("phone") && (
+                    <PhoneCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+                  )}
+                </div>
+              )}
             </>
           )}
           {activeView === "security" && (
             <>
-              <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
-                <PasswordCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-                <ConnectedAccountsCard
-                  methods={profile?.methods ?? []}
-                  onUpdate={handleReloadAll}
-                  onError={onError}
-                  classNames={classNames}
-                />
-              </div>
-              <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
-                <TwoFactorCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-                <PasskeysCard passkeys={passkeys} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-              </div>
+              {(!isHidden("password") || !isHidden("connectedAccounts")) && (
+                <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
+                  {!isHidden("password") && (
+                    <PasswordCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+                  )}
+                  {!isHidden("connectedAccounts") && (
+                    <ConnectedAccountsCard
+                      methods={profile?.methods ?? []}
+                      onUpdate={handleReloadAll}
+                      onError={onError}
+                      classNames={classNames}
+                    />
+                  )}
+                </div>
+              )}
+              {(!isHidden("twoFactor") || !isHidden("passkeys")) && (
+                <div className="ba:grid ba:gap-4" style={{ display: "grid", gap: "1rem" }}>
+                  {!isHidden("twoFactor") && (
+                    <TwoFactorCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+                  )}
+                  {!isHidden("passkeys") && (
+                    <PasskeysCard passkeys={passkeys} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+                  )}
+                </div>
+              )}
             </>
           )}
           {activeView === "sessions" && (
             <>
-              <SessionsCard sessions={sessions} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-              <AuthorizedAppsCard
-                sites={authorizedSites}
-                onUpdate={handleReloadAll}
-                onError={onError}
-                classNames={classNames}
-              />
+              {!isHidden("sessions") && (
+                <SessionsCard sessions={sessions} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+              )}
+              {!isHidden("authorizedApps") && (
+                <AuthorizedAppsCard
+                  sites={authorizedSites}
+                  onUpdate={handleReloadAll}
+                  onError={onError}
+                  classNames={classNames}
+                />
+              )}
             </>
           )}
-          {activeView === "api-keys" && (
+          {activeView === "api-keys" && !isHidden("apiKeys") && (
             <div className="ba:xl:col-span-2">
               <ApiKeysCard onError={onError} classNames={classNames} />
             </div>
           )}
-          {activeView === "danger" && (
+          {activeView === "danger" && !isHidden("deleteAccount") && (
             <div className="ba:xl:col-span-2">
               <DeleteAccountCard
                 deletionRequest={profile?.deletionRequest ?? null}
@@ -205,38 +239,58 @@ export function AccountView({
       <div className={cn("ba:grid ba:gap-4", slot("content"))} style={{ display: "grid", gap: "1rem" }}>
         {activeView === "profile" && (
           <>
-            <AvatarCard classNames={classNames} />
-            <ProfileCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-            <EmailCard profile={profile} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-            <PhoneCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            {!isHidden("avatar") && <AvatarCard classNames={classNames} />}
+            {!isHidden("profile") && (
+              <ProfileCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            )}
+            {!isHidden("email") && (
+              <EmailCard profile={profile} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            )}
+            {!isHidden("phone") && (
+              <PhoneCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            )}
           </>
         )}
         {activeView === "security" && (
           <>
-            <PasswordCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-            <ConnectedAccountsCard
-              methods={profile?.methods ?? []}
-              onUpdate={handleReloadAll}
-              onError={onError}
-              classNames={classNames}
-            />
-            <TwoFactorCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-            <PasskeysCard passkeys={passkeys} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            {!isHidden("password") && (
+              <PasswordCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            )}
+            {!isHidden("connectedAccounts") && (
+              <ConnectedAccountsCard
+                methods={profile?.methods ?? []}
+                onUpdate={handleReloadAll}
+                onError={onError}
+                classNames={classNames}
+              />
+            )}
+            {!isHidden("twoFactor") && (
+              <TwoFactorCard onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            )}
+            {!isHidden("passkeys") && (
+              <PasskeysCard passkeys={passkeys} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            )}
           </>
         )}
         {activeView === "sessions" && (
           <>
-            <SessionsCard sessions={sessions} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
-            <AuthorizedAppsCard
-              sites={authorizedSites}
-              onUpdate={handleReloadAll}
-              onError={onError}
-              classNames={classNames}
-            />
+            {!isHidden("sessions") && (
+              <SessionsCard sessions={sessions} onUpdate={handleReloadAll} onError={onError} classNames={classNames} />
+            )}
+            {!isHidden("authorizedApps") && (
+              <AuthorizedAppsCard
+                sites={authorizedSites}
+                onUpdate={handleReloadAll}
+                onError={onError}
+                classNames={classNames}
+              />
+            )}
           </>
         )}
-        {activeView === "api-keys" && <ApiKeysCard onError={onError} classNames={classNames} />}
-        {activeView === "danger" && (
+        {activeView === "api-keys" && !isHidden("apiKeys") && (
+          <ApiKeysCard onError={onError} classNames={classNames} />
+        )}
+        {activeView === "danger" && !isHidden("deleteAccount") && (
           <DeleteAccountCard
             deletionRequest={profile?.deletionRequest ?? null}
             onUpdate={handleReloadAll}

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useSession } from "@band-auth/react";
 import { PortalBrandLoader } from "@/components/portal-brand-loader";
-import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
+import { resolveAuthenticatedLandingUrlFromBranding } from "@/lib/admin-access";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 
@@ -24,7 +24,10 @@ export default function HomePage() {
 
     let cancelled = false;
     void (async () => {
-      const target = await resolveAuthenticatedLandingUrl(branding.hidePlatformBrand);
+      const target = await resolveAuthenticatedLandingUrlFromBranding(
+        branding.data,
+        branding.hidePlatformBrand,
+      );
       if (!cancelled) {
         window.location.replace(target);
       }
@@ -33,7 +36,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [loaded, isAuthenticated, branding.loaded, branding.hidePlatformBrand]);
+  }, [loaded, isAuthenticated, branding.loaded, branding.hidePlatformBrand, branding.data]);
 
   return (
     <main className="min-h-svh bg-background">

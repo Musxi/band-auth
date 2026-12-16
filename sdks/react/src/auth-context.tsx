@@ -133,10 +133,11 @@ export function BandAuthProvider({
     setResError: (err: Error | null) => void,
     seqRef: { current: number },
     after?: () => void,
+    options?: { preserveLoaded?: boolean },
   ): Promise<T | null> => {
     const seq = ++seqRef.current;
     setResError(null);
-    setLoaded(false);
+    if (!options?.preserveLoaded) setLoaded(false);
     try {
       const next = await fetcher();
       if (seq !== seqRef.current) return null;
@@ -153,7 +154,7 @@ export function BandAuthProvider({
   };
 
   const refreshSession = useCallback(
-    () => loadResource(() => client.getSession(), setSession, setSessionLoaded, setSessionError, sessionSeqRef, () => void syncLastLoginMethod()),
+    () => loadResource(() => client.getSession(), setSession, setSessionLoaded, setSessionError, sessionSeqRef, () => void syncLastLoginMethod(), { preserveLoaded: true }),
     [client, syncLastLoginMethod],
   );
   const refreshBranding = useCallback(

@@ -78,6 +78,12 @@ test("JSON OIDC 换票桥（?format=json 与 Accept: application/json）：start
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
+    if (String(target).endsWith("/oauth2/userinfo")) {
+      return new Response(
+        JSON.stringify({ sub: "user-json-1", email: "reader@example.test", name: "JSON Reader" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
     return new Response("not found", { status: 404 });
   };
 

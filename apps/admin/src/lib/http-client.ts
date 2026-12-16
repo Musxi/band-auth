@@ -5,6 +5,7 @@ import {
   sanitizeReturnTo,
 } from "@idp/contracts";
 import type { AdminMeResponse, SessionCheckResult } from "./admin-types.ts";
+import { formatAdminAuthCopy, getAdminAuthCopy } from "./admin-auth-copy.ts";
 
 /**
  * 管理台 API 传输与跨子域门户跳转配置：
@@ -104,19 +105,21 @@ export async function apiFetch<T>(
   const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (!response.ok) {
     const code = typeof payload?.error === "string" ? payload.error : "request_failed";
+    const copy = getAdminAuthCopy();
     const desc =
       typeof payload?.errorDescription === "string"
         ? payload.errorDescription
         : typeof payload?.message === "string"
           ? payload.message
-          : `请求失败（HTTP ${response.status}）`;
+          : formatAdminAuthCopy(copy.requestFailedHttp, { status: response.status });
     throw new AdminApiError(response.status, code, desc);
   }
 
   return payload as T;
 }
 
-export async function fetchAdminSession(): Promise<SessionCheckResult> {
+export async function fetchAdminSession(locale: "zh-CN" | "en-US" = "zh-CN"): Promise<SessionCheckResult> {
+  const copy = getAdminAuthCopy(locale);
   try {
     const sessionRes = await fetch(`${API_BASE}/get-session`, {
       method: "GET",
@@ -128,7 +131,10 @@ export async function fetchAdminSession(): Promise<SessionCheckResult> {
       return { status: "unauthenticated" };
     }
     if (!sessionRes.ok) {
-      return { status: "error", message: `会话状态校验失败（HTTP ${sessionRes.status}）` };
+      return {
+        status: "error",
+        message: formatAdminAuthCopy(copy.sessionCheckFailedHttp, { status: sessionRes.status }),
+      };
     }
 
     const sessionPayload = (await sessionRes.json().catch(() => null)) as
@@ -148,7 +154,10 @@ export async function fetchAdminSession(): Promise<SessionCheckResult> {
       return { status: "unauthenticated" };
     }
     if (!meRes.ok) {
-      return { status: "error", message: `管理权限校验失败（HTTP ${meRes.status}）` };
+      return {
+        status: "error",
+        message: formatAdminAuthCopy(copy.adminPermissionCheckFailedHttp, { status: meRes.status }),
+      };
     }
 
     const me = (await meRes.json().catch(() => null)) as AdminMeResponse | null;
@@ -158,7 +167,7 @@ export async function fetchAdminSession(): Promise<SessionCheckResult> {
 
     return { status: "authenticated", me };
   } catch {
-    return { status: "error", message: "无法连接认证服务，请检查网络或服务状态" };
+    return { status: "error", message: copy.networkError };
   }
 }
 

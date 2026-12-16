@@ -9,6 +9,15 @@ export type PoolMode = "platform" | "custom_domain" | "path_fallback";
 /** 应用登录界面承载模式：平台托管 / 嵌入式 / 租户自定义页面 */
 export type LoginUiMode = "hosted" | "embedded" | "custom";
 
+/**
+ * 账户中心界面承载模式（与登录承载模式解耦）：
+ * - hosted：跳转平台托管账户中心；
+ * - embedded：在租户业务站以内嵌 SDK 组件承载账户中心；
+ * - custom：跳转租户自定义账户页（customAccountUrl）。
+ * 登录走 embedded 时账户中心仍可独立选择 hosted/custom，反之亦然。
+ */
+export type AccountUiMode = "hosted" | "embedded" | "custom";
+
 /** 规范化 pairwise sub 作用域（pool = 同用户池共享；app = 每应用独立） */
 export type CanonicalSubScope = "pool" | "app";
 

@@ -22,9 +22,12 @@ coverage/
 
 # CI / 本地生成的临时产物
 .review/
+.qoder/
 test-results/
 playwright-report/
 *.log
+.astro/
+**/.astro/
 
 # 上游参考仓库是独立 clone，不作为本仓库内容提交
 reference/*/
@@ -33,6 +36,7 @@ reference/*/
 package-lock.json
 npm-shrinkwrap.json
 bun.lock
+examples/*/pnpm-lock.yaml
 _tmp_*
 
 # macOS 在 SMB 共享盘删除文件时留下的占位文件

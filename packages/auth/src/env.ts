@@ -149,6 +149,8 @@ export interface AuthEnv extends CapabilitiesEnv, DeploymentEnvLike {
   /** 短信单日限额与冷却秒数覆盖 */
   SMS_DAILY_LIMIT?: string;
   SMS_COOLDOWN_SECONDS?: string;
+  /** 限流开关覆盖（默认启用）；仅 E2E harness 显式置 "false" 以消除单 IP 共享桶的跨用例干扰，生产保持启用 */
+  RATE_LIMIT_ENABLED?: string;
   /** Stripe Webhook 密钥与测试注入 client */
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_CLIENT?: unknown;

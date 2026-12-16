@@ -4,7 +4,7 @@ import { useState, type JSX } from "react";
 import { AccountSwitcher } from "./account-switcher.js";
 import { useBandAuth, useBranding, useSession } from "./auth-context.js";
 import { resolveSlotClassName } from "./class-names.js";
-import { navigateSafely, sanitizeNavigationUrl } from "./safe-url.js";
+import { collectTrustedSiteOrigins, navigateSafely, sanitizeNavigationUrl } from "./safe-url.js";
 import type { UserButtonProps } from "./types.js";
 
 function getInitials(name?: string | null, email?: string | null): string {
@@ -34,12 +34,18 @@ export function UserButton({
   const [busy, setBusy] = useState(false);
   const t = localization.userButton;
 
+  const trustedOrigins = collectTrustedSiteOrigins({
+    baseUrl: client.baseUrl,
+    customLoginUrl: branding.data?.customLoginUrl,
+    customAccountUrl: branding.data?.customAccountUrl,
+    siteUrl: branding.data?.siteUrl,
+  });
   const resolvedAccountUrl = accountUrl ?? branding.data?.customAccountUrl ?? undefined;
   const safeAccountUrl = sanitizeNavigationUrl(resolvedAccountUrl, {
-    allowedOrigins: [client.baseUrl],
+    allowedOrigins: trustedOrigins,
   });
-  const safeSignInUrl = sanitizeNavigationUrl(signInUrl, {
-    allowedOrigins: [client.baseUrl],
+  const safeSignInUrl = sanitizeNavigationUrl(signInUrl ?? branding.data?.customLoginUrl, {
+    allowedOrigins: trustedOrigins,
   });
   const buttonSlotClass = resolveSlotClassName("button", className, providerClassNames, classNames);
 
@@ -111,7 +117,7 @@ export function UserButton({
       return;
     }
     if (safeAccountUrl) {
-      navigateSafely(safeAccountUrl, navigate, { allowedOrigins: [client.baseUrl] });
+      navigateSafely(safeAccountUrl, navigate, { allowedOrigins: trustedOrigins });
     }
   }
 

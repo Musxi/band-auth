@@ -115,6 +115,8 @@ export const governanceSchema = {
       deletedAt: { type: "date", required: false },
       createdAt: { type: "date", required: true, defaultValue: now },
       updatedAt: { type: "date", required: true, defaultValue: now },
+      accountUiMode: { type: "string", required: false, defaultValue: "hosted" },
+      siteUrl: { type: "string", required: false },
     },
     indexes: [{ fields: ["tenantId"] }, { fields: ["poolId"] }],
   },

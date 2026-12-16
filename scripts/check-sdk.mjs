@@ -246,9 +246,11 @@ const BUDGETS = [
     maxKb: 182,
   },
   {
+    // 16 KB：回调换票后默认拉取 UserInfo 补充 email/name 等 profile claims（fetchUserInfo），
+    // 该合法功能使产物较 15 KB 预算增长约 120 B（gzip），故上调契约上限以反映真实功能范围。
     label: "@band-auth/server (dist/*.js)",
     files: () => collectFiles(join(repoRoot, "sdks/server/dist"), isJsFile),
-    maxKb: 15,
+    maxKb: 16,
   },
   {
     label: "@band-auth/astro (dist/index.js)",

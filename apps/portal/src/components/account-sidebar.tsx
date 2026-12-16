@@ -1,6 +1,8 @@
 import type { AccountViewTab } from "@band-auth/react";
 import { AppNavGroup, AppNavItem, AppSidebar } from "@idp/ui";
 import { PortalBrandBadge } from "@/lib/branding";
+import { formatPortalMessage, type PortalMessages } from "@/lib/portal-i18n";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 import {
   Building2,
   KeyRound,
@@ -14,17 +16,25 @@ import {
 
 export interface AccountNavItem {
   id: AccountViewTab;
-  label: string;
+  labelKey: keyof PortalMessages["accountNav"];
   icon: LucideIcon;
 }
 
 export const ACCOUNT_NAV_ITEMS: readonly AccountNavItem[] = [
-  { id: "profile", label: "个人资料", icon: UserRound },
-  { id: "security", label: "安全设置", icon: ShieldCheck },
-  { id: "sessions", label: "设备与授权", icon: Laptop },
-  { id: "api-keys", label: "API Keys", icon: KeyRound },
-  { id: "danger", label: "账号注销", icon: Trash2 },
+  { id: "profile", labelKey: "profile", icon: UserRound },
+  { id: "security", labelKey: "security", icon: ShieldCheck },
+  { id: "sessions", labelKey: "sessions", icon: Laptop },
+  { id: "api-keys", labelKey: "apiKeys", icon: KeyRound },
+  { id: "danger", labelKey: "danger", icon: Trash2 },
 ];
+
+export function getAccountNavLabel(
+  tab: AccountViewTab,
+  messages: PortalMessages["accountNav"],
+): string {
+  const item = ACCOUNT_NAV_ITEMS.find((candidate) => candidate.id === tab);
+  return item ? messages[item.labelKey] : messages.profile;
+}
 
 export interface AccountSidebarProps {
   activeTab: AccountViewTab;
@@ -61,8 +71,10 @@ export function AccountSidebar({
   onNavigateAdmin,
   onNavigateOrganization,
 }: AccountSidebarProps) {
+  const { t, sdk } = usePortalI18n();
   const navItems = ACCOUNT_NAV_ITEMS.filter((item) => item.id !== "api-keys" || showApiKeys);
-  const displayName = userName?.trim() || `${brandName} 账号`;
+  const displayName =
+    userName?.trim() || formatPortalMessage(t.shell.accountFallbackName, { brandName });
   const monoIdentity = userEmail?.trim() || userId?.trim() || subtitleHost || "";
   const showMobileQuickLinks = Boolean(
     (hasAdminAccess && onNavigateAdmin) || (showOrganization && onNavigateOrganization),
@@ -70,13 +82,13 @@ export function AccountSidebar({
 
   return (
     <AppSidebar
-      navLabel="账户中心导航"
+      navLabel={t.shell.accountSidebarNavLabel}
       header={
         <div className="flex h-[54px] items-center gap-2.5 border-b border-border px-4 pr-10 lg:pr-4">
           <PortalBrandBadge size={30} />
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
-              账号自助中心
+              {t.shell.accountSelfCenter}
             </h1>
             {!logoUrl && (
               <p className="truncate font-mono text-xs text-muted-foreground">{brandName}</p>
@@ -106,25 +118,25 @@ export function AccountSidebar({
             key={item.id}
             active={activeTab === item.id}
             icon={item.icon}
-            label={item.label}
+            label={t.accountNav[item.labelKey]}
             onClick={() => onSelectTab(item.id)}
           />
         ))}
       </AppNavGroup>
 
       {showMobileQuickLinks && (
-        <AppNavGroup label="快捷入口" className="border-t border-border pt-3 sm:hidden">
+        <AppNavGroup label={t.shell.quickLinks} className="border-t border-border pt-3 sm:hidden">
           {hasAdminAccess && onNavigateAdmin && (
             <AppNavItem
               icon={LayoutDashboard}
-              label="管理控制台"
+              label={t.shell.adminConsole}
               onClick={onNavigateAdmin}
             />
           )}
           {showOrganization && onNavigateOrganization && (
             <AppNavItem
               icon={Building2}
-              label="组织管理"
+              label={sdk.organization.title}
               onClick={onNavigateOrganization}
             />
           )}

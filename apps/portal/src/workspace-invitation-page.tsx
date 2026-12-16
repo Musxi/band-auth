@@ -6,6 +6,8 @@ import { AuthShell } from "@/components/auth-shell";
 import { getAuthBaseUrl } from "@/lib/auth-api";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
+import { formatPortalMessage } from "@/lib/portal-i18n";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 interface AcceptedWorkspace {
   id: string;
@@ -16,6 +18,7 @@ interface AcceptedWorkspace {
 const TOKEN_KEY = "workspace-invitation-token";
 
 export default function WorkspaceInvitationPage() {
+  const { t } = usePortalI18n();
   const { loaded, isAuthenticated, user } = useSession();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -89,7 +92,7 @@ export default function WorkspaceInvitationPage() {
       } | null;
       if (!response.ok || !payload?.tenant) {
         throw new Error(
-          payload?.errorDescription || payload?.message || "邀请无效、已过期或已被处理",
+          payload?.errorDescription || payload?.message || t.workspaceInvitation.invalid,
         );
       }
       if (seq !== requestSeq.current) return;
@@ -98,7 +101,9 @@ export default function WorkspaceInvitationPage() {
       setWorkspace(payload.tenant);
     } catch (err) {
       if (seq !== requestSeq.current) return;
-      setError(err instanceof Error ? err.message : "接受邀请失败，请稍后重试");
+      setError(
+        err instanceof Error ? err.message : t.workspaceInvitation.acceptFailed,
+      );
     } finally {
       if (seq === requestSeq.current) setSubmitting(false);
     }
@@ -108,59 +113,62 @@ export default function WorkspaceInvitationPage() {
 
   return (
     <AuthShell
-      title={workspace ? "已加入工作空间" : "工作空间管理员邀请"}
-      pageTitle="工作空间邀请"
+      title={workspace ? t.workspaceInvitation.titleJoined : t.workspaceInvitation.titleInvite}
+      pageTitle={t.workspaceInvitation.pageTitle}
       footer={
         <button
           type="button"
           className="underline underline-offset-4 hover:text-foreground"
           onClick={() => safeNavigate(accountUrl)}
         >
-          返回账号中心
+          {t.common.backToAccountCenter}
         </button>
       }
     >
       <Card>
         <CardHeader className="pb-3">
           <h2 className="text-sm font-semibold">
-            {workspace ? workspace.name : "确认工作空间管理员身份"}
+            {workspace ? workspace.name : t.workspaceInvitation.confirmIdentity}
           </h2>
           <p className="text-xs text-muted-foreground">
             {workspace
-              ? `你已作为管理员加入工作空间（${workspace.slug}）。`
-              : "请使用受邀邮箱登录。接受后，此账号将获得该工作空间的管理员权限。"}
+              ? formatPortalMessage(t.workspaceInvitation.joinedDescription, {
+                  slug: workspace.slug,
+                })
+              : t.workspaceInvitation.prompt}
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
           {loaded && user && (
             <p className="rounded-md border border-border bg-[var(--surface-header)] px-3 py-2 text-xs">
-              当前账号：<strong>{user.email}</strong>
+              {t.workspaceInvitation.currentAccount}
+              <strong>{user.email}</strong>
             </p>
           )}
           {loaded && user && !user.emailVerified && !workspace && token && (
             <div role="alert" className="flex items-start gap-2 text-sm text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>请先完成此账号的邮箱验证，再回来接受邀请。</span>
+              <span>{t.workspaceInvitation.emailVerifyRequired}</span>
             </div>
           )}
           {workspace ? (
             <>
               <div role="status" className="flex items-start gap-2 text-sm text-[var(--status-success)]">
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>工作空间管理员权限已生效。</span>
+                <span>{t.workspaceInvitation.permissionsActive}</span>
               </div>
               <Button className="w-full" onClick={() => safeNavigate(accountUrl)}>
-                前往账号中心
+                {t.common.goToAccountCenter}
               </Button>
             </>
           ) : !token ? (
             <>
               <div role="alert" className="flex items-start gap-2 text-sm text-destructive">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>邀请链接缺少安全令牌，请使用管理员重新发送的邀请。</span>
+                <span>{t.workspaceInvitation.missingToken}</span>
               </div>
               <Button variant="outline" className="w-full" onClick={() => safeNavigate(accountUrl)}>
-                返回账号中心
+                {t.common.backToAccountCenter}
               </Button>
             </>
           ) : (
@@ -177,7 +185,9 @@ export default function WorkspaceInvitationPage() {
                 onClick={() => void acceptInvitation()}
               >
                 {submitting && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-                {submitting ? "正在确认…" : "接受邀请"}
+                {submitting
+                  ? t.workspaceInvitation.accepting
+                  : t.workspaceInvitation.acceptInvitation}
               </Button>
             </>
           )}

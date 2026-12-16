@@ -2,7 +2,7 @@
  * 租户 / 用户池 / 应用三层白标品牌与自定义域名契约（ADR-004 Phase 2）。
  * 零服务端依赖，供 @idp/governance、@idp/auth、@idp/mailer 与前端门户共享。
  */
-import type { LoginUiMode, PoolMode } from "./pool-context.ts";
+import type { AccountUiMode, LoginUiMode, PoolMode } from "./pool-context.ts";
 
 /** 门户明暗主题偏好 */
 export type TenantBrandingDarkMode = "auto" | "light" | "dark";
@@ -76,13 +76,35 @@ export interface TenantThemeColorTokens {
   success?: string | null;
 }
 
+/** 主题 v2 布局令牌：让租户内嵌界面与本站控件尺寸/字号/间距保持一致 */
+export interface TenantThemeLayoutTokens {
+  /** 控件（输入框/按钮）高度，如 "40px" */
+  controlHeight?: string | null;
+  /** 基础正文字号，如 "14px" */
+  fontSize?: string | null;
+  /** 基础间距单位，如 "8px" */
+  spacing?: string | null;
+  /** 卡片/表单最大宽度，如 "420px" */
+  maxWidth?: string | null;
+}
+
 export interface TenantThemeTokens {
   preset?: TenantThemePreset;
   color?: TenantThemeColorTokens | null;
+  /** 主题 v2：暗色独立色板；缺省时由解析器从亮色/预设推导 */
+  colorDark?: TenantThemeColorTokens | null;
   radius?: string | null;
   font?: TenantThemeFont;
+  /** 主题 v2：自定义正文 CSS font-family 栈（优先于 font 枚举） */
+  fontFamily?: string | null;
+  /** 主题 v2：自定义等宽 CSS font-family 栈 */
+  fontFamilyMono?: string | null;
   density?: TenantThemeDensity;
   shadow?: TenantThemeShadow;
+  /** 主题 v2：布局令牌 */
+  layout?: TenantThemeLayoutTokens | null;
+  /** 主题 v2：受控附加 CSS 变量（仅允许 --idp-/--ba-/--band- 前缀，服务端清洗） */
+  cssVars?: Record<string, string> | null;
 }
 
 /** 零配置租户保底主色常量（与 docs/brand/tokens.css 中 --tenant-fallback-primary 对齐） */
@@ -346,6 +368,10 @@ export interface SiteUiConfigInfo {
   mode: LoginUiMode;
   customLoginUrl: string | null;
   customAccountUrl: string | null;
+  /** 账户中心承载模式（与登录 mode 解耦） */
+  accountMode: AccountUiMode;
+  /** 租户业务站首页 URL，用于「返回网站」与安全回跳 origin 校验 */
+  siteUrl: string | null;
 }
 
 /** 公开品牌解析响应 DTO（GET /platform/branding 与 /api/platform/branding） */
@@ -359,6 +385,8 @@ export interface BrandingResponseDto {
   loginUiMode: LoginUiMode;
   customLoginUrl?: string | null;
   customAccountUrl?: string | null;
+  accountUiMode?: AccountUiMode;
+  siteUrl?: string | null;
   ui: SiteUiConfigInfo;
   client: {
     clientId: string;

@@ -30,6 +30,8 @@ export interface AppShellProps {
   onMobileOpenChange?: (open: boolean) => void;
   mobileDrawerTitle?: string;
   mobileDrawerDescription?: string;
+  mobileDrawerCloseLabel?: string;
+  skipLinkLabel?: string;
   showSkipLink?: boolean;
   mainId?: string;
   onMobileDrawerCloseAutoFocus?: (event: Event) => void;
@@ -50,6 +52,8 @@ export function AppShell({
   onMobileOpenChange,
   mobileDrawerTitle = "导航菜单",
   mobileDrawerDescription = "切换应用导航与功能模块",
+  mobileDrawerCloseLabel = "关闭抽屉",
+  skipLinkLabel = "跳至主内容",
   showSkipLink = true,
   mainId = "main-content",
   onMobileDrawerCloseAutoFocus,
@@ -105,7 +109,7 @@ export function AppShell({
             href={`#${mainId}`}
             className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring"
           >
-            跳至主内容
+            {skipLinkLabel}
           </a>
         )}
 
@@ -120,6 +124,7 @@ export function AppShell({
           <SheetContent
             side="left"
             className="w-[236px] max-w-[85vw] gap-0 bg-card p-0 lg:hidden"
+            closeLabel={mobileDrawerCloseLabel}
             onCloseAutoFocus={onMobileDrawerCloseAutoFocus}
           >
             <SheetHeader className="sr-only">

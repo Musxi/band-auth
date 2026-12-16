@@ -422,8 +422,10 @@ export async function runRelease(config, argv, log = console.log) {
         allowEmpty: args.allowEmpty,
       });
       if (!args.skipVerify) {
-        for (const cmd of config.verify ?? []) runShell(root, cmd);
-        for (const cmd of config.afterVerify ?? []) runShell(root, cmd);
+        // 发版门禁强制要求本机私有词表，避免词表缺失时私有域名泄露被静默放行。
+        const verifyEnv = { ARCH_REQUIRE_PRIVATE_TERMS: "1" };
+        for (const cmd of config.verify ?? []) runShell(root, cmd, verifyEnv);
+        for (const cmd of config.afterVerify ?? []) runShell(root, cmd, verifyEnv);
       }
       const env = { ...process.env, RELEASE_IN_PROGRESS: "1" };
       const gitEnv = (args2) => spawnSync("git", args2, { cwd: root, encoding: "utf8", env });

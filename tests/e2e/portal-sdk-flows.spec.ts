@@ -110,7 +110,7 @@ async function registerAndVerifyPoolUser(
   await page.getByLabel("邮箱").fill(email);
   await page.getByLabel(/密码（8–128 位）/).fill(password);
   await page.getByLabel("确认密码").fill(password);
-  await page.getByRole("button", { name: /注册/ }).click();
+  await page.getByRole("button", { name: "创建账号" }).click();
 
   let verifyUrl = "";
   await expect
@@ -140,6 +140,8 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
   let slugRestricted = "";
   let ownerEmail = "";
   let memberEmail = "";
+  let customAccountClientId = "";
+  let embeddedAccountClientId = "";
   const userPassword = "PoolUserPass#2026!";
 
   test("M6-E2E-01: 门户白标品牌隔离与用户池能力开关（organization / apiKey / deviceAuthorization）生效", async ({
@@ -156,7 +158,7 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
     slugRestricted = `m6-min-${stamp}`;
 
     const setupResult = await page.evaluate(
-      async ({ slugA, slugB, code }) => {
+      async ({ slugA, slugB, code, rpOrigin }) => {
         const headers = { "Content-Type": "application/json" };
         const createTenant = async (name: string, slug: string) => {
           const r = await fetch("/platform/tenants", {
@@ -217,13 +219,50 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
             ...(code ? { totpCode: code } : {}),
           }),
         });
-        return { capA: capA.status, capB: capB.status };
+        const createUiSite = async (displayName: string, accountUiMode: "custom" | "embedded") => {
+          const sRes = await fetch("/platform/sites", {
+            method: "POST",
+            credentials: "include",
+            headers,
+            body: JSON.stringify({
+              tenantId: a.tenant.id,
+              poolId: a.defaultPool.id,
+              displayName,
+              redirectUris: [`https://${slugA}.example.test/callback`],
+              allowedCorsOrigins: [rpOrigin],
+              accountUiMode,
+              customAccountUrl: `${rpOrigin}/`,
+              siteUrl: rpOrigin,
+            }),
+          });
+          const sData = await sRes.json();
+          return { status: sRes.status, clientId: String(sData?.credentials?.clientId ?? "") };
+        };
+        const customSite = await createUiSite("自定义账号中心站点", "custom");
+        const embeddedSite = await createUiSite("内嵌账号中心站点", "embedded");
+        return {
+          capA: capA.status,
+          capB: capB.status,
+          customSite,
+          embeddedSite,
+        };
       },
-      { slugA: slugFull, slugB: slugRestricted, code: adminSecret ? computeTotp(adminSecret) : "" },
+      {
+        slugA: slugFull,
+        slugB: slugRestricted,
+        code: adminSecret ? computeTotp(adminSecret) : "",
+        rpOrigin: RP_URL,
+      },
     );
 
     expect(setupResult.capA).toBe(200);
     expect(setupResult.capB).toBe(200);
+    expect(setupResult.customSite.status).toBe(201);
+    expect(setupResult.embeddedSite.status).toBe(201);
+    customAccountClientId = setupResult.customSite.clientId;
+    embeddedAccountClientId = setupResult.embeddedSite.clientId;
+    expect(customAccountClientId).toBeTruthy();
+    expect(embeddedAccountClientId).toBeTruthy();
 
     // 验证两租户登录页呈现各自白标品牌名，互不串租户
     await page.goto(`${IDP_URL}/t/${slugFull}/login`);
@@ -581,6 +620,82 @@ test.describe.serial("M3-M6 门户全链路 E2E（白标与池能力隔离、账
 
       expect(errors).toEqual([]);
     } finally {
+      await context.close();
+    }
+  });
+
+  test("M6-E2E-05: accountUiMode=custom 登录落地/自动登录/直接访问 /account 跳自定义账号页并保留参数，embedded 保持托管页", async ({
+    browser,
+    request,
+  }) => {
+    const prefix = `/t/${slugFull}`;
+    const email = `m6-account-redirect-${Date.now().toString(36)}@example.com`;
+    const password = "PoolUserPass#2026!";
+    const signupContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      extraHTTPHeaders: { "cf-connecting-ip": "198.51.100.166" },
+    });
+    const signupPage = await signupContext.newPage();
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      extraHTTPHeaders: { "cf-connecting-ip": "198.51.100.166" },
+    });
+    const page = await context.newPage();
+    const errors = trackPageErrors(page);
+
+    try {
+      await registerAndVerifyPoolUser(signupPage, request, prefix, email, "账号中心分流用户", password);
+      await signupPage.waitForURL((u) => u.pathname.endsWith("/account"));
+      await signupContext.close();
+
+      // 1. 登录成功落地：携带 client_id 的普通登录（非 OAuth、无 return_to）跳转 customAccountUrl
+      await page.goto(`${IDP_URL}${prefix}/login?client_id=${encodeURIComponent(customAccountClientId)}`);
+      await expect(page.getByLabel("邮箱")).toBeVisible();
+      await page.getByLabel("邮箱").fill(email);
+      await page.locator('input[type="password"]').first().fill(password);
+      await page.getByRole("button", { name: "登录", exact: true }).click();
+      await page.waitForURL(
+        (u) =>
+          u.origin === RP_URL &&
+          u.searchParams.get("client_id") === customAccountClientId,
+      );
+      await expect(page.getByText("测试用 OIDC Relying Party")).toBeVisible();
+
+      // 2. 自动登录落地：已登录访问登录页同样跳转 customAccountUrl
+      await page.goto(`${IDP_URL}${prefix}/login?client_id=${encodeURIComponent(customAccountClientId)}`);
+      await page.waitForURL(
+        (u) =>
+          u.origin === RP_URL &&
+          u.searchParams.get("client_id") === customAccountClientId,
+      );
+
+      // 3. 直接访问托管 /account：跳转 customAccountUrl 并保留 client_id / return_to / hash
+      await page.goto(
+        `${IDP_URL}${prefix}/account?client_id=${encodeURIComponent(customAccountClientId)}&return_to=${encodeURIComponent("/dashboard")}#security`,
+      );
+      await page.waitForURL(
+        (u) =>
+          u.origin === RP_URL &&
+          u.searchParams.get("client_id") === customAccountClientId &&
+          u.searchParams.get("return_to") === "/dashboard" &&
+          u.hash === "#security",
+      );
+
+      // 4. embedded：即使配置了 customAccountUrl 也不自动跳转，直接访问 /account 保持托管账号中心
+      await page.goto(`${IDP_URL}${prefix}/account?client_id=${encodeURIComponent(embeddedAccountClientId)}`);
+      await expect(page.getByText("账号与安全中心").first()).toBeVisible();
+      expect(new URL(page.url()).origin).toBe(IDP_URL);
+
+      // 5. embedded 自动登录落地：保持平台托管 /account
+      await page.goto(`${IDP_URL}${prefix}/login?client_id=${encodeURIComponent(embeddedAccountClientId)}`);
+      await page.waitForURL(
+        (u) => u.origin === IDP_URL && u.pathname === `${prefix}/account`,
+      );
+      await expect(page.getByText("账号与安全中心").first()).toBeVisible();
+
+      expect(errors).toEqual([]);
+    } finally {
+      await signupContext.close();
       await context.close();
     }
   });

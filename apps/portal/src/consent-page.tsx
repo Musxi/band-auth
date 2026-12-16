@@ -4,8 +4,10 @@ import { Button, Card, CardContent, CardHeader } from "@idp/ui";
 import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { getAuthBaseUrl } from "@/lib/auth-api";
+import { formatPortalMessage } from "@/lib/portal-i18n";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 interface ConsentResult {
   redirect?: boolean;
@@ -13,17 +15,12 @@ interface ConsentResult {
   message?: string;
 }
 
-const SCOPE_LABELS: Record<string, string> = {
-  openid: "确认你的身份",
-  profile: "读取你的姓名与头像",
-  email: "读取你的邮箱地址",
-};
-
 /**
  * OAuth 2.0 / OIDC 授权确认页（/consent），接入 @band-auth/react 上下文与统一导航。
  */
 export default function ConsentPage() {
   const { branding } = useBandAuth();
+  const { t } = usePortalI18n();
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const clientId = params.get("client_id")?.trim() ?? "";
   const scopes = (params.get("scope") ?? "openid").split(" ").filter(Boolean);
@@ -45,37 +42,41 @@ export default function ConsentPage() {
       });
       const payload = (await response.json().catch(() => null)) as ConsentResult | null;
       if (!response.ok || !payload?.url || !safeNavigate(payload.url)) {
-        setError(payload?.message ?? "授权处理失败或跳转地址无效，请返回重试");
+        setError(payload?.message ?? t.consent.decisionFailed);
         setSubmitting(null);
         return;
       }
     } catch {
-      setError("无法连接认证服务，请检查网络");
+      setError(t.consent.networkError);
       setSubmitting(null);
     }
   }
 
   return (
     <AuthShell
-      title="授权登录"
+      title={t.consent.title}
       footer={
         <a
           href={withPortalPrefix(PORTAL_ROUTES.account)}
           className="underline-offset-4 hover:text-foreground hover:underline"
         >
-          前往账号中心
+          {t.common.goToAccountCenter}
         </a>
       }
     >
       <Card>
         <CardHeader className="pb-2">
           <div className="text-sm font-medium">
-            {missingClient ? "授权请求无效" : `${branding?.client?.displayName || "已接入应用"}请求授权`}
+            {missingClient
+              ? t.consent.invalidTitle
+              : formatPortalMessage(t.consent.requestAuthTitle, {
+                  appName: branding?.client?.displayName || t.consent.appFallback,
+                })}
           </div>
           <p className="text-xs text-muted-foreground">
             {missingClient
-              ? "缺少必要的应用标识参数，无法继续授权"
-              : `应用标识：${clientId} · 将获得以下访问权限`}
+              ? t.consent.invalidDescription
+              : formatPortalMessage(t.consent.clientScopeLabel, { clientId })}
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -86,10 +87,10 @@ export default function ConsentPage() {
                 className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
               >
                 <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>授权请求参数不完整（缺少 client_id），请返回原应用重新发起登录。</span>
+                <span>{t.consent.invalidAlert}</span>
               </div>
               <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(withPortalPrefix(PORTAL_ROUTES.account))}>
-                前往账号中心
+                {t.common.goToAccountCenter}
               </Button>
             </>
           ) : (
@@ -98,7 +99,7 @@ export default function ConsentPage() {
                 {scopes.map((scope) => (
                   <li key={scope} className="flex items-start gap-2">
                     <span className="mt-1.5 size-1 shrink-0 rounded-full bg-muted-foreground" />
-                    {SCOPE_LABELS[scope] ?? scope}
+                    {t.consent.scopes[scope] ?? scope}
                   </li>
                 ))}
               </ul>
@@ -120,7 +121,7 @@ export default function ConsentPage() {
                   disabled={submitting !== null}
                   onClick={() => decide(true)}
                 >
-                  {submitting === "accept" ? "处理中…" : "同意并继续"}
+                  {submitting === "accept" ? t.consent.processing : t.consent.accept}
                 </Button>
                 <Button
                   variant="outline"
@@ -128,7 +129,7 @@ export default function ConsentPage() {
                   disabled={submitting !== null}
                   onClick={() => decide(false)}
                 >
-                  {submitting === "deny" ? "处理中…" : "拒绝"}
+                  {submitting === "deny" ? t.consent.processing : t.consent.deny}
                 </Button>
               </div>
             </>

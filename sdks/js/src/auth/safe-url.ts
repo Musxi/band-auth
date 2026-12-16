@@ -128,6 +128,48 @@ export function resolveSafeReturnTo(raw?: string | null, fallback = "/"): string
 }
 
 /**
+ * 汇总站点配置中经过安全提取的受信任 origin（平台 baseUrl + 自定义登录/账户页 + 业务站首页）。
+ * 供 SDK 导航校验放行租户自有域名；仅保留 http:/https: 合法 origin，去重。
+ */
+export function collectTrustedSiteOrigins(input: {
+  baseUrl?: string | null;
+  customLoginUrl?: string | null;
+  customAccountUrl?: string | null;
+  siteUrl?: string | null;
+}): string[] {
+  const origins = new Set<string>();
+  for (const candidate of [input.baseUrl, input.customLoginUrl, input.customAccountUrl, input.siteUrl]) {
+    const origin = extractSafeOrigin(candidate);
+    if (origin) origins.add(origin);
+  }
+  return [...origins];
+}
+
+/**
+ * 解析账户中心落地 URL（纯函数，统一路由优先级）：
+ * 1. 显式 accountUrl 覆盖；
+ * 2. accountUiMode === "custom" 且配置了 customAccountUrl；
+ * 3. 平台托管账户页 hostedAccountUrl。
+ * 所有候选均经 sanitizeNavigationUrl 校验（放行受信任站点 origin），非法返回 null。
+ */
+export function resolveAccountLandingUrl(input: {
+  accountUrl?: string | null;
+  accountUiMode?: "hosted" | "embedded" | "custom" | null;
+  customAccountUrl?: string | null;
+  hostedAccountUrl?: string | null;
+  allowedOrigins?: readonly string[];
+}): string | null {
+  const options: SanitizeNavigationUrlOptions = { allowedOrigins: input.allowedOrigins ?? [] };
+  const explicit = sanitizeNavigationUrl(input.accountUrl, options);
+  if (explicit) return explicit;
+  if (input.accountUiMode === "custom") {
+    const custom = sanitizeNavigationUrl(input.customAccountUrl, options);
+    if (custom) return custom;
+  }
+  return sanitizeNavigationUrl(input.hostedAccountUrl, options);
+}
+
+/**
  * 校验并解析公开品牌资源 URL（Logo / Favicon / 自定义资源）：
  * - 复用 `sanitizeNavigationUrl` 严格拦截危险协议、控制字符与 `//` 开放重定向；
  * - 浏览器下将 `/brand/logo.svg` 解析到当前页面 origin，避免嵌入站点相对路径误指向认证域；

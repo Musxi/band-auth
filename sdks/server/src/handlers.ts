@@ -4,6 +4,7 @@ import {
   buildEndSessionUrl,
   createPkcePair,
   exchangeCode,
+  fetchUserInfo,
   randomToken,
   verifyIdToken,
   verifyLogoutToken,
@@ -66,6 +67,8 @@ export interface BandAuthServerConfig {
   validateSession?: (session: ServerSessionRecord, req: Request) => Promise<boolean>;
   /** 可选时钟源 */
   now?: () => number;
+  /** 换票后是否拉取 UserInfo 补充 email/name 等 profile claims（默认 true） */
+  fetchUserInfo?: boolean;
 }
 
 export interface BandAuthSessionView {
@@ -376,6 +379,12 @@ export function createBandAuthHandlers(config: BandAuthServerConfig): BandAuthHa
         nonce: pending.nonce,
         jwks,
       });
+      if (config.fetchUserInfo !== false && tokens.accessToken) {
+        const profile = await fetchUserInfo(oidc, tokens.accessToken);
+        if (profile.sub === claims.sub) {
+          claims = { ...claims, ...profile };
+        }
+      }
     } catch (e) {
       const eCode = e && typeof e === "object" && "code" in e && typeof e.code === "string" ? e.code : "callback_failed";
       return callbackError(req, url, eCode, e instanceof Error ? e.message : "Callback failed", 400, clearP, undefined, pending.returnTo);

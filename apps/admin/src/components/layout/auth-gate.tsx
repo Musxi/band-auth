@@ -1,6 +1,8 @@
+import { useLocalization } from "@band-auth/react";
 import { ShieldAlert } from "lucide-react";
 import { BrandPageLoader, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@idp/ui";
 import { buildAdminLoginUrl, resolvePortalAccountUrl, type AdminMeResponse } from "@/lib/admin-auth";
+import { formatAdminAuthCopy, getAdminAuthCopy } from "@/lib/admin-auth-copy";
 
 export type AuthState =
   | { status: "loading" }
@@ -23,10 +25,16 @@ export function AuthGate({
   onStopImpersonating: () => void;
   onSignOut: () => void;
 }) {
+  const { locale, localization } = useLocalization();
+  const copy = getAdminAuthCopy(locale);
+
   if (authState.status === "loading" || authState.status === "redirecting") {
     return (
       <BrandPageLoader
-        label={authState.status === "redirecting" ? "正在前往登录页" : "正在验证管理员会话"}
+        label={authState.status === "redirecting" ? copy.redirecting : copy.verifying}
+        timeoutMessage={localization.common.loadingTimeoutMessage}
+        timeoutRetryLabel={localization.common.loadingRetry}
+        timeoutDirectLoginLabel={localization.common.loadingDirectLogin}
       />
     );
   }
@@ -38,16 +46,16 @@ export function AuthGate({
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base text-destructive">
               <ShieldAlert className="size-4" aria-hidden="true" />
-              无法验证登录状态
+              {copy.errorTitle}
             </CardTitle>
             <CardDescription>{authState.message}</CardDescription>
           </CardHeader>
           <CardContent className="flex gap-2">
             <Button onClick={onRetry} className="flex-1">
-              重试
+              {copy.retry}
             </Button>
             <Button variant="outline" asChild>
-              <a href={buildAdminLoginUrl()}>前往登录</a>
+              <a href={buildAdminLoginUrl()}>{copy.goToLogin}</a>
             </Button>
           </CardContent>
         </Card>
@@ -62,12 +70,15 @@ export function AuthGate({
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base text-destructive">
             <ShieldAlert className="size-4" aria-hidden="true" />
-            无后台管理权限（403）
+            {copy.forbiddenTitle}
           </CardTitle>
           <CardDescription>
             {impersonatedBy
-              ? `当前正以受控冒充身份（目标用户 ${me.user.email}，原操作管理员 ID：${impersonatedBy}）访问；请先退出冒充或前往用户端自助中心。`
-              : `当前账号 ${me.user.email} 未被授予任何平台、租户或站点管理员角色，无法进入管理控制台。`}
+              ? formatAdminAuthCopy(copy.impersonatingDescription, {
+                  email: me.user.email,
+                  adminId: impersonatedBy,
+                })
+              : formatAdminAuthCopy(copy.forbiddenDescription, { email: me.user.email })}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
@@ -78,14 +89,14 @@ export function AuthGate({
               disabled={stoppingImpersonation}
               className="w-full"
             >
-              {stoppingImpersonation ? "正在恢复管理员会话…" : "退出冒充并恢复管理员会话"}
+              {stoppingImpersonation ? copy.restoring : copy.stopAndRestore}
             </Button>
           )}
           <Button variant="outline" asChild className="flex-1">
-            <a href={resolvePortalAccountUrl()}>前往个人账号中心</a>
+            <a href={resolvePortalAccountUrl()}>{copy.goToAccountCenter}</a>
           </Button>
           <Button variant="destructive" onClick={onSignOut}>
-            退出登录
+            {copy.signOut}
           </Button>
         </CardContent>
       </Card>

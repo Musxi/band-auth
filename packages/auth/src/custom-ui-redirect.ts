@@ -40,6 +40,8 @@ interface SiteUiRow {
   loginUiMode?: string | null;
   customLoginUrl?: string | null;
   customAccountUrl?: string | null;
+  accountUiMode?: string | null;
+  siteUrl?: string | null;
   allowedCorsOriginsJson?: string | null;
 }
 
@@ -195,6 +197,11 @@ export async function resolveSafeSiteCustomUi(
     customAccountUrl:
       safeUi.customAccountUrl && extractSafeUiOrigin(safeUi.customAccountUrl, allowHttpLocalhost)
         ? safeUi.customAccountUrl
+        : null,
+    accountMode: safeUi.accountMode,
+    siteUrl:
+      safeUi.siteUrl && extractSafeUiOrigin(safeUi.siteUrl, allowHttpLocalhost)
+        ? safeUi.siteUrl
         : null,
   };
 }
@@ -374,6 +381,30 @@ export function buildOAuthQueryPreprocessPlugin(): BetterAuthPlugin {
  * 当 /oauth2/authorize、/oauth2/continue 或携带 oauth_query 的认证请求产生重定向向平台默认
  * /login 或 /account 时，按所属用户池与站点配置安全切换为 customLoginUrl / customAccountUrl。
  */
+export type CustomUiRedirectSiteConfig = Pick<
+  SiteUiConfigInfo,
+  "mode" | "customLoginUrl" | "customAccountUrl" | "accountMode"
+>;
+
+/**
+ * 计算默认托管 /login 或 /account 是否应改写为站点自定义页面：
+ * 登录改写要求 loginUiMode=custom，账号改写要求 accountUiMode=custom（embedded/hosted 保持托管页）。
+ */
+export function resolveCustomUiRedirectTarget(params: {
+  siteUi: CustomUiRedirectSiteConfig;
+  isDefaultLoginTarget: boolean;
+  isDefaultAccountTarget: boolean;
+}): string | null {
+  const { siteUi, isDefaultLoginTarget, isDefaultAccountTarget } = params;
+  if (isDefaultLoginTarget && siteUi.mode === "custom" && siteUi.customLoginUrl) {
+    return siteUi.customLoginUrl;
+  }
+  if (isDefaultAccountTarget && siteUi.accountMode === "custom" && siteUi.customAccountUrl) {
+    return siteUi.customAccountUrl;
+  }
+  return null;
+}
+
 export function buildCustomUiRedirectPlugin(params: {
   poolContext: PoolContext;
   defaultLoginPage: string;
@@ -454,12 +485,11 @@ export function buildCustomUiRedirectPlugin(params: {
             );
             if (!siteUi) return;
 
-            let targetBaseUrl: string | null = null;
-            if (isDefaultLoginTarget && siteUi.mode === "custom" && siteUi.customLoginUrl) {
-              targetBaseUrl = siteUi.customLoginUrl;
-            } else if (isDefaultAccountTarget && siteUi.customAccountUrl) {
-              targetBaseUrl = siteUi.customAccountUrl;
-            }
+            const targetBaseUrl = resolveCustomUiRedirectTarget({
+              siteUi,
+              isDefaultLoginTarget,
+              isDefaultAccountTarget,
+            });
             if (!targetBaseUrl) return;
 
             // 防止自定义页面错误地配回自身托管页导致 302 死循环

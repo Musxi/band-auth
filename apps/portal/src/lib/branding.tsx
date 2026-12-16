@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useBandAuth, pickContrastForeground, resolveAdaptivePrimaryColor } from "@band-auth/react";
+import { useBandAuth, useLocalization, pickContrastForeground, resolveAdaptivePrimaryColor } from "@band-auth/react";
 import { resolveThemeCssVariables } from "@band-auth/js/theme";
 import { BandAuthMark } from "@idp/ui";
 import {
@@ -24,6 +24,7 @@ import {
 } from "@idp/contracts";
 import { APP_HOST, APP_NAME } from "./app-config.ts";
 import { AUTH_BASE_URL } from "./http.ts";
+import { getPortalMessages } from "./portal-i18n.ts";
 import { resolveSafePublicUrl } from "./safe-navigate.ts";
 import { readStoredThemePreference, subscribeThemePreference } from "./theme-mode.ts";
 
@@ -254,6 +255,7 @@ function buildContextValue(
   loaded: boolean,
   data: BrandingResponseDto | null,
   isDark: boolean,
+  fallbackBrandName: string = getPortalMessages("zh-CN").branding.fallbackBrandName,
 ): BrandingContextValue {
   const inFallbackPath =
     typeof window !== "undefined" &&
@@ -269,7 +271,7 @@ function buildContextValue(
   const brandName = !loaded
     ? ""
     : hidePlatformBrand
-      ? rawBrandName || data?.tenantSlug || "认证中心"
+      ? rawBrandName || data?.tenantSlug || fallbackBrandName
       : rawBrandName || APP_NAME;
 
   const lightLogo = resolveSafePublicUrl(data?.branding.logoUrl);
@@ -304,6 +306,7 @@ const BrandingContext = createContext<BrandingContextValue>(DEFAULT_CONTEXT);
 export function BrandingProvider({ children }: { children: ReactNode }) {
   // 直接复用外层 BandAuthProvider 已拉取的 branding 状态，消除页面挂载重复 /branding 请求
   const { branding, brandingLoaded } = useBandAuth();
+  const { locale } = useLocalization();
   const data = (branding as BrandingResponseDto | null) ?? null;
   const loaded = brandingLoaded;
   const [isDark, setIsDark] = useState(() => resolveDarkActive("auto"));
@@ -312,7 +315,12 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     return applyBrandingTheme(data, setIsDark);
   }, [data]);
 
-  const value = buildContextValue(loaded, data, isDark);
+  const value = buildContextValue(
+    loaded,
+    data,
+    isDark,
+    getPortalMessages(locale).branding.fallbackBrandName,
+  );
 
   return <BrandingContext.Provider value={value}>{children}</BrandingContext.Provider>;
 }

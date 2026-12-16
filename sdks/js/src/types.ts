@@ -31,6 +31,7 @@ export type LoginMethod =
 
 export type PoolMode = "platform" | "custom_domain" | "path_fallback";
 export type LoginUiMode = "hosted" | "embedded" | "custom";
+export type AccountUiMode = "hosted" | "embedded" | "custom";
 export type BrandingDarkMode = "auto" | "light" | "dark";
 export type TenantLoadingPreset = "bar" | "skeleton" | "ring";
 
@@ -81,10 +82,14 @@ export interface BrandingResponse {
   loginUiMode: LoginUiMode;
   customLoginUrl?: string | null;
   customAccountUrl?: string | null;
+  accountUiMode?: AccountUiMode;
+  siteUrl?: string | null;
   ui?: {
     mode: LoginUiMode;
     customLoginUrl: string | null;
     customAccountUrl: string | null;
+    accountMode?: AccountUiMode;
+    siteUrl?: string | null;
   };
   client: {
     clientId: string;
@@ -136,6 +141,8 @@ export interface PublicLoginMethodsResponse {
     mode: LoginUiMode;
     customLoginUrl: string | null;
     customAccountUrl: string | null;
+    accountMode?: AccountUiMode;
+    siteUrl?: string | null;
   };
 }
 

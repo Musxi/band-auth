@@ -189,7 +189,19 @@ const termsFile = join(repoRoot, "docs/internal/private-terms.txt");
 const privateTerms = existsSync(termsFile)
   ? readFileSync(termsFile, "utf8").split(/\r?\n/).map((term) => term.trim().toLowerCase()).filter(Boolean)
   : [];
-if (!privateTerms.length) console.warn("[arch] 未配置本机私有词表，仅执行通用公开内容检查");
+// 发版门禁（ARCH_REQUIRE_PRIVATE_TERMS=1）下私有词表缺失即失败，杜绝词表被误删后静默放行私有域名泄露。
+const requirePrivateTerms = process.env.ARCH_REQUIRE_PRIVATE_TERMS === "1";
+if (!privateTerms.length) {
+  if (requirePrivateTerms) {
+    ok(
+      "发版门禁要求本机私有词表已配置（ARCH_REQUIRE_PRIVATE_TERMS=1）",
+      false,
+      "docs/internal/private-terms.txt 缺失或为空：发版前必须配置本机私有词表",
+    );
+  } else {
+    console.warn("[arch] 未配置本机私有词表，仅执行通用公开内容检查（发版门禁会强制要求）");
+  }
+}
 function containsPrivateTerm(text) {
   const normalized = text.toLowerCase().replaceAll("\\.", ".");
   return privateTerms.some((term) => normalized.includes(term));
@@ -308,6 +320,7 @@ const gitignorePath = join(repoRoot, ".gitignore");
 const gitignoreText = existsSync(gitignorePath) ? readFileSync(gitignorePath, "utf8") : "";
 const hasInternalIgnoreRule = /^\s*docs\/internal\/?\s*$/m.test(gitignoreText);
 let trackedInternalDocs = [];
+let internalDocsGitError = null;
 if (existsSync(join(repoRoot, ".git"))) {
   try {
     const output = execFileSync("git", ["ls-files", "docs/internal"], {
@@ -316,18 +329,26 @@ if (existsSync(join(repoRoot, ".git"))) {
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
     trackedInternalDocs = output ? output.split(/\r?\n/).filter(Boolean) : [];
-  } catch {
-    // 非标准 git 环境时仅保留 .gitignore 规则校验
+  } catch (err) {
+    if (err && err.code === "ENOENT") {
+      // git 可执行文件缺失：非标准环境，仅保留 .gitignore 规则校验
+      console.warn("[arch] 未找到 git 可执行文件，跳过 docs/internal 跟踪校验");
+    } else {
+      // git 存在但命令失败：不得静默当作“未跟踪”，必须暴露为门禁失败
+      internalDocsGitError = err instanceof Error ? err.message : String(err);
+    }
   }
 }
 ok(
   "内部文档目录 docs/internal/ 已忽略且未被 Git 跟踪",
-  hasInternalIgnoreRule && trackedInternalDocs.length === 0,
-  !hasInternalIgnoreRule
-    ? ".gitignore 缺少 docs/internal/ 规则"
-    : trackedInternalDocs.length
-      ? `tracked: ${trackedInternalDocs.join(", ")}`
-      : "gitignored & untracked",
+  hasInternalIgnoreRule && trackedInternalDocs.length === 0 && !internalDocsGitError,
+  internalDocsGitError
+    ? `git ls-files 执行失败：${internalDocsGitError}`
+    : !hasInternalIgnoreRule
+      ? ".gitignore 缺少 docs/internal/ 规则"
+      : trackedInternalDocs.length
+        ? `tracked: ${trackedInternalDocs.join(", ")}`
+        : "gitignored & untracked",
 );
 
 // ---------- 8. Better Auth 模型隔离登记覆盖率校验（MODEL_SCOPE 全覆盖迁移链） ----------

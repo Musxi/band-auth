@@ -45,9 +45,11 @@ function SheetContent({
   className,
   children,
   side = "right",
+  closeLabel = "关闭抽屉",
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
+  closeLabel?: string;
 }) {
   return (
     <SheetPortal>
@@ -67,7 +69,7 @@ function SheetContent({
         {children}
         <SheetPrimitive.Close className="absolute right-4 top-4 rounded p-1 text-muted-foreground opacity-80 ring-offset-background transition-all duration-[160ms] hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none">
           <XIcon className="size-4" aria-hidden="true" />
-          <span className="sr-only">关闭抽屉</span>
+          <span className="sr-only">{closeLabel}</span>
         </SheetPrimitive.Close>
       </SheetPrimitive.Content>
     </SheetPortal>

@@ -13,7 +13,7 @@ import { safeNavigate } from "@/lib/safe-navigate";
  */
 export default function ResetPasswordPage() {
   const branding = useBranding();
-  const { localization } = useLocalization();
+  const { locale, localization } = useLocalization();
   const pageTitle = branding.copy.resetPasswordTitle?.trim() || localization.auth.resetPasswordTitle;
   const pageSubtitle =
     branding.copy.resetPasswordSubtitle?.trim() || localization.auth.resetPasswordSubtitle;
@@ -42,7 +42,9 @@ export default function ResetPasswordPage() {
             className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
           >
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>{translateAuthErrorCode(urlError, localization.auth.missingTokenError)}</span>
+            <span>
+              {translateAuthErrorCode(urlError, localization.auth.missingTokenError, locale)}
+            </span>
           </div>
           <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(forgotPasswordPath)}>
             {localization.auth.sendResetLink}

@@ -568,7 +568,7 @@ export function buildAuthOptions(
     },
 
     rateLimit: {
-      enabled: true,
+      enabled: env.RATE_LIMIT_ENABLED !== "false",
       storage: "database",
       window: 60,
       max: 300,

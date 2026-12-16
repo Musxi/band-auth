@@ -60,6 +60,7 @@ export {
 } from "./class-names.js";
 export type {
   AccountSwitcherProps,
+  AccountViewCard,
   AccountViewProps,
   AccountViewTab,
   AppShellSkeletonProps,

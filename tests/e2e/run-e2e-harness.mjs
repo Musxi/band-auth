@@ -119,6 +119,9 @@ const wranglerConfig = {
   },
   vars: {
     ENVIRONMENT: "dev",
+    // E2E 全部用例共用一个 workerd 实例且无 cf-connecting-ip，Better Auth 回退单 IP 共享桶；
+    // 42 个用例的累计登录会触发 /sign-in/email 10 次/60s 限流造成跨用例假失败，故仅测试环境关闭限流。
+    RATE_LIMIT_ENABLED: "false",
     BETTER_AUTH_URL: IDP_URL,
     BETTER_AUTH_SECRET: E2E_SECRET,
     PAIRWISE_SECRET: E2E_PAIRWISE_SECRET,
@@ -385,8 +388,8 @@ db.prepare(
   `INSERT INTO "cidTenantSite" (
      "id", "tenantId", "poolId", "clientId", "displayName", "status", "subStrategy",
      "allowlistedRedirectHosts", "domain", "allowedCorsOriginsJson", "m2mScopesJson",
-     "verified", "requireRealEmail", "introspectionMode", "createdAt", "updatedAt"
-   ) VALUES (?, ?, 'platform', ?, '参考 RP（协议验收站点）', 'active', 'pairwise', ?, ?, ?, ?, 1, 0, 'off', ?, ?)`,
+     "verified", "requireRealEmail", "introspectionMode", "siteUrl", "createdAt", "updatedAt"
+   ) VALUES (?, ?, 'platform', ?, '参考 RP（协议验收站点）', 'active', 'pairwise', ?, ?, ?, ?, 1, 0, 'off', ?, ?, ?)`,
 ).run(
   demoSiteId,
   demoTenantId,
@@ -400,6 +403,7 @@ db.prepare(
     "widgets:issue",
     "webhooks:manage",
   ]),
+  "https://app.example.test",
   nowIso,
   nowIso,
 );

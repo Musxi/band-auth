@@ -24,6 +24,8 @@ export interface BrandPageLoaderProps {
   minDisplayMs?: number;
   timeoutMs?: number;
   timeoutMessage?: string;
+  timeoutRetryLabel?: string;
+  timeoutDirectLoginLabel?: string;
   onRetry?: () => void;
   onDirectLogin?: () => void;
   directLoginHref?: string;
@@ -51,6 +53,8 @@ export function BrandPageLoader({
   minDisplayMs = LOADING_GUARDRAILS.minDisplayMs,
   timeoutMs = LOADING_GUARDRAILS.timeoutMs,
   timeoutMessage,
+  timeoutRetryLabel,
+  timeoutDirectLoginLabel,
   onRetry,
   onDirectLogin,
   directLoginHref,
@@ -119,6 +123,8 @@ export function BrandPageLoader({
       {phase === "timeout" && (
         <AuthTimeoutRecoveryCard
           message={timeoutMessage}
+          retryLabel={timeoutRetryLabel}
+          directLoginLabel={timeoutDirectLoginLabel}
           onRetry={onRetry}
           onDirectLogin={onDirectLogin}
           directLoginHref={directLoginHref}

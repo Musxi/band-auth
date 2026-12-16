@@ -1,5 +1,5 @@
 import type { TenantBrandingDarkMode, TenantLoadingPreset } from "@idp/contracts";
-import { THEME_PRESETS, type TenantThemeTokens } from "@band-auth/js/theme";
+import { THEME_PRESETS, type TenantThemeColorTokens, type TenantThemeTokens } from "@band-auth/js/theme";
 
 /** 租户白标一键视觉主题预设（仅作用于视觉变量，不覆盖品牌名称、Logo 与文案）。 */
 export interface BrandingThemePreset {
@@ -73,6 +73,20 @@ export function matchBrandingThemePresetId(state: {
       item.darkMode === state.darkMode,
   );
   return matched?.id ?? null;
+}
+
+/** 判断主题令牌是否含任何有效覆盖（v1 + v2），用于决定保存 theme 还是置 null。 */
+export function hasThemeTokens(theme: TenantThemeTokens | null | undefined): boolean {
+  if (!theme) return false;
+  const hasColor = (color?: TenantThemeColorTokens | null) =>
+    Object.values(color ?? {}).some((value) => typeof value === "string" && value.trim());
+  const hasLayout = Object.values(theme.layout ?? {}).some((value) => typeof value === "string" && value.trim());
+  const hasCssVars = Object.keys(theme.cssVars ?? {}).length > 0;
+  return Boolean(
+    theme.preset || theme.radius || theme.font || theme.density || theme.shadow ||
+    theme.fontFamily || theme.fontFamilyMono ||
+    hasColor(theme.color) || hasColor(theme.colorDark) || hasLayout || hasCssVars,
+  );
 }
 
 export const LOADING_PRESET_OPTIONS: ReadonlyArray<{

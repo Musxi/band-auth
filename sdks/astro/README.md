@@ -56,3 +56,8 @@ export const { GET, POST, ALL } = createAstroAuthRoutes(authConfig);
 
 - SSR + Cloudflare Workers + D1 + View Transitions/Hybrid：[`examples/astro-modal/`](../../examples/astro-modal/README.md)
 - 纯静态 + 同源 `/api/auth` 反代 + View Transitions 最小示例：[`examples/astro-modal-static/`](../../examples/astro-modal-static/README.md)
+
+## 开发与测试
+
+- SDK 运行时支持 Node ≥20（与 `engines` 一致）；`pnpm test` 中的 json-bridge 用例使用 `node:sqlite` 真实模拟 D1，需要 Node ≥22.5，低版本会给出明确报错。
+- `AstroAuthContextLike` 已声明可选 `isPrerendered`，Hybrid 预渲染分支可直接按 Astro 官方上下文类型传入，无需宿主自行扩展类型。

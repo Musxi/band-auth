@@ -4,7 +4,7 @@
  * - customLoginUrl / customAccountUrl 安全校验（prod 强制 HTTPS、禁内网 IP 与保留域名）；
  * - allowedCorsOrigins 严格 Origin 白名单清洗（禁止通配符 * 与私网/HTTP）。
  */
-import { AppError, M2M_SCOPES, type LoginUiMode, type M2mScope, type SiteUiConfigInfo } from "@idp/contracts";
+import { AppError, M2M_SCOPES, type AccountUiMode, type LoginUiMode, type M2mScope, type SiteUiConfigInfo } from "@idp/contracts";
 import { validateOptionalHttpsUrl } from "../policy.ts";
 
 const M2M_SCOPE_SET = new Set<string>(M2M_SCOPES);
@@ -48,6 +48,8 @@ export interface ValidatedSiteUiConfig {
   loginUiMode: LoginUiMode;
   customLoginUrl: string | null;
   customAccountUrl: string | null;
+  accountUiMode: AccountUiMode;
+  siteUrl: string | null;
   allowedCorsOrigins: string[];
 }
 
@@ -55,6 +57,12 @@ export function parseLoginUiMode(raw: unknown, fallback: LoginUiMode = "hosted")
   if (raw === undefined || raw === null || raw === "") return fallback;
   if (raw === "hosted" || raw === "embedded" || raw === "custom") return raw;
   throw new AppError("invalid_request", "loginUiMode 仅允许 hosted / embedded / custom");
+}
+
+export function parseAccountUiMode(raw: unknown, fallback: AccountUiMode = "hosted"): AccountUiMode {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  if (raw === "hosted" || raw === "embedded" || raw === "custom") return raw;
+  throw new AppError("invalid_request", "accountUiMode 仅允许 hosted / embedded / custom");
 }
 
 /** 校验站点自定义登录/账户页 URL（prod 强制 HTTPS，禁用内网 IP、保留后缀与 userinfo） */
@@ -116,10 +124,14 @@ export function validateAndNormalizeSiteUiConfig(params: {
   loginUiMode?: unknown;
   customLoginUrl?: unknown;
   customAccountUrl?: unknown;
+  accountUiMode?: unknown;
+  siteUrl?: unknown;
   allowedCorsOrigins?: unknown;
   fallbackMode?: LoginUiMode;
   fallbackCustomLoginUrl?: string | null;
   fallbackCustomAccountUrl?: string | null;
+  fallbackAccountUiMode?: AccountUiMode;
+  fallbackSiteUrl?: string | null;
   fallbackAllowedCorsOrigins?: string[];
   allowHttpLocalhost: boolean;
 }): ValidatedSiteUiConfig {
@@ -138,8 +150,22 @@ export function validateAndNormalizeSiteUiConfig(params: {
       ? validateSiteUiUrl(params.customAccountUrl, "customAccountUrl", params.allowHttpLocalhost)
       : (params.fallbackCustomAccountUrl ?? null);
 
+  const accountUiMode =
+    params.accountUiMode !== undefined
+      ? parseAccountUiMode(params.accountUiMode, params.fallbackAccountUiMode ?? "hosted")
+      : (params.fallbackAccountUiMode ?? "hosted");
+
+  const siteUrl =
+    params.siteUrl !== undefined
+      ? validateSiteUiUrl(params.siteUrl, "siteUrl", params.allowHttpLocalhost)
+      : (params.fallbackSiteUrl ?? null);
+
   if (loginUiMode === "custom" && !customLoginUrl) {
     throw new AppError("invalid_request", "当 loginUiMode 为 custom 时，必须配置合法的 customLoginUrl");
+  }
+
+  if (accountUiMode === "custom" && !customAccountUrl) {
+    throw new AppError("invalid_request", "当 accountUiMode 为 custom 时，必须配置合法的 customAccountUrl");
   }
 
   let allowedCorsOrigins = params.fallbackAllowedCorsOrigins ?? [];
@@ -153,6 +179,8 @@ export function validateAndNormalizeSiteUiConfig(params: {
     loginUiMode,
     customLoginUrl,
     customAccountUrl,
+    accountUiMode,
+    siteUrl,
     allowedCorsOrigins,
   };
 }
@@ -163,15 +191,22 @@ export function resolveSafeSiteUiInfo(
     loginUiMode?: string | null;
     customLoginUrl?: string | null;
     customAccountUrl?: string | null;
+    accountUiMode?: string | null;
+    siteUrl?: string | null;
   } | null,
   allowHttpLocalhost: boolean,
 ): SiteUiConfigInfo {
   if (!site) {
-    return { mode: "hosted", customLoginUrl: null, customAccountUrl: null };
+    return { mode: "hosted", customLoginUrl: null, customAccountUrl: null, accountMode: "hosted", siteUrl: null };
   }
   let mode: LoginUiMode = "hosted";
   if (site.loginUiMode === "embedded" || site.loginUiMode === "custom") {
     mode = site.loginUiMode;
+  }
+
+  let accountMode: AccountUiMode = "hosted";
+  if (site.accountUiMode === "embedded" || site.accountUiMode === "custom") {
+    accountMode = site.accountUiMode;
   }
 
   let customLoginUrl: string | null = null;
@@ -196,9 +231,22 @@ export function resolveSafeSiteUiInfo(
     }
   }
 
+  let siteUrl: string | null = null;
+  if (site.siteUrl) {
+    try {
+      siteUrl = validateSiteUiUrl(site.siteUrl, "siteUrl", allowHttpLocalhost);
+    } catch {
+      siteUrl = null;
+    }
+  }
+
   if (mode === "custom" && !customLoginUrl) {
     mode = "hosted";
   }
 
-  return { mode, customLoginUrl, customAccountUrl };
+  if (accountMode === "custom" && !customAccountUrl) {
+    accountMode = "hosted";
+  }
+
+  return { mode, customLoginUrl, customAccountUrl, accountMode, siteUrl };
 }

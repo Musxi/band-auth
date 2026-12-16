@@ -7,6 +7,9 @@ import {
   pickContrastForeground,
   resolveAdaptivePrimaryColor,
   sanitizeThemeColor,
+  sanitizeThemeCssVar,
+  sanitizeThemeFontFamily,
+  sanitizeThemeLength,
   sanitizeThemeRadius,
 } from "./contrast.js";
 import {
@@ -16,6 +19,7 @@ import {
   type ResolvedTheme,
   type TenantThemeDensity,
   type TenantThemeFont,
+  type TenantThemeLayoutTokens,
   type TenantThemePreset,
   type TenantThemeShadow,
   type TenantThemeTokens,
@@ -38,6 +42,9 @@ export {
   pickContrastForeground,
   resolveAdaptivePrimaryColor,
   sanitizeThemeColor,
+  sanitizeThemeCssVar,
+  sanitizeThemeFontFamily,
+  sanitizeThemeLength,
   sanitizeThemeRadius,
 };
 
@@ -56,6 +63,7 @@ export type {
   ResolvedTheme,
   TenantThemeDensity,
   TenantThemeFont,
+  TenantThemeLayoutTokens,
   TenantThemePreset,
   TenantThemeShadow,
   TenantThemeTokens,
@@ -136,9 +144,18 @@ function buildCssVariables(input: ResolveThemeTokensInput): { theme: ResolvedThe
     vars["--radius-md"] = theme.radius;
   }
   if (input.branding?.theme) {
-    vars["--band-font-sans"] = FONT_STACKS[theme.font];
-    vars["--font-sans"] = FONT_STACKS[theme.font];
+    const fontSans = theme.fontFamily ?? FONT_STACKS[theme.font];
+    vars["--band-font-sans"] = fontSans;
+    vars["--font-sans"] = fontSans;
+    const fontMono = theme.fontFamilyMono ?? FONT_STACKS.mono;
+    vars["--band-font-mono"] = fontMono;
+    vars["--font-mono"] = fontMono;
     Object.assign(vars, DENSITY_VARS[theme.density], SHADOW_VARS[theme.shadow]);
+    if (theme.layout.controlHeight) vars["--band-control-height"] = theme.layout.controlHeight;
+    if (theme.layout.fontSize) vars["--band-control-font-size"] = theme.layout.fontSize;
+    if (theme.layout.spacing) vars["--band-spacing"] = theme.layout.spacing;
+    if (theme.layout.maxWidth) vars["--band-auth-max-width"] = theme.layout.maxWidth;
+    Object.assign(vars, theme.cssVars);
   }
   return { theme, vars };
 }
@@ -177,25 +194,10 @@ export function resolveThemeCssVariables(
 /** 解析完整主题（含默认值回填），供 portal / web / 管理台预览使用。 */
 export function resolveTheme(input: ResolveThemeTokensInput): ResolvedTheme {
   const { theme, vars } = buildCssVariables(input);
-  const filled: ResolvedTheme = {
-    ...theme,
-    colors: {
-      ...theme.colors,
-      primary: theme.colors.primary ?? DEFAULT_THEME_TOKENS.colors.primary,
-      ring: theme.colors.ring ?? theme.colors.primary ?? DEFAULT_PRIMARY_COLOR,
-      background: theme.colors.background ?? DEFAULT_THEME_TOKENS.colors.background,
-      surface: theme.colors.surface ?? DEFAULT_THEME_TOKENS.colors.surface,
-      foreground: theme.colors.foreground ?? DEFAULT_THEME_TOKENS.colors.foreground,
-      muted: theme.colors.muted ?? DEFAULT_THEME_TOKENS.colors.muted,
-      border: theme.colors.border ?? DEFAULT_THEME_TOKENS.colors.border,
-      danger: theme.colors.danger ?? DEFAULT_THEME_TOKENS.colors.danger,
-      success: theme.colors.success ?? DEFAULT_THEME_TOKENS.colors.success,
-    },
-    radius: theme.radius ?? DEFAULT_RADIUS,
-    font: theme.font,
-    density: theme.density,
-    shadow: theme.shadow,
-    cssVariables: vars,
-  };
-  return filled;
+  const colors = { ...theme.colors };
+  for (const key of Object.keys(colors) as (keyof TenantThemeColorTokens)[]) {
+    colors[key] = colors[key] ?? DEFAULT_THEME_TOKENS.colors[key];
+  }
+  colors.ring = theme.colors.ring ?? theme.colors.primary ?? DEFAULT_PRIMARY_COLOR;
+  return { ...theme, colors, radius: theme.radius ?? DEFAULT_RADIUS, cssVariables: vars };
 }

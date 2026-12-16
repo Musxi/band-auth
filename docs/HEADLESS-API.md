@@ -39,7 +39,7 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 
 | 用途 | 方法与路径 | 说明 |
 |---|---|---|
-| 读取白标品牌与 UI 模式 | `GET /api/platform/branding`（或 `GET /platform/branding`） | 支持 `?client_id=...`；返回 `BrandingResponseDto`（含 `brandName`、`logoUrl`、`primaryColor`、`borderRadius`、`darkMode`、`customCss`、`copy`、`legalLinks`、`signupEnabled`、`loginUiMode`、`customLoginUrl`、`customAccountUrl`） |
+| 读取白标品牌与 UI 模式 | `GET /api/platform/branding`（或 `GET /platform/branding`） | 支持 `?client_id=...`；返回 `BrandingResponseDto`（含 `brandName`、`logoUrl`、`primaryColor`、`borderRadius`、`darkMode`、`customCss`、`copy`、`legalLinks`、`signupEnabled`、`loginUiMode`、`customLoginUrl`、`customAccountUrl`、`accountUiMode`、`siteUrl`、`ui`、`client`）。站点级 `ui` 配置仅在携带能匹配站点的 `client_id` 时解析 |
 | 读取生效登录方式 | `GET /platform/login-methods` | 支持 `?client_id=...`；返回三层策略合并后的可用登录方式（`effectiveMethods`）、社交 Provider 列表、微信、Turnstile 与匿名开关 |
 
 ### 2. 登录、注册与找回密码
@@ -52,7 +52,7 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 | 发送邮箱验证 OTP / 验证码登录 | `POST /email-otp/send-verification-otp`<br>`POST /sign-in/email-otp` | `{ email, type: "sign-in" }` / `{ email, otp }` |
 | 发送免密魔法链接 | `POST /sign-in/magic-link` | `{ email, callbackURL }` |
 | 发起社交登录 / 微信扫码 | `POST /sign-in/social` | `{ provider, callbackURL }` |
-| Passkey 登录 | `GET /passkey/generate-authenticate-options`<br>`POST /passkey/verify-authentication` | 仅 `custom_domain`（非兜底路径）且池开启 Passkey 时可用 |
+| Passkey 登录 | `GET /passkey/generate-authenticate-options`<br>`POST /passkey/verify-authentication` | 仅 `custom_domain`（非兜底路径）且池开启 Passkey 时可用；rpID 为认证域名，业务站自有域名内嵌时不可用，建议用 `capabilities={{ passkey: false }}` 隐藏入口 |
 | 2FA 验证（TOTP / 备份码） | `POST /two-factor/verify-totp`<br>`POST /two-factor/verify-backup-code` | `{ code }`（当登录响应返回 `twoFactorRedirect: true` 时调用） |
 | 申请重置密码 / 提交重置 | `POST /request-password-reset`<br>`POST /reset-password` | `{ email, redirectTo }` / `{ newPassword, token }` |
 | 重发验证邮件 / 校验邮箱 | `POST /send-verification-email`<br>`GET /verify-email?token=...` | `{ email, callbackURL }` |
@@ -78,7 +78,7 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 | 请求/确认更改邮箱 | `POST /platform/account/email/request-change`<br>`POST /platform/account/email/confirm-change`<br>`POST /platform/account/email/confirm-merge` | `{ newEmail }` / `{ token }` / `{ token, confirmMerge }` |
 | 绑定 / 解绑登录方式 | `POST /link-social`<br>`POST /platform/account/methods/unlink` | 防止解绑最后一种可用登录方式（`last_login_method_cannot_unlink`） |
 | 管理设备会话 | `GET /list-sessions`<br>`POST /platform/account/sessions/:sessionId/revoke`<br>`POST /revoke-other-sessions` | 撤销指定或其它全部会话 |
-| 管理 Passkey | `GET /passkey/list-user-passkeys`<br>`GET /passkey/generate-register-options`<br>`POST /passkey/verify-registration`<br>`POST /passkey/delete-passkey` | 仅自定义域名模式启用 |
+| 管理 Passkey | `GET /passkey/list-user-passkeys`<br>`GET /passkey/generate-register-options`<br>`POST /passkey/verify-registration`<br>`POST /passkey/delete-passkey` | 仅自定义域名模式启用；内嵌组件可用 `<AccountView hiddenCards={["passkeys"]} />` 隐藏不可用卡片 |
 | 2FA（TOTP）管理 | `POST /platform/account/2fa/setup`<br>`POST /platform/account/2fa/verify`<br>`POST /platform/account/2fa/disable` | 初始化秘钥与备份码、激活与关闭 2FA |
 | 撤销站点授权 | `POST /platform/account/grants/:siteId/revoke` | 撤销对特定站点的授权 |
 | 账号注销冷静期 | `POST /platform/account/deletion/request`<br>`POST /platform/account/deletion/cancel` | 发起注销申请（默认 7 天冷静期）与冷静期内撤销 |

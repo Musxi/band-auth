@@ -44,6 +44,7 @@ import type { SubScope } from "./pool-context.ts";
 export type SubStrategy = "pairwise" | "global";
 
 export type {
+  AccountUiMode,
   CanonicalSubScope,
   LoginUiMode,
   PoolContext,
@@ -597,6 +598,7 @@ export {
   type TenantThemeColorTokens,
   type TenantThemeDensity,
   type TenantThemeFont,
+  type TenantThemeLayoutTokens,
   type TenantThemePreset,
   type TenantThemeShadow,
   type TenantThemeTokens,

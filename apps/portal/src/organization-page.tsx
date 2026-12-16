@@ -14,6 +14,7 @@ import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
 import { usePortalThemeMode } from "@/lib/theme-mode";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 /**
  * 门户组织协同管理页（/organization 与 /t/:tenant/:pool?/organization）：
@@ -21,6 +22,7 @@ import { usePortalThemeMode } from "@/lib/theme-mode";
  */
 export default function OrganizationPage() {
   const branding = useBranding();
+  const { t, sdk } = usePortalI18n();
   const { loaded, isAuthenticated } = useSession();
   const capabilities = useCapabilities();
   const { isDark, toggle: handleToggleTheme } = usePortalThemeMode(
@@ -28,8 +30,8 @@ export default function OrganizationPage() {
   );
 
   useEffect(() => {
-    document.title = `组织管理 · ${branding.brandName}`;
-  }, [branding.brandName]);
+    document.title = `${sdk.organization.title} · ${branding.brandName}`;
+  }, [branding.brandName, sdk.organization.title]);
 
   const loginUrl = withPortalPrefix(PORTAL_ROUTES.login);
   const accountUrl = withPortalPrefix(PORTAL_ROUTES.account);
@@ -51,7 +53,7 @@ export default function OrganizationPage() {
           <div className="min-w-0">
             <h1 className="flex items-center gap-1.5 truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
               <Building2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <span className="truncate">组织管理</span>
+              <span className="truncate">{sdk.organization.title}</span>
             </h1>
             <p className="hidden truncate text-xs text-muted-foreground sm:block">
               {branding.brandName}
@@ -62,14 +64,14 @@ export default function OrganizationPage() {
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Button variant="outline" size="sm" onClick={() => safeNavigate(accountUrl)}>
-            账号中心
+            {t.common.accountCenterButton}
           </Button>
           <Button
             variant="outline"
             size="icon"
             className="size-9 sm:size-8"
-            aria-label={isDark ? "深色模式（点击切换浅色）" : "浅色模式（点击切换深色）"}
-            title={isDark ? "深色模式（点击切换浅色）" : "浅色模式（点击切换深色）"}
+            aria-label={isDark ? t.shell.darkModeSwitchToLight : t.shell.lightModeSwitchToDark}
+            title={isDark ? t.shell.darkModeSwitchToLight : t.shell.lightModeSwitchToDark}
             onClick={handleToggleTheme}
           >
             {isDark ? (
@@ -107,9 +109,9 @@ export default function OrganizationPage() {
         ) : capabilities.loaded && !capabilities.organization ? (
           <StatePanel
             mode="empty"
-            title="未开启组织管理功能"
-            description="当前用户池未启用组织协同（organization）能力，如需使用请联系租户管理员。"
-            actionLabel="返回账号中心"
+            title={t.accountCenter.orgDisabledTitle}
+            description={t.accountCenter.orgDisabledDescription}
+            actionLabel={t.common.backToAccountCenter}
             onAction={() => safeNavigate(accountUrl)}
           />
         ) : (

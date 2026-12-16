@@ -113,6 +113,12 @@ test("5 路由完整链路（start -> callback -> session -> backchannel 按 sid
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
+    if (String(target).endsWith("/oauth2/userinfo")) {
+      return new Response(
+        JSON.stringify({ sub: "user-pairwise-1", email: "alice@example.test", name: "Alice" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
     return new Response("not found", { status: 404 });
   };
 

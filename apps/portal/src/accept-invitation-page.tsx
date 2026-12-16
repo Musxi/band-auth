@@ -2,22 +2,24 @@ import { AcceptInvitation } from "@band-auth/react";
 import { AuthShell } from "@/components/auth-shell";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 /**
  * 组织邀请确认页（/accept-invitation?id=... 或 /t/:tenant/accept-invitation?id=...）。
  */
 export default function AcceptInvitationPage() {
+  const { t } = usePortalI18n();
   const loginUrl = withPortalPrefix(PORTAL_ROUTES.login);
   const organizationUrl = withPortalPrefix("/organization");
   const homeUrl = withPortalPrefix("/");
 
   return (
     <AuthShell
-      title="组织邀请确认"
-      pageTitle="接受组织邀请"
+      title={t.acceptInvitation.title}
+      pageTitle={t.acceptInvitation.pageTitle}
       footer={
         <a href={homeUrl} className="underline-offset-4 hover:text-foreground hover:underline">
-          返回账号首页
+          {t.common.returnToAccountHome}
         </a>
       }
     >

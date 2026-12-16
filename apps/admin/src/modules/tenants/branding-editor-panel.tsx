@@ -19,6 +19,7 @@ import {
 import {
   LOADING_PRESET_OPTIONS,
   RECOMMENDED_LOADING_MESSAGES,
+  hasThemeTokens,
   matchBrandingThemePresetId,
   type BrandingThemePreset,
 } from "./branding-presets";
@@ -115,10 +116,7 @@ const nullableTrim = (v: string) => v.trim() || null;
 const undefinedTrim = (v: string) => v.trim() || undefined;
 
 function formToPatch(form: BrandingFormState): TenantBrandingPatch {
-  const hasTheme = Boolean(
-    form.theme.preset || form.theme.radius || form.theme.font || form.theme.density || form.theme.shadow ||
-    Object.values(form.theme.color ?? {}).some((value) => typeof value === "string" && value.trim()),
-  );
+  const hasTheme = hasThemeTokens(form.theme);
   return {
     brandName: nullableTrim(form.brandName), logoUrl: nullableTrim(form.logoUrl),
     darkLogoUrl: nullableTrim(form.darkLogoUrl), faviconUrl: nullableTrim(form.faviconUrl),
@@ -167,7 +165,8 @@ export function BrandingEditorPanel({
   const [hasStoredOverride, setHasStoredOverride] = useState(false);
   const [previewDark, setPreviewDark] = useState(false);
   const [logoLoadError, setLogoLoadError] = useState(false);
-  const [loading, setLoading] = useState(false);
+  // 初始 true：首次品牌加载回填完成前保持表单禁用，避免加载重置覆盖用户抢先输入的内容
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");

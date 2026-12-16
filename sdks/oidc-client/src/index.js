@@ -247,6 +247,29 @@ export async function exchangeCode(config, options = {}) {
   };
 }
 
+// ---------------------------------------------------------------- UserInfo
+
+/**
+ * 用 access_token 拉取 UserInfo 端点，返回标准 OIDC profile claims。
+ * 平台 ID token 仅含 sub/sid/nonce 等认证声明，email/name/picture 由此端点补充。
+ */
+export async function fetchUserInfo(config, accessToken) {
+  const cfg = requireConfig(config);
+  if (!accessToken) throw new OidcClientError("invalid_request", "缺少 accessToken");
+  const response = await cfg.fetchImpl(`${cfg.issuer}/oauth2/userinfo`, {
+    headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+    redirect: "manual",
+  });
+  if (isRedirectStatus(response.status) || !response.ok) {
+    throw new OidcClientError("userinfo_failed", `UserInfo 端点返回 ${response.status}`);
+  }
+  const payload = await response.json();
+  if (!payload || typeof payload !== "object" || typeof payload.sub !== "string") {
+    throw new OidcClientError("userinfo_failed", "UserInfo 响应缺少 sub");
+  }
+  return payload;
+}
+
 // ---------------------------------------------------------------- JWKS
 
 function resolveVerifyParams(alg) {

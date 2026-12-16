@@ -4,10 +4,13 @@ import { useBandAuth } from "@band-auth/react";
 import { resolveAdminTargetUrl } from "@idp/contracts";
 import { Button } from "@idp/ui";
 import { getAuthBaseUrl } from "@/lib/auth-api";
+import { formatPortalMessage } from "@/lib/portal-i18n";
 import { PORTAL_ROUTES } from "@/lib/routes";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 export function ImpersonationBanner() {
   const { session: authPayload, user } = useBandAuth();
+  const { t } = usePortalI18n();
   const [stopping, setStopping] = useState(false);
 
   const rawImpBy =
@@ -59,11 +62,14 @@ export function ImpersonationBanner() {
         <div className="flex min-w-0 max-w-full items-center gap-2 font-medium">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-all">
-            正在以管理员受控冒充身份访问（操作管理员 ID：
+            {t.impersonation.prefix}
             <code className="mx-1 break-all rounded bg-black/20 px-1 py-0.5 font-mono">
               {impersonatedBy}
             </code>
-            {user?.email ? `，当前视角用户：${user.email}` : ""}），全部操作将记入审计日志。
+            {user?.email
+              ? formatPortalMessage(t.impersonation.userSuffix, { email: user.email })
+              : ""}
+            {t.impersonation.suffix}
           </span>
         </div>
         <Button
@@ -75,7 +81,7 @@ export function ImpersonationBanner() {
           className="h-7 shrink-0 text-xs"
         >
           <LogOut className="mr-1 size-3.5" aria-hidden="true" />
-          {stopping ? "正在退出冒充…" : "退出冒充并恢复管理员会话"}
+          {stopping ? t.impersonation.stopping : t.impersonation.stopAndRestore}
         </Button>
       </div>
     </div>

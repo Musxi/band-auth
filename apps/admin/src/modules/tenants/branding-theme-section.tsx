@@ -3,6 +3,7 @@ import type {
   TenantThemeColorTokens,
   TenantThemeDensity,
   TenantThemeFont,
+  TenantThemeLayoutTokens,
   TenantThemeShadow,
   TenantThemeTokens,
 } from "@band-auth/js/theme";
@@ -21,6 +22,18 @@ const COLOR_FIELDS: ReadonlyArray<{ key: keyof TenantThemeColorTokens; label: st
   { key: "success", label: "成功色", placeholder: "#047857" },
 ];
 
+const DARK_COLOR_FIELDS: ReadonlyArray<{ key: keyof TenantThemeColorTokens; label: string; placeholder: string }> = [
+  { key: "primary", label: "深色主色", placeholder: "#38BDF8" },
+  ...COLOR_FIELDS.map((field) => ({ ...field, label: `深色${field.label}` })),
+];
+
+const LAYOUT_FIELDS: ReadonlyArray<{ key: keyof TenantThemeLayoutTokens; label: string; placeholder: string }> = [
+  { key: "controlHeight", label: "控件高度", placeholder: "40px" },
+  { key: "fontSize", label: "基础字号", placeholder: "14px" },
+  { key: "spacing", label: "基础间距", placeholder: "8px" },
+  { key: "maxWidth", label: "卡片最大宽度", placeholder: "420px" },
+];
+
 export interface BrandingThemeSectionProps {
   theme: TenantThemeTokens;
   activePresetId: BrandingThemePreset["id"] | null;
@@ -34,9 +47,15 @@ function withColor(theme: TenantThemeTokens, key: keyof TenantThemeColorTokens, 
   return { ...theme, color };
 }
 
-/** 共享主题令牌编辑区：预设一键应用 + 细粒度颜色/圆角/字体/密度/阴影覆盖。 */
+/** 共享主题令牌编辑区：预设一键应用 + 细粒度颜色/圆角/字体/密度/阴影覆盖 + v2 深色色板/自定义字体栈/布局令牌。 */
 export function BrandingThemeSection({ theme, activePresetId, disabled, onApplyPreset, onChange }: BrandingThemeSectionProps) {
   const setColor = (key: keyof TenantThemeColorTokens, value: string) => onChange(withColor(theme, key, value));
+  const setDarkColor = (key: keyof TenantThemeColorTokens, value: string) =>
+    onChange({ ...theme, colorDark: { ...(theme.colorDark ?? {}), [key]: value.trim() || null } });
+  const setLayout = (key: keyof TenantThemeLayoutTokens, value: string) =>
+    onChange({ ...theme, layout: { ...(theme.layout ?? {}), [key]: value.trim() || null } });
+  const setFontStack = (key: "fontFamily" | "fontFamilyMono", value: string) =>
+    onChange({ ...theme, [key]: value.trim() || null });
   return (
     <div className="space-y-3 rounded-lg border border-border/70 bg-[var(--surface-header)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -142,6 +161,72 @@ export function BrandingThemeSection({ theme, activePresetId, disabled, onApplyP
           </select>
         </div>
       </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="branding-theme-font-family">自定义正文字体栈（可选）</Label>
+          <Input
+            id="branding-theme-font-family"
+            value={theme.fontFamily ?? ""}
+            onChange={(e) => setFontStack("fontFamily", e.target.value)}
+            placeholder='Inter, "PingFang SC", sans-serif'
+            maxLength={200}
+            disabled={disabled}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="branding-theme-font-mono">自定义等宽字体栈（可选）</Label>
+          <Input
+            id="branding-theme-font-mono"
+            value={theme.fontFamilyMono ?? ""}
+            onChange={(e) => setFontStack("fontFamilyMono", e.target.value)}
+            placeholder='"JetBrains Mono", Menlo, monospace'
+            maxLength={200}
+            disabled={disabled}
+          />
+        </div>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        字体栈优先于上方字体枚举，用于与本站字体保持一致；上限 200 字符，禁止括号/分号/url 等注入语法。
+      </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {LAYOUT_FIELDS.map((field) => (
+          <div key={field.key} className="space-y-1.5">
+            <Label htmlFor={`branding-theme-layout-${field.key}`}>{field.label}</Label>
+            <Input
+              id={`branding-theme-layout-${field.key}`}
+              value={theme.layout?.[field.key] ?? ""}
+              onChange={(e) => setLayout(field.key, e.target.value)}
+              placeholder={field.placeholder}
+              disabled={disabled}
+            />
+          </div>
+        ))}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        布局令牌覆盖控件高度/字号/间距/卡片宽度，仅支持 0 或 px/rem/em/% 长度值，让内嵌界面与本站尺寸一致。
+      </p>
+
+      <details className="rounded-md border border-border/70 bg-background/60 p-2.5">
+        <summary className="cursor-pointer text-xs font-medium text-foreground">
+          深色模式独立色板（可选，缺省由亮色/预设推导）
+        </summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {DARK_COLOR_FIELDS.map((field) => (
+            <div key={field.key} className="space-y-1.5">
+              <Label htmlFor={`branding-theme-dark-${field.key}`}>{field.label}</Label>
+              <Input
+                id={`branding-theme-dark-${field.key}`}
+                value={theme.colorDark?.[field.key] ?? ""}
+                onChange={(e) => setDarkColor(field.key, e.target.value)}
+                placeholder={field.placeholder}
+                disabled={disabled}
+              />
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }

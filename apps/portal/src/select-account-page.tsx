@@ -6,6 +6,7 @@ import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 /**
  * prompt=select_account 账号选择页（FR-B52）：
@@ -13,6 +14,7 @@ import { safeNavigate } from "@/lib/safe-navigate";
  */
 export default function SelectAccountPage() {
   const { client } = useBandAuth();
+  const { t } = usePortalI18n();
   const oauthQuery = useMemo(() => window.location.search.replace(/^\?/, ""), []);
   const [sessions, setSessions] = useState<SessionPayload[]>([]);
   const [loading, setLoading] = useState(true);
@@ -26,11 +28,11 @@ export default function SelectAccountPage() {
       const list = await client.listDeviceSessions();
       setSessions(Array.isArray(list) ? list : []);
     } catch {
-      setError("无法获取已登录账号，请检查网络或重新登录");
+      setError(t.selectAccount.loadError);
     } finally {
       setLoading(false);
     }
-  }, [client]);
+  }, [client, t.selectAccount.loadError]);
 
   useEffect(() => {
     void loadSessions();
@@ -50,7 +52,7 @@ export default function SelectAccountPage() {
         throw new Error("continue failed");
       }
     } catch {
-      setError("选择账号失败，请重试或使用其他账号登录");
+      setError(t.selectAccount.selectError);
       setBusy(null);
     }
   }
@@ -58,14 +60,14 @@ export default function SelectAccountPage() {
   const loginUrl = `${withPortalPrefix(PORTAL_ROUTES.login)}${window.location.search}`;
 
   return (
-    <AuthShell title="选择账号">
+    <AuthShell title={t.selectAccount.title}>
       <Card>
         <CardHeader className="pb-2">
-          <p className="text-xs text-muted-foreground">请选择用于登录此网站的账号</p>
+          <p className="text-xs text-muted-foreground">{t.selectAccount.description}</p>
         </CardHeader>
         <CardContent className="space-y-3">
           {loading ? (
-            <p className="py-2 text-center text-xs text-muted-foreground">正在获取已登录账号…</p>
+            <p className="py-2 text-center text-xs text-muted-foreground">{t.selectAccount.loading}</p>
           ) : (
             <>
               {sessions.map((item) => {
@@ -80,7 +82,7 @@ export default function SelectAccountPage() {
                   >
                     <span className="flex min-w-0 flex-col items-start text-left">
                       <span className="truncate text-sm">
-                        {item.user?.name || item.user?.email || "未命名账号"}
+                        {item.user?.name || item.user?.email || t.selectAccount.unnamed}
                       </span>
                       {item.user?.email && item.user?.name && (
                         <span className="truncate text-xs text-muted-foreground">
@@ -93,7 +95,9 @@ export default function SelectAccountPage() {
               })}
 
               {sessions.length === 0 && !error && (
-                <p className="py-2 text-center text-xs text-muted-foreground">当前没有已登录账号</p>
+                <p className="py-2 text-center text-xs text-muted-foreground">
+                  {t.selectAccount.empty}
+                </p>
               )}
 
               {error && (
@@ -112,7 +116,7 @@ export default function SelectAccountPage() {
                     className="min-h-11 w-full sm:min-h-8"
                     onClick={() => void loadSessions()}
                   >
-                    重新加载
+                    {t.selectAccount.reload}
                   </Button>
                 </div>
               )}
@@ -128,7 +132,7 @@ export default function SelectAccountPage() {
             className="min-h-11 w-full sm:min-h-9"
             onClick={() => safeNavigate(loginUrl)}
           >
-            使用其他账号
+            {t.selectAccount.useAnother}
           </Button>
         </CardContent>
       </Card>

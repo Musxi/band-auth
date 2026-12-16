@@ -269,6 +269,8 @@ export interface AppShellSkeletonProps {
   minDisplayMs?: number;
   timeoutMs?: number;
   timeoutMessage?: string;
+  timeoutRetryLabel?: string;
+  timeoutDirectLoginLabel?: string;
   onRetry?: () => void;
   onDirectLogin?: () => void;
   directLoginHref?: string;
@@ -279,7 +281,8 @@ export interface AppShellSkeletonProps {
 export function AppShellSkeleton({
   label = "加载中…", showTopProgress = true,
   delayMs, minDisplayMs, timeoutMs,
-  timeoutMessage, onRetry, onDirectLogin, directLoginHref, className,
+  timeoutMessage, timeoutRetryLabel, timeoutDirectLoginLabel,
+  onRetry, onDirectLogin, directLoginHref, className,
 }: AppShellSkeletonProps) {
   const phase = useProgressiveLoaderState({ loading: true, delayMs, minDisplayMs, timeoutMs });
   return (
@@ -304,7 +307,14 @@ export function AppShellSkeleton({
       )}
       {phase === "timeout" && (
         <div className="flex flex-1 items-center justify-center p-4">
-          <AuthTimeoutRecoveryCard message={timeoutMessage} onRetry={onRetry} onDirectLogin={onDirectLogin} directLoginHref={directLoginHref} />
+          <AuthTimeoutRecoveryCard
+            message={timeoutMessage}
+            retryLabel={timeoutRetryLabel}
+            directLoginLabel={timeoutDirectLoginLabel}
+            onRetry={onRetry}
+            onDirectLogin={onDirectLogin}
+            directLoginHref={directLoginHref}
+          />
         </div>
       )}
     </div>

@@ -141,6 +141,8 @@ export declare function AppShellSkeleton(props: {
   minDisplayMs?: number;
   timeoutMs?: number;
   timeoutMessage?: string;
+  timeoutRetryLabel?: string;
+  timeoutDirectLoginLabel?: string;
   onRetry?: () => void;
   onDirectLogin?: () => void;
   directLoginHref?: string;

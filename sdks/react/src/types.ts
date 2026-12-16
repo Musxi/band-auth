@@ -189,6 +189,8 @@ export interface AppShellSkeletonProps {
   minDisplayMs?: number;
   timeoutMs?: number;
   timeoutMessage?: string;
+  timeoutRetryLabel?: string;
+  timeoutDirectLoginLabel?: string;
   onRetry?: () => void;
   onDirectLogin?: () => void;
   directLoginHref?: string;
@@ -289,6 +291,21 @@ export interface AuthViewProps {
 
 export type AccountViewTab = "profile" | "security" | "sessions" | "api-keys" | "danger";
 
+/** `<AccountView />` 内可单独隐藏的卡片标识 */
+export type AccountViewCard =
+  | "avatar"
+  | "profile"
+  | "email"
+  | "phone"
+  | "password"
+  | "connectedAccounts"
+  | "twoFactor"
+  | "passkeys"
+  | "sessions"
+  | "authorizedApps"
+  | "apiKeys"
+  | "deleteAccount";
+
 export interface AccountViewProps {
   /** 默认或受控选中的导航标签 */
   view?: AccountViewTab;
@@ -298,6 +315,8 @@ export interface AccountViewProps {
   layout?: "card" | "workspace";
   /** 是否隐藏内置导航栏与外层卡片标题（由外层壳层接管导航时使用） */
   hideNav?: boolean;
+  /** 隐藏指定卡片（如内嵌在非认证域时隐藏不可用的 passkeys） */
+  hiddenCards?: readonly AccountViewCard[];
   /** 覆盖跳转升级匿名账号的登录/注册地址 */
   upgradeUrl?: string;
   onUpgradeClick?: () => void;

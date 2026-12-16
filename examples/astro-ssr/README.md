@@ -2,6 +2,10 @@
 
 本示例演示在 Astro SSR 项目中使用 `@band-auth/astro` 快速接入 Band Auth OIDC 登录、服务端会话注入与 Webhook 验签。
 
+> **定位**：代码片段式参考（仅 `tsc --noEmit` 类型检查，无 `astro.config`、无运行时构建）。
+> 真实 Workers 运行时验收由 [`examples/astro-modal/`](../astro-modal/README.md)（SSR/hybrid + workerd）和
+> [`examples/astro-modal-static/`](../astro-modal-static/README.md)（静态构建 + 反代 + Playwright 浏览器闭环）覆盖。
+
 ## 包含文件
 
 - `src/lib/auth.ts`：构造 `BandAuthServerConfig`（含 `issuer`、`clientId`、`clientSecret`、`cookieSecret`，并启用 `slidingSession: { enabled: true }` 滑动续期与 `appendLoggedOutParam: true` 登出防反弹）；

@@ -27,6 +27,7 @@ import {
   validateOptionalHttpsUrl,
   validateRedirectUris,
 } from "../../packages/governance/src/index.ts";
+import { sanitizeThemePatch, mergeThemeLayers } from "../../packages/governance/src/domains/branding-theme.ts";
 
 // ---------------------------------------------------------------------------
 // pairwise 反查（P0-1）
@@ -359,4 +360,79 @@ test("TC-P3-20-unit: Outbox 出站强制 url-guard 与 redirect: manual 拦截 3
   assert.equal(metrics.totalCount, 4);
   assert.equal(metrics.successRate, 0.75);
   assert.equal(metrics.p95LatencyMs, 120);
+});
+
+// ---------------------------------------------------------------------------
+// 主题令牌 v2 服务端保存校验与继承合并（写入路径不再丢弃 v2 字段）
+// ---------------------------------------------------------------------------
+test("TC-THEME-V2: sanitizeThemePatch 接受并清洗 colorDark/fontFamily/layout/cssVars", () => {
+  const patch = sanitizeThemePatch({
+    preset: "custom",
+    color: { primary: "#0F766E" },
+    colorDark: { primary: " #38BDF8 ", background: "#0B1120", danger: "" },
+    fontFamily: '  Inter, "PingFang SC", sans-serif  ',
+    fontFamilyMono: '"JetBrains Mono", Menlo, monospace',
+    layout: { controlHeight: "40px", fontSize: "0.875rem", spacing: "8px", maxWidth: "420px" },
+    cssVars: { "--band-auth-max-width": "460px", "--idp-radius": "12px" },
+  });
+  assert.equal(patch.colorDark.primary, "#38BDF8");
+  assert.equal(patch.colorDark.background, "#0B1120");
+  assert.equal(patch.colorDark.danger, null);
+  assert.equal(patch.fontFamily, 'Inter, "PingFang SC", sans-serif');
+  assert.equal(patch.fontFamilyMono, '"JetBrains Mono", Menlo, monospace');
+  assert.equal(patch.layout.controlHeight, "40px");
+  assert.equal(patch.layout.maxWidth, "420px");
+  assert.deepEqual(patch.cssVars, { "--band-auth-max-width": "460px", "--idp-radius": "12px" });
+
+  // 空字符串归一为 null；缺省字段不出现
+  const cleared = sanitizeThemePatch({ colorDark: null, fontFamily: "", layout: null, cssVars: null });
+  assert.equal(cleared.colorDark, null);
+  assert.equal(cleared.fontFamily, null);
+  assert.equal(cleared.layout, null);
+  assert.equal(cleared.cssVars, null);
+  assert.equal(sanitizeThemePatch(undefined), undefined);
+  assert.equal(sanitizeThemePatch(null), null);
+});
+
+test("TC-THEME-V2: sanitizeThemePatch 拒绝注入语法与非法值", () => {
+  const rejects = [
+    { fontFamily: "Inter; position:fixed" },
+    { fontFamily: "url(x)" },
+    { fontFamily: "a".repeat(201) },
+    { fontFamilyMono: "Menlo, expression(alert(1))" },
+    { colorDark: { primary: "red; background:url(x)" } },
+    { layout: { controlHeight: "40px; position:fixed" } },
+    { layout: { maxWidth: "calc(100% - 10px)" } },
+    { cssVars: { "--evil-var": "1px" } },
+    { cssVars: { "--band-x": "url(https://evil.test)" } },
+    { cssVars: { "--band-x": "1px; color:red" } },
+    { cssVars: { "--band-x": 123 } },
+  ];
+  for (const bad of rejects) {
+    assert.throws(() => sanitizeThemePatch(bad), /invalid_request|theme\./, `应拒绝 ${JSON.stringify(bad)}`);
+  }
+});
+
+test("TC-THEME-V2: mergeThemeLayers 逐键合并 colorDark/layout/cssVars（站点继承用户池）", () => {
+  const base = {
+    color: { primary: "#0F766E", background: "#F8FAFC" },
+    colorDark: { primary: "#38BDF8", background: "#0B1120" },
+    layout: { controlHeight: "44px", maxWidth: "420px" },
+    cssVars: { "--band-spacing": "8px", "--idp-radius": "10px" },
+  };
+  const over = {
+    colorDark: { primary: "#F59E0B" },
+    layout: { maxWidth: "460px" },
+    cssVars: { "--idp-radius": "14px" },
+  };
+  const merged = mergeThemeLayers(base, over);
+  assert.equal(merged.color.primary, "#0F766E");
+  assert.equal(merged.colorDark.primary, "#F59E0B");
+  assert.equal(merged.colorDark.background, "#0B1120", "未覆盖的深色背景应继承用户池");
+  assert.equal(merged.layout.controlHeight, "44px");
+  assert.equal(merged.layout.maxWidth, "460px");
+  assert.equal(merged.cssVars["--band-spacing"], "8px");
+  assert.equal(merged.cssVars["--idp-radius"], "14px");
+  assert.equal(mergeThemeLayers(base, undefined), base);
+  assert.equal(mergeThemeLayers(base, null), null);
 });

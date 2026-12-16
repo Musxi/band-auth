@@ -90,6 +90,12 @@ export function exchangeCode(
   claims: IdTokenClaims;
 }>;
 
+/** 用 access_token 拉取 UserInfo 端点，返回标准 OIDC profile claims（email/name/picture 等）。 */
+export function fetchUserInfo(
+  config: OidcClientConfig,
+  accessToken: string,
+): Promise<Record<string, unknown> & { sub: string }>;
+
 export class JwksCache {
   constructor(options?: {
     ttlMs?: number;

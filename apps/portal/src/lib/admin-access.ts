@@ -1,4 +1,9 @@
 import { resolveAdminTargetUrl } from "@idp/contracts";
+import {
+  buildCustomAccountRedirectUrl,
+  resolveCustomAccountTarget,
+  type AccountUiBrandingLike,
+} from "./custom-account-redirect.ts";
 import { getAuthBaseUrl } from "./http.ts";
 import { getPortalBasePath, PORTAL_ROUTES, withPortalPrefix } from "./routes.ts";
 
@@ -43,11 +48,33 @@ export async function fetchHasAdminAccess(): Promise<boolean> {
 }
 
 /**
- * 解析已登录用户的默认落地页：具备管理权限的平台入口用户直达管理控制台，其余前往账号自助中心。
+ * 解析已登录用户的默认落地页：具备管理权限的平台入口用户直达管理控制台，
+ * 其次按站点 accountUiMode=custom 跳转 customAccountUrl，其余前往托管账号自助中心。
  */
-export async function resolveAuthenticatedLandingUrl(hidePlatformBrand: boolean): Promise<string> {
+export async function resolveAuthenticatedLandingUrl(
+  hidePlatformBrand: boolean,
+  customAccountTarget?: string | null,
+): Promise<string> {
   if (isPlatformPortalEntry(hidePlatformBrand) && (await fetchHasAdminAccess())) {
     return resolveAdminConsoleUrl();
   }
+  if (customAccountTarget) {
+    return customAccountTarget;
+  }
   return withPortalPrefix(PORTAL_ROUTES.account);
+}
+
+/**
+ * 基于品牌响应计算已登录落地页（含 custom/customAccountUrl 分流与当前页参数透传）。
+ */
+export async function resolveAuthenticatedLandingUrlFromBranding(
+  branding: AccountUiBrandingLike | null | undefined,
+  hidePlatformBrand: boolean,
+  currentHref?: string,
+): Promise<string> {
+  const customTarget = buildCustomAccountRedirectUrl(
+    resolveCustomAccountTarget(branding),
+    currentHref ?? (typeof window !== "undefined" ? window.location.href : null),
+  );
+  return resolveAuthenticatedLandingUrl(hidePlatformBrand, customTarget);
 }

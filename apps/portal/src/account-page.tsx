@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AccountView,
   RedirectToSignIn,
@@ -8,17 +8,23 @@ import {
   type AccountViewTab,
 } from "@band-auth/react";
 import { AppShell, AppShellSkeleton, AppTopbar, Button } from "@idp/ui";
-import { Building2, LayoutDashboard, LogOut, Moon, Sun } from "lucide-react";
-import { ACCOUNT_NAV_ITEMS, AccountSidebar } from "@/components/account-sidebar";
+import { Building2, House, LayoutDashboard, LogOut, Moon, Sun } from "lucide-react";
+import { getAccountNavLabel, AccountSidebar } from "@/components/account-sidebar";
+import { PortalBrandLoader } from "@/components/portal-brand-loader";
 import {
   fetchHasAdminAccess,
   isPlatformPortalEntry,
   resolveAdminConsoleUrl,
 } from "@/lib/admin-access";
 import { useBranding } from "@/lib/branding";
+import {
+  buildCustomAccountRedirectUrl,
+  resolveCustomAccountTarget,
+} from "@/lib/custom-account-redirect";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
-import { safeNavigate } from "@/lib/safe-navigate";
+import { isSafeNavigateUrl, safeNavigate } from "@/lib/safe-navigate";
 import { usePortalThemeMode } from "@/lib/theme-mode";
+import { usePortalI18n } from "@/lib/use-portal-i18n";
 
 const TAB_HASH_MAP: Record<AccountViewTab, string> = {
   profile: "",
@@ -42,6 +48,7 @@ function resolveAccountTabFromHash(rawHash: string): AccountViewTab {
  */
 export default function AccountPage() {
   const branding = useBranding();
+  const { t, sdk } = usePortalI18n();
   const { loaded, isAuthenticated, user, signOut } = useSession();
   const capabilities = useCapabilities();
   const [hasAdminAccess, setHasAdminAccess] = useState(false);
@@ -54,9 +61,22 @@ export default function AccountPage() {
     typeof window !== "undefined" ? resolveAccountTabFromHash(window.location.hash) : "profile",
   );
 
+  const customAccountTarget = useMemo(() => {
+    if (!branding.loaded) return null;
+    return buildCustomAccountRedirectUrl(
+      resolveCustomAccountTarget(branding.data),
+      typeof window !== "undefined" ? window.location.href : null,
+    );
+  }, [branding.loaded, branding.data]);
+
   useEffect(() => {
-    document.title = `账号自助中心 · ${branding.brandName}`;
-  }, [branding.brandName]);
+    if (!customAccountTarget) return;
+    window.location.replace(customAccountTarget);
+  }, [customAccountTarget]);
+
+  useEffect(() => {
+    document.title = `${t.shell.accountSelfCenter} · ${branding.brandName}`;
+  }, [branding.brandName, t.shell.accountSelfCenter]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -91,6 +111,9 @@ export default function AccountPage() {
   const loginUrl = withPortalPrefix(PORTAL_ROUTES.login);
   const accountUrl = withPortalPrefix(PORTAL_ROUTES.account);
   const organizationUrl = withPortalPrefix("/organization");
+  const rawSiteUrl = branding.data?.siteUrl?.trim();
+  const returnToSiteUrl =
+    rawSiteUrl && isSafeNavigateUrl(rawSiteUrl) ? rawSiteUrl : null;
 
   const handleViewChange = useCallback((nextTab: AccountViewTab) => {
     setActiveTab(nextTab);
@@ -100,12 +123,23 @@ export default function AccountPage() {
     window.history.replaceState(null, "", nextUrl);
   }, []);
 
+  if (customAccountTarget) {
+    return (
+      <main className="min-h-svh bg-background">
+        <PortalBrandLoader label={t.loading.confirmingSession} />
+      </main>
+    );
+  }
+
   if (!loaded) {
     return (
       <main className="min-h-svh bg-background">
         <AppShellSkeleton
-          label={branding.loading.message?.trim() || "正在确认登录状态…"}
+          label={branding.loading.message?.trim() || t.loading.confirmingSession}
           showTopProgress={branding.loading.showTopProgress}
+          timeoutMessage={sdk.common.loadingTimeoutMessage}
+          timeoutRetryLabel={sdk.common.loadingRetry}
+          timeoutDirectLoginLabel={sdk.common.loadingDirectLogin}
           onRetry={() => {
             if (typeof window !== "undefined") window.location.reload();
           }}
@@ -119,15 +153,16 @@ export default function AccountPage() {
     return <RedirectToSignIn signInUrl={loginUrl} redirectTo={accountUrl} />;
   }
 
-  const activeNavLabel =
-    ACCOUNT_NAV_ITEMS.find((item) => item.id === activeTab)?.label ?? "个人资料";
+  const activeNavLabel = getAccountNavLabel(activeTab, t.accountNav);
 
   return (
     <AppShell
       mobileOpen={mobileNavOpen}
       onMobileOpenChange={setMobileNavOpen}
-      mobileDrawerTitle="账户导航菜单"
-      mobileDrawerDescription="切换账号自助中心功能模块"
+      mobileDrawerTitle={t.shell.accountNavMenuTitle}
+      mobileDrawerDescription={t.shell.accountNavMenuDescription}
+      mobileDrawerCloseLabel={t.shell.closeDrawer}
+      skipLinkLabel={t.shell.skipToMain}
       mainId="main-content"
       mainClassName="max-w-[1360px] bg-background lg:p-8"
       sidebar={
@@ -149,11 +184,11 @@ export default function AccountPage() {
       }
       topbar={
         <AppTopbar
-          mobileMenuLabel="打开导航菜单"
+          mobileMenuLabel={t.shell.openNavMenu}
           left={
-            <nav aria-label="当前位置" className="flex min-w-0 items-center gap-1.5 text-sm">
+            <nav aria-label={t.shell.breadcrumbLabel} className="flex min-w-0 items-center gap-1.5 text-sm">
               <span className="truncate font-semibold tracking-tight text-foreground">
-                账号与安全中心
+                {sdk.userProfile.title}
               </span>
               <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">
                 /
@@ -165,6 +200,17 @@ export default function AccountPage() {
           }
           right={
             <>
+              {returnToSiteUrl && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="hidden sm:inline-flex"
+                  onClick={() => safeNavigate(returnToSiteUrl)}
+                >
+                  <House className="mr-1.5 size-3.5" aria-hidden="true" />
+                  {t.shell.returnToSite}
+                </Button>
+              )}
               {hasAdminAccess && (
                 <Button
                   size="sm"
@@ -172,7 +218,7 @@ export default function AccountPage() {
                   onClick={() => safeNavigate(resolveAdminConsoleUrl())}
                 >
                   <LayoutDashboard className="mr-1.5 size-3.5" aria-hidden="true" />
-                  管理控制台
+                  {t.shell.adminConsole}
                 </Button>
               )}
               {capabilities.organization && (
@@ -183,15 +229,15 @@ export default function AccountPage() {
                   onClick={() => safeNavigate(organizationUrl)}
                 >
                   <Building2 className="mr-1.5 size-3.5" aria-hidden="true" />
-                  组织管理
+                  {sdk.organization.title}
                 </Button>
               )}
               <Button
                 variant="outline"
                 size="icon"
                 className="size-9 sm:size-8"
-                aria-label={isDark ? "深色模式（点击切换浅色）" : "浅色模式（点击切换深色）"}
-                title={isDark ? "深色模式（点击切换浅色）" : "浅色模式（点击切换深色）"}
+                aria-label={isDark ? t.shell.darkModeSwitchToLight : t.shell.lightModeSwitchToDark}
+                title={isDark ? t.shell.darkModeSwitchToLight : t.shell.lightModeSwitchToDark}
                 onClick={handleToggleTheme}
               >
                 {isDark ? (
@@ -220,7 +266,7 @@ export default function AccountPage() {
               <Button
                 variant="outline"
                 size="sm"
-                aria-label="退出登录"
+                aria-label={sdk.userButton.signOut}
                 className="h-9 px-2.5 sm:h-8 sm:px-3"
                 onClick={() => {
                   // 会话清空后由上面的 RedirectToSignIn 守卫统一跳转，避免两次导航竞态。
@@ -228,7 +274,7 @@ export default function AccountPage() {
                 }}
               >
                 <LogOut className="size-3.5 sm:mr-1.5" aria-hidden="true" />
-                <span className="hidden sm:inline">退出登录</span>
+                <span className="hidden sm:inline">{sdk.userButton.signOut}</span>
               </Button>
             </>
           }

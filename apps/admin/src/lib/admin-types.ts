@@ -1,4 +1,5 @@
 import type {
+  AccountUiMode,
   BrandingResponseDto,
   EventReceiptItem,
   JwksKeySummary,
@@ -22,6 +23,7 @@ import type {
 } from "@idp/contracts";
 
 export type {
+  AccountUiMode,
   BrandingResponseDto,
   LoginUiMode,
   M2mScope,
@@ -251,6 +253,8 @@ export interface SiteItem {
   loginUiMode?: LoginUiMode;
   customLoginUrl?: string | null;
   customAccountUrl?: string | null;
+  accountUiMode?: AccountUiMode;
+  siteUrl?: string | null;
   allowedCorsOrigins?: string[];
   m2mScopes?: M2mScope[];
   verified: boolean;

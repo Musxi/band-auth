@@ -3,7 +3,7 @@ import { AuthView, formatMessage, useBandAuth, useSession } from "@band-auth/rea
 import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { PortalBrandLoader } from "@/components/portal-brand-loader";
-import { resolveAuthenticatedLandingUrl } from "@/lib/admin-access";
+import { resolveAuthenticatedLandingUrlFromBranding } from "@/lib/admin-access";
 import { resolvePostLoginUrl } from "@/lib/auth-api";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -55,7 +55,10 @@ export default function LoginPage() {
 
     let cancelled = false;
     void (async () => {
-      const landing = await resolveAuthenticatedLandingUrl(branding.hidePlatformBrand);
+      const landing = await resolveAuthenticatedLandingUrlFromBranding(
+        branding.data,
+        branding.hidePlatformBrand,
+      );
       if (!cancelled) {
         window.location.replace(landing);
       }
@@ -69,6 +72,7 @@ export default function LoginPage() {
     hasExplicitReturn,
     branding.loaded,
     branding.hidePlatformBrand,
+    branding.data,
   ]);
 
   if (shouldAutoRedirectAuthenticated) {
@@ -231,7 +235,10 @@ export default function LoginPage() {
             return;
           }
           void (async () => {
-            const landing = await resolveAuthenticatedLandingUrl(branding.hidePlatformBrand);
+            const landing = await resolveAuthenticatedLandingUrlFromBranding(
+              branding.data,
+              branding.hidePlatformBrand,
+            );
             window.location.replace(landing);
           })();
         }}

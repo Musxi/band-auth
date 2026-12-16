@@ -51,7 +51,7 @@ flowchart TD
 | 选择账号 | `/select-account` | `prompt=select_account` 多账号切换 |
 | 账号自助中心 | `/account` | 资料、安全、会话、授权站点与注销 |
 
-- 应用配置中的 `loginUiMode`（`hosted` / `embedded` / `custom`）、`customLoginUrl`、`customAccountUrl` 决定应用使用的登录界面；默认 `hosted` 即使用上述托管页。托管页与 SDK 共用同一套 `branding`、`copy`、`loading` 与 `legalLinks` 配置，不需要在应用侧写死任何颜色、图标、标题或链接。
+- 应用配置中的 `loginUiMode`（`hosted` / `embedded` / `custom`）、`customLoginUrl`、`customAccountUrl` 决定应用使用的登录界面；**账号中心界面由独立的 `accountUiMode`（`hosted` / `embedded` / `custom`）控制**，与登录界面解耦——你可以登录走托管页、账号中心走自建页，反之亦然。`siteUrl` 登记业务站首页，用于账号中心顶栏的「返回网站」按钮。默认 `hosted` 即使用上述托管页。托管页与 SDK 共用同一套 `branding`、`copy`、`loading` 与 `legalLinks` 配置，不需要在应用侧写死任何颜色、图标、标题或链接。详见 [第八节](#八账号中心界面模式与返回网站accountuimode--customaccounturl--siteurl)。
 - 托管页模式无需在前端安装登录组件；按下方「方案二」配置服务端 BFF 路由即可。
 
 ---
@@ -121,7 +121,7 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 | `darkMode` | `"auto"`（跟随系统/宿主 `.dark`）/ `"light"` / `"dark"` | 内容站推荐 `"auto"` |
 | `legalLinks` | `{ termsUrl, privacyUrl }`，自动渲染并内收于登录卡片底部 | 面向公众站点务必补全协议链接 |
 | `copy` | 标题/副标题/页脚文案变量：`loginTitle`、`loginSubtitle`、`signUpTitle`、`signUpSubtitle`、`forgotPasswordTitle`、`forgotPasswordSubtitle`、`resetPasswordTitle`、`resetPasswordSubtitle`、`verifyEmailTitle`、`verifyEmailSubtitle`、`footerText` | 不填则按当前语言回退默认文案；填写后 SDK 与托管页同步读取，禁止硬编码 |
-| `theme` | 统一主题令牌：`preset`、`color`、`radius`、`font`、`density`、`shadow` | 与 `@band-auth/js/theme`、SDK 表单、弹窗、门户共用同一解析器 |
+| `theme` | 统一主题令牌 v2：`preset`、`color`、`colorDark`（暗色独立 palette）、`radius`、`font`、`fontFamily` / `fontFamilyMono`（自定义字体栈）、`density`、`shadow`、`layout`（控件高度/字号/间距/最大宽度）、`cssVars`（受控 `--idp-*` / `--ba-*` / `--band-*` 变量） | 与 `@band-auth/js/theme`、SDK 表单、弹窗、门户共用同一解析器，详见 [第九节](#九主题令牌-v2亮暗双-palette--字体--布局--受控-css-变量) |
 | `loading.preset` | `"bar"`（默认品牌滑轨）\| `"skeleton"`（同构表单骨架）\| `"ring"`（弹窗微环） | 后台选 `bar` 或 `skeleton`，弹窗站选 `ring` |
 | `loading.message` | 自定义等待提示（纯文本 `≤ 40` 字符，缺省自动用自然中文） | 用自然人话，如 `正在加载登录选项…` |
 | `loading.showTopProgress` | 是否显示顶部 `2.5px` 品牌主色进度条（默认 `true`） | 托管页/后台建议开启 |
@@ -612,3 +612,145 @@ npx band-auth-selfcheck \
 | 退出后立刻又跳回登录页 | 纯后台未识别登出回跳标志，触发了自动直跳 | 开启 `appendLoggedOutParam: true`，前端识别 `?logged_out=1` 后停留于“已安全退出”状态 |
 | 兜底路径模式 Passkey 按钮不显示 | `/t/{tenant}` 共享主域时为防止不同池凭证混淆默认关闭 Passkey | 绑定独立自定义认证域名（如 `auth.example.com`）后自动可用 |
 | 社交登录按钮不显示 | 平台或租户策略未勾选，或未配置对应 Provider Secret | 检查平台 `SOCIAL_PROVIDERS` 与应用策略配置（见 [SOCIAL-PROVIDERS.md](./SOCIAL-PROVIDERS.md)） |
+
+---
+
+## 八、账号中心界面模式与返回网站（accountUiMode / customAccountUrl / siteUrl）
+
+登录界面（`loginUiMode`）与账号中心界面（`accountUiMode`）**相互独立**，可自由组合。例如「登录走平台托管页、账号中心嵌入业务后台」或「登录完全自建、账号中心仍用托管页」。
+
+### 8.1 三个字段与控制台配置
+
+在控制台「应用详情 → 基础配置」填写：
+
+| 字段 | 取值 | 作用 | 约束 |
+| :--- | :--- | :--- | :--- |
+| `accountUiMode` | `hosted`（默认）/ `embedded` / `custom` | 账号中心由谁渲染：`hosted` 用平台托管 `/account`；`embedded` 表示业务站在自有路由挂载 SDK `<AccountView />`，平台托管 `/account` 仍作兜底且**不会自动改写**；`custom` 表示账号中心落在自有页面 URL，登录成功 / 自动登录 / 直接访问托管 `/account` 与 OAuth 重定向均改写到 `customAccountUrl` | `custom` 必须同时填写 `customAccountUrl`，否则保存被拒绝 |
+| `customAccountUrl` | `https://app.example.com/account` | `accountUiMode=custom` 时账号中心落地页；服务端 OAuth 重定向、平台托管页登录成功/自动登录/直接访问 `/account` 与 SDK `UserButton` 均会安全改写到此地址，并透传 `client_id` / `return_to` / `redirect` / `oauth_query` 与 hash | 仅放行 `https:`（本地开发允许 `http://localhost`），禁止 userinfo / 控制字符 / `//` 绕过 |
+| `siteUrl` | `https://app.example.com` | 业务站首页，用于账号中心顶栏「返回网站」按钮 | 同上安全校验；未配置时不渲染该按钮 |
+
+> 所有 URL 在保存时经 `@idp/governance` 严格校验（私有/保留地址、HTTPS 策略、同用户池隔离），读取时再经 `@idp/contracts` 与 SDK `extractSafeUiOrigin` 双重兜底；非法配置安全回退托管页，杜绝开放重定向与跨池泄露。
+
+### 8.2 账号中心落地路由优先级
+
+服务端（`packages/auth` 的 `custom-ui-redirect` 插件）与前端 SDK 共用同一套优先级：
+
+1. 显式传入的 `accountUrl`（组件 prop / OAuth 参数）；
+2. `accountUiMode === "custom"` 且配置了合法 `customAccountUrl`；
+3. 平台托管账号页 `/account`（兜底）。
+
+服务端在 `/oauth2/authorize`、`/oauth2/continue` 等产生指向默认 `/account` 的重定向时，按 `client_id` + 当前用户池查询站点配置，仅当站点属于当前池且 `active`、**且 `accountUiMode === "custom"`** 时改写为 `customAccountUrl`，并**无损透传全部签名 OAuth query**（`client_id`、`redirect_uri`、`ba_param`、`sig`、`oauth_query`），保证后续验签闭环。`hosted` 与 `embedded` 模式下默认 `/account` 重定向保持托管页，不会误跳到租户自有页面。
+
+平台托管门户（`apps/portal`）也执行同一套分流：已登录用户落在 `/login`（含自动登录重定向）、根入口 `/` 或直接访问托管 `/account` 时，只要经当前 `client_id` 解析到 `accountUiMode=custom` 的合法 `customAccountUrl`，即跳转该地址并保留 `client_id` / `return_to` / `redirect` / `oauth_query` 与 hash；目标与当前页一致时放弃跳转防止死循环。直接访问 `/account` 未携带 `client_id` 时无法绑定具体应用，仍按托管页面兜底（见 8.4）。
+
+> **`embedded` 语义**：`embedded` 仅表达「业务站在自有路由挂载 `<AccountView />`」，平台无法推断你的组件路由，因此不会自动跳转；托管 `/account` 仍可正常访问。若希望登录成功与直接访问托管 `/account` 也落到你的自有账号页，请使用 `accountUiMode=custom` + `customAccountUrl`，同时仍可在该页面嵌入 `<AccountView />`。
+
+### 8.3 SDK 侧：UserButton 自动放行受信任站点 Origin
+
+`@band-auth/react` 的 `<UserButton />` 通过 `collectTrustedSiteOrigins` 汇总 `baseUrl` + `customLoginUrl` + `customAccountUrl` + `siteUrl` 的合法 Origin，再经 `sanitizeNavigationUrl` 校验后跳转——**外部租户自有域名的 `customAccountUrl` 不再被误拦截**。你也可以用纯函数自行解析落地页：
+
+```ts
+import { resolveAccountLandingUrl, collectTrustedSiteOrigins } from "@band-auth/js/auth";
+
+const allowedOrigins = collectTrustedSiteOrigins({
+  baseUrl: "https://auth.example.com",
+  customAccountUrl: branding.customAccountUrl,
+  siteUrl: branding.siteUrl,
+});
+const target = resolveAccountLandingUrl({
+  accountUrl: props.accountUrl,          // 显式覆盖（可选）
+  accountUiMode: branding.accountUiMode, // hosted / embedded / custom
+  customAccountUrl: branding.customAccountUrl,
+  hostedAccountUrl: "https://auth.example.com/account",
+  allowedOrigins,
+});
+// target 为 null 表示无合法落地页，调用方应放弃跳转而非请求外站
+```
+
+### 8.4 托管账号中心的「返回网站」按钮
+
+平台托管账号页（`apps/portal`）按当前应用 `client_id` 解析站点品牌：当该应用（Site）配置了合法 `siteUrl` 时，顶栏自动渲染「返回网站」按钮，点击经 `safeNavigate` 安全校验后跳回业务站首页。无需任何前端代码——只要在该应用配置里填好 `siteUrl`，经其 `client_id` 进入的托管账号页（OAuth 授权回跳 / 带 `client_id` 的账号中心）即生效。注意：纯租户 slug 入口 `/t/{tenant}/account` 不绑定具体应用，无法确定「返回哪个站点」，因此不渲染该按钮。
+
+### 8.5 内嵌模式与 Passkey 能力边界
+
+Passkey WebAuthn 的 `rpID` 固定为**当前认证域名**（自定义认证域名如 `auth.example.com`），浏览器只允许在该 rpID 或其子域下完成注册/认证。若业务站挂载 `<AccountView />` / `<SignInModal />` 在**租户自有域名**（如 `app.example.com`，与认证域名不同站），Passkey 操作必然失败，即使池级 `capabilities.passkey=true`。
+
+内嵌场景隐藏不可用的 Passkey 入口有两种正式手段（可组合）：
+
+```tsx
+// 1) 仅隐藏账户中心 Passkey 卡片（其它卡片正常）
+<AccountView hiddenCards={["passkeys"]} />
+
+// 2) 全局覆写能力开关：同时隐藏登录表单 / SignInModal 的 Passkey 按钮与账户中心 Passkey 卡片
+<BandAuthProvider baseUrl="https://auth.example.com" clientId="cs_live_xxx" capabilities={{ passkey: false }}>
+  <App />
+</BandAuthProvider>
+```
+
+`hiddenCards` 支持隐藏任意卡片并联动内置导航与数据拉取：`avatar`、`profile`、`email`、`phone`、`password`、`connectedAccounts`、`twoFactor`、`passkeys`、`sessions`、`authorizedApps`、`apiKeys`、`deleteAccount`。Passkey 仅在业务站与认证域名同站（或用户直接访问认证域名）时可用。
+
+---
+
+## 九、主题令牌 v2（亮暗双 palette / 字体 / 布局 / 受控 CSS 变量）
+
+`branding.theme` 升级为 v2，**SDK 表单、弹窗、托管门户与管理台预览共用唯一解析器 `@band-auth/js/theme`**，彻底消除各处硬编码颜色/圆角/字体。所有令牌在写入时经 governance 严格校验、读取时经 SDK 清洗兜底（非法值置空不抛错）。
+
+### 9.1 令牌字段
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `preset` | `"minimal-saas"` / `"dark-terminal"` / `"soft-glass"` / `"enterprise-slate"` / `"custom"` | 内置预设；`custom` 表示完全由下列令牌决定 |
+| `color` | `{ primary, background, surface, foreground, muted, border, ring, danger, success }` | 亮色 palette（各值为合法 CSS 颜色或 `null`） |
+| `colorDark` | 同 `color` 结构 | **暗色独立 palette**；`isDark` 时优先于 `color`，未填的键回退 `color` |
+| `radius` | 如 `"10px"` | 全局圆角 |
+| `font` | `"system"` / `"serif"` / `"rounded"` / `"mono"` | 内置字体栈枚举 |
+| `fontFamily` / `fontFamilyMono` | 自定义字体栈字符串 | 覆盖 `font` 枚举；拒绝 `;{}()<>@\` 与 `url/expression/javascript/import/behavior`，长度 `≤200` |
+| `density` | `"compact"` / `"comfortable"` | 控件高度与字号密度 |
+| `shadow` | `"none"` / `"soft"` / `"elevated"` | 阴影层级 |
+| `layout` | `{ controlHeight, fontSize, spacing, maxWidth }` | 布局令牌，映射到 `--band-control-height` / `--band-control-font-size` / `--band-spacing` / `--band-auth-max-width` |
+| `cssVars` | `Record<string, string>` | **受控自定义变量**：变量名必须匹配 `--idp-*` / `--ba-*` / `--band-*`，值经同样的危险字符/关键词清洗，长度 `≤200` |
+
+### 9.2 解析优先级
+
+`resolveThemeTokens` 的统一优先级（高 → 低）：
+
+```
+appearance.variables 显式覆盖
+  > theme.colorDark[key]（仅 isDark）/ theme.color[key]
+  > 旧 primaryColor / borderRadius
+  > theme.preset 预设
+  > 中性默认
+```
+
+### 9.3 在宿主应用消费
+
+```ts
+import { resolveThemeCssVariables, resolveTheme, validateThemeContrast } from "@band-auth/js/theme";
+
+// 1. 直接拿到可写到根节点 / .band-auth 容器的 CSS 变量映射（无品牌配置时返回 {}）
+const vars = resolveThemeCssVariables({ branding, appearance, isDark });
+for (const [name, value] of Object.entries(vars)) {
+  document.documentElement.style.setProperty(name, value);
+}
+
+// 2. 需要完整回填默认值（含默认色/圆角）做预览时用 resolveTheme
+const resolved = resolveTheme({ branding, isDark });
+
+// 3. 主色前景对比度自检（WCAG AA ≥ 4.5:1，不足时报告 fallback）
+const report = validateThemeContrast(resolved);
+if (report.primaryForeground === "fallback") {
+  console.warn(report.issues);
+}
+```
+
+> 托管门户 `apps/portal` 的 `applyBrandingTheme` 已内置上述消费逻辑，并随系统/宿主 `.dark` 与用户偏好实时切换亮暗 palette；租户只需在品牌编辑器配置 `theme`，无需写任何 CSS。
+
+### 9.4 管理台编辑器覆盖范围
+
+品牌白标编辑器（租户与站点模块 → 统一主题令牌）已可视化暴露 v2 的常用令牌：
+
+- **深色模式独立色板**（`colorDark`）：折叠区「深色模式独立色板」，逐键覆盖暗色主色/背景/表面/前景/次要/边框/危险/成功；留空的键自动回退亮色或预设。
+- **自定义字体栈**（`fontFamily` / `fontFamilyMono`）：两个文本框，优先于字体枚举，用于与本站字体一致；上限 200 字符，非法注入语法在保存时被 governance 拒绝。
+- **布局令牌**（`layout.controlHeight / fontSize / spacing / maxWidth`）：四个文本框，仅接受 `0` 或 `px/rem/em/%`，让内嵌控件尺寸/字号/间距/卡片宽度与本站一致。
+
+`cssVars`（受控附加 CSS 变量）属于高级逃生舱，**通过 API / SDK 写入**（`PUT /platform/pools/:poolId/branding` 或 `PUT /platform/sites/:siteId/branding`，请求体 `branding.theme.cssVars`），governance 按 `--idp-*` / `--ba-*` / `--band-*` 白名单与危险字符规则严格校验；管理台另有「高级自定义 CSS」文本框（`customCss`）满足绝大多数细粒度样式覆盖需求。站点级 `theme` 覆盖逐键继承所属用户池（`color` / `colorDark` / `layout` / `cssVars` 均按 key 合并，而非整体替换）。

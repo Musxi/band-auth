@@ -32,6 +32,65 @@ test("auth core: safe-url 拦截开放重定向与危险协议", () => {
   assert.equal(extractSafeOrigin("ftp://auth.example.test"), null);
 });
 
+test("auth core: collectTrustedSiteOrigins 与 resolveAccountLandingUrl 路由优先级", () => {
+  const { collectTrustedSiteOrigins, resolveAccountLandingUrl } = auth;
+  const origins = collectTrustedSiteOrigins({
+    baseUrl: "https://auth.example.test",
+    customLoginUrl: "https://app.example.test/login",
+    customAccountUrl: "https://app.example.test/account",
+    siteUrl: "https://app.example.test",
+  });
+  assert.deepEqual(origins.sort(), ["https://app.example.test", "https://auth.example.test"]);
+  // 危险协议与非法输入被剔除
+  assert.deepEqual(
+    collectTrustedSiteOrigins({ baseUrl: "javascript:alert(1)", siteUrl: "//evil.example" }),
+    [],
+  );
+
+  const allowedOrigins = ["https://auth.example.test", "https://app.example.test"];
+  // 1. 显式 accountUrl 覆盖优先
+  assert.equal(
+    resolveAccountLandingUrl({
+      accountUrl: "https://app.example.test/custom",
+      accountUiMode: "custom",
+      customAccountUrl: "https://app.example.test/account",
+      hostedAccountUrl: "https://auth.example.test/account",
+      allowedOrigins,
+    }),
+    "https://app.example.test/custom",
+  );
+  // 2. custom 模式落 customAccountUrl
+  assert.equal(
+    resolveAccountLandingUrl({
+      accountUiMode: "custom",
+      customAccountUrl: "https://app.example.test/account",
+      hostedAccountUrl: "https://auth.example.test/account",
+      allowedOrigins,
+    }),
+    "https://app.example.test/account",
+  );
+  // 3. hosted 模式落托管页
+  assert.equal(
+    resolveAccountLandingUrl({
+      accountUiMode: "hosted",
+      customAccountUrl: "https://app.example.test/account",
+      hostedAccountUrl: "https://auth.example.test/account",
+      allowedOrigins,
+    }),
+    "https://auth.example.test/account",
+  );
+  // 未受信任 origin 的 customAccountUrl 被拒绝，回退托管页
+  assert.equal(
+    resolveAccountLandingUrl({
+      accountUiMode: "custom",
+      customAccountUrl: "https://evil.example/account",
+      hostedAccountUrl: "https://auth.example.test/account",
+      allowedOrigins,
+    }),
+    "https://auth.example.test/account",
+  );
+});
+
 test("auth core: normalizeAuthError 分类与可重试标记", () => {
   const { normalizeAuthError, toAuthFlowError } = auth;
   const rate = normalizeAuthError({ status: 429, code: "RATE_LIMITED", message: "too many" });
@@ -313,4 +372,64 @@ test("theme: 预设/令牌/遗留字段优先级与 CSS 变量输出", () => {
   assert.equal(full.colors.primary, "#38BDF8");
   assert.equal(full.cssVariables["--primary"], "#38BDF8");
   assert.equal(validateThemeContrast(full).primaryForeground, "ok");
+});
+
+test("theme v2: 深色色板/自定义字体栈/布局令牌/受控 cssVars 解析与清洗", () => {
+  const {
+    resolveThemeTokens,
+    resolveThemeCssVariables,
+    sanitizeThemeFontFamily,
+    sanitizeThemeCssVar,
+    sanitizeThemeLength,
+  } = theme;
+
+  // colorDark 在暗色下优先，亮色沿用 color
+  const dark = resolveThemeTokens({
+    branding: { theme: { color: { primary: "#0F766E", background: "#F8FAFC" }, colorDark: { primary: "#38BDF8", background: "#0B1120" } } },
+    isDark: true,
+  });
+  assert.equal(dark.colors.primary, "#38BDF8");
+  assert.equal(dark.colors.background, "#0B1120");
+  const light = resolveThemeTokens({
+    branding: { theme: { color: { primary: "#0F766E", background: "#F8FAFC" }, colorDark: { primary: "#38BDF8", background: "#0B1120" } } },
+    isDark: false,
+  });
+  assert.equal(light.colors.primary, "#0F766E");
+  assert.equal(light.colors.background, "#F8FAFC");
+
+  // 自定义字体栈覆盖 font 枚举
+  const fontVars = resolveThemeCssVariables({
+    branding: { theme: { font: "serif", fontFamily: 'Inter, "PingFang SC", sans-serif', fontFamilyMono: '"JetBrains Mono", monospace' } },
+    isDark: false,
+  });
+  assert.equal(fontVars["--font-sans"], 'Inter, "PingFang SC", sans-serif');
+  assert.equal(fontVars["--band-font-sans"], 'Inter, "PingFang SC", sans-serif');
+  assert.equal(fontVars["--font-mono"], '"JetBrains Mono", monospace');
+
+  // 布局令牌覆盖密度默认值
+  const layoutVars = resolveThemeCssVariables({
+    branding: { theme: { density: "comfortable", layout: { controlHeight: "40px", fontSize: "15px", spacing: "10px", maxWidth: "460px" } } },
+  });
+  assert.equal(layoutVars["--band-control-height"], "40px");
+  assert.equal(layoutVars["--band-control-font-size"], "15px");
+  assert.equal(layoutVars["--band-spacing"], "10px");
+  assert.equal(layoutVars["--band-auth-max-width"], "460px");
+
+  // 受控 cssVars 最后合并，可覆盖既有变量
+  const cssVarOverrides = resolveThemeCssVariables({
+    branding: { theme: { radius: "10px", cssVars: { "--band-auth-max-width": "500px", "--idp-radius": "16px" } } },
+  });
+  assert.equal(cssVarOverrides["--band-auth-max-width"], "500px");
+  assert.equal(cssVarOverrides["--idp-radius"], "16px");
+
+  // 清洗规则与服务端 governance 对齐
+  assert.equal(sanitizeThemeFontFamily('Inter, "PingFang SC", sans-serif'), 'Inter, "PingFang SC", sans-serif');
+  assert.equal(sanitizeThemeFontFamily("Inter; position:fixed"), null);
+  assert.equal(sanitizeThemeFontFamily("url(x)"), null);
+  assert.equal(sanitizeThemeFontFamily("a".repeat(201)), null);
+  assert.deepEqual(sanitizeThemeCssVar("--band-x", "1px"), { name: "--band-x", value: "1px" });
+  assert.equal(sanitizeThemeCssVar("--evil", "1px"), null);
+  assert.equal(sanitizeThemeCssVar("--band-x", "url(y)"), null);
+  assert.equal(sanitizeThemeLength("40px"), "40px");
+  assert.equal(sanitizeThemeLength("calc(100% - 10px)"), null);
 });

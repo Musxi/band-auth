@@ -216,18 +216,18 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           if (siteLoginMethods?.includes("phone_otp")) {
             await assertPhoneOtpChannelReady(adapter, options, targetPool);
           }
-          const { loginUiMode, customLoginUrl, customAccountUrl, allowedCorsOrigins } =
+          const { loginUiMode, customLoginUrl, customAccountUrl, accountUiMode, siteUrl, allowedCorsOrigins } =
             validateAndNormalizeSiteUiConfig({
               loginUiMode: body.loginUiMode,
               customLoginUrl: body.customLoginUrl,
               customAccountUrl: body.customAccountUrl,
+              accountUiMode: body.accountUiMode,
+              siteUrl: body.siteUrl,
               allowedCorsOrigins: body.allowedCorsOrigins,
               allowHttpLocalhost,
             });
           const authDomainId =
-            typeof body.authDomainId === "string" && body.authDomainId.trim()
-              ? body.authDomainId.trim()
-              : null;
+            typeof body.authDomainId === "string" && body.authDomainId.trim() ? body.authDomainId.trim() : null;
           if (authDomainId) {
             await assertValidAuthDomainForSite(adapter, authDomainId, tenantId, targetPool.id);
           }
@@ -313,13 +313,9 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
 
           // 2. 同步写入 cidTenantSite
           const domain =
-            typeof body.domain === "string" && body.domain.trim()
-              ? body.domain.trim()
-              : hosts[0] ?? null;
+            typeof body.domain === "string" && body.domain.trim() ? body.domain.trim() : hosts[0] ?? null;
           const contactEmail =
-            typeof body.contactEmail === "string" && body.contactEmail.trim()
-              ? body.contactEmail.trim()
-              : null;
+            typeof body.contactEmail === "string" && body.contactEmail.trim() ? body.contactEmail.trim() : null;
 
           const createdSiteRow = await adapter.create<{ id: string }>({
             model: "cidTenantSite",
@@ -338,6 +334,8 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               loginUiMode,
               customLoginUrl,
               customAccountUrl,
+              accountUiMode,
+              siteUrl,
               allowedCorsOriginsJson:
                 allowedCorsOrigins.length > 0 ? JSON.stringify(allowedCorsOrigins) : null,
               m2mScopesJson: body.m2mScopes !== undefined ? JSON.stringify(normalizeM2mScopes(body.m2mScopes)) : null,
@@ -642,22 +640,21 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
           const nextIntrospectionMode = body.introspectionMode === "enabled" || body.introspectionMode === "off" ? body.introspectionMode : (bundle.site.introspectionMode ?? "off");
           const nextAuthDomainId = nextOptionalTrimmed(body.authDomainId, bundle.site.authDomainId);
           if (nextAuthDomainId && body.authDomainId !== undefined) {
-            await assertValidAuthDomainForSite(
-              adapter,
-              nextAuthDomainId,
-              bundle.site.tenantId,
-              nextPoolId,
-            );
+            await assertValidAuthDomainForSite(adapter, nextAuthDomainId, bundle.site.tenantId, nextPoolId);
           }
           const {
             loginUiMode: nextLoginUiMode,
             customLoginUrl: nextCustomLoginUrl,
             customAccountUrl: nextCustomAccountUrl,
+            accountUiMode: nextAccountUiMode,
+            siteUrl: nextSiteUrl,
             allowedCorsOrigins: nextAllowedCorsOrigins,
           } = validateAndNormalizeSiteUiConfig({
             loginUiMode: body.loginUiMode,
             customLoginUrl: body.customLoginUrl,
             customAccountUrl: body.customAccountUrl,
+            accountUiMode: body.accountUiMode,
+            siteUrl: body.siteUrl,
             allowedCorsOrigins: body.allowedCorsOrigins,
             fallbackMode:
               bundle.site.loginUiMode === "embedded" || bundle.site.loginUiMode === "custom"
@@ -665,6 +662,11 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
                 : "hosted",
             fallbackCustomLoginUrl: bundle.site.customLoginUrl ?? null,
             fallbackCustomAccountUrl: bundle.site.customAccountUrl ?? null,
+            fallbackAccountUiMode:
+              bundle.site.accountUiMode === "embedded" || bundle.site.accountUiMode === "custom"
+                ? bundle.site.accountUiMode
+                : "hosted",
+            fallbackSiteUrl: bundle.site.siteUrl ?? null,
             fallbackAllowedCorsOrigins: safeParseJsonArray(bundle.site.allowedCorsOriginsJson),
             allowHttpLocalhost,
           });
@@ -690,6 +692,8 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
               loginUiMode: nextLoginUiMode,
               customLoginUrl: nextCustomLoginUrl,
               customAccountUrl: nextCustomAccountUrl,
+              accountUiMode: nextAccountUiMode,
+              siteUrl: nextSiteUrl,
               allowedCorsOriginsJson:
                 nextAllowedCorsOrigins.length > 0 ? JSON.stringify(nextAllowedCorsOrigins) : null,
               m2mScopesJson: body.m2mScopes !== undefined ? JSON.stringify(nextM2mScopes) : (bundle.site.m2mScopesJson ?? null),

@@ -9,7 +9,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker from "../../apps/idp/src/index.ts";
 import { isSafeNavigateUrl, resolveSafePublicUrl } from "../../apps/portal/src/lib/safe-navigate.ts";
+import {
+  buildCustomAccountRedirectUrl,
+  resolveCustomAccountTarget,
+} from "../../apps/portal/src/lib/custom-account-redirect.ts";
 import { resolvePostLoginUrl } from "../../apps/portal/src/lib/auth-api.ts";
+import { resolveCustomUiRedirectTarget } from "../../packages/auth/src/custom-ui-redirect.ts";
 import {
   APP_VERSION,
   BUILD_VERSION,
@@ -274,6 +279,89 @@ test("resolveSafePublicUrl: 门户品牌资源相对路径解析到当前 origin
   ]) {
     assert.equal(resolveSafePublicUrl(bad, "https://portal.example.com"), null, `should reject ${String(bad)}`);
   }
+});
+
+test("custom-ui-redirect 账号改写按 accountUiMode=custom 门控，embedded/hosted 保持托管页", () => {
+  const loginUrl = "https://app.example/auth/login";
+  const accountUrl = "https://app.example/account";
+  const baseUi = {
+    mode: "hosted",
+    customLoginUrl: null,
+    customAccountUrl: accountUrl,
+    accountMode: "hosted",
+  };
+  assert.equal(
+    resolveCustomUiRedirectTarget({
+      siteUi: { ...baseUi, mode: "custom", customLoginUrl: loginUrl },
+      isDefaultLoginTarget: true,
+      isDefaultAccountTarget: false,
+    }),
+    loginUrl,
+  );
+  assert.equal(
+    resolveCustomUiRedirectTarget({
+      siteUi: baseUi,
+      isDefaultLoginTarget: false,
+      isDefaultAccountTarget: true,
+    }),
+    null,
+    "accountUiMode=hosted 时不得改写默认 /account",
+  );
+  assert.equal(
+    resolveCustomUiRedirectTarget({
+      siteUi: { ...baseUi, accountMode: "embedded" },
+      isDefaultLoginTarget: false,
+      isDefaultAccountTarget: true,
+    }),
+    null,
+    "accountUiMode=embedded 时不得改写默认 /account",
+  );
+  assert.equal(
+    resolveCustomUiRedirectTarget({
+      siteUi: { ...baseUi, accountMode: "custom" },
+      isDefaultLoginTarget: false,
+      isDefaultAccountTarget: true,
+    }),
+    accountUrl,
+  );
+});
+
+test("Portal customAccountUrl 分流：仅 accountUiMode=custom 生效、参数透传与防循环校验", () => {
+  assert.equal(resolveCustomAccountTarget({ accountUiMode: "hosted", customAccountUrl: "https://app.example/account" }), null);
+  assert.equal(resolveCustomAccountTarget({ accountUiMode: "embedded", customAccountUrl: "https://app.example/account" }), null);
+  assert.equal(resolveCustomAccountTarget({ accountUiMode: "custom", customAccountUrl: "https://app.example/account" }), "https://app.example/account");
+  assert.equal(
+    resolveCustomAccountTarget({ ui: { accountMode: "custom", customAccountUrl: "https://app.example/ui-account" } }),
+    "https://app.example/ui-account",
+  );
+  assert.equal(resolveCustomAccountTarget({ accountUiMode: "custom", customAccountUrl: "javascript:alert(1)" }), null);
+  assert.equal(resolveCustomAccountTarget({ accountUiMode: "custom", customAccountUrl: "http://evil.example/account" }), null);
+  assert.equal(resolveCustomAccountTarget(null), null);
+
+  assert.equal(
+    buildCustomAccountRedirectUrl(
+      "https://app.example/account",
+      "https://auth.example/account?client_id=cid_1&return_to=%2Forders&redirect=%2Fhome&oauth_query=abc&keep=drop#security",
+    ),
+    "https://app.example/account?client_id=cid_1&return_to=%2Forders&redirect=%2Fhome&oauth_query=abc#security",
+  );
+  assert.equal(
+    buildCustomAccountRedirectUrl(
+      "https://app.example/account?client_id=explicit",
+      "https://auth.example/account?client_id=cid_1&return_to=%2Forders",
+    ),
+    "https://app.example/account?client_id=explicit&return_to=%2Forders",
+  );
+  assert.equal(
+    buildCustomAccountRedirectUrl("https://auth.example/account?return_to=%2Fa", "https://auth.example/account?return_to=%2Fa"),
+    null,
+    "目标与当前页面一致时应返回 null 防跳转死循环",
+  );
+  assert.equal(buildCustomAccountRedirectUrl("javascript:alert(1)", "https://auth.example/account"), null);
+  assert.equal(
+    buildCustomAccountRedirectUrl("https://app.example/account", null),
+    "https://app.example/account",
+  );
 });
 
 test("TC-FR-B48-safe-navigate: 校验前端跳转目标协议、路径与 return_to 边界", () => {

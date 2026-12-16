@@ -14,7 +14,7 @@ import { safeNavigate } from "@/lib/safe-navigate";
 export default function VerifyEmailPage() {
   const { client } = useBandAuth();
   const branding = useBranding();
-  const { localization } = useLocalization();
+  const { locale, localization } = useLocalization();
   const pageTitle = branding.copy.verifyEmailTitle?.trim() || localization.auth.callbackTitle;
   const pageSubtitle = branding.copy.verifyEmailSubtitle?.trim() || null;
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -101,7 +101,9 @@ export default function VerifyEmailPage() {
               className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
             >
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{translateAuthErrorCode(urlError, localization.auth.callbackError)}</span>
+              <span>
+                {translateAuthErrorCode(urlError, localization.auth.callbackError, locale)}
+              </span>
             </div>
           )}
 

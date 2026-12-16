@@ -11,6 +11,7 @@ import {
 import { HighRiskDialog } from "@/components/high-risk-dialog";
 import {
   adminApi,
+  type AccountUiMode,
   type LoginUiMode,
   type SiteItem,
   type TenantDomainItem,
@@ -72,6 +73,8 @@ export function SiteEditForm({
   const [loginUiMode, setLoginUiMode] = useState<LoginUiMode>(site.loginUiMode ?? "hosted");
   const [customLoginUrl, setCustomLoginUrl] = useState(site.customLoginUrl ?? "");
   const [customAccountUrl, setCustomAccountUrl] = useState(site.customAccountUrl ?? "");
+  const [accountUiMode, setAccountUiMode] = useState<AccountUiMode>(site.accountUiMode ?? "hosted");
+  const [siteUrl, setSiteUrl] = useState(site.siteUrl ?? "");
   const [allowedCorsOriginsText, setAllowedCorsOriginsText] = useState(
     (site.allowedCorsOrigins ?? []).join("\n"),
   );
@@ -99,6 +102,8 @@ export function SiteEditForm({
     setLoginUiMode(site.loginUiMode ?? "hosted");
     setCustomLoginUrl(site.customLoginUrl ?? "");
     setCustomAccountUrl(site.customAccountUrl ?? "");
+    setAccountUiMode(site.accountUiMode ?? "hosted");
+    setSiteUrl(site.siteUrl ?? "");
     setAllowedCorsOriginsText((site.allowedCorsOrigins ?? []).join("\n"));
     setError("");
   }, [site]);
@@ -135,6 +140,10 @@ export function SiteEditForm({
       setError("自建登录页模式（custom）必须填写 customLoginUrl");
       return;
     }
+    if (accountUiMode === "custom" && !customAccountUrl.trim()) {
+      setError("自建账号页模式（custom）必须填写 customAccountUrl");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -155,6 +164,8 @@ export function SiteEditForm({
         loginUiMode,
         customLoginUrl: customLoginUrl.trim() || null,
         customAccountUrl: customAccountUrl.trim() || null,
+        accountUiMode,
+        siteUrl: siteUrl.trim() || null,
         allowedCorsOrigins: parseDelimitedList(allowedCorsOriginsText),
       };
       if (isSuperAdmin) {
@@ -440,6 +451,38 @@ export function SiteEditForm({
                 value={customAccountUrl}
                 onChange={(e) => setCustomAccountUrl(e.target.value)}
                 placeholder="https://app.example.com/account"
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="site-edit-account-ui-mode" className="text-xs">
+                账号界面模式（accountUiMode）
+              </Label>
+              <select
+                id="site-edit-account-ui-mode"
+                disabled={!canWriteSites}
+                value={accountUiMode}
+                onChange={(e) => setAccountUiMode(e.target.value as AccountUiMode)}
+                className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+              >
+                <option value="hosted">hosted（托管账号页）</option>
+                <option value="embedded">embedded（组件嵌入）</option>
+                <option value="custom">custom（完全自建）</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="site-edit-site-url" className="text-xs">
+                业务站首页 URL（siteUrl，用于「返回网站」）
+              </Label>
+              <Input
+                id="site-edit-site-url"
+                disabled={!canWriteSites}
+                value={siteUrl}
+                onChange={(e) => setSiteUrl(e.target.value)}
+                placeholder="https://app.example.com"
                 className="h-8 font-mono text-xs"
               />
             </div>
