@@ -5,6 +5,38 @@
 
 > 2026-12-10 之前的章节是根据 Git 提交记录回填的概要，细节以提交信息为准。
 
+## [1.0.0 (20261216v2)] - 2026-12-16
+
+### Added
+- 账号中心界面模式 accountUiMode 与登录界面解耦，新增 customAccountUrl/siteUrl 站点配置；托管账号页顶栏新增「返回网站」按钮，服务端 OAuth 重定向与 SDK 按受信任站点 Origin 安全改写账号落地页
+- 主题令牌升级 v2：亮暗双 palette(colorDark)、自定义字体栈、布局令牌与受控 CSS 变量，SDK/弹窗/托管门户/管理台共用唯一解析器 @band-auth/js/theme
+- 主题令牌 v2 补齐写入路径与管理台编辑器：governance 严格校验并逐键继承合并 colorDark/fontFamily/fontFamilyMono/layout/cssVars（此前保存会丢弃 v2 字段），品牌白标编辑器新增深色独立色板、自定义字体栈与布局令牌可视化编辑
+- 新增 @band-auth/react <AccountView hiddenCards> 卡片过滤能力（支持隐藏 passkeys 等任意卡片并联动导航与数据请求），并验证 BandAuthProvider capabilities 覆写可同时隐藏登录与账户中心 Passkey 入口；补充内嵌跨站 Passkey 能力边界文档。
+
+### Changed
+- 完善租户端登录/注册/找回/重置/邮箱验证的品牌与文案变量：移除门户硬编码图标与文案，扩展品牌 copy 契约与管理台编辑，登录弹窗支持完整内置流程与受控回跳，并明确文档中的 SDK 内置流程与托管页两种标准接入方式
+- 补齐 Astro 静态/混合渲染与 View Transitions 弹窗生命周期示例和验证脚本，明确 SSR 导入无 window 访问与静态站点同源 BFF 反代边界
+- 清理门户与管理台遗留硬编码文案，统一接入本地化词典与 SDK 文案，修复刷新会话导致的 2FA 状态丢失并同步 E2E 选择器
+- 架构门禁私有词表缺失在发版时失败闭合、git 命令异常不再静默放行内部文档跟踪校验，CI 新增 Playwright E2E 门禁
+
+### Fixed
+- 修复 Passkey 在跨源 Web Component + BFF 场景下因校验来源仅包含认证域而拒绝业务域 origin 的问题；现在仅放行与 rpID 同域的受信任 origin
+- 修复 band-auth-selfcheck 仅传 --astro-bff 时 CORS 预检比对来源为空导致误报的问题，并补充只读邮件告警与回归覆盖
+- UserButton 通过 collectTrustedSiteOrigins 放行经校验的租户自有域名 customAccountUrl/siteUrl，修复外部账号页被误拦截
+- BFF 换票后自动拉取 UserInfo 补充 email/name 等 profile claims（此前 ID token 不含导致会话 user 对象缺字段）；oidc-client 新增 fetchUserInfo；Astro SDK 补 isPrerendered 类型声明与 node:sqlite 测试守卫；静态验收脚本增加登录会话闭环
+
+  - 上线动作：无
+  - 下游影响：server SDK 换票后默认拉取 UserInfo（可经 `fetchUserInfo: false` 关闭），产物 gzip 体积预算相应由 15 KB 上调至 16 KB（仅 CI 门禁契约调整，无运行时破坏性变更）
+- 品牌白标编辑器首次加载回填完成前保持表单禁用（loading 初始 true），修复异步加载重置覆盖用户抢先输入、导致主题令牌 v2 字段保存丢失的竞态；新增 TC-P1-23 浏览器端到端验收（字体栈/布局/深色色板编辑→保存→经 API 复核持久化）。
+
+  - 上线动作：无
+  - 下游影响：无（管理台内部修复，托管门户与 SDK 主题消费逻辑不变）
+- 修复全量浏览器 E2E 跨用例限流假失败：E2E harness 单 workerd 实例无 cf-connecting-ip，Better Auth 回退单 IP 共享桶，42 个用例累计登录触发 /sign-in/email 10 次/60s 限流导致后段用例报 Too many requests；新增 opt-in 环境变量 RATE_LIMIT_ENABLED（默认启用、生产不变），仅 E2E harness 显式置 false 关闭限流，全量 42/42 通过。
+
+  - 上线动作：无（生产默认启用限流，不受影响）
+  - 下游影响：无（仅测试环境配置；自有环境如确需关闭限流可显式设 RATE_LIMIT_ENABLED=false，默认不关闭）
+- 修复托管门户登录落地与直接访问 /account 未按 accountUiMode=custom/customAccountUrl 分流：登录成功、自动登录与直接访问托管账号页均安全跳转自定义账号中心并透传 client_id/return_to/redirect/oauth_query，同时服务端 custom-ui-redirect 仅在 accountUiMode=custom 时改写默认 /account（embedded/hosted 保持托管页）。
+
 ## [1.0.0 (20261216v1)] - 2026-12-16
 
 ### Added
