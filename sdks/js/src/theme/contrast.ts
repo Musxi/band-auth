@@ -25,41 +25,6 @@ export function sanitizeThemeRadius(value?: string | null): string | null {
 /** 布局长度令牌（控件高度/字号/间距/最大宽度）与圆角共用同一套 px/rem/em/% 安全规则 */
 export const sanitizeThemeLength = sanitizeThemeRadius;
 
-const FONT_FAMILY_FORBIDDEN_RE = /[;{}()<>@\\/\x00-\x1f\x7f]/;
-const FONT_FAMILY_FORBIDDEN_WORD_RE = /url|expression|javascript|import|behavior/i;
-
-/**
- * 校验自定义 CSS font-family 栈：拒绝可注入语法（分号/括号/url/expression 等），
- * 允许引号包裹的字体名与通用族，长度上限 200。返回清洗后的字符串或 null。
- */
-export function sanitizeThemeFontFamily(value?: string | null): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 200) return null;
-  if (FONT_FAMILY_FORBIDDEN_RE.test(trimmed)) return null;
-  if (FONT_FAMILY_FORBIDDEN_WORD_RE.test(trimmed)) return null;
-  return trimmed;
-}
-
-const CSS_VAR_NAME_RE = /^--(?:idp|ba|band)-[a-z0-9-]+$/;
-const CSS_VAR_VALUE_FORBIDDEN_RE = /[;{}<>@\\/\x00-\x1f\x7f]/;
-const CSS_VAR_VALUE_FORBIDDEN_WORD_RE = /url|expression|javascript|import|behavior/i;
-
-/**
- * 校验受控附加 CSS 变量：仅允许 --idp-/--ba-/--band- 前缀的安全变量名，
- * 值拒绝可注入语法与 url/expression 等关键字，长度上限 200。
- */
-export function sanitizeThemeCssVar(name: string, value: string): { name: string; value: string } | null {
-  if (typeof name !== "string" || typeof value !== "string") return null;
-  const cleanName = name.trim();
-  const cleanValue = value.trim();
-  if (!CSS_VAR_NAME_RE.test(cleanName)) return null;
-  if (!cleanValue || cleanValue.length > 200) return null;
-  if (CSS_VAR_VALUE_FORBIDDEN_RE.test(cleanValue)) return null;
-  if (CSS_VAR_VALUE_FORBIDDEN_WORD_RE.test(cleanValue)) return null;
-  return { name: cleanName, value: cleanValue };
-}
-
 function relativeLuminanceFromRgb(r: number, g: number, b: number): number {
   const lin = (c: number) => {
     const n = c / 255;

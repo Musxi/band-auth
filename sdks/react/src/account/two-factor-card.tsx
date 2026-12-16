@@ -1,6 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useState, type FormEvent, type JSX } from "react";
+import { resolveLocalizedError } from "../i18n.js";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities, useSession } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
@@ -63,7 +64,7 @@ export function TwoFactorCard({
       setTotpSetup(setup);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || t.twoFactorSetupFailed });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, t.twoFactorSetupFailed) });
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -87,7 +88,7 @@ export function TwoFactorCard({
       await Promise.all([refreshSession(), onUpdate?.()]);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || t.twoFactorActivateFailed });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, t.twoFactorActivateFailed) });
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -107,7 +108,7 @@ export function TwoFactorCard({
       await Promise.all([refreshSession(), onUpdate?.()]);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || t.twoFactorDisableFailed });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, t.twoFactorDisableFailed) });
       onError?.(errObj);
     } finally {
       setBusy(false);

@@ -49,9 +49,9 @@ const modal = mountBandAuthModal(document.body, {
 
 ## 特性
 
-- **Shadow DOM 隔离**：宿主样式与弹窗样式互不污染；基础 CSS 与租户 `customCss` 注入到 ShadowRoot。
+- **Shadow DOM 隔离**：宿主样式与弹窗样式互不污染；基础 CSS 注入到 ShadowRoot，主题通过 ThemeSpec v1 令牌变量下发。
 - **按需加载**：首屏仅加载约 4 KB gzip 的 loader；弹窗 chunk 首次打开时拉取，加载失败展示内联错误态、重试与托管登录页降级入口。
-- **统一主题与白标**：读取 `@band-auth/js/theme` 的 `resolveThemeCssVariables`，支持租户主题预设、令牌覆盖、明暗模式与自定义 CSS；变量写入宿主元素。`hidePlatformBrand` 默认 `true`，加载/错误/降级态只展示租户品牌，不暴露平台或第三方服务商名。
+- **统一主题与白标**：读取 `@band-auth/js/theme` 的 `resolveThemeCssVariables`，支持 ThemeSpec v1 预设与令牌、明暗模式；变量写入宿主元素。`hidePlatformBrand` 默认 `true`，加载/错误/降级态只展示租户品牌，不暴露平台或第三方服务商名。
 - **完整流程**：登录/注册/找回密码/重置密码/魔法链接/邮箱 OTP/手机/双因素/恢复/回调等视图与 React 版一致；注册入口与忘记密码是否展示由服务端策略与 `signupEnabled` 驱动。
 - **无障碍与移动端**：对话框语义、焦点圈定、Esc/遮罩关闭、滚动锁、移动端底部抽屉、`prefers-reduced-motion`，1440px 与 390px 视口无横向溢出。
 - **安全**：`returnTo` 仅允许站内相对路径；`initialSession` 与回调 detail 清洗敏感字段；支持 `csp-nonce` 透传到动态样式。

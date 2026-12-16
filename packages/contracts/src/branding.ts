@@ -58,8 +58,12 @@ export const DEFAULT_TENANT_LOADING_CONFIG: TenantLoadingConfig = {
   showTopProgress: true,
 };
 
-/** 统一主题令牌（与 @band-auth/js/theme、门户、Web 弹窗、管理台预览共享契约） */
-export type TenantThemePreset = "minimal-saas" | "dark-terminal" | "soft-glass" | "enterprise-slate" | "custom";
+export const THEME_SPEC_SCHEMA_VERSION = 1 as const;
+export const THEME_SPEC_MAX_BYTES = 4096;
+
+/** 统一主题令牌（与 @band-auth/js/theme、门户、Web 弹窗、管理台预览共享 ThemeSpec v1 契约） */
+export type TenantThemePreset = "minimal-saas" | "dark-terminal" | "soft-glass" | "enterprise-slate";
+export type ThemeSpecMode = "auto" | "light" | "dark";
 export type TenantThemeFont = "system" | "serif" | "rounded" | "mono";
 export type TenantThemeDensity = "compact" | "comfortable";
 export type TenantThemeShadow = "none" | "soft" | "elevated";
@@ -74,9 +78,10 @@ export interface TenantThemeColorTokens {
   ring?: string | null;
   danger?: string | null;
   success?: string | null;
+  warning?: string | null;
 }
 
-/** 主题 v2 布局令牌：让租户内嵌界面与本站控件尺寸/字号/间距保持一致 */
+/** ThemeSpec v1 布局令牌：让租户内嵌界面与本站控件尺寸/字号/间距保持一致 */
 export interface TenantThemeLayoutTokens {
   /** 控件（输入框/按钮）高度，如 "40px" */
   controlHeight?: string | null;
@@ -88,23 +93,24 @@ export interface TenantThemeLayoutTokens {
   maxWidth?: string | null;
 }
 
+/** 平台品牌配置内的主题令牌补丁（保留 branding.theme 兼容，字段受 ThemeSpec v1 白名单约束） */
 export interface TenantThemeTokens {
+  schemaVersion?: typeof THEME_SPEC_SCHEMA_VERSION;
+  mode?: ThemeSpecMode;
   preset?: TenantThemePreset;
   color?: TenantThemeColorTokens | null;
-  /** 主题 v2：暗色独立色板；缺省时由解析器从亮色/预设推导 */
+  /** 暗色独立色板；缺省时由解析器从亮色/预设推导 */
   colorDark?: TenantThemeColorTokens | null;
   radius?: string | null;
   font?: TenantThemeFont;
-  /** 主题 v2：自定义正文 CSS font-family 栈（优先于 font 枚举） */
-  fontFamily?: string | null;
-  /** 主题 v2：自定义等宽 CSS font-family 栈 */
-  fontFamilyMono?: string | null;
   density?: TenantThemeDensity;
   shadow?: TenantThemeShadow;
-  /** 主题 v2：布局令牌 */
   layout?: TenantThemeLayoutTokens | null;
-  /** 主题 v2：受控附加 CSS 变量（仅允许 --idp-/--ba-/--band- 前缀，服务端清洗） */
-  cssVars?: Record<string, string> | null;
+}
+
+/** 跨端统一主题契约 ThemeSpec v1（见 spec/theme/v1/schema.json） */
+export interface ThemeSpecV1 extends TenantThemeTokens {
+  schemaVersion: typeof THEME_SPEC_SCHEMA_VERSION;
 }
 
 /** 零配置租户保底主色常量（与 docs/brand/tokens.css 中 --tenant-fallback-primary 对齐） */
@@ -122,7 +128,6 @@ export interface TenantBrandingConfig {
   primaryColor?: string | null;
   borderRadius?: string | null;
   darkMode?: TenantBrandingDarkMode;
-  customCss?: string | null;
   copy?: TenantBrandingCopy | null;
   legalLinks?: TenantBrandingLegalLinks | null;
   loading?: TenantLoadingConfig | null;

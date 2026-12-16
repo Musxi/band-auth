@@ -403,7 +403,8 @@ test("TC-AUTO-06: BroadcastChannel 降级 storage 与 SignInModal / SessionExpir
   assert.ok(!ssrHtml.includes("免密链接") && !ssrHtml.includes("手机号"));
   assert.ok(ssrHtml.includes('aria-label="显示密码"'));
   assert.ok(ssrHtml.includes("--idp-radius:2px") || ssrHtml.includes("--idp-radius: 2px"));
-  assert.ok(ssrHtml.includes("--radius-md:2px") || ssrHtml.includes("--radius-md: 2px"));
+  assert.ok(ssrHtml.includes("--radius-md:0px") || ssrHtml.includes("--radius-md: 0px"));
+  assert.ok(ssrHtml.includes("--radius-sm:0px") || ssrHtml.includes("--radius-sm: 0px"));
 
   const otpSsrHtml = renderToStaticMarkup(
     React.createElement(

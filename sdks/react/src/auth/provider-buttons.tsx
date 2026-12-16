@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { Badge, Button } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
-import { formatMessage } from "../i18n.js";
+import { formatMessage, resolveLocalizedError, resolveProviderLabel } from "../i18n.js";
 import { navigateSafely } from "../safe-url.js";
 import { alertErrorStyle, outlineButtonStyle } from "../styles.js";
 import {
@@ -94,7 +94,7 @@ export function ProviderButtons({
         popup = openOAuthPopupWindow(localization.auth.oauthPopupBlocked);
       } catch (err) {
         const e = err instanceof Error ? err : new Error(String(err));
-        setPopupError(e.message);
+        setPopupError(resolveLocalizedError(err, localization));
         onError?.(e);
         return;
       }
@@ -124,7 +124,7 @@ export function ProviderButtons({
       closeOAuthPopupSafely(popup);
       setBusyProvider(null);
       const e = err instanceof Error ? err : new Error(String(err));
-      setPopupError(e.message);
+      setPopupError(resolveLocalizedError(err, localization));
       onError?.(e);
     }
   }
@@ -195,7 +195,7 @@ export function ProviderButtons({
             style={resolveButtonStyle(buttonIndex)}
           >
             {renderProviderIcon(btn.id)}
-            <span>{formatMessage(localization.signIn.socialButton, { provider: btn.label })}</span>
+            <span>{formatMessage(localization.signIn.socialButton, { provider: resolveProviderLabel(localization, btn.id, btn.label) })}</span>
             {isLastUsed && (
               <Badge
                 variant="secondary"

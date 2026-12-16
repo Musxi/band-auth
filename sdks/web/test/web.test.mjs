@@ -57,25 +57,10 @@ test("web: sanitizeReturnTo 仅放行站内相对路径", () => {
   }
 });
 
-test("web: customCss 映射支持嵌套 at-rule 与选择器列表，expandCopy 防原型污染", async () => {
-  const { mapCustomCssToShadow, expandCopy, normalizeBffBasePath, buildHostedFallbackUrl } = await import(
+test("web: expandCopy 防原型污染与路径净化", async () => {
+  const { expandCopy, normalizeBffBasePath, buildHostedFallbackUrl } = await import(
     "../src/modal-utils.ts"
   );
-  const source = [
-    ":root{--a:1}",
-    "html, body{margin:0}",
-    "@media (max-width:600px){:root{--b:2} body .x{color:red}}",
-    "@supports (display:grid){html[data-x]{display:grid}}",
-    "body.dark{color:white}",
-  ].join("\n");
-  const mapped = mapCustomCssToShadow(source);
-  assert.match(mapped, /\.band-auth\{--a:1\}/);
-  assert.match(mapped, /\.band-auth, \.band-auth\{margin:0\}/);
-  assert.match(mapped, /@media \(max-width:600px\)\{\.band-auth\{--b:2\} \.band-auth \.x\{color:red\}\}/);
-  assert.match(mapped, /@supports \(display:grid\)\{\.band-auth\[data-x\]\{display:grid\}\}/);
-  assert.match(mapped, /\.band-auth\.dark\{color:white\}/);
-  assert.doesNotMatch(mapped, /(^|[{}]\s*)(:root|html|body)(?=[\s,{.:#[>+~]|$])/m);
-
   const polluted = JSON.parse(
     '{"__proto__.polluted":"yes","constructor.prototype.polluted2":"yes","prototype.polluted3":"yes","login.title":"欢迎","login.subtitle":"安全登录","flatKey":"v"}',
   );

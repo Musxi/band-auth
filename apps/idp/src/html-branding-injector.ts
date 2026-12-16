@@ -333,12 +333,6 @@ export async function injectBrandingIntoPortalHtml(
     `<link id="idp-edge-favicon" rel="icon" href="${escapeHtml(favicon.href)}"${typeAttr} />`,
   );
 
-  const customCss = cfg?.customCss?.trim();
-  if (customCss) {
-    const safeCss = customCss.replace(/<\/style/gi, "<\\/style");
-    headChunks.push(`<style id="idp-tenant-custom-css">${safeCss}</style>`);
-  }
-
   const bootstrapJson = serializeBootstrapJson({ branding, loginMethods });
   headChunks.push(
     `<script id="__BAND_AUTH_BOOTSTRAP__" type="application/json">${bootstrapJson}</script>`,

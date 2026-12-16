@@ -1,82 +1,98 @@
 import {
   AppError,
+  THEME_SPEC_MAX_BYTES,
+  THEME_SPEC_SCHEMA_VERSION,
   type TenantThemeColorTokens, type TenantThemeDensity, type TenantThemeFont,
   type TenantThemeLayoutTokens, type TenantThemePreset, type TenantThemeShadow, type TenantThemeTokens,
+  type ThemeSpecMode,
 } from "@idp/contracts";
 
-export const CSS_COLOR_RE =
+const STRICT_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+export const LEGACY_CSS_COLOR_RE =
   /^(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*[0-9.%\s,/]+\)|hsla?\(\s*[0-9.a-zA-Z%\s,/]+\)|oklch\(\s*[0-9.%\s,/]+\))$/;
+const LEGACY_COLOR_RE = LEGACY_CSS_COLOR_RE;
+export const CSS_COLOR_RE = STRICT_HEX_COLOR_RE;
 export const CSS_RADIUS_RE = /^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/;
 
-const THEME_PRESETS = new Set<string>(["minimal-saas", "dark-terminal", "soft-glass", "enterprise-slate", "custom"]);
-const THEME_COLOR_KEYS = ["primary", "background", "surface", "foreground", "muted", "border", "ring", "danger", "success"] as const;
+const THEME_PRESETS = new Set<string>(["minimal-saas", "dark-terminal", "soft-glass", "enterprise-slate"]);
+const THEME_COLOR_KEYS = ["primary", "background", "surface", "foreground", "muted", "border", "ring", "danger", "success", "warning"] as const;
 const THEME_LAYOUT_KEYS = ["controlHeight", "fontSize", "spacing", "maxWidth"] as const;
 const THEME_FONTS = new Set<string>(["system", "serif", "rounded", "mono"]);
 const THEME_DENSITIES = new Set<string>(["compact", "comfortable"]);
 const THEME_SHADOWS = new Set<string>(["none", "soft", "elevated"]);
+const THEME_MODES = new Set<string>(["auto", "light", "dark"]);
+const REMOVED_THEME_KEYS = ["fontFamily", "fontFamilyMono", "cssVars"] as const;
+const ALLOWED_THEME_KEYS = new Set<string>([
+  "schemaVersion", "mode", "preset", "color", "colorDark", "radius", "font", "density", "shadow", "layout",
+]);
 
-// 与 @band-auth/js/theme 的 sanitizeThemeFontFamily / sanitizeThemeCssVar 共用同一套注入防护规则。
-const FONT_FAMILY_FORBIDDEN_RE = /[;{}()<>@\\/\x00-\x1f\x7f]/;
-const CSS_VAR_VALUE_FORBIDDEN_RE = /[;{}<>@\\/\x00-\x1f\x7f]/;
-const CSS_INJECTION_WORD_RE = /url|expression|javascript|import|behavior/i;
-const CSS_VAR_NAME_RE = /^--(?:idp|ba|band)-[a-z0-9-]+$/;
-const FONT_FAMILY_MAX_LENGTH = 200;
-const CSS_VAR_VALUE_MAX_LENGTH = 200;
+export interface SanitizeThemeOptions {
+  /** 读取历史已存配置时忽略已下线字段，避免旧数据导致整层品牌回退 */
+  tolerateLegacy?: boolean;
+}
 
-function sanitizeColorTokens(raw: unknown, field: string): TenantThemeColorTokens | null {
+function stripLegacyThemeKeys(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (ALLOWED_THEME_KEYS.has(key)) next[key] = value;
+  }
+  return next;
+}
+
+function sanitizeColorTokens(
+  raw: unknown,
+  field: string,
+  options: SanitizeThemeOptions,
+): TenantThemeColorTokens | null | undefined {
   if (raw === null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) {
+    if (options.tolerateLegacy) return undefined;
     throw new AppError("invalid_request", `theme.${field} 必须为对象或 null`);
   }
   const colorObj = raw as Record<string, unknown>;
   const color: TenantThemeColorTokens = {};
-  for (const key of THEME_COLOR_KEYS) {
-    if (!(key in colorObj)) continue;
-    const v = colorObj[key];
-    if (v === undefined) continue;
-    if (v === null || v === "") {
-      color[key] = null;
-    } else if (typeof v === "string" && CSS_COLOR_RE.test(v.trim())) {
-      color[key] = v.trim();
+  for (const [key, value] of Object.entries(colorObj)) {
+    if (!THEME_COLOR_KEYS.includes(key as (typeof THEME_COLOR_KEYS)[number])) {
+      if (options.tolerateLegacy) continue;
+      throw new AppError("invalid_request", `theme.${field}.${key} 不在 ThemeSpec v1 白名单中`);
+    }
+    if (value === undefined) continue;
+    if (value === null || value === "") {
+      color[key as keyof TenantThemeColorTokens] = null;
+    } else if (
+      typeof value === "string" &&
+      (STRICT_HEX_COLOR_RE.test(value.trim()) || (options.tolerateLegacy && LEGACY_COLOR_RE.test(value.trim())))
+    ) {
+      color[key as keyof TenantThemeColorTokens] = value.trim();
+    } else if (options.tolerateLegacy) {
+      continue;
     } else {
-      throw new AppError("invalid_request", `theme.${field}.${key} 仅支持合法 HEX/RGB/HSL/OKLCH 颜色值`);
+      throw new AppError("invalid_request", `theme.${field}.${key} 仅支持 #RRGGBB 颜色值`);
     }
   }
   return color;
 }
 
-function sanitizeFontFamily(raw: unknown, field: string): string | null {
-  if (raw === null || raw === "") return null;
-  if (typeof raw !== "string") {
-    throw new AppError("invalid_request", `theme.${field} 必须为字符串或 null`);
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (
-    trimmed.length > FONT_FAMILY_MAX_LENGTH ||
-    FONT_FAMILY_FORBIDDEN_RE.test(trimmed) ||
-    CSS_INJECTION_WORD_RE.test(trimmed)
-  ) {
-    throw new AppError("invalid_request", `theme.${field} 超长或含非法字符（上限 ${FONT_FAMILY_MAX_LENGTH}，禁止括号/分号/url/expression 等注入语法）`);
-  }
-  return trimmed;
-}
-
-function sanitizeLayoutTokens(raw: unknown): TenantThemeLayoutTokens | null {
+function sanitizeLayoutTokens(raw: unknown, options: SanitizeThemeOptions): TenantThemeLayoutTokens | null | undefined {
   if (raw === null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) {
+    if (options.tolerateLegacy) return undefined;
     throw new AppError("invalid_request", "theme.layout 必须为对象或 null");
   }
   const layoutObj = raw as Record<string, unknown>;
   const layout: TenantThemeLayoutTokens = {};
-  for (const key of THEME_LAYOUT_KEYS) {
-    if (!(key in layoutObj)) continue;
-    const v = layoutObj[key];
-    if (v === undefined) continue;
-    if (v === null || v === "") {
-      layout[key] = null;
-    } else if (typeof v === "string" && CSS_RADIUS_RE.test(v.trim())) {
-      layout[key] = v.trim();
+  for (const [key, value] of Object.entries(layoutObj)) {
+    if (!THEME_LAYOUT_KEYS.includes(key as (typeof THEME_LAYOUT_KEYS)[number])) {
+      if (options.tolerateLegacy) continue;
+      throw new AppError("invalid_request", `theme.layout.${key} 不在 ThemeSpec v1 白名单中`);
+    }
+    if (value === undefined) continue;
+    if (value === null || value === "") {
+      layout[key as keyof TenantThemeLayoutTokens] = null;
+    } else if (typeof value === "string" && CSS_RADIUS_RE.test(value.trim())) {
+      layout[key as keyof TenantThemeLayoutTokens] = value.trim();
+    } else if (options.tolerateLegacy) {
+      continue;
     } else {
       throw new AppError("invalid_request", `theme.layout.${key} 仅支持 0 或 px/rem/em/% 长度值`);
     }
@@ -84,81 +100,104 @@ function sanitizeLayoutTokens(raw: unknown): TenantThemeLayoutTokens | null {
   return layout;
 }
 
-function sanitizeCssVars(raw: unknown): Record<string, string> | null {
-  if (raw === null) return null;
-  if (typeof raw !== "object" || Array.isArray(raw)) {
-    throw new AppError("invalid_request", "theme.cssVars 必须为对象或 null");
-  }
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
-    const cleanName = name.trim();
-    if (!CSS_VAR_NAME_RE.test(cleanName)) {
-      throw new AppError("invalid_request", `theme.cssVars 变量名「${name}」仅允许 --idp- / --ba- / --band- 前缀`);
-    }
-    if (typeof value !== "string") {
-      throw new AppError("invalid_request", `theme.cssVars.${cleanName} 的值必须为字符串`);
-    }
-    const cleanValue = value.trim();
-    if (
-      !cleanValue ||
-      cleanValue.length > CSS_VAR_VALUE_MAX_LENGTH ||
-      CSS_VAR_VALUE_FORBIDDEN_RE.test(cleanValue) ||
-      CSS_INJECTION_WORD_RE.test(cleanValue)
-    ) {
-      throw new AppError("invalid_request", `theme.cssVars.${cleanName} 值超长或含非法字符（上限 ${CSS_VAR_VALUE_MAX_LENGTH}，禁止 url/expression 等注入语法）`);
-    }
-    out[cleanName] = cleanValue;
-  }
-  return out;
-}
-
-export function sanitizeThemePatch(raw: unknown): TenantThemeTokens | null | undefined {
+export function sanitizeThemePatch(
+  raw: unknown,
+  options: SanitizeThemeOptions = {},
+): TenantThemeTokens | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) {
+    if (options.tolerateLegacy) return undefined;
     throw new AppError("invalid_request", "theme 必须为对象或 null");
   }
-  const obj = raw as Record<string, unknown>;
-  const theme: TenantThemeTokens = {};
-  if (obj.preset !== undefined) {
-    if (typeof obj.preset !== "string" || !THEME_PRESETS.has(obj.preset)) {
-      throw new AppError("invalid_request", "theme.preset 仅允许 minimal-saas / dark-terminal / soft-glass / enterprise-slate / custom");
+  const original = raw as Record<string, unknown>;
+
+  if (!options.tolerateLegacy) {
+    for (const key of REMOVED_THEME_KEYS) {
+      if (key in original && original[key] !== undefined) {
+        throw new AppError("invalid_request", `theme.${key} 已从 ThemeSpec v1 公开契约移除，请使用受限令牌`);
+      }
     }
-    theme.preset = obj.preset as TenantThemePreset;
+    for (const key of Object.keys(original)) {
+      if (!ALLOWED_THEME_KEYS.has(key)) {
+        throw new AppError("invalid_request", `theme.${key} 不在 ThemeSpec v1 白名单中`);
+      }
+    }
+    if (original.schemaVersion === undefined) {
+      throw new AppError("invalid_request", "theme.schemaVersion 必须为 1");
+    }
   }
-  if (obj.color !== undefined) theme.color = sanitizeColorTokens(obj.color, "color");
-  if (obj.colorDark !== undefined) theme.colorDark = sanitizeColorTokens(obj.colorDark, "colorDark");
+
+  const obj = options.tolerateLegacy ? stripLegacyThemeKeys(original) : original;
+  if (new TextEncoder().encode(JSON.stringify(obj)).byteLength > THEME_SPEC_MAX_BYTES) {
+    if (options.tolerateLegacy) return undefined;
+    throw new AppError("invalid_request", `theme 配置体积不能超过 ${THEME_SPEC_MAX_BYTES} 字节`);
+  }
+
+  const theme: TenantThemeTokens = {};
+  if (obj.schemaVersion !== undefined) {
+    if (obj.schemaVersion === THEME_SPEC_SCHEMA_VERSION) {
+      theme.schemaVersion = THEME_SPEC_SCHEMA_VERSION;
+    } else if (!options.tolerateLegacy) {
+      throw new AppError("invalid_request", "theme.schemaVersion 仅支持 1");
+    }
+  }
+  if (obj.mode !== undefined) {
+    if (typeof obj.mode === "string" && THEME_MODES.has(obj.mode)) {
+      theme.mode = obj.mode as ThemeSpecMode;
+    } else if (!options.tolerateLegacy) {
+      throw new AppError("invalid_request", "theme.mode 仅允许 auto / light / dark");
+    }
+  }
+  if (obj.preset !== undefined) {
+    if (typeof obj.preset === "string" && THEME_PRESETS.has(obj.preset)) {
+      theme.preset = obj.preset as TenantThemePreset;
+    } else if (!options.tolerateLegacy) {
+      throw new AppError("invalid_request", "theme.preset 仅允许 minimal-saas / dark-terminal / soft-glass / enterprise-slate");
+    }
+  }
+  if (obj.color !== undefined) {
+    const color = sanitizeColorTokens(obj.color, "color", options);
+    if (color !== undefined) theme.color = color;
+  }
+  if (obj.colorDark !== undefined) {
+    const colorDark = sanitizeColorTokens(obj.colorDark, "colorDark", options);
+    if (colorDark !== undefined) theme.colorDark = colorDark;
+  }
   if (obj.radius !== undefined) {
     if (obj.radius === null || obj.radius === "") {
       theme.radius = null;
     } else if (typeof obj.radius === "string" && CSS_RADIUS_RE.test(obj.radius.trim())) {
       theme.radius = obj.radius.trim();
-    } else {
+    } else if (!options.tolerateLegacy) {
       throw new AppError("invalid_request", "theme.radius 仅支持 0 或 px/rem/em/% 长度值");
     }
   }
   if (obj.font !== undefined) {
-    if (typeof obj.font !== "string" || !THEME_FONTS.has(obj.font)) {
+    if (typeof obj.font === "string" && THEME_FONTS.has(obj.font)) {
+      theme.font = obj.font as TenantThemeFont;
+    } else if (!options.tolerateLegacy) {
       throw new AppError("invalid_request", "theme.font 仅允许 system / serif / rounded / mono");
     }
-    theme.font = obj.font as TenantThemeFont;
   }
-  if (obj.fontFamily !== undefined) theme.fontFamily = sanitizeFontFamily(obj.fontFamily, "fontFamily");
-  if (obj.fontFamilyMono !== undefined) theme.fontFamilyMono = sanitizeFontFamily(obj.fontFamilyMono, "fontFamilyMono");
   if (obj.density !== undefined) {
-    if (typeof obj.density !== "string" || !THEME_DENSITIES.has(obj.density)) {
+    if (typeof obj.density === "string" && THEME_DENSITIES.has(obj.density)) {
+      theme.density = obj.density as TenantThemeDensity;
+    } else if (!options.tolerateLegacy) {
       throw new AppError("invalid_request", "theme.density 仅允许 compact / comfortable");
     }
-    theme.density = obj.density as TenantThemeDensity;
   }
   if (obj.shadow !== undefined) {
-    if (typeof obj.shadow !== "string" || !THEME_SHADOWS.has(obj.shadow)) {
+    if (typeof obj.shadow === "string" && THEME_SHADOWS.has(obj.shadow)) {
+      theme.shadow = obj.shadow as TenantThemeShadow;
+    } else if (!options.tolerateLegacy) {
       throw new AppError("invalid_request", "theme.shadow 仅允许 none / soft / elevated");
     }
-    theme.shadow = obj.shadow as TenantThemeShadow;
   }
-  if (obj.layout !== undefined) theme.layout = sanitizeLayoutTokens(obj.layout);
-  if (obj.cssVars !== undefined) theme.cssVars = sanitizeCssVars(obj.cssVars);
+  if (obj.layout !== undefined) {
+    const layout = sanitizeLayoutTokens(obj.layout, options);
+    if (layout !== undefined) theme.layout = layout;
+  }
   return theme;
 }
 
@@ -178,13 +217,11 @@ export function mergeThemeLayers(
   const color = mergeTokenMap(base?.color, over.color);
   const colorDark = mergeTokenMap(base?.colorDark, over.colorDark);
   const layout = mergeTokenMap(base?.layout, over.layout);
-  const cssVars = mergeTokenMap(base?.cssVars, over.cssVars);
   return {
     ...(base ?? {}),
     ...over,
     ...(color !== undefined ? { color } : {}),
     ...(colorDark !== undefined ? { colorDark } : {}),
     ...(layout !== undefined ? { layout } : {}),
-    ...(cssVars !== undefined ? { cssVars } : {}),
   };
 }

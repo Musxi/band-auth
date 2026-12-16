@@ -22,6 +22,8 @@ export const enUS: BandAuthLocalization = {
     loadingRetrying: "Retrying…",
     loadingDirectLogin: "Go to sign in",
   },
+  providers: {},
+  errors: {},
   signIn: {
     title: "Sign in to {brandName}",
     subtitle: "Verify your identity to continue",
@@ -294,6 +296,10 @@ export const enUS: BandAuthLocalization = {
     requestDeleteButton: "Request account deletion",
     coolingOffNotice: "Account deletion scheduled for {date} (~{days} day(s) remaining).",
     cancelDeleteButton: "Cancel deletion",
+    emailConflictMergeHint: "Target email belongs to another account. Enter the confirmation token sent to that email below to merge or cancel.",
+    emailMergeTokenRequired: "Please enter the merge confirmation token from the target email in the token field above before confirming.",
+    emailMergeCancelled: "Pending email merge cancelled.",
+    emailMergeCancelMissingToken: "Enter the confirmation token from your email to cancel this merge request, or wait for it to expire.",
   },
   organization: {
     title: "Organizations",

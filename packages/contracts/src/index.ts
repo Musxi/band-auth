@@ -602,7 +602,10 @@ export {
   type TenantThemePreset,
   type TenantThemeShadow,
   type TenantThemeTokens,
+  type ThemeSpecMode,
+  type ThemeSpecV1,
 } from "./branding.ts";
+export { THEME_SPEC_MAX_BYTES, THEME_SPEC_SCHEMA_VERSION } from "./branding.ts";
 export {
   OIDC_RESERVED_CLAIMS,
   normalizeSiteClaimPolicy,

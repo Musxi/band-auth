@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent, type JSX } from "react";
 import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
 import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
-import { formatMessage } from "../i18n.js";
+import { formatMessage, resolveLocalizedError } from "../i18n.js";
 import { sanitizeNavigationUrl } from "../safe-url.js";
 import {
   alertErrorStyle,
@@ -147,7 +147,7 @@ export function SignUpForm({
       await onSuccess?.({ result, email: cleanEmail });
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || t.defaultError);
+      setError(resolveLocalizedError(err, localization, t.defaultError));
       setBusy(false);
       setResetSignal((n) => n + 1);
       setCaptchaToken("");
@@ -169,7 +169,8 @@ export function SignUpForm({
       setResendCooldown(60);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || t.resendError);
+      setError(resolveLocalizedError(err, localization, t.resendError));
+      onError?.(errObj);
     } finally {
       setBusy(false);
     }

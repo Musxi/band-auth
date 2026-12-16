@@ -5,7 +5,7 @@ import type { UserPasskeyItem } from "@band-auth/js";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
-import { formatMessage } from "../i18n.js";
+import { formatMessage, resolveLocalizedError } from "../i18n.js";
 import {
   alertErrorStyle,
   alertInfoStyle,
@@ -60,7 +60,7 @@ export function PasskeysCard({
       await onUpdate?.();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || t.passkeyAddFailed });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, t.passkeyAddFailed) });
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -77,7 +77,7 @@ export function PasskeysCard({
       await onUpdate?.();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || t.passkeyDeleteFailed });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, t.passkeyDeleteFailed) });
       onError?.(errObj);
     } finally {
       setBusy(false);

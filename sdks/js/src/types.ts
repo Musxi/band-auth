@@ -63,7 +63,6 @@ export interface BrandingConfig extends BrandingThemeInput {
   primaryColor?: string | null;
   borderRadius?: string | null;
   darkMode?: BrandingDarkMode;
-  customCss?: string | null;
   copy?: BrandingCopy | null;
   legalLinks?: BrandingLegalLinks | null;
   loading?: TenantLoadingConfig | null;

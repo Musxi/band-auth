@@ -1,6 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useState, type JSX } from "react";
+import { resolveLocalizedError } from "../i18n.js";
 import { Button, Input } from "@idp/ui/atoms";
 import { Modal } from "@idp/ui/primitives";
 import { useBandAuth } from "../auth-context.js";
@@ -44,7 +45,7 @@ export function BackupCodesDialog({
       setCodes(res.backupCodes ?? []);
       setPassword("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : localization.common.unknownError);
+      setError(resolveLocalizedError(err, localization));
     } finally {
       setBusy(false);
     }

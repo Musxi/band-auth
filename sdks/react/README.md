@@ -178,7 +178,7 @@ export function VerifyEmailRoute({ token }: { token: string }) {
 - 推荐标准用法直接传入 `baseUrl` 与 `clientId`（默认启用 `session` 传输）；进阶场景支持注入自定义 `client` 或 `transport`（`session` / `console` / `widget`）；
 - 自动在外层包裹 `.band-auth` 样式作用域隔离容器；
 - 支持 `initialBranding`、`initialLoginMethods`、`initialSession`（与边缘 `#__BAND_AUTH_BOOTSTRAP__` 无缝对接，实现首屏 `0ms` 零请求直出）；
-- 支持 `locale`（`zh-CN` / `en-US`）、`localization` 深度文案覆写、`classNames` 插槽定制、`appearance.variables`（含 `--idp-primary` / `--idp-radius` / `--radius`）与 `loadingFallback` 自定义加载插槽。
+- 支持 `locale`（`zh-CN` / `en-US`）、`localization` 深度文案覆写（含 `providers` 第三方服务商名称遮蔽与 `errors` 错误码映射）、`classNames` 插槽定制、`appearance.variables`（含 `--idp-primary` / `--idp-radius` / `--radius`）、`brandingOverride`（运行时覆盖品牌、ThemeSpec v1 与文案）与 `loadingFallback` 自定义加载插槽。
 
 ### 2. `<SignIn />` / `<SignInForm />`（单账号框动态策略引擎）
 
@@ -285,6 +285,10 @@ export function VerifyEmailRoute({ token }: { token: string }) {
 | `copy.resetPasswordTitle` / `copy.resetPasswordSubtitle` | `string` | 重置密码页标题与副标题 |
 | `copy.verifyEmailTitle` / `copy.verifyEmailSubtitle` | `string` | 邮箱验证页标题与副标题 |
 | `copy.footerText` | `string` | 页脚自定义文案 |
+| `theme` | `ThemeSpecV1` | ThemeSpec v1：`schemaVersion` / `mode` / `preset` / `color` / `colorDark`（含 `warning`）/ `radius` / `font` / `density` / `shadow` / `layout`；颜色仅 `#RRGGBB`，4 KiB 上限 |
+| `hidePlatformBrand` | `boolean` | 白标隐藏平台品牌（始终输出 `data-tenant-neutral` 中性容器） |
+
+宿主后台可通过 `<BandAuthProvider brandingOverride={{ brandName, logoUrl, copy, legalLinks, loading, theme, hidePlatformBrand }} themeMode={theme.mode} />` 在运行时覆盖服务端 `/api/platform/branding` 返回值：`copy` / `legalLinks` / `loading` 与 `theme.color` / `theme.colorDark` / `theme.layout` 按键合并，其余主题字段覆盖；优先级 `appearance.variables` > `brandingOverride.theme` > 服务端 `branding`；服务端尚未返回时覆写也可立即驱动主题。`brandingOverride.theme` 渲染前经 `normalizeThemeSpecTokens()` 归一化，非法配置被忽略。`localization.providers` 可按 provider id 遮蔽 Google / GitHub / 微信关联账号 / SSO 等名称，`localization.errors` 可按错误码覆写用户可见错误提示。`AccountView` 的 `hiddenCards` 与 Provider 的 `capabilities` 由宿主配置读取后直接作为 props 传入即可，无需服务端新增字段。
 
 `useBranding()` 返回 `branding`、`copy`、`legalLinks`、`loading`、`logoUrl`、`brandName`、`hidePlatformBrand` 等字段；`useLocalization()` 返回当前语言词典，可用 `BandAuthProvider` 的 `localization` 进行局部覆盖。未配置 `copy` 时，SDK 表单与托管页统一回退到当前语言的默认文案；配置 `copy` 后，SDK 表单与托管页读取同一字段，保证两端一致。
 

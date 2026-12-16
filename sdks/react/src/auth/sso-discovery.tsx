@@ -4,7 +4,7 @@ import { Button, Input, Label } from "@idp/ui/atoms";
 import { Building2 } from "lucide-react";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
-import { formatMessage } from "../i18n.js";
+import { formatMessage, resolveLocalizedError, resolveProviderLabel } from "../i18n.js";
 import { navigateSafely } from "../safe-url.js";
 import { alertErrorStyle, alertInfoStyle, inputStyle, outlineButtonStyle } from "../styles.js";
 import {
@@ -66,7 +66,7 @@ export function SsoDiscovery({
         popup = openOAuthPopupWindow(t.oauthPopupBlocked);
       } catch (err) {
         const errObj = err instanceof Error ? err : new Error(String(err));
-        setError(errObj.message);
+        setError(resolveLocalizedError(err, localization));
         onError?.(errObj);
         return;
       }
@@ -111,7 +111,7 @@ export function SsoDiscovery({
     } catch (err) {
       closeOAuthPopupSafely(popup);
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || localization.common.unknownError);
+      setError(resolveLocalizedError(err, localization, localization.common.unknownError));
       setBusy(false);
       onError?.(errObj);
     }
@@ -152,7 +152,11 @@ export function SsoDiscovery({
       {matched?.matched && (
         <div role="status" className={slot("notice")} style={alertInfoStyle}>
           {formatMessage(t.ssoRedirecting, {
-            provider: matched.displayName || matched.domain || matched.providerId || "SSO",
+            provider: resolveProviderLabel(
+              localization,
+              matched.providerId ?? "",
+              matched.displayName || matched.domain || matched.providerId || "SSO",
+            ),
           })}
         </div>
       )}

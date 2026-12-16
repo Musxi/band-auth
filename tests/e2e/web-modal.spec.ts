@@ -201,7 +201,7 @@ test("Web Component 弹窗：chunk 加载失败展示内联错误态、重试与
   expect(errors.filter((e) => !e.includes("503") && !e.includes("Failed to load"))).toEqual([]);
 });
 
-test("Web Component 弹窗：themeMode=light 覆盖 branding darkMode=dark，嵌套 customCss 生效，copy 防原型污染，Shadow DOM 背景隔离不阻断交互", async ({ page }) => {
+test("Web Component 弹窗：themeMode=light 覆盖 branding darkMode=dark，ThemeSpec v1 令牌生效且不再注入 customCss，copy 防原型污染，Shadow DOM 背景隔离不阻断交互", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
   await mountFixture(page, {
@@ -222,11 +222,12 @@ test("Web Component 弹窗：themeMode=light 覆盖 branding darkMode=dark，嵌
       branding: {
         brandName: "Acme",
         darkMode: "dark",
-        theme: { preset: "minimal-saas", color: { primary: "#111827" } },
-        customCss: [
-          "@media (min-width: 1px){:root{--probe: rgb(1, 2, 3)} html, body{outline-offset: 7px}}",
-          "@supports (display: grid){body .ba-modal{display: grid}}",
-        ].join("\n"),
+        theme: {
+          schemaVersion: 1,
+          preset: "minimal-saas",
+          color: { primary: "#111827", warning: "#B45309" },
+        },
+        customCss: ":root{--probe: rgb(1, 2, 3)}",
       },
     },
     initialSession: null,
@@ -246,7 +247,8 @@ test("Web Component 弹窗：themeMode=light 覆盖 branding darkMode=dark，嵌
       theme: host.getAttribute("data-ba-theme"),
       primary: host.style.getPropertyValue("--primary"),
       card: host.style.getPropertyValue("--card"),
-      customCss: customStyle?.textContent ?? "",
+      warning: host.style.getPropertyValue("--status-warning"),
+      customCssPresent: Boolean(customStyle),
       probe: scope ? getComputedStyle(scope).getPropertyValue("--probe").trim() : "",
       mainInert: main.hasAttribute("inert"),
       mainAriaHidden: main.getAttribute("aria-hidden"),
@@ -258,10 +260,9 @@ test("Web Component 弹窗：themeMode=light 覆盖 branding darkMode=dark，嵌
   expect(themeSnapshot.theme).toBe("light");
   expect(themeSnapshot.primary).toBe("#111827");
   expect(themeSnapshot.card).toBe("#FFFFFF");
-  expect(themeSnapshot.customCss).toContain("@media (min-width: 1px)");
-  expect(themeSnapshot.customCss).toContain(".band-auth{--probe: rgb(1, 2, 3)}");
-  expect(themeSnapshot.customCss).not.toMatch(/(^|[{}]\s*)(:root|html|body)(?=[\s,{.:#[>+~]|$])/m);
-  expect(themeSnapshot.probe).toBe("rgb(1, 2, 3)");
+  expect(themeSnapshot.warning).toBe("#B45309");
+  expect(themeSnapshot.customCssPresent).toBe(false);
+  expect(themeSnapshot.probe).toBe("");
   expect(themeSnapshot.mainInert).toBe(false);
   expect(themeSnapshot.mainAriaHidden).toBeNull();
   expect(themeSnapshot.polluted).toBeNull();

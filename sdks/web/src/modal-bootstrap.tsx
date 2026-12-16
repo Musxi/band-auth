@@ -21,7 +21,6 @@ import {
   normalizeErrorDetail,
   sanitizeReturnTo,
   sanitizeSessionPayload,
-  mapCustomCssToShadow,
 } from "./modal-utils.js";
 import type {
   BandAuthModalBootstrapHandle,
@@ -45,7 +44,6 @@ function useResolvedDark(options: BandAuthModalOptions, host: HTMLElement, brand
 function ThemeSync(props: {
   host: HTMLElement;
   getOptions: () => BandAuthModalOptions;
-  applyCustomCss: (css: string | null) => void;
 }) {
   const auth = useBandAuth();
   const branding = useBranding();
@@ -74,8 +72,7 @@ function ThemeSync(props: {
 
   useEffect(() => {
     applyCssVariables(cssVariables, isDark);
-    props.applyCustomCss(brandConfig?.customCss ?? null);
-  }, [cssVariables, isDark, brandConfig?.customCss, props]);
+  }, [cssVariables, isDark, props]);
 
   useEffect(() => {
     if (options.themeMode && options.themeMode !== "auto") return;
@@ -106,7 +103,6 @@ interface ModalBridgeProps {
   host: HTMLElement;
   portalContainer: HTMLElement;
   getOptions: () => BandAuthModalOptions;
-  applyCustomCss: (css: string | null) => void;
   onOpenChange: (open: boolean) => void;
   onSuccess: (detail: import("./types.js").BandAuthModalSuccessDetail) => void;
   onError: (detail: import("./types.js").BandAuthModalErrorDetail) => void;
@@ -296,7 +292,7 @@ function ModalContent(props: Omit<ModalBridgeProps, "subscribe">) {
 
   return (
     <>
-      <ThemeSync host={props.host} getOptions={props.getOptions} applyCustomCss={props.applyCustomCss} />
+      <ThemeSync host={props.host} getOptions={props.getOptions} />
       <div data-band-web-modal-scope="">
         <SessionExpiredModal
           open={props.stateRef.sessionExpired}
@@ -376,7 +372,6 @@ function ModalBridge(props: ModalBridgeProps) {
         host={props.host}
         portalContainer={props.portalContainer}
         getOptions={props.getOptions}
-        applyCustomCss={props.applyCustomCss}
         onOpenChange={props.onOpenChange}
         onSuccess={props.onSuccess}
         onError={props.onError}
@@ -412,21 +407,6 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
   if (nonce) baseStyle.nonce = nonce;
   (shadow ?? options.host).appendChild(baseStyle);
 
-  const customStyle = document.createElement("style");
-  customStyle.setAttribute("data-band-custom-css", "");
-  const applyCustomCss = (css: string | null) => {
-    const nonceValue = options.getOptions().cspNonce;
-    if (nonceValue) customStyle.nonce = nonceValue;
-    else customStyle.removeAttribute("nonce");
-    if (!css || !css.trim()) {
-      customStyle.remove();
-      customStyle.textContent = "";
-      return;
-    }
-    if (!customStyle.isConnected) (shadow ?? options.host).appendChild(customStyle);
-    customStyle.textContent = mapCustomCssToShadow(css);
-  };
-
   const portalHost = shadow ?? options.host;
   const portalContainer = document.createElement("div");
   portalContainer.setAttribute("data-band-modal-portal", "");
@@ -438,7 +418,6 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
       host={options.host}
       portalContainer={portalContainer}
       getOptions={options.getOptions}
-      applyCustomCss={applyCustomCss}
       onOpenChange={options.onOpenChange}
       onSuccess={options.onSuccess}
       onError={options.onError}
@@ -487,7 +466,6 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
         root.unmount();
       } finally {
         baseStyle.remove();
-        customStyle.remove();
         portalContainer.remove();
         stateRef.open = false;
         stateRef.sessionExpired = false;

@@ -31,7 +31,14 @@ export { SignIn } from "./sign-in.js";
 export { SignUp } from "./sign-up.js";
 export { UserButton } from "./user-button.js";
 export { UserProfile } from "./user-profile.js";
-export { pickContrastForeground, resolveAdaptivePrimaryColor, resolveThemeCssVariables } from "./styles.js";
+export {
+  deriveThemeRadii,
+  normalizeThemeSpecTokens,
+  normalizeThemeSpecV1,
+  pickContrastForeground,
+  resolveAdaptivePrimaryColor,
+  resolveThemeCssVariables,
+} from "./styles.js";
 export { resolveBaThemeAttribute, resolveEffectiveDarkTheme, type BandAuthThemeMode } from "./theme-mode.js";
 export {
   extractSafeOrigin,
@@ -44,6 +51,8 @@ export {
   enUS,
   formatMessage,
   resolveLocalization,
+  resolveLocalizedError,
+  resolveProviderLabel,
   zhCN,
   type BandAuthLocale,
   type BandAuthLocalization,
@@ -84,6 +93,8 @@ export type {
   SignedInProps,
   SignedOutProps,
   SsoDomainInfo,
+  ThemeSpecMode,
+  ThemeSpecV1,
   UseBrandingResult,
   UseCapabilitiesResult,
   UseSessionResult,

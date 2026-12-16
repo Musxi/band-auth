@@ -121,7 +121,7 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 | `darkMode` | `"auto"`（跟随系统/宿主 `.dark`）/ `"light"` / `"dark"` | 内容站推荐 `"auto"` |
 | `legalLinks` | `{ termsUrl, privacyUrl }`，自动渲染并内收于登录卡片底部 | 面向公众站点务必补全协议链接 |
 | `copy` | 标题/副标题/页脚文案变量：`loginTitle`、`loginSubtitle`、`signUpTitle`、`signUpSubtitle`、`forgotPasswordTitle`、`forgotPasswordSubtitle`、`resetPasswordTitle`、`resetPasswordSubtitle`、`verifyEmailTitle`、`verifyEmailSubtitle`、`footerText` | 不填则按当前语言回退默认文案；填写后 SDK 与托管页同步读取，禁止硬编码 |
-| `theme` | 统一主题令牌 v2：`preset`、`color`、`colorDark`（暗色独立 palette）、`radius`、`font`、`fontFamily` / `fontFamilyMono`（自定义字体栈）、`density`、`shadow`、`layout`（控件高度/字号/间距/最大宽度）、`cssVars`（受控 `--idp-*` / `--ba-*` / `--band-*` 变量） | 与 `@band-auth/js/theme`、SDK 表单、弹窗、门户共用同一解析器，详见 [第九节](#九主题令牌-v2亮暗双-palette--字体--布局--受控-css-变量) |
+| `theme` | ThemeSpec v1：`schemaVersion`、`mode`、`preset`、`color` / `colorDark`（语义色含 `warning`）、`radius`、`font`、`density`、`shadow`、`layout`（控件高度/字号/间距/最大宽度） | 与 `@band-auth/js/theme`、SDK 表单、弹窗、门户共用同一解析器，详见 [第九节](#九主题规范-themespec-v1) |
 | `loading.preset` | `"bar"`（默认品牌滑轨）\| `"skeleton"`（同构表单骨架）\| `"ring"`（弹窗微环） | 后台选 `bar` 或 `skeleton`，弹窗站选 `ring` |
 | `loading.message` | 自定义等待提示（纯文本 `≤ 40` 字符，缺省自动用自然中文） | 用自然人话，如 `正在加载登录选项…` |
 | `loading.showTopProgress` | 是否显示顶部 `2.5px` 品牌主色进度条（默认 `true`） | 托管页/后台建议开启 |
@@ -689,26 +689,40 @@ Passkey WebAuthn 的 `rpID` 固定为**当前认证域名**（自定义认证域
 
 `hiddenCards` 支持隐藏任意卡片并联动内置导航与数据拉取：`avatar`、`profile`、`email`、`phone`、`password`、`connectedAccounts`、`twoFactor`、`passkeys`、`sessions`、`authorizedApps`、`apiKeys`、`deleteAccount`。Passkey 仅在业务站与认证域名同站（或用户直接访问认证域名）时可用。
 
+> 在自有后台（如 Astro 5 + React island）通过同源反向代理嵌入 `<AccountView />` 时，完整 HTTP 路径清单、代理白名单、相对 `baseUrl`、宿主用户表同步及注销/会话撤销影响见 [USER-MANAGEMENT-UI-GUIDE.md §4.1](./USER-MANAGEMENT-UI-GUIDE.md#41-在-astro-5-控制台通过-react-island-嵌入相对-baseurl--同源反向代理)。
+
 ---
 
-## 九、主题令牌 v2（亮暗双 palette / 字体 / 布局 / 受控 CSS 变量）
+## 九、主题规范 ThemeSpec v1
 
-`branding.theme` 升级为 v2，**SDK 表单、弹窗、托管门户与管理台预览共用唯一解析器 `@band-auth/js/theme`**，彻底消除各处硬编码颜色/圆角/字体。所有令牌在写入时经 governance 严格校验、读取时经 SDK 清洗兜底（非法值置空不抛错）。
+`branding.theme` 使用统一契约 **ThemeSpec v1**（规范文件见 [`spec/theme/v1/`](../spec/theme/v1/)），**SDK 表单、弹窗、托管门户、管理台预览与内嵌面板共用同一解析器 `@band-auth/js/theme`**，所有令牌在写入时经 governance 严格校验、读取时经 SDK 归一化与对比度校验兜底。
+
+### 9.0 域名归属决定主题来源
+
+- 租户自有域名 / 租户业务页面（含其内嵌的 auth 或面板 iframe）：跟随租户 ThemeSpec v1，租户按本规范配置；
+- 平台自有域名托管页：默认官方风格，仅在服务端为该租户开启白标时使用已校验 ThemeSpec；
+- 面板服务自有域名：固定面板官方风格，忽略租户主题注入；
+- 平台不提供租户专属适配分支，不接受任意 CSS/HTML 注入、未校验 `postMessage` 主题或 URL 主题参数。
 
 ### 9.1 令牌字段
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `preset` | `"minimal-saas"` / `"dark-terminal"` / `"soft-glass"` / `"enterprise-slate"` / `"custom"` | 内置预设；`custom` 表示完全由下列令牌决定 |
-| `color` | `{ primary, background, surface, foreground, muted, border, ring, danger, success }` | 亮色 palette（各值为合法 CSS 颜色或 `null`） |
-| `colorDark` | 同 `color` 结构 | **暗色独立 palette**；`isDark` 时优先于 `color`，未填的键回退 `color` |
-| `radius` | 如 `"10px"` | 全局圆角 |
-| `font` | `"system"` / `"serif"` / `"rounded"` / `"mono"` | 内置字体栈枚举 |
-| `fontFamily` / `fontFamilyMono` | 自定义字体栈字符串 | 覆盖 `font` 枚举；拒绝 `;{}()<>@\` 与 `url/expression/javascript/import/behavior`，长度 `≤200` |
+| `schemaVersion` | `1` | 必填契约版本 |
+| `mode` | `"auto"` / `"light"` / `"dark"` | 明暗偏好；显式 `themeMode` 优先 |
+| `preset` | `"minimal-saas"` / `"dark-terminal"` / `"soft-glass"` / `"enterprise-slate"` | 内置预设；自定义不再使用 `preset: "custom"`，不填 preset 并使用受限令牌即可 |
+| `color` | `{ primary, background, surface, foreground, muted, border, ring, danger, success, warning }` | 亮色语义色板（`#RRGGBB` 或 `null`） |
+| `colorDark` | 同 `color` 结构 | **暗色独立色板**；暗色下优先于 `color` |
+| `radius` | 如 `"10px"` | 全局圆角；派生 `panel = radius`、`control = max(0, radius - 2px)`、`badge = max(0, radius - 4px)` |
+| `font` | `"system"` / `"serif"` / `"rounded"` / `"mono"` | 内置字体栈枚举，不再接受自由字体字符串 |
 | `density` | `"compact"` / `"comfortable"` | 控件高度与字号密度 |
 | `shadow` | `"none"` / `"soft"` / `"elevated"` | 阴影层级 |
 | `layout` | `{ controlHeight, fontSize, spacing, maxWidth }` | 布局令牌，映射到 `--band-control-height` / `--band-control-font-size` / `--band-spacing` / `--band-auth-max-width` |
-| `cssVars` | `Record<string, string>` | **受控自定义变量**：变量名必须匹配 `--idp-*` / `--ba-*` / `--band-*`，值经同样的危险字符/关键词清洗，长度 `≤200` |
+
+约束与安全：
+- 颜色仅接受 `#RRGGBB`；拒绝 RGB/HSL/OKLCH/短 HEX 与注入语法；
+- 序列化后 JSON 不超过 **4096 字节**；未知字段与已下线字段（`fontFamily` / `fontFamilyMono` / `cssVars` / `customCss`）在写入时返回 `invalid_request`，读取历史配置时按字段忽略；
+- 对比度不达标（`foreground` 对 `background`/`surface` < 4.5，或 `danger`/`success`/`warning` 对 `background` < 3）时整组颜色回退到已验证预设/默认配色。
 
 ### 9.2 解析优先级
 
@@ -716,41 +730,45 @@ Passkey WebAuthn 的 `rpID` 固定为**当前认证域名**（自定义认证域
 
 ```
 appearance.variables 显式覆盖
-  > theme.colorDark[key]（仅 isDark）/ theme.color[key]
+  > theme.colorDark[key]（仅暗色）/ theme.color[key]
   > 旧 primaryColor / borderRadius
   > theme.preset 预设
-  > 中性默认
+  > 平台亮/暗默认
 ```
 
 ### 9.3 在宿主应用消费
 
 ```ts
-import { resolveThemeCssVariables, resolveTheme, validateThemeContrast } from "@band-auth/js/theme";
+import { normalizeThemeSpecV1, resolveThemeCssVariables, resolveTheme, validateThemeContrast } from "@band-auth/js/theme";
 
-// 1. 直接拿到可写到根节点 / .band-auth 容器的 CSS 变量映射（无品牌配置时返回 {}）
+// 1. 宿主配置先归一化为 ThemeSpec v1（非法配置直接拒绝）
+const themeSpec = normalizeThemeSpecV1(hostThemeConfig);
+if (!themeSpec) throw new Error("ThemeSpec v1 配置非法");
+
+// 2. 直接拿到可写到 .band-auth 容器的 CSS 变量映射（无品牌配置时返回 {}）
 const vars = resolveThemeCssVariables({ branding, appearance, isDark });
-for (const [name, value] of Object.entries(vars)) {
-  document.documentElement.style.setProperty(name, value);
-}
 
-// 2. 需要完整回填默认值（含默认色/圆角）做预览时用 resolveTheme
+// 3. 需要完整回填默认值（含默认色/圆角）做预览时用 resolveTheme
 const resolved = resolveTheme({ branding, isDark });
 
-// 3. 主色前景对比度自检（WCAG AA ≥ 4.5:1，不足时报告 fallback）
+// 4. 主色前景对比度自检（WCAG AA ≥ 4.5:1，不足时报告 fallback）
 const report = validateThemeContrast(resolved);
 if (report.primaryForeground === "fallback") {
   console.warn(report.issues);
 }
 ```
 
-> 托管门户 `apps/portal` 的 `applyBrandingTheme` 已内置上述消费逻辑，并随系统/宿主 `.dark` 与用户偏好实时切换亮暗 palette；租户只需在品牌编辑器配置 `theme`，无需写任何 CSS。
+> 托管门户 `apps/portal` 的 `applyBrandingTheme` 已内置上述消费逻辑，并随系统/宿主 `.dark` 与用户偏好实时切换亮暗 palette；租户只需配置 ThemeSpec v1 令牌，无需写任何 CSS。
+
+> 嵌入 `@band-auth/react` 时，宿主通过 `<BandAuthProvider brandingOverride={{ theme: themeSpec, brandName, copy, legalLinks, hidePlatformBrand }} themeMode={themeSpec.mode} />` 在运行时注入主题与文案（优先于服务端 `/platform/branding` 返回值，`appearance.variables` 仍高于 `brandingOverride.theme`；服务端尚未返回时也可立即生效）。`brandingOverride.theme` 会在渲染前走同一 ThemeSpec v1 归一化，非法配置被忽略。文案、错误码与第三方服务商名称覆写见 [USER-MANAGEMENT-UI-GUIDE.md §2.1](./USER-MANAGEMENT-UI-GUIDE.md#21-配置驱动主题文案与能力开关无需改-sdk-源码或重新构建)。
 
 ### 9.4 管理台编辑器覆盖范围
 
-品牌白标编辑器（租户与站点模块 → 统一主题令牌）已可视化暴露 v2 的常用令牌：
+品牌白标编辑器（租户与站点模块 → 统一主题令牌 ThemeSpec v1）已可视化暴露常用令牌：
 
-- **深色模式独立色板**（`colorDark`）：折叠区「深色模式独立色板」，逐键覆盖暗色主色/背景/表面/前景/次要/边框/危险/成功；留空的键自动回退亮色或预设。
-- **自定义字体栈**（`fontFamily` / `fontFamilyMono`）：两个文本框，优先于字体枚举，用于与本站字体一致；上限 200 字符，非法注入语法在保存时被 governance 拒绝。
-- **布局令牌**（`layout.controlHeight / fontSize / spacing / maxWidth`）：四个文本框，仅接受 `0` 或 `px/rem/em/%`，让内嵌控件尺寸/字号/间距/卡片宽度与本站一致。
+- **语义色板**（含 `warning`）与折叠区「深色模式独立色板」（`colorDark`）；
+- **预设 / 字体枚举 / 控件密度 / 阴影**；
+- **布局令牌**（`layout.controlHeight / fontSize / spacing / maxWidth`）：仅接受 `0` 或 `px/rem/em/%`；
+- 不再提供自定义字体栈、`cssVars` 与「高级自定义 CSS」入口；`customCss` 已在服务端写入路径下线并返回 `invalid_request`。
 
-`cssVars`（受控附加 CSS 变量）属于高级逃生舱，**通过 API / SDK 写入**（`PUT /platform/pools/:poolId/branding` 或 `PUT /platform/sites/:siteId/branding`，请求体 `branding.theme.cssVars`），governance 按 `--idp-*` / `--ba-*` / `--band-*` 白名单与危险字符规则严格校验；管理台另有「高级自定义 CSS」文本框（`customCss`）满足绝大多数细粒度样式覆盖需求。站点级 `theme` 覆盖逐键继承所属用户池（`color` / `colorDark` / `layout` / `cssVars` 均按 key 合并，而非整体替换）。
+站点级 `theme` 覆盖逐键继承所属用户池（`color` / `colorDark` / `layout` 按 key 合并，而非整体替换）。

@@ -35,6 +35,10 @@ export interface BandAuthLocalization {
     loadingRetrying: string;
     loadingDirectLogin: string;
   };
+  /** 第三方登录服务商显示名覆写（键为 provider id，如 google / github / wechat） */
+  providers: Record<string, string>;
+  /** 按错误码覆写用户可见错误提示（键为 API/客户端错误码，如 invalid_request / rate_limited） */
+  errors: Record<string, string>;
   signIn: {
     title: string;
     subtitle: string;
@@ -307,6 +311,10 @@ export interface BandAuthLocalization {
     requestDeleteButton: string;
     coolingOffNotice: string;
     cancelDeleteButton: string;
+    emailConflictMergeHint: string;
+    emailMergeTokenRequired: string;
+    emailMergeCancelled: string;
+    emailMergeCancelMissingToken: string;
   };
   organization: {
     title: string;
@@ -396,6 +404,43 @@ export function resolveLocalization(
     base as unknown as Record<string, unknown>,
     overrides as unknown as DeepPartial<Record<string, unknown>>,
   ) as unknown as BandAuthResolvedLocalization;
+}
+
+/**
+ * 解析用户可见错误文案：优先按错误码命中 `localization.errors`，否则保留原始 message，最后回退到本地化兜底文案。
+ */
+export function resolveLocalizedError(
+  error: unknown,
+  localization: BandAuthResolvedLocalization,
+  fallback?: string,
+): string {
+  const record =
+    error && typeof error === "object"
+      ? (error as { code?: unknown; error?: unknown; message?: unknown })
+      : null;
+  const keys: string[] = [];
+  if (record) {
+    if (typeof record.code === "string" && record.code.trim()) keys.push(record.code);
+    if (typeof record.error === "string" && record.error.trim()) keys.push(record.error);
+  }
+  for (const key of keys) {
+    const mapped = localization.errors?.[key];
+    if (typeof mapped === "string" && mapped.trim()) return mapped;
+  }
+  if (record && typeof record.message === "string" && record.message.trim()) return record.message;
+  if (error instanceof Error && error.message.trim()) return error.message;
+  return fallback || localization.common.unknownError;
+}
+
+/** 解析第三方登录服务商显示名：优先 localization.providers 覆写，其次服务端 label。 */
+export function resolveProviderLabel(
+  localization: BandAuthResolvedLocalization,
+  providerId: string,
+  fallback?: string | null,
+): string {
+  const override = localization.providers?.[providerId];
+  if (typeof override === "string" && override.trim()) return override;
+  return fallback || providerId;
 }
 
 /**

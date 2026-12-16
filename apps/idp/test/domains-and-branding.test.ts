@@ -593,16 +593,7 @@ describe("Phase 2: 自定义域名（Cloudflare for SaaS）、三层白标品牌
     );
     expect(putDefaultRes.status).toBe(200);
 
-    // 2. 写入第二层（partner 用户池）品牌，携带混合恶意 CSS 载荷验证 sanitizeCustomCss
-    const hostileCss = [
-      `@import url("https://evil.example/steal.css");`,
-      `:root { --brand-accent: #10b981; color: #111827; }`,
-      `.auth-card { border-radius: 12px; background-color: #f8fafc; }`,
-      `.evil-a { background-image: url("javascript:alert(1)"); width: expression(alert(2)); }`,
-      `.evil-b { background: url(data:text/html,<script>alert(3)</script>); }`,
-      `</style><script>alert(4)</script> .evil-c { color: red; }`,
-    ].join("\n");
-
+    // 2. 写入第二层（partner 用户池）品牌：ThemeSpec v1 令牌持久化，旧 customCss / 非 #RRGGBB 被拒绝
     const putPartnerRes = await workerFetch(
       testEnv,
       `/platform/pools/${partnerPool.id}/branding`,
@@ -613,37 +604,81 @@ describe("Phase 2: 自定义域名（Cloudflare for SaaS）、三层白标品牌
           branding: {
             brandName: "Acme Partner",
             borderRadius: "12px",
-            customCss: hostileCss,
+            theme: {
+              schemaVersion: 1,
+              preset: "soft-glass",
+              color: { primary: "#10B981", warning: "#B45309" },
+              colorDark: { primary: "#38BDF8" },
+              radius: "10px",
+              font: "rounded",
+              density: "compact",
+              shadow: "elevated",
+              layout: { controlHeight: "40px", maxWidth: "460px" },
+            },
           },
         }),
       },
       superAdmin.jar,
     );
     expect(putPartnerRes.status).toBe(200);
-    const partnerSaved = (await putPartnerRes.json()) as { branding: { customCss?: string | null } };
-    const cleanCss = partnerSaved.branding.customCss ?? "";
-    expect(cleanCss).toContain("--brand-accent: #10b981");
-    expect(cleanCss).toContain("border-radius: 12px");
-    expect(cleanCss.toLowerCase()).not.toContain("@import");
-    expect(cleanCss.toLowerCase()).not.toContain("javascript:");
-    expect(cleanCss.toLowerCase()).not.toContain("expression(");
-    expect(cleanCss.toLowerCase()).not.toContain("<script");
-    expect(cleanCss.toLowerCase()).not.toContain("data:");
+    const partnerSaved = (await putPartnerRes.json()) as {
+      branding: { theme?: { color?: { primary?: string; warning?: string }; layout?: { controlHeight?: string } } };
+    };
+    expect(partnerSaved.branding.theme?.color?.primary).toBe("#10B981");
+    expect(partnerSaved.branding.theme?.color?.warning).toBe("#B45309");
+    expect(partnerSaved.branding.theme?.layout?.controlHeight).toBe("40px");
 
-    // 超长 CSS (> 16384) 被拒绝 400
-    const oversizedCssRes = await workerFetch(
+    // 已下线 customCss 与旧字体栈字段被严格拒绝
+    const customCssRes = await workerFetch(
+      testEnv,
+      `/platform/pools/${partnerPool.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branding: { customCss: ".auth-card { color: red; }" } }),
+      },
+      superAdmin.jar,
+    );
+    expect(customCssRes.status).toBe(400);
+
+    const legacyFontRes = await workerFetch(
+      testEnv,
+      `/platform/pools/${partnerPool.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branding: { theme: { fontFamily: "Inter" } } }),
+      },
+      superAdmin.jar,
+    );
+    expect(legacyFontRes.status).toBe(400);
+
+    // 非 #RRGGBB 颜色与超 4 KiB 主题被拒绝 400
+    const badColorRes = await workerFetch(
+      testEnv,
+      `/platform/pools/${partnerPool.id}/branding`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branding: { theme: { color: { primary: "rgb(1,2,3)" } } } }),
+      },
+      superAdmin.jar,
+    );
+    expect(badColorRes.status).toBe(400);
+
+    const oversizedThemeRes = await workerFetch(
       testEnv,
       `/platform/pools/${partnerPool.id}/branding`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          branding: { customCss: `:root { --x: "${"a".repeat(16400)}"; }` },
+          branding: { theme: { schemaVersion: 1, color: { primary: "#10B981" }, layout: { maxWidth: "x".repeat(4200) } } },
         }),
       },
       superAdmin.jar,
     );
-    expect(oversizedCssRes.status).toBe(400);
+    expect(oversizedThemeRes.status).toBe(400);
 
     // 3. 写入第三层（站点应用级）品牌覆盖
     const putSiteRes = await workerFetch(
@@ -673,7 +708,7 @@ describe("Phase 2: 自定义域名（Cloudflare for SaaS）、三层白标品牌
     expect(defaultPoolData.branding.primaryColor).toBe("#1d4ed8");
     expect(defaultPoolData.branding.darkMode).toBe("dark");
 
-    // 二级池（无 client_id）：继承默认池 darkMode/legalLinks，覆盖 brandName/borderRadius/customCss
+    // 二级池（无 client_id）：继承默认池 darkMode/legalLinks，覆盖 brandName/borderRadius/theme
     const partnerPoolRes = await workerFetch(testEnv, `/t/${tenantSlug}/partner/api/platform/branding`);
     expect(partnerPoolRes.status).toBe(200);
     const partnerPoolData = (await partnerPoolRes.json()) as BrandingResponseDto;
@@ -685,7 +720,8 @@ describe("Phase 2: 自定义域名（Cloudflare for SaaS）、三层白标品牌
     expect(partnerPoolData.branding.primaryColor).toBe("#1d4ed8");
     expect(partnerPoolData.branding.darkMode).toBe("dark");
     expect(partnerPoolData.branding.legalLinks?.termsUrl).toBe("https://acme.example/terms");
-    expect(partnerPoolData.branding.customCss).toContain("--brand-accent: #10b981");
+    expect((partnerPoolData.branding.theme as { color?: { primary?: string; warning?: string } } | null)?.color?.primary).toBe("#10B981");
+    expect((partnerPoolData.branding.theme as { color?: { primary?: string; warning?: string } } | null)?.color?.warning).toBe("#B45309");
 
     // 二级池 + client_id：叠加应用级 primaryColor 与 copy.loginSubtitle，保留上层字段
     const siteBrandRes = await workerFetch(

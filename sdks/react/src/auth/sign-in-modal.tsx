@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type JSX, type ReactNode } from "react";
+import { resolveLocalizedError } from "../i18n.js";
 import { createPortal } from "react-dom";
 import {
   AppShellSkeleton as UiAppShellSkeleton,
@@ -323,7 +324,7 @@ export function SignInModal({
       if (closeOnSuccess !== false) onOpenChangeRef.current(false);
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
-      setBridgeError(e.message);
+      setBridgeError(resolveLocalizedError(err, auth.localization));
       formProps.onError?.(e);
     } finally {
       setBridging(false);

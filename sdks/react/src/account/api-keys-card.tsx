@@ -1,6 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useCallback, useEffect, useState, type FormEvent, type JSX } from "react";
+import { resolveLocalizedError } from "../i18n.js";
 import type { ApiKeyRecord } from "@band-auth/js";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@idp/ui/atoms";
 import { useBandAuth, useCapabilities } from "../auth-context.js";
@@ -73,7 +74,7 @@ export function ApiKeysCard({
       await loadKeys();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || localization.common.unknownError);
+      setError(resolveLocalizedError(err, localization, localization.common.unknownError));
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -89,7 +90,7 @@ export function ApiKeysCard({
       await loadKeys();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || localization.common.unknownError);
+      setError(resolveLocalizedError(err, localization, localization.common.unknownError));
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -105,7 +106,7 @@ export function ApiKeysCard({
       await loadKeys();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || localization.common.unknownError);
+      setError(resolveLocalizedError(err, localization, localization.common.unknownError));
       onError?.(errObj);
     } finally {
       setBusy(false);

@@ -22,6 +22,8 @@ export const zhCN: BandAuthLocalization = {
     loadingRetrying: "重试中…",
     loadingDirectLogin: "直接前往登录",
   },
+  providers: {},
+  errors: {},
   signIn: {
     title: "登录 {brandName}",
     subtitle: "请验证身份以继续访问应用",
@@ -294,6 +296,10 @@ export const zhCN: BandAuthLocalization = {
     requestDeleteButton: "申请注销账号",
     coolingOffNotice: "账号处于注销冷静期，预计将于 {date} 永久删除（剩余约 {days} 天）。",
     cancelDeleteButton: "撤销注销申请",
+    emailConflictMergeHint: "目标邮箱已被其他账号使用。请查收发送至目标邮箱的确认令牌，并在下方输入后确认合并或取消。",
+    emailMergeTokenRequired: "请先从目标邮箱收到的确认邮件中复制合并令牌，填入上方「确认令牌」输入框后再点击确认合并。",
+    emailMergeCancelled: "已取消待合并的邮箱变更请求。",
+    emailMergeCancelMissingToken: "当前页面缺少合并令牌（刷新后需重新输入）：请填入邮件中的确认令牌后再取消合并，或等待请求自动过期。",
   },
   organization: {
     title: "组织管理",

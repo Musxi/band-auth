@@ -3,6 +3,7 @@ import type {
   AuthSessionResult,
   BandAuthClient,
   BandAuthTransport,
+  BrandingConfig,
   BrandingResponse,
   IdpClient,
   LoginMethod,
@@ -10,6 +11,8 @@ import type {
   SessionPayload,
   SessionRecord,
   SessionUser,
+  ThemeSpecMode,
+  ThemeSpecV1,
 } from "@band-auth/js";
 import type { BandAuthClassNames } from "./class-names.js";
 import type {
@@ -20,7 +23,7 @@ import type {
 
 export type TenantLoadingConfig = NonNullable<BrandingResponse["branding"]["loading"]>;
 
-export type { BandAuthTransport };
+export type { BandAuthTransport, ThemeSpecMode, ThemeSpecV1 };
 
 export interface BandAuthAppearance {
   variables?: {
@@ -89,6 +92,8 @@ export interface BandAuthProviderProps {
   cookiePrefix?: string;
   /** 外观与主题 CSS 变量配置 */
   appearance?: BandAuthAppearance;
+  /** 运行时品牌配置覆盖（高于服务端 /platform/branding 返回值，适用于宿主后台统一管理品牌、文案与主题） */
+  brandingOverride?: Partial<BrandingConfig> | null;
   /** 强制覆盖白标隐藏平台品牌（undefined 时沿用品牌配置） */
   hidePlatformBrand?: boolean;
   /** 强制覆盖明暗主题（auto 时跟随品牌配置与宿主环境） */

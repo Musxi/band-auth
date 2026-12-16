@@ -11,6 +11,7 @@ import {
 import {
   createBandAuthClient,
   type BandAuthClient,
+  type BrandingConfig,
   type BrandingResponse,
   type LoginMethod,
   type PublicLoginMethodsResponse,
@@ -21,7 +22,7 @@ import { cn } from "./class-names.js";
 import { resolveLocalization } from "./i18n.js";
 import { broadcastAuthLifecycleEvent, useAuthLifecycleChannel } from "./lifecycle-channel.js";
 import { resolvePublicAssetUrl } from "./safe-url.js";
-import { resolveThemeCssVariables } from "./styles.js";
+import { normalizeThemeSpecTokens, resolveThemeCssVariables } from "./styles.js";
 import { resolveBaThemeAttribute, resolveEffectiveDarkTheme } from "./theme-mode.js";
 import type {
   BandAuthContextValue,
@@ -50,6 +51,91 @@ function mergeBrandingWithFallback(
   return { ...server, branding: branding as unknown as BrandingResponse["branding"] };
 }
 
+function mergeObjectField<T extends Record<string, unknown>>(
+  base: T | null | undefined,
+  override: Partial<T> | null | undefined,
+): T | null | undefined {
+  if (override === undefined) return base;
+  if (override === null) return null;
+  if (!base) return override as T;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as T;
+}
+
+function mergeThemeSpecTokens(
+  base: BrandingConfig["theme"] | null | undefined,
+  override: Partial<NonNullable<BrandingConfig["theme"]>>,
+): NonNullable<BrandingConfig["theme"]> {
+  const merged: Record<string, unknown> = { ...(base ?? {}), ...override };
+  for (const key of ["color", "colorDark", "layout"] as const) {
+    const baseGroup = base?.[key] as Record<string, unknown> | null | undefined;
+    const overrideGroup = override[key] as Record<string, unknown> | null | undefined;
+    if (baseGroup || overrideGroup) {
+      merged[key] = {
+        ...(baseGroup ?? {}),
+        ...Object.fromEntries(
+          Object.entries(overrideGroup ?? {}).filter(([, value]) => value !== undefined && value !== null),
+        ),
+      };
+    }
+  }
+  return merged as NonNullable<BrandingConfig["theme"]>;
+}
+
+function applyBrandingFields(
+  source: BrandingConfig,
+  override: Partial<BrandingConfig>,
+): BrandingConfig {
+  const next: BrandingConfig = { ...source };
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined) continue;
+    if (key === "theme") {
+      if (value === null) {
+        next.theme = null;
+        continue;
+      }
+      const normalized = normalizeThemeSpecTokens(value);
+      if (!normalized) continue;
+      next.theme = mergeThemeSpecTokens(source.theme, normalized);
+      continue;
+    }
+    if (key === "copy" || key === "legalLinks" || key === "loading") {
+      (next as unknown as Record<string, unknown>)[key] = mergeObjectField(
+        source[key as keyof BrandingConfig] as Record<string, unknown> | null | undefined,
+        value as Record<string, unknown> | null | undefined,
+      );
+    } else {
+      (next as unknown as Record<string, unknown>)[key] = value;
+    }
+  }
+  return next;
+}
+
+function applyBrandingOverride(
+  base: BrandingResponse | null,
+  override?: Partial<BrandingConfig> | null,
+): BrandingResponse | null {
+  if (!override || Object.keys(override).length === 0) return base;
+  if (!base) {
+    const next = applyBrandingFields({ hidePlatformBrand: false }, override);
+    return {
+      mode: "platform",
+      tenantId: "",
+      tenantSlug: "",
+      poolId: "",
+      poolSlug: "",
+      signupEnabled: false,
+      loginUiMode: "hosted",
+      client: null,
+      branding: next,
+    };
+  }
+  return { ...base, branding: applyBrandingFields(base.branding, override) };
+}
+
 /**
  * 嵌入式身份认证上下文 Provider：
  * 自动加载 branding、loginMethods 与 session，支持 session / console / widget 三态传输模式，
@@ -63,6 +149,7 @@ export function BandAuthProvider({
   clientId,
   cookiePrefix,
   appearance,
+  brandingOverride,
   hidePlatformBrand,
   themeMode,
   locale = "zh-CN",
@@ -206,9 +293,20 @@ export function BandAuthProvider({
     void syncLastLoginMethod();
   }, [syncLastLoginMethod]);
 
+  const effectiveBranding = useMemo(
+    () => applyBrandingOverride(branding, brandingOverride),
+    [branding, brandingOverride],
+  );
+
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const darkMode = branding?.branding?.darkMode;
-  const effectiveDarkMode = themeMode === "light" || themeMode === "dark" ? themeMode : darkMode;
+  const darkMode = effectiveBranding?.branding?.darkMode;
+  const themeSpecMode = effectiveBranding?.branding?.theme?.mode;
+  const effectiveDarkMode =
+    themeMode === "light" || themeMode === "dark"
+      ? themeMode
+      : themeSpecMode === "light" || themeSpecMode === "dark"
+        ? themeSpecMode
+        : darkMode;
   const baTheme = resolveBaThemeAttribute(effectiveDarkMode);
   const classTokens = useMemo(
     () => [appearance?.className, classNames?.root] as const,
@@ -235,8 +333,8 @@ export function BandAuthProvider({
   }, [effectiveDarkMode, classTokens]);
 
   const cssVariables = useMemo(
-    () => resolveThemeCssVariables(branding, appearance, isDarkTheme),
-    [branding, appearance, isDarkTheme],
+    () => resolveThemeCssVariables(effectiveBranding, appearance, isDarkTheme),
+    [effectiveBranding, appearance, isDarkTheme],
   );
 
   // 主题 CSS 变量全部挂载在 .band-auth 容器（见下方 style={cssVariables}），避免污染宿主 :root 与暗色模式
@@ -249,7 +347,7 @@ export function BandAuthProvider({
       session,
       user: session?.user ?? null,
       sessionLoaded,
-      branding,
+      branding: effectiveBranding,
       brandingLoaded,
       loginMethods,
       loginMethodsLoaded,
@@ -276,7 +374,7 @@ export function BandAuthProvider({
       transport,
       session,
       sessionLoaded,
-      branding,
+      effectiveBranding,
       brandingLoaded,
       loginMethods,
       loginMethodsLoaded,
@@ -300,7 +398,7 @@ export function BandAuthProvider({
   );
 
   const hasCssVariables = Object.keys(cssVariables).length > 0;
-  const isTenantNeutral = hidePlatformBrand ?? Boolean(branding?.branding?.hidePlatformBrand);
+  const isTenantNeutral = hidePlatformBrand ?? Boolean(effectiveBranding?.branding?.hidePlatformBrand);
 
   return (
     <BandAuthContext.Provider value={value}>

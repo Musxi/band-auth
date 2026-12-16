@@ -352,7 +352,8 @@ test("theme: 预设/令牌/遗留字段优先级与 CSS 变量输出", () => {
   assert.equal(vars["--primary"], "#0F766E");
   assert.equal(vars["--idp-primary"], "#0F766E");
   assert.equal(vars["--radius"], "10px");
-  assert.equal(vars["--radius-md"], "10px");
+  assert.equal(vars["--radius-md"], "8px");
+  assert.equal(vars["--radius-sm"], "6px");
   assert.equal(vars["--card"], "#FFFFFF");
   assert.equal(vars["--background"], "#F8FAFC");
   assert.match(vars["--font-sans"], /Georgia/);
@@ -374,14 +375,22 @@ test("theme: 预设/令牌/遗留字段优先级与 CSS 变量输出", () => {
   assert.equal(validateThemeContrast(full).primaryForeground, "ok");
 });
 
-test("theme v2: 深色色板/自定义字体栈/布局令牌/受控 cssVars 解析与清洗", () => {
+test("ThemeSpec v1: 深色色板/布局令牌/严格归一化与旧字段淘汰", () => {
   const {
     resolveThemeTokens,
     resolveThemeCssVariables,
-    sanitizeThemeFontFamily,
-    sanitizeThemeCssVar,
+    normalizeThemeSpecTokens,
+    normalizeThemeSpecV1,
+    deriveThemeRadii,
     sanitizeThemeLength,
+    THEME_PRESETS,
+    THEME_PRESET_NAMES,
   } = theme;
+
+  // 四套内置预设全部补齐 warning
+  for (const name of THEME_PRESET_NAMES) {
+    assert.match(THEME_PRESETS[name].color.warning, /^#[0-9A-F]{6}$/i);
+  }
 
   // colorDark 在暗色下优先，亮色沿用 color
   const dark = resolveThemeTokens({
@@ -397,14 +406,14 @@ test("theme v2: 深色色板/自定义字体栈/布局令牌/受控 cssVars 解�
   assert.equal(light.colors.primary, "#0F766E");
   assert.equal(light.colors.background, "#F8FAFC");
 
-  // 自定义字体栈覆盖 font 枚举
+  // 旧 fontFamily / cssVars 不再生效，font 枚举与布局令牌决定输出
   const fontVars = resolveThemeCssVariables({
-    branding: { theme: { font: "serif", fontFamily: 'Inter, "PingFang SC", sans-serif', fontFamilyMono: '"JetBrains Mono", monospace' } },
+    branding: { theme: { font: "serif", fontFamily: 'Inter, "PingFang SC", sans-serif', cssVars: { "--idp-radius": "16px" } } },
     isDark: false,
   });
-  assert.equal(fontVars["--font-sans"], 'Inter, "PingFang SC", sans-serif');
-  assert.equal(fontVars["--band-font-sans"], 'Inter, "PingFang SC", sans-serif');
-  assert.equal(fontVars["--font-mono"], '"JetBrains Mono", monospace');
+  assert.match(fontVars["--font-sans"], /Georgia/);
+  assert.equal(fontVars["--idp-radius"], "8px");
+  assert.equal(fontVars["--band-auth-max-width"], undefined);
 
   // 布局令牌覆盖密度默认值
   const layoutVars = resolveThemeCssVariables({
@@ -415,21 +424,44 @@ test("theme v2: 深色色板/自定义字体栈/布局令牌/受控 cssVars 解�
   assert.equal(layoutVars["--band-spacing"], "10px");
   assert.equal(layoutVars["--band-auth-max-width"], "460px");
 
-  // 受控 cssVars 最后合并，可覆盖既有变量
-  const cssVarOverrides = resolveThemeCssVariables({
-    branding: { theme: { radius: "10px", cssVars: { "--band-auth-max-width": "500px", "--idp-radius": "16px" } } },
-  });
-  assert.equal(cssVarOverrides["--band-auth-max-width"], "500px");
-  assert.equal(cssVarOverrides["--idp-radius"], "16px");
+  // 严格 ThemeSpec v1 归一化
+  assert.deepEqual(
+    normalizeThemeSpecTokens({
+      schemaVersion: 1,
+      mode: "light",
+      preset: "custom",
+      color: { primary: "rgb(1,2,3)", warning: " #854D0E " },
+      fontFamily: "Inter",
+    }),
+    { schemaVersion: 1, mode: "light", color: { warning: "#854D0E" } },
+  );
+  assert.equal(normalizeThemeSpecTokens({ schemaVersion: 2 }), null);
+  assert.equal(normalizeThemeSpecTokens({ preset: "minimal-saas" }), null);
+  assert.equal(normalizeThemeSpecTokens({ schemaVersion: 1, preset: "minimal-saas" }).preset, "minimal-saas");
+  assert.equal(normalizeThemeSpecV1({ schemaVersion: 1, preset: "minimal-saas" }).preset, "minimal-saas");
+  assert.equal(normalizeThemeSpecV1({ preset: "minimal-saas" }), null);
+  assert.equal(normalizeThemeSpecTokens({ schemaVersion: 1, padding: "x".repeat(4096) }), null);
 
-  // 清洗规则与服务端 governance 对齐
-  assert.equal(sanitizeThemeFontFamily('Inter, "PingFang SC", sans-serif'), 'Inter, "PingFang SC", sans-serif');
-  assert.equal(sanitizeThemeFontFamily("Inter; position:fixed"), null);
-  assert.equal(sanitizeThemeFontFamily("url(x)"), null);
-  assert.equal(sanitizeThemeFontFamily("a".repeat(201)), null);
-  assert.deepEqual(sanitizeThemeCssVar("--band-x", "1px"), { name: "--band-x", value: "1px" });
-  assert.equal(sanitizeThemeCssVar("--evil", "1px"), null);
-  assert.equal(sanitizeThemeCssVar("--band-x", "url(y)"), null);
+  // warning 令牌进入语义变量
+  const warningVars = resolveThemeCssVariables({
+    branding: { theme: { color: { warning: "#B45309" } } },
+  });
+  assert.equal(warningVars["--status-warning"], "#B45309");
+  assert.equal(warningVars["--warning"], "#B45309");
+
+  // 对比度不达标整组回退
+  const fallback = resolveThemeTokens({
+    branding: { theme: { color: { primary: "#123456", foreground: "#FFFFFF", background: "#FFFFFF", surface: "#FFFFFF" } } },
+  });
+  assert.equal(fallback.colors.foreground, "#0F172A");
+  assert.equal(fallback.colors.primary, "#0F766E");
+
+  // 圆角派生
+  assert.deepEqual(deriveThemeRadii("10px"), { panel: "10px", control: "8px", badge: "6px" });
+  assert.deepEqual(deriveThemeRadii("2px"), { panel: "2px", control: "0px", badge: "0px" });
+  assert.deepEqual(deriveThemeRadii("0"), { panel: "0", control: "0", badge: "0" });
+
+  // 长度清洗规则与服务端 governance 对齐
   assert.equal(sanitizeThemeLength("40px"), "40px");
   assert.equal(sanitizeThemeLength("calc(100% - 10px)"), null);
 });

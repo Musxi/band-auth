@@ -28,7 +28,6 @@ import { getPortalMessages } from "./portal-i18n.ts";
 import { resolveSafePublicUrl } from "./safe-navigate.ts";
 import { readStoredThemePreference, subscribeThemePreference } from "./theme-mode.ts";
 
-const CUSTOM_STYLE_ELEMENT_ID = "idp-tenant-custom-css";
 const FAVICON_LINK_ELEMENT_ID = "idp-tenant-favicon";
 
 const SAFE_COLOR_RE =
@@ -187,17 +186,6 @@ export function applyBrandingTheme(
     cleanupMedia = () => mql.removeEventListener?.("change", listener);
   }
   const cleanupThemePref = subscribeThemePreference(updateDarkClass);
-
-  const existingStyle = document.getElementById(CUSTOM_STYLE_ELEMENT_ID);
-  if (cfg?.customCss?.trim()) {
-    const styleEl =
-      existingStyle instanceof HTMLStyleElement ? existingStyle : document.createElement("style");
-    styleEl.id = CUSTOM_STYLE_ELEMENT_ID;
-    styleEl.textContent = cfg.customCss;
-    if (!styleEl.parentNode) document.head.appendChild(styleEl);
-  } else if (existingStyle) {
-    existingStyle.remove();
-  }
 
   if (dto) {
     const safeFavicon = resolveSafePublicUrl(cfg?.faviconUrl);

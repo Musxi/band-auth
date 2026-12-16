@@ -228,7 +228,7 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     expect(errors).toEqual([]);
   });
 
-  test("TC-P1-23: 品牌白标编辑器主题令牌 v2（字体栈/布局/深色色板）可视化编辑、保存与持久化", async ({ page }) => {
+  test("TC-P1-23: 品牌白标编辑器 ThemeSpec v1（语义色/布局/深色色板）可视化编辑、保存与持久化", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -241,22 +241,19 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     await page.locator("aside nav").getByRole("button", { name: "租户与站点" }).click();
     await page.getByText("平台示范租户").first().click();
     await page.getByRole("tab", { name: "品牌白标" }).click();
-    await expect(page.getByText("统一主题令牌")).toBeVisible();
+    await expect(page.getByText("统一主题令牌（ThemeSpec v1）")).toBeVisible();
 
-    // v2 字段渲染：自定义字体栈 + 布局令牌
-    const fontFamily = page.getByLabel("自定义正文字体栈（可选）");
-    const fontMono = page.getByLabel("自定义等宽字体栈（可选）");
+    // v1 字段渲染：警告语义色 + 布局令牌
+    const warningColor = page.getByLabel("警告色", { exact: true });
     const controlHeight = page.getByLabel("控件高度");
     const maxWidth = page.getByLabel("卡片最大宽度");
-    await expect(fontFamily).toBeVisible();
-    await expect(fontMono).toBeVisible();
+    await expect(warningColor).toBeVisible();
     await expect(controlHeight).toBeVisible();
     await expect(maxWidth).toBeVisible();
     // 等待首次品牌加载回填完成（表单由禁用转为可用），避免加载重置覆盖抢先输入
-    await expect(fontFamily).toBeEnabled();
+    await expect(warningColor).toBeEnabled();
 
-    await fontFamily.fill('Inter, "PingFang SC", sans-serif');
-    await fontMono.fill('"JetBrains Mono", Menlo, monospace');
+    await warningColor.fill("#B45309");
     await controlHeight.fill("40px");
     await maxWidth.fill("460px");
 
@@ -265,21 +262,21 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     const darkPrimary = page.getByLabel("深色主色");
     await expect(darkPrimary).toBeVisible();
     await darkPrimary.fill("#38BDF8");
-    await assertNoHorizontalOverflow(page, "品牌编辑器主题 v2 桌面端");
+    await assertNoHorizontalOverflow(page, "品牌编辑器 ThemeSpec v1 桌面端");
 
     // 保存（品牌写入无需 step-up TOTP）；成功提示同时出现在全局 status 吐司与面板内通知，取其一即可
     await page.getByRole("button", { name: "保存品牌配置" }).click();
     await expect(page.getByText("用户池品牌配置已保存").first()).toBeVisible();
 
-    // 经 API 复核 v2 令牌确实持久化（governance 写入路径不再丢弃 v2 字段）
+    // 经 API 复核 ThemeSpec v1 令牌确实持久化
     const persisted = await page.evaluate(async () => {
       const res = await fetch("/platform/pools/pool_e2e_demo_default", { credentials: "include" });
       const data = await res.json();
       return data?.pool?.branding?.theme ?? null;
     });
     expect(persisted).toBeTruthy();
-    expect(persisted.fontFamily).toBe('Inter, "PingFang SC", sans-serif');
-    expect(persisted.fontFamilyMono).toBe('"JetBrains Mono", Menlo, monospace');
+    expect(persisted.schemaVersion).toBe(1);
+    expect(persisted.color?.warning).toBe("#B45309");
     expect(persisted.layout?.controlHeight).toBe("40px");
     expect(persisted.layout?.maxWidth).toBe("460px");
     expect(persisted.colorDark?.primary).toBe("#38BDF8");

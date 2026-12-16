@@ -34,7 +34,6 @@ export interface BandAuthModalBrandingConfigLike {
   primaryColor?: string | null;
   borderRadius?: string | null;
   darkMode?: "auto" | "light" | "dark" | null;
-  customCss?: string | null;
   hidePlatformBrand?: boolean;
   loading?: {
     preset?: "bar" | "skeleton" | "ring";

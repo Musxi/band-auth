@@ -1,6 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
+import { resolveLocalizedError } from "../i18n.js";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@idp/ui/atoms";
 import { useBandAuth, useSession } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
@@ -59,7 +60,7 @@ export function ProfileCard({
       await onUpdate?.();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || t.profileUpdateFailed });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, t.profileUpdateFailed) });
       onError?.(errObj);
     } finally {
       setBusy(false);

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://idp-platform/spec/theme/v1/schema.json",
+  "title": "ThemeSpec v1",
+  "description": "Cross-surface tenant theme contract shared by auth and embedded surfaces. Serialized UTF-8 JSON must not exceed 4096 bytes. Unknown fields are ignored on read and rejected on admin write.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mode": { "$ref": "#/$defs/mode" },
+    "preset": { "$ref": "#/$defs/preset" },
+    "color": { "$ref": "#/$defs/colorGroup" },
+    "colorDark": { "$ref": "#/$defs/colorGroup" },
+    "radius": { "$ref": "#/$defs/length" },
+    "font": { "$ref": "#/$defs/font" },
+    "density": { "$ref": "#/$defs/density" },
+    "shadow": { "$ref": "#/$defs/shadow" },
+    "layout": { "$ref": "#/$defs/layout" }
+  },
+  "$defs": {
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "description": "Strict #RRGGBB color. Named colors, rgb()/hsl()/oklch(), alpha and CSS expressions are rejected."
+    },
+    "nullableHexColor": {
+      "anyOf": [{ "$ref": "#/$defs/hexColor" }, { "type": "null" }]
+    },
+    "length": {
+      "type": "string",
+      "pattern": "^(?:0|[0-9]+(?:\\.[0-9]+)?(?:px|rem|em|%))$",
+      "description": "Safe CSS length: 0 or a number (integer/decimal) with px, rem, em or % unit."
+    },
+    "nullableLength": {
+      "anyOf": [{ "$ref": "#/$defs/length" }, { "type": "null" }]
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["auto", "light", "dark"]
+    },
+    "preset": {
+      "type": "string",
+      "enum": ["minimal-saas", "dark-terminal", "soft-glass", "enterprise-slate"]
+    },
+    "font": {
+      "type": "string",
+      "enum": ["system", "serif", "rounded", "mono"]
+    },
+    "density": {
+      "type": "string",
+      "enum": ["compact", "comfortable"]
+    },
+    "shadow": {
+      "type": "string",
+      "enum": ["none", "soft", "elevated"]
+    },
+    "colorGroup": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "primary": { "$ref": "#/$defs/nullableHexColor" },
+        "background": { "$ref": "#/$defs/nullableHexColor" },
+        "surface": { "$ref": "#/$defs/nullableHexColor" },
+        "foreground": { "$ref": "#/$defs/nullableHexColor" },
+        "muted": { "$ref": "#/$defs/nullableHexColor" },
+        "border": { "$ref": "#/$defs/nullableHexColor" },
+        "ring": { "$ref": "#/$defs/nullableHexColor" },
+        "danger": { "$ref": "#/$defs/nullableHexColor" },
+        "success": { "$ref": "#/$defs/nullableHexColor" },
+        "warning": { "$ref": "#/$defs/nullableHexColor" }
+      }
+    },
+    "layout": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "controlHeight": { "$ref": "#/$defs/nullableLength" },
+        "fontSize": { "$ref": "#/$defs/nullableLength" },
+        "spacing": { "$ref": "#/$defs/nullableLength" },
+        "maxWidth": { "$ref": "#/$defs/nullableLength" }
+      }
+    }
+  }
+}

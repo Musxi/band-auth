@@ -212,7 +212,7 @@ const BUDGETS = [
   {
     label: "@band-auth/js/theme (dist/theme/*.js)",
     files: () => collectFiles(join(repoRoot, "sdks/js/dist/theme"), isJsFile),
-    maxKb: 7,
+    maxKb: 9,
   },
   {
     label: "@band-auth/react (dist/index.js + chunks)",

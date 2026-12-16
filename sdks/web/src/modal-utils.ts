@@ -159,6 +159,3 @@ export function expandCopy(copy: Record<string, string> | undefined): Record<str
   return { ...root, ...flat };
 }
 
-export function mapCustomCssToShadow(css: string): string {
-  return css.replace(/(^|[{},]\s*)(:root|html|body)(?=[\s,{.:#[>+~]|$)/g, "$1.band-auth");
-}

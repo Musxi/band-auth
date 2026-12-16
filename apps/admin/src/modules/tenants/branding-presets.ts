@@ -63,7 +63,7 @@ export function matchBrandingThemePresetId(state: {
   theme?: TenantThemeTokens | null;
 }): BrandingThemePreset["id"] | null {
   const preset = state.theme?.preset;
-  if (preset && preset !== "custom" && preset in PRESET_META) return preset;
+  if (preset && preset in PRESET_META) return preset;
   const color = state.primaryColor.trim().toLowerCase();
   const radius = state.borderRadius.trim().toLowerCase();
   const matched = BRANDING_THEME_PRESETS.find(
@@ -75,17 +75,16 @@ export function matchBrandingThemePresetId(state: {
   return matched?.id ?? null;
 }
 
-/** 判断主题令牌是否含任何有效覆盖（v1 + v2），用于决定保存 theme 还是置 null。 */
+/** 判断主题令牌是否含任何有效覆盖，用于决定保存 theme 还是置 null。 */
 export function hasThemeTokens(theme: TenantThemeTokens | null | undefined): boolean {
   if (!theme) return false;
   const hasColor = (color?: TenantThemeColorTokens | null) =>
     Object.values(color ?? {}).some((value) => typeof value === "string" && value.trim());
   const hasLayout = Object.values(theme.layout ?? {}).some((value) => typeof value === "string" && value.trim());
-  const hasCssVars = Object.keys(theme.cssVars ?? {}).length > 0;
   return Boolean(
-    theme.preset || theme.radius || theme.font || theme.density || theme.shadow ||
-    theme.fontFamily || theme.fontFamilyMono ||
-    hasColor(theme.color) || hasColor(theme.colorDark) || hasLayout || hasCssVars,
+    theme.schemaVersion || theme.mode || theme.preset || theme.radius || theme.font ||
+    theme.density || theme.shadow ||
+    hasColor(theme.color) || hasColor(theme.colorDark) || hasLayout,
   );
 }
 

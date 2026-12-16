@@ -20,6 +20,7 @@ const COLOR_FIELDS: ReadonlyArray<{ key: keyof TenantThemeColorTokens; label: st
   { key: "border", label: "边框色", placeholder: "#E2E8F0" },
   { key: "danger", label: "危险色", placeholder: "#BE123C" },
   { key: "success", label: "成功色", placeholder: "#047857" },
+  { key: "warning", label: "警告色", placeholder: "#854D0E" },
 ];
 
 const DARK_COLOR_FIELDS: ReadonlyArray<{ key: keyof TenantThemeColorTokens; label: string; placeholder: string }> = [
@@ -47,22 +48,20 @@ function withColor(theme: TenantThemeTokens, key: keyof TenantThemeColorTokens, 
   return { ...theme, color };
 }
 
-/** 共享主题令牌编辑区：预设一键应用 + 细粒度颜色/圆角/字体/密度/阴影覆盖 + v2 深色色板/自定义字体栈/布局令牌。 */
+/** 共享主题令牌编辑区：ThemeSpec v1 预设 + 颜色/圆角/字体/密度/阴影/布局令牌编辑。 */
 export function BrandingThemeSection({ theme, activePresetId, disabled, onApplyPreset, onChange }: BrandingThemeSectionProps) {
   const setColor = (key: keyof TenantThemeColorTokens, value: string) => onChange(withColor(theme, key, value));
   const setDarkColor = (key: keyof TenantThemeColorTokens, value: string) =>
     onChange({ ...theme, colorDark: { ...(theme.colorDark ?? {}), [key]: value.trim() || null } });
   const setLayout = (key: keyof TenantThemeLayoutTokens, value: string) =>
     onChange({ ...theme, layout: { ...(theme.layout ?? {}), [key]: value.trim() || null } });
-  const setFontStack = (key: "fontFamily" | "fontFamilyMono", value: string) =>
-    onChange({ ...theme, [key]: value.trim() || null });
   return (
     <div className="space-y-3 rounded-lg border border-border/70 bg-[var(--surface-header)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-xs font-medium text-foreground">统一主题令牌</div>
+          <div className="text-xs font-medium text-foreground">统一主题令牌（ThemeSpec v1）</div>
           <p className="text-xs text-muted-foreground">
-            预设与颜色、圆角、字体、密度、阴影由门户、React 与 Web 弹窗共享解析；不覆盖品牌名称、Logo 与文案。
+            预设与受限令牌由门户、React、Astro 与 Web 弹窗共享解析；颜色仅接受 #RRGGBB，不提供任意字体栈或 CSS 注入。
           </p>
         </div>
       </div>
@@ -161,34 +160,6 @@ export function BrandingThemeSection({ theme, activePresetId, disabled, onApplyP
           </select>
         </div>
       </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="branding-theme-font-family">自定义正文字体栈（可选）</Label>
-          <Input
-            id="branding-theme-font-family"
-            value={theme.fontFamily ?? ""}
-            onChange={(e) => setFontStack("fontFamily", e.target.value)}
-            placeholder='Inter, "PingFang SC", sans-serif'
-            maxLength={200}
-            disabled={disabled}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="branding-theme-font-mono">自定义等宽字体栈（可选）</Label>
-          <Input
-            id="branding-theme-font-mono"
-            value={theme.fontFamilyMono ?? ""}
-            onChange={(e) => setFontStack("fontFamilyMono", e.target.value)}
-            placeholder='"JetBrains Mono", Menlo, monospace'
-            maxLength={200}
-            disabled={disabled}
-          />
-        </div>
-      </div>
-      <p className="text-[11px] text-muted-foreground">
-        字体栈优先于上方字体枚举，用于与本站字体保持一致；上限 200 字符，禁止括号/分号/url 等注入语法。
-      </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
         {LAYOUT_FIELDS.map((field) => (

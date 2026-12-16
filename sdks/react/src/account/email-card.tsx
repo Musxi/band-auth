@@ -1,6 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
+import { resolveLocalizedError } from "../i18n.js";
 import type { AccountProfileResponse } from "@band-auth/js";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@idp/ui/atoms";
 import { useBandAuth, useSession } from "../auth-context.js";
@@ -34,11 +35,9 @@ export function EmailCard({
   className,
   classNames,
 }: EmailCardProps): JSX.Element {
-  const { client, locale, refreshSession, localization, classNames: providerClassNames } =
-    useBandAuth();
+  const { client, refreshSession, localization, classNames: providerClassNames } = useBandAuth();
   const { user } = useSession();
   const t = localization.account;
-  const isEn = locale === "en-US";
 
   const [newEmail, setNewEmail] = useState("");
   const [token, setToken] = useState("");
@@ -87,15 +86,11 @@ export function EmailCard({
         setRequiresMerge(true);
         setStatus({
           type: "error",
-          text:
-            errObj.message ||
-            (isEn
-              ? "Target email belongs to another account. Enter the confirmation token sent to that email below to merge or cancel."
-              : "目标邮箱已被其他账号使用。请查收发送至目标邮箱的确认令牌，并在下方输入后确认合并或取消。"),
+          text: resolveLocalizedError(err, localization, t.emailConflictMergeHint),
         });
         await onUpdate?.();
       } else {
-        setStatus({ type: "error", text: errObj.message || localization.common.unknownError });
+        setStatus({ type: "error", text: resolveLocalizedError(err, localization, localization.common.unknownError) });
       }
       onError?.(errObj);
     } finally {
@@ -120,7 +115,7 @@ export function EmailCard({
         setRequiresMerge(true);
         await onUpdate?.();
       }
-      setStatus({ type: "error", text: errObj.message || localization.common.unknownError });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, localization.common.unknownError) });
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -131,12 +126,7 @@ export function EmailCard({
     if (busy) return;
     const trimmedToken = token.trim();
     if (confirmMerge && !trimmedToken) {
-      setStatus({
-        type: "error",
-        text: isEn
-          ? "Please enter the merge confirmation token from the target email in the token field above before confirming."
-          : "请先从目标邮箱收到的确认邮件中复制合并令牌，填入上方「确认令牌」输入框后再点击确认合并。",
-      });
+      setStatus({ type: "error", text: t.emailMergeTokenRequired });
       return;
     }
     setBusy(true);
@@ -148,24 +138,18 @@ export function EmailCard({
       });
       setStatus({
         type: "success",
-        text: confirmMerge
-          ? res.email || t.confirmMergeButton
-          : isEn
-            ? "Pending email merge cancelled."
-            : "已取消待合并的邮箱变更请求。",
+        text: confirmMerge ? res.email || t.confirmMergeButton : t.emailMergeCancelled,
       });
       setRequiresMerge(false);
       setToken("");
       await Promise.all([refreshSession(), onUpdate?.()]);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      const fallbackMissingToken =
+      const text =
         !trimmedToken && !confirmMerge
-          ? isEn
-            ? "Enter the confirmation token from your email to cancel this merge request, or wait for it to expire."
-            : "当前页面缺少合并令牌（刷新后需重新输入）：请填入邮件中的确认令牌后再取消合并，或等待请求自动过期。"
-          : errObj.message || localization.common.unknownError;
-      setStatus({ type: "error", text: fallbackMissingToken });
+          ? t.emailMergeCancelMissingToken
+          : resolveLocalizedError(err, localization, localization.common.unknownError);
+      setStatus({ type: "error", text });
       onError?.(errObj);
     } finally {
       setBusy(false);

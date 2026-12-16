@@ -1,6 +1,6 @@
 /**
  * 租户 / 用户池 / 应用三层品牌白标治理域（ADR-004 Phase 2）：
- * - 严格 CSS 白名单清洗（禁止 @import / url(javascript:) / expression( / HTML 注入，长度 <= 16384）
+ * - 主题令牌按 ThemeSpec v1 白名单严格校验（不再接受任意 customCss / 自定义字体栈 / CSS 变量）
  * - 三层品牌合并：租户默认池模板 → 用户池 → 应用（站点）覆盖
  * - GET /platform/branding（公开只读，支持可选 ?client_id=）
  * - PUT /platform/pools/:poolId/branding（池级品牌配置）
@@ -9,7 +9,7 @@
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
   AppError, DEFAULT_APP_NAME, PLATFORM_POOL_ID, buildDefaultPlatformPoolContext,
-  isSafePublicUrl, normalizeTenantLoadingConfig,
+  normalizeTenantLoadingConfig,
   sanitizeOptionalAppName,
   type BrandingResponseDto, type TenantBrandingConfig, type TenantBrandingCopy,
   type TenantBrandingDarkMode, type TenantBrandingLegalLinks, type TenantBrandingPatch,
@@ -21,7 +21,7 @@ import {
   type GenericAdapter, type GovernancePluginOptions,
 } from "../security.ts";
 import { resolveSafeSiteUiInfo } from "./site-ui-config.ts";
-import { CSS_COLOR_RE, CSS_RADIUS_RE, mergeThemeLayers, sanitizeThemePatch } from "./branding-theme.ts";
+import { CSS_COLOR_RE, CSS_RADIUS_RE, LEGACY_CSS_COLOR_RE, mergeThemeLayers, sanitizeThemePatch } from "./branding-theme.ts";
 import { sanitizeLoadingPatch } from "./branding-loading.ts";
 import {
   EMAIL_FORMAT_RE, errorResponse, getAdapter, getBaseUrl, getRequestHeaders,
@@ -29,146 +29,7 @@ import {
   type PoolRow, type SitePolicyRow, type SiteRow, type TenantRow,
 } from "./shared.ts";
 
-export const MAX_CUSTOM_CSS_LENGTH = 16384;
-
-const SAFE_SELECTOR_RE = /^[a-zA-Z0-9\s.,#:_\-\[\]="'~+*()]+$/;
-const SAFE_MEDIA_PRELUDE_RE = /^@media\s+[a-zA-Z0-9\s():\-.,]+$/;
-const CSS_CUSTOM_PROP_RE = /^--[a-z0-9][a-z0-9-]{0,63}$/;
 const COPY_KEY_RE = /^[a-zA-Z0-9_.-]{1,40}$/;
-
-const ALLOWED_CSS_PROPERTIES = new Set([
-  "color", "background", "background-color", "background-image", "background-size",
-  "background-position", "background-repeat", "border", "border-color", "border-radius",
-  "border-width", "border-style", "box-shadow", "font-family", "font-size", "font-weight",
-  "line-height", "letter-spacing", "padding", "margin", "gap", "max-width", "min-height",
-  "width", "height", "opacity", "outline", "accent-color", "text-align", "text-decoration",
-]);
-
-const DANGEROUS_CSS_VALUE_RE =
-  /(?:expression\s*\(|javascript\s*:|vbscript\s*:|data\s*:|-moz-binding|behavior\s*:|@import|@charset|@namespace|<|>|\\)/i;
-
-function isSafeCssUrl(rawTarget: string, allowHttpLocalhost: boolean): boolean {
-  const cleaned = rawTarget.trim().replace(/^["']|["']$/g, "").trim();
-  if (!cleaned || /[\s"'()\\<>]/.test(cleaned)) return false;
-  if (cleaned.startsWith("/") && !cleaned.startsWith("//")) return true;
-  if (allowHttpLocalhost && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//i.test(cleaned)) {
-    return true;
-  }
-  return isSafePublicUrl(cleaned);
-}
-
-function sanitizeDeclarationsBlock(
-  body: string,
-  allowHttpLocalhost: boolean,
-): string[] {
-  const safeDecls: string[] = [];
-  for (const part of body.split(";")) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const colonIdx = trimmed.indexOf(":");
-    if (colonIdx <= 0) continue;
-    const prop = trimmed.slice(0, colonIdx).trim().toLowerCase();
-    const val = trimmed.slice(colonIdx + 1).trim();
-    if (!prop || !val) continue;
-    if (!CSS_CUSTOM_PROP_RE.test(prop) && !ALLOWED_CSS_PROPERTIES.has(prop)) {
-      continue;
-    }
-    if (DANGEROUS_CSS_VALUE_RE.test(val) || /[{}]/.test(val)) {
-      continue;
-    }
-
-    let urlRejected = false;
-    const urlMatches = val.matchAll(/url\s*\(([^)]*)\)/gi);
-    for (const match of urlMatches) {
-      if (!isSafeCssUrl(match[1] ?? "", allowHttpLocalhost)) {
-        urlRejected = true;
-        break;
-      }
-    }
-    if (urlRejected) continue;
-    safeDecls.push(`${prop}: ${val}`);
-  }
-  return safeDecls;
-}
-
-/**
- * 严格 CSS 白名单清洗器：
- * - 拒绝超过 16384 字符的输入；
- * - 剔除注释、@import/@charset/@namespace/@font-face、HTML 标签与反斜杠转义；
- * - 仅放行自定义 CSS 变量（--*）及安全视觉属性白名单，过滤 expression(/javascript:/非 HTTPS url()。
- */
-export function sanitizeCustomCss(
-  raw: unknown,
-  opts: { allowHttpLocalhost?: boolean } = {},
-): string | null {
-  if (raw === undefined || raw === null) return null;
-  if (typeof raw !== "string") {
-    throw new AppError("invalid_request", "customCss 必须为字符串或 null");
-  }
-  if (raw.length > MAX_CUSTOM_CSS_LENGTH) {
-    throw new AppError("invalid_request", `customCss 长度不能超过 ${MAX_CUSTOM_CSS_LENGTH} 个字符`);
-  }
-
-  // 先剥离注释（含未闭合注释），杜绝 /* */ 拆分关键字绕过
-  const stripped = raw
-    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, " ")
-    .replace(/<\/?style[^>]*>/gi, " ")
-    .trim();
-  if (!stripped) return null;
-
-  const allowHttpLocalhost = Boolean(opts.allowHttpLocalhost);
-  const blocks: string[] = [];
-  let cursor = 0;
-
-  while (cursor < stripped.length) {
-    const openIdx = stripped.indexOf("{", cursor);
-    if (openIdx < 0) break;
-    const prelude = stripped.slice(cursor, openIdx).trim();
-
-    // 查找匹配的右花括号
-    let depth = 1;
-    let i = openIdx + 1;
-    while (i < stripped.length && depth > 0) {
-      if (stripped[i] === "{") depth += 1;
-      else if (stripped[i] === "}") depth -= 1;
-      i += 1;
-    }
-    if (depth !== 0) break;
-
-    const inner = stripped.slice(openIdx + 1, i - 1).trim();
-    cursor = i;
-
-    // 剥离前导可能遗留的分号（如 `@import ...; :root { ... }`）
-    const cleanedPrelude = prelude
-      .split(";")
-      .pop()!
-      .trim();
-    if (!cleanedPrelude || /[<>"\\]/.test(cleanedPrelude)) continue;
-
-    if (cleanedPrelude.startsWith("@")) {
-      if (!SAFE_MEDIA_PRELUDE_RE.test(cleanedPrelude)) continue;
-      const nested = sanitizeCustomCss(inner, opts);
-      if (nested) blocks.push(`${cleanedPrelude} {\n${nested}\n}`);
-      continue;
-    }
-
-    if (!SAFE_SELECTOR_RE.test(cleanedPrelude) || inner.includes("{") || inner.includes("}")) {
-      continue;
-    }
-
-    const safeDecls = sanitizeDeclarationsBlock(inner, allowHttpLocalhost);
-    if (safeDecls.length > 0) {
-      blocks.push(`${cleanedPrelude} {\n  ${safeDecls.join(";\n  ")};\n}`);
-    }
-  }
-
-  const output = blocks.join("\n\n").trim();
-  if (!output) return null;
-  if (output.length > MAX_CUSTOM_CSS_LENGTH) {
-    throw new AppError("invalid_request", `清洗后的 customCss 仍超过 ${MAX_CUSTOM_CSS_LENGTH} 字符上限`);
-  }
-  return output;
-}
 
 function sanitizeOptionalTextField(
   raw: unknown,
@@ -241,6 +102,7 @@ function sanitizeLegalLinks(
 export function sanitizeBrandingPatch(
   raw: unknown,
   allowHttpLocalhost: boolean,
+  options: { tolerateLegacy?: boolean } = {},
 ): TenantBrandingPatch {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new AppError("invalid_request", "branding 配置必须为对象");
@@ -275,8 +137,12 @@ export function sanitizeBrandingPatch(
       patch.primaryColor = null;
     } else if (typeof obj.primaryColor === "string" && CSS_COLOR_RE.test(obj.primaryColor.trim())) {
       patch.primaryColor = obj.primaryColor.trim();
+    } else if (options.tolerateLegacy) {
+      if (typeof obj.primaryColor === "string" && LEGACY_CSS_COLOR_RE.test(obj.primaryColor.trim())) {
+        patch.primaryColor = obj.primaryColor.trim();
+      }
     } else {
-      throw new AppError("invalid_request", "primaryColor 仅支持合法 HEX/RGB/HSL/OKLCH 颜色值");
+      throw new AppError("invalid_request", "primaryColor 仅支持 #RRGGBB 颜色值");
     }
   }
 
@@ -285,7 +151,7 @@ export function sanitizeBrandingPatch(
       patch.borderRadius = null;
     } else if (typeof obj.borderRadius === "string" && CSS_RADIUS_RE.test(obj.borderRadius.trim())) {
       patch.borderRadius = obj.borderRadius.trim();
-    } else {
+    } else if (!options.tolerateLegacy) {
       throw new AppError("invalid_request", "borderRadius 仅支持 0 或 px/rem/em/% 长度值");
     }
   }
@@ -293,13 +159,13 @@ export function sanitizeBrandingPatch(
   if (obj.darkMode !== undefined) {
     if (obj.darkMode === "auto" || obj.darkMode === "light" || obj.darkMode === "dark") {
       patch.darkMode = obj.darkMode as TenantBrandingDarkMode;
-    } else {
+    } else if (!options.tolerateLegacy) {
       throw new AppError("invalid_request", "darkMode 仅允许 auto / light / dark");
     }
   }
 
-  if (obj.customCss !== undefined) {
-    patch.customCss = sanitizeCustomCss(obj.customCss, { allowHttpLocalhost });
+  if (obj.customCss !== undefined && !options.tolerateLegacy) {
+    throw new AppError("invalid_request", "customCss 已下线，请使用 ThemeSpec v1 主题令牌");
   }
 
   const copy = sanitizeBrandingCopy(obj.copy);
@@ -311,7 +177,7 @@ export function sanitizeBrandingPatch(
   const loading = sanitizeLoadingPatch(obj.loading);
   if (loading !== undefined) patch.loading = loading;
 
-  const theme = sanitizeThemePatch(obj.theme);
+  const theme = sanitizeThemePatch(obj.theme, { tolerateLegacy: options.tolerateLegacy });
   if (theme !== undefined) patch.theme = theme;
 
   const mailFromName = sanitizeOptionalTextField(obj.mailFromName, "mailFromName", 80);
@@ -348,11 +214,10 @@ function parseStoredBrandingPatch(
   const obj = safeParseJsonObject(raw);
   if (!obj) return {};
   try {
-    return sanitizeBrandingPatch(obj, allowHttpLocalhost);
+    return sanitizeBrandingPatch(obj, allowHttpLocalhost, { tolerateLegacy: true });
   } catch {
     return {
       ...(typeof obj.brandName === "string" ? { brandName: sanitizeOptionalAppName(obj.brandName) ?? null } : {}),
-      ...(typeof obj.customCss === "string" ? { customCss: sanitizeCustomCss(obj.customCss, { allowHttpLocalhost }) } : {}),
     };
   }
 }
@@ -455,7 +320,6 @@ export async function resolveEffectiveBranding(params: {
     primaryColor: merged.primaryColor ?? null,
     borderRadius: merged.borderRadius ?? null,
     darkMode: merged.darkMode ?? "auto",
-    customCss: merged.customCss ? sanitizeCustomCss(merged.customCss, { allowHttpLocalhost }) : null,
     copy: merged.copy ?? null,
     legalLinks: merged.legalLinks ?? null,
     loading: normalizeTenantLoadingConfig(merged.loading),

@@ -47,7 +47,6 @@ interface BrandingFormState extends BrandingPreviewFormInput {
   verifyEmailTitle: string; verifyEmailSubtitle: string;
   faviconUrl: string;
   darkMode: TenantBrandingDarkMode;
-  customCss: string;
   theme: TenantThemeTokens;
 }
 
@@ -57,14 +56,14 @@ const EMPTY_FORM: BrandingFormState = {
   signUpTitle: "", signUpSubtitle: "",
   forgotPasswordTitle: "", forgotPasswordSubtitle: "", resetPasswordTitle: "", resetPasswordSubtitle: "",
   verifyEmailTitle: "", verifyEmailSubtitle: "",
-  termsUrl: "", privacyUrl: "", hidePlatformBrand: false, customCss: "", theme: {},
+  termsUrl: "", privacyUrl: "", hidePlatformBrand: false, theme: {},
   loadingPreset: DEFAULT_TENANT_LOADING_CONFIG.preset, loadingMessage: "",
   loadingShowTopProgress: DEFAULT_TENANT_LOADING_CONFIG.showTopProgress,
 };
 
 type TextFieldKey = Exclude<
   keyof BrandingFormState,
-  "primaryColor" | "darkMode" | "hidePlatformBrand" | "customCss" | "theme" | "loadingPreset" | "loadingMessage" | "loadingShowTopProgress"
+  "primaryColor" | "darkMode" | "hidePlatformBrand" | "theme" | "loadingPreset" | "loadingMessage" | "loadingShowTopProgress"
 >;
 
 const EXTRA_TEXT_FIELDS: Array<{ key: TextFieldKey; label: string; placeholder: string }> = [
@@ -107,7 +106,7 @@ function patchToForm(
     resetPasswordTitle: patch.copy?.resetPasswordTitle ?? "", resetPasswordSubtitle: patch.copy?.resetPasswordSubtitle ?? "",
     verifyEmailTitle: patch.copy?.verifyEmailTitle ?? "", verifyEmailSubtitle: patch.copy?.verifyEmailSubtitle ?? "",
     termsUrl: patch.legalLinks?.termsUrl ?? "", privacyUrl: patch.legalLinks?.privacyUrl ?? "",
-    hidePlatformBrand: Boolean(patch.hidePlatformBrand), customCss: patch.customCss ?? "",
+    hidePlatformBrand: Boolean(patch.hidePlatformBrand),
     theme: patch.theme ?? {},
   };
 }
@@ -121,7 +120,7 @@ function formToPatch(form: BrandingFormState): TenantBrandingPatch {
     brandName: nullableTrim(form.brandName), logoUrl: nullableTrim(form.logoUrl),
     darkLogoUrl: nullableTrim(form.darkLogoUrl), faviconUrl: nullableTrim(form.faviconUrl),
     primaryColor: nullableTrim(form.primaryColor), borderRadius: nullableTrim(form.borderRadius),
-    darkMode: form.darkMode, hidePlatformBrand: form.hidePlatformBrand, customCss: nullableTrim(form.customCss),
+    darkMode: form.darkMode, hidePlatformBrand: form.hidePlatformBrand,
     copy: {
       loginTitle: undefinedTrim(form.loginTitle),
       loginSubtitle: undefinedTrim(form.loginSubtitle),
@@ -133,7 +132,7 @@ function formToPatch(form: BrandingFormState): TenantBrandingPatch {
     },
     legalLinks: { termsUrl: nullableTrim(form.termsUrl), privacyUrl: nullableTrim(form.privacyUrl) },
     loading: { preset: form.loadingPreset, message: sanitizeTenantLoadingMessage(form.loadingMessage), showTopProgress: form.loadingShowTopProgress },
-    theme: hasTheme ? form.theme : null,
+    theme: hasTheme ? { schemaVersion: 1, ...form.theme } : null,
   };
 }
 
@@ -269,8 +268,7 @@ export function BrandingEditorPanel({
       primaryColor: preset.primaryColor,
       borderRadius: preset.borderRadius,
       darkMode: preset.darkMode,
-      customCss: "",
-      theme: { preset: preset.id },
+      theme: { schemaVersion: 1, preset: preset.id },
     }));
     setNotice(`已套用「${preset.name}」视觉预设（保留品牌名、Logo、文案与加载配置，请点击保存生效）。`);
   };
@@ -410,7 +408,7 @@ export function BrandingEditorPanel({
                     id="branding-primary-color"
                     value={form.primaryColor}
                     onChange={(e) => updateField("primaryColor", e.target.value)}
-                    placeholder="#1E293B 或 oklch(...)"
+                    placeholder="#1E293B"
                     disabled={formDisabled}
                   />
                 </div>
@@ -526,22 +524,6 @@ export function BrandingEditorPanel({
                 id="branding-hide-platform"
                 checked={form.hidePlatformBrand}
                 onCheckedChange={(checked) => updateField("hidePlatformBrand", checked)}
-                disabled={formDisabled}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="branding-custom-css">高级自定义 CSS（可选）</Label>
-                <span className="text-xs text-muted-foreground">{form.customCss.length} / 16384</span>
-              </div>
-              <textarea
-                id="branding-custom-css"
-                rows={3}
-                className="min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                value={form.customCss}
-                onChange={(e) => updateField("customCss", e.target.value)}
-                placeholder="[data-idp-signin] { box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08); }"
                 disabled={formDisabled}
               />
             </div>

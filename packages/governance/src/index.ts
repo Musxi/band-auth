@@ -187,10 +187,8 @@ export {
   type ResolvedClientSubject,
 } from "./lifecycle.ts";
 export {
-  MAX_CUSTOM_CSS_LENGTH,
   resolveEffectiveBranding,
   sanitizeBrandingPatch,
-  sanitizeCustomCss,
 } from "./domains/branding.ts";
 export {
   normalizeCorsOrigins,

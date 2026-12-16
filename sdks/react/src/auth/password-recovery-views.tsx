@@ -1,6 +1,7 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
+import { resolveLocalizedError } from "../i18n.js";
 import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
 import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
@@ -75,7 +76,7 @@ export function ForgotPasswordForm({
       setSent(true);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || localization.common.unknownError);
+      setError(resolveLocalizedError(err, localization, localization.common.unknownError));
       setResetSignal((n) => n + 1);
       setCaptchaToken("");
       onError?.(errObj);
@@ -214,7 +215,7 @@ export function ResetPasswordForm({
       await onSuccess?.();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setError(errObj.message || localization.common.unknownError);
+      setError(resolveLocalizedError(err, localization, localization.common.unknownError));
       onError?.(errObj);
     } finally {
       setBusy(false);
@@ -350,7 +351,7 @@ export function EmailCallbackView({
         if (!active) return;
         const errObj = err instanceof Error ? err : new Error(String(err));
         setState("error");
-        setErrorMessage(errObj.message || t.callbackError);
+        setErrorMessage(resolveLocalizedError(err, localization, t.callbackError));
         onError?.(errObj);
       });
     return () => {

@@ -1,0 +1,248 @@
+{
+  "schemaVersion": 1,
+  "contract": "ThemeSpec v1",
+  "description": "Cross-repository conformance vectors. Implementations on all surfaces must normalize and resolve every case identically.",
+  "vectors": [
+    {
+      "id": "full-valid-theme",
+      "kind": "normalize",
+      "input": {
+        "schemaVersion": 1,
+        "mode": "dark",
+        "preset": "soft-glass",
+        "color": {
+          "primary": "#7c3aed",
+          "background": "#ffffff",
+          "surface": "#ffffff",
+          "foreground": "#1e1b4b",
+          "muted": "#6b7280",
+          "border": "#ddd6fe",
+          "ring": "#7c3aed",
+          "danger": "#be123c",
+          "success": "#047857",
+          "warning": "#854d0e"
+        },
+        "colorDark": {
+          "primary": "#A78BFA"
+        },
+        "radius": "12px",
+        "font": "rounded",
+        "density": "comfortable",
+        "shadow": "elevated",
+        "layout": {
+          "controlHeight": "42px",
+          "fontSize": "14px",
+          "spacing": "8px",
+          "maxWidth": "420px"
+        }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "mode": "dark",
+        "preset": "soft-glass",
+        "color": {
+          "primary": "#7c3aed",
+          "background": "#ffffff",
+          "surface": "#ffffff",
+          "foreground": "#1e1b4b",
+          "muted": "#6b7280",
+          "border": "#ddd6fe",
+          "ring": "#7c3aed",
+          "danger": "#be123c",
+          "success": "#047857",
+          "warning": "#854d0e"
+        },
+        "colorDark": {
+          "primary": "#A78BFA"
+        },
+        "radius": "12px",
+        "font": "rounded",
+        "density": "comfortable",
+        "shadow": "elevated",
+        "layout": {
+          "controlHeight": "42px",
+          "fontSize": "14px",
+          "spacing": "8px",
+          "maxWidth": "420px"
+        }
+      }
+    },
+    {
+      "id": "field-level-drop-and-unknown-ignore",
+      "kind": "normalize",
+      "input": {
+        "schemaVersion": 1,
+        "mode": "invalid",
+        "preset": "custom",
+        "color": {
+          "primary": "rgb(1,2,3)",
+          "background": "#fff",
+          "surface": " #112233 ",
+          "warning": "oklch(0.5 0.1 20)",
+          "danger": "#BE123C"
+        },
+        "colorDark": null,
+        "radius": "calc(1px)",
+        "font": "comic",
+        "density": "compact",
+        "shadow": "weird",
+        "layout": {
+          "controlHeight": "expression(1)",
+          "maxWidth": "480px",
+          "extra": "1px"
+        },
+        "fontFamily": "Inter",
+        "fontFamilyMono": "Fira Code",
+        "cssVars": {
+          "--band-x": "1px"
+        }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "color": {
+          "surface": "#112233",
+          "danger": "#BE123C"
+        },
+        "density": "compact",
+        "layout": {
+          "maxWidth": "480px"
+        }
+      }
+    },
+    {
+      "id": "schema-version-must-be-one",
+      "kind": "normalize",
+      "input": {
+        "schemaVersion": 2,
+        "preset": "minimal-saas"
+      },
+      "expected": null
+    },
+    {
+      "id": "missing-schema-version-returns-null",
+      "kind": "normalize",
+      "input": {
+        "preset": "minimal-saas",
+        "color": {
+          "primary": "#0F766E"
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "max-4096-bytes",
+      "kind": "normalize",
+      "input": {
+        "schemaVersion": 1,
+        "color": {
+          "primary": "#0F766E"
+        },
+        "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expected": null
+    },
+    {
+      "id": "preset-dark-terminal-dark-mode",
+      "kind": "resolve",
+      "input": {
+        "branding": {
+          "theme": {
+            "schemaVersion": 1,
+            "mode": "dark",
+            "preset": "dark-terminal"
+          }
+        }
+      },
+      "expected": {
+        "preset": "dark-terminal",
+        "isDark": true,
+        "colors": {
+          "primary": "#38BDF8",
+          "background": "#0B1120",
+          "surface": "#111827",
+          "foreground": "#E2E8F0",
+          "muted": "#94A3B8",
+          "border": "#1E293B",
+          "ring": "#38BDF8",
+          "danger": "#FB7185",
+          "success": "#34D399",
+          "warning": "#FBBF24"
+        },
+        "radius": "6px",
+        "font": "mono",
+        "density": "compact",
+        "shadow": "none",
+        "layout": {
+          "controlHeight": null,
+          "fontSize": null,
+          "spacing": null,
+          "maxWidth": null
+        }
+      }
+    },
+    {
+      "id": "contrast-failure-falls-back-to-whole-palette",
+      "kind": "resolve",
+      "input": {
+        "branding": {
+          "theme": {
+            "schemaVersion": 1,
+            "color": {
+              "primary": "#123456",
+              "foreground": "#FFFFFF",
+              "background": "#FFFFFF",
+              "surface": "#FFFFFF",
+              "danger": "#FF0000"
+            }
+          }
+        }
+      },
+      "expected": {
+        "preset": "custom",
+        "isDark": false,
+        "colors": {
+          "primary": "#0F766E",
+          "background": "#FFFFFF",
+          "surface": "#FFFFFF",
+          "foreground": "#0F172A",
+          "muted": "#64748B",
+          "border": "#E2E7F0",
+          "ring": "#0F766E",
+          "danger": "#BE123C",
+          "success": "#047857",
+          "warning": "#854D0E"
+        },
+        "radius": "8px",
+        "font": "system",
+        "density": "comfortable",
+        "shadow": "soft",
+        "layout": {
+          "controlHeight": null,
+          "fontSize": null,
+          "spacing": null,
+          "maxWidth": null
+        }
+      }
+    },
+    {
+      "id": "radius-derivation",
+      "kind": "derive-radii",
+      "input": "10px",
+      "expected": {
+        "panel": "10px",
+        "control": "8px",
+        "badge": "6px"
+      }
+    },
+    {
+      "id": "radius-derivation-clamp-zero",
+      "kind": "derive-radii",
+      "input": "2px",
+      "expected": {
+        "panel": "2px",
+        "control": "0px",
+        "badge": "0px"
+      }
+    }
+  ]
+}

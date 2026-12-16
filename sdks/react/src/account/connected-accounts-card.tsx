@@ -5,7 +5,7 @@ import type { AccountProfileMethod } from "@band-auth/js";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@idp/ui/atoms";
 import { useBandAuth } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
-import { formatMessage } from "../i18n.js";
+import { formatMessage, resolveLocalizedError, resolveProviderLabel } from "../i18n.js";
 import { navigateSafely } from "../safe-url.js";
 import {
   alertErrorStyle,
@@ -62,7 +62,7 @@ export function ConnectedAccountsCard({
       const errObj = err instanceof Error ? err : new Error(String(err));
       setStatus({
         type: "error",
-        text: code === "last_login_method_cannot_unlink" ? t.lastMethodLockedHint : errObj.message,
+        text: code === "last_login_method_cannot_unlink" ? t.lastMethodLockedHint : resolveLocalizedError(err, localization),
       });
       onError?.(errObj);
     } finally {
@@ -86,7 +86,7 @@ export function ConnectedAccountsCard({
       await onUpdate?.();
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
-      setStatus({ type: "error", text: errObj.message || localization.common.unknownError });
+      setStatus({ type: "error", text: resolveLocalizedError(err, localization, localization.common.unknownError) });
       onError?.(errObj);
     } finally {
       setBusyId(null);
@@ -121,7 +121,7 @@ export function ConnectedAccountsCard({
             className={slot("row")}
             style={listItemRowStyle}
           >
-            <span style={{ fontWeight: 500 }}>{item.label || item.providerId}</span>
+            <span style={{ fontWeight: 500 }}>{resolveProviderLabel(localization, item.providerId, item.label || item.providerId)}</span>
             <Button
               type="button"
               variant="outline"
@@ -150,7 +150,7 @@ export function ConnectedAccountsCard({
                 className={cn(slot("outlineButton"), slot("button"))}
                 style={{ ...outlineButtonStyle, width: "auto" }}
               >
-                {formatMessage(t.linkSocialButton, { provider: sp.label })}
+                {formatMessage(t.linkSocialButton, { provider: resolveProviderLabel(localization, sp.id, sp.label) })}
               </Button>
             ))}
           </div>

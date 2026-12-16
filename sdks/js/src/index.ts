@@ -177,4 +177,6 @@ export type {
   TenantThemePreset,
   TenantThemeShadow,
   TenantThemeTokens,
+  ThemeSpecMode,
+  ThemeSpecV1,
 } from "./theme/tokens.js";

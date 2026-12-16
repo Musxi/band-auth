@@ -1,0 +1,21 @@
+---
+import "@band-auth/react/styles.css";
+import AccountIsland from "../../components/account-island.tsx";
+import { hostAuthUiConfig, toThemeSpec } from "../../config/auth-ui.ts";
+
+const clientId = import.meta.env.PUBLIC_BAND_AUTH_CLIENT_ID ?? "cs_live_app_xxx";
+const themeSpec = toThemeSpec(hostAuthUiConfig.theme);
+---
+
+<section class="mx-auto max-w-5xl p-6">
+  <AccountIsland
+    clientId={clientId}
+    locale={hostAuthUiConfig.locale}
+    themeMode={themeSpec.mode}
+    branding={{ ...hostAuthUiConfig.branding, theme: themeSpec.tokens }}
+    localization={hostAuthUiConfig.localization}
+    hiddenCards={hostAuthUiConfig.hiddenCards}
+    capabilities={hostAuthUiConfig.capabilities}
+    client:only="react"
+  />
+</section>

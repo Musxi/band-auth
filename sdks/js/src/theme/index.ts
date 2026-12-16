@@ -7,8 +7,6 @@ import {
   pickContrastForeground,
   resolveAdaptivePrimaryColor,
   sanitizeThemeColor,
-  sanitizeThemeCssVar,
-  sanitizeThemeFontFamily,
   sanitizeThemeLength,
   sanitizeThemeRadius,
 } from "./contrast.js";
@@ -23,14 +21,22 @@ import {
   type TenantThemePreset,
   type TenantThemeShadow,
   type TenantThemeTokens,
+  type ThemeSpecV1,
+  type ThemeSpecMode,
   type TenantThemeColorTokens,
   type NormalizedTenantThemeTokens,
   type BuiltInThemePreset,
   THEME_PRESETS,
   THEME_PRESET_NAMES,
+  THEME_SPEC_SCHEMA_VERSION,
+  THEME_SPEC_MAX_BYTES,
   DEFAULT_THEME_TOKENS,
+  DEFAULT_DARK_THEME_COLORS,
+  deriveThemeRadii,
   isTenantThemePreset,
   normalizeTenantThemeTokens,
+  normalizeThemeSpecTokens,
+  normalizeThemeSpecV1,
 } from "./tokens.js";
 
 export {
@@ -42,8 +48,6 @@ export {
   pickContrastForeground,
   resolveAdaptivePrimaryColor,
   sanitizeThemeColor,
-  sanitizeThemeCssVar,
-  sanitizeThemeFontFamily,
   sanitizeThemeLength,
   sanitizeThemeRadius,
 };
@@ -51,9 +55,15 @@ export {
 export {
   THEME_PRESETS,
   THEME_PRESET_NAMES,
+  THEME_SPEC_SCHEMA_VERSION,
+  THEME_SPEC_MAX_BYTES,
   DEFAULT_THEME_TOKENS,
+  DEFAULT_DARK_THEME_COLORS,
+  deriveThemeRadii,
   isTenantThemePreset,
   normalizeTenantThemeTokens,
+  normalizeThemeSpecTokens,
+  normalizeThemeSpecV1,
   resolveThemeTokens,
 };
 
@@ -67,6 +77,8 @@ export type {
   TenantThemePreset,
   TenantThemeShadow,
   TenantThemeTokens,
+  ThemeSpecV1,
+  ThemeSpecMode,
   TenantThemeColorTokens,
   NormalizedTenantThemeTokens,
   BuiltInThemePreset,
@@ -137,17 +149,21 @@ function buildCssVariables(input: ResolveThemeTokensInput): { theme: ResolvedThe
   setColor("muted", ["--idp-muted", "--muted-foreground"]);
   setColor("danger", ["--status-danger", "--danger"]);
   setColor("success", ["--status-success", "--success"]);
+  setColor("warning", ["--status-warning", "--warning"]);
 
   if (theme.radius) {
-    vars["--idp-radius"] = theme.radius;
-    vars["--radius"] = theme.radius;
-    vars["--radius-md"] = theme.radius;
+    const radii = deriveThemeRadii(theme.radius);
+    vars["--idp-radius"] = radii.panel;
+    vars["--radius"] = radii.panel;
+    vars["--radius-sm"] = radii.badge;
+    vars["--radius-md"] = radii.control;
+    vars["--radius-lg"] = radii.panel;
   }
   if (input.branding?.theme) {
-    const fontSans = theme.fontFamily ?? FONT_STACKS[theme.font];
+    const fontSans = FONT_STACKS[theme.font];
     vars["--band-font-sans"] = fontSans;
     vars["--font-sans"] = fontSans;
-    const fontMono = theme.fontFamilyMono ?? FONT_STACKS.mono;
+    const fontMono = FONT_STACKS.mono;
     vars["--band-font-mono"] = fontMono;
     vars["--font-mono"] = fontMono;
     Object.assign(vars, DENSITY_VARS[theme.density], SHADOW_VARS[theme.shadow]);
@@ -155,7 +171,6 @@ function buildCssVariables(input: ResolveThemeTokensInput): { theme: ResolvedThe
     if (theme.layout.fontSize) vars["--band-control-font-size"] = theme.layout.fontSize;
     if (theme.layout.spacing) vars["--band-spacing"] = theme.layout.spacing;
     if (theme.layout.maxWidth) vars["--band-auth-max-width"] = theme.layout.maxWidth;
-    Object.assign(vars, theme.cssVars);
   }
   return { theme, vars };
 }

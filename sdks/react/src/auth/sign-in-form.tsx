@@ -13,7 +13,7 @@ import {
 import { AlertCircle, Eye, EyeOff, Info } from "lucide-react";
 import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
-import { formatMessage, type BandAuthLocalization } from "../i18n.js";
+import { formatMessage, resolveLocalizedError, type BandAuthLocalization } from "../i18n.js";
 import { navigateSafely, sanitizeNavigationUrl } from "../safe-url.js";
 import { alertErrorStyle, alertInfoStyle, cardStyle, inputStyle, outlineButtonStyle, primaryButtonStyle } from "../styles.js";
 import type { SignInProps } from "../types.js";
@@ -208,7 +208,7 @@ export function SignInForm({
 
   function handleFailure(err: unknown) {
     const errorObj = err instanceof Error ? err : new Error(String(err));
-    setError(errorObj.message || t.defaultError);
+    setError(resolveLocalizedError(err, auth.localization, t.defaultError));
     resetChallenge();
     onError?.(errorObj);
   }

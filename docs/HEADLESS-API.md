@@ -39,7 +39,7 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 
 | 用途 | 方法与路径 | 说明 |
 |---|---|---|
-| 读取白标品牌与 UI 模式 | `GET /api/platform/branding`（或 `GET /platform/branding`） | 支持 `?client_id=...`；返回 `BrandingResponseDto`（含 `brandName`、`logoUrl`、`primaryColor`、`borderRadius`、`darkMode`、`customCss`、`copy`、`legalLinks`、`signupEnabled`、`loginUiMode`、`customLoginUrl`、`customAccountUrl`、`accountUiMode`、`siteUrl`、`ui`、`client`）。站点级 `ui` 配置仅在携带能匹配站点的 `client_id` 时解析 |
+| 读取白标品牌与 UI 模式 | `GET /api/platform/branding`（或 `GET /platform/branding`） | 支持 `?client_id=...`；返回 `BrandingResponseDto`（含 `brandName`、`logoUrl`、`primaryColor`、`borderRadius`、`darkMode`、ThemeSpec v1 `theme`、`copy`、`legalLinks`、`signupEnabled`、`loginUiMode`、`customLoginUrl`、`customAccountUrl`、`accountUiMode`、`siteUrl`、`ui`、`client`）。站点级 `ui` 配置仅在携带能匹配站点的 `client_id` 时解析；`customCss` 已下线 |
 | 读取生效登录方式 | `GET /platform/login-methods` | 支持 `?client_id=...`；返回三层策略合并后的可用登录方式（`effectiveMethods`）、社交 Provider 列表、微信、Turnstile 与匿名开关 |
 
 ### 2. 登录、注册与找回密码
@@ -77,9 +77,11 @@ Band Auth 支持应用粒度配置 `loginUiMode`（`"hosted" | "embedded" | "cus
 | 修改密码 | `POST /platform/account/change-password` | `{ currentPassword, newPassword }` |
 | 请求/确认更改邮箱 | `POST /platform/account/email/request-change`<br>`POST /platform/account/email/confirm-change`<br>`POST /platform/account/email/confirm-merge` | `{ newEmail }` / `{ token }` / `{ token, confirmMerge }` |
 | 绑定 / 解绑登录方式 | `POST /link-social`<br>`POST /platform/account/methods/unlink` | 防止解绑最后一种可用登录方式（`last_login_method_cannot_unlink`） |
-| 管理设备会话 | `GET /list-sessions`<br>`POST /platform/account/sessions/:sessionId/revoke`<br>`POST /revoke-other-sessions` | 撤销指定或其它全部会话 |
+| 管理设备会话 | `GET /list-sessions`<br>`POST /revoke-session`<br>`POST /platform/account/sessions/:sessionId/revoke`<br>`POST /revoke-other-sessions` | 列出并撤销指定或其它全部会话（`/revoke-session` 接受 `{ token }`） |
+| 绑定手机号 | `POST /phone-number/send-otp`<br>`POST /phone-number/verify` | 仅用户池开启 `phoneNumber` 能力时使用；发送与校验短信验证码 |
 | 管理 Passkey | `GET /passkey/list-user-passkeys`<br>`GET /passkey/generate-register-options`<br>`POST /passkey/verify-registration`<br>`POST /passkey/delete-passkey` | 仅自定义域名模式启用；内嵌组件可用 `<AccountView hiddenCards={["passkeys"]} />` 隐藏不可用卡片 |
-| 2FA（TOTP）管理 | `POST /platform/account/2fa/setup`<br>`POST /platform/account/2fa/verify`<br>`POST /platform/account/2fa/disable` | 初始化秘钥与备份码、激活与关闭 2FA |
+| 2FA（TOTP）管理 | `POST /platform/account/2fa/setup`<br>`POST /platform/account/2fa/verify`<br>`POST /platform/account/2fa/disable`<br>`POST /two-factor/disable`<br>`POST /two-factor/generate-backup-codes` | 初始化秘钥与备份码、激活、关闭 2FA 与生成恢复码 |
+| 管理个人 API Key | `GET /api-key/list`<br>`POST /api-key/create`<br>`POST /api-key/update`<br>`POST /api-key/delete` | 仅用户池开启 `apiKey` 能力且未隐藏 `apiKeys` 卡片时由账户中心调用 |
 | 撤销站点授权 | `POST /platform/account/grants/:siteId/revoke` | 撤销对特定站点的授权 |
 | 账号注销冷静期 | `POST /platform/account/deletion/request`<br>`POST /platform/account/deletion/cancel` | 发起注销申请（默认 7 天冷静期）与冷静期内撤销 |
 
