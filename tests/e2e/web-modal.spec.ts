@@ -61,7 +61,11 @@ async function mountFixture(page: import("@playwright/test").Page, options: Reco
       return;
     }
     if (url.pathname === "/api/auth/band/account/session" || url.pathname === "/api/auth/session") {
-      await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ authenticated: false }) });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ authenticated: false, session: null, user: null }),
+      });
       return;
     }
     await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "not_found" }) });
@@ -195,6 +199,216 @@ test("Web Component 弹窗：chunk 加载失败展示内联错误态、重试与
   // returnTo 已被净化，不会跳到外站
   expect(fallbackHref).toBe("/api/auth/start?return_to=%2F");
   expect(errors.filter((e) => !e.includes("503") && !e.includes("Failed to load"))).toEqual([]);
+});
+
+test("Web Component 弹窗：themeMode=light 覆盖 branding darkMode=dark，嵌套 customCss 生效，copy 防原型污染，Shadow DOM 背景隔离不阻断交互", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+  await mountFixture(page, {
+    bffBasePath: "/api/auth",
+    clientId: "cs_live_demo",
+    returnTo: "/dashboard",
+    locale: "zh-CN",
+    themeMode: "light",
+    hidePlatformBrand: true,
+    copy: {
+      "__proto__.polluted": "yes",
+      "constructor.prototype.polluted2": "yes",
+      "prototype.polluted3": "yes",
+      "signIn.subtitle": "自定义安全副标题",
+    },
+    initialBranding: {
+      mode: "tenant",
+      branding: {
+        brandName: "Acme",
+        darkMode: "dark",
+        theme: { preset: "minimal-saas", color: { primary: "#111827" } },
+        customCss: [
+          "@media (min-width: 1px){:root{--probe: rgb(1, 2, 3)} html, body{outline-offset: 7px}}",
+          "@supports (display: grid){body .ba-modal{display: grid}}",
+        ].join("\n"),
+      },
+    },
+    initialSession: null,
+  });
+  await page.locator("#open-btn").click();
+  const portal = page.locator("band-auth-signin-modal").locator("[data-band-modal-portal]");
+  await expect(portal).toContainText("自定义安全副标题");
+
+  // 显式 themeMode=light 必须压过 branding.darkMode=dark，DOM 主题属性与令牌一致
+  const themeSnapshot = await page.evaluate(() => {
+    const host = document.querySelector("band-auth-signin-modal") as HTMLElement;
+    const shadow = host.shadowRoot!;
+    const customStyle = shadow.querySelector("[data-band-custom-css]");
+    const scope = shadow.querySelector(".band-auth") as HTMLElement | null;
+    const main = document.querySelector("main")!;
+    return {
+      theme: host.getAttribute("data-ba-theme"),
+      primary: host.style.getPropertyValue("--primary"),
+      card: host.style.getPropertyValue("--card"),
+      customCss: customStyle?.textContent ?? "",
+      probe: scope ? getComputedStyle(scope).getPropertyValue("--probe").trim() : "",
+      mainInert: main.hasAttribute("inert"),
+      mainAriaHidden: main.getAttribute("aria-hidden"),
+      polluted: ({} as Record<string, unknown>).polluted ?? null,
+      polluted2: Object.prototype.polluted2 ?? null,
+      polluted3: ({} as Record<string, unknown>).polluted3 ?? null,
+    };
+  });
+  expect(themeSnapshot.theme).toBe("light");
+  expect(themeSnapshot.primary).toBe("#111827");
+  expect(themeSnapshot.card).toBe("#FFFFFF");
+  expect(themeSnapshot.customCss).toContain("@media (min-width: 1px)");
+  expect(themeSnapshot.customCss).toContain(".band-auth{--probe: rgb(1, 2, 3)}");
+  expect(themeSnapshot.customCss).not.toMatch(/(^|[{}]\s*)(:root|html|body)(?=[\s,{.:#[>+~]|$])/m);
+  expect(themeSnapshot.probe).toBe("rgb(1, 2, 3)");
+  expect(themeSnapshot.mainInert).toBe(false);
+  expect(themeSnapshot.mainAriaHidden).toBeNull();
+  expect(themeSnapshot.polluted).toBeNull();
+  expect(themeSnapshot.polluted2).toBeNull();
+  expect(themeSnapshot.polluted3).toBeNull();
+
+  // 弹窗在 Shadow DOM 内仍可被无障碍角色查询并交互（背景隔离不得污染宿主祖先）
+  await expect(portal.getByRole("button", { name: "登录", exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Web Component 弹窗：主题切换清理旧 CSS 变量，恶意 bffBasePath 不跨源且不输出降级链接", async ({ page }) => {
+  const externalRequests: string[] = [];
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== "https://web-modal.test") {
+      externalRequests.push(url.toString());
+      await route.abort();
+      return;
+    }
+    await route.fallback();
+  });
+  await mountFixture(page, {
+    bffBasePath: "/api/auth",
+    clientId: "cs_live_demo",
+    returnTo: "/dashboard",
+    locale: "zh-CN",
+    themeMode: "light",
+    appearance: { variables: { primaryColor: "#123456", borderColor: "#654321" } },
+    initialBranding: { mode: "tenant", branding: { brandName: "Acme" } },
+    initialSession: null,
+  });
+  await page.locator("#open-btn").click();
+  await expect(page.locator("band-auth-signin-modal").locator("[role='dialog']")).toBeVisible();
+  const beforeClear = await page.evaluate(() => {
+    const host = document.querySelector("band-auth-signin-modal") as HTMLElement;
+    return { primary: host.style.getPropertyValue("--primary"), border: host.style.getPropertyValue("--border") };
+  });
+  expect(beforeClear.primary).toBe("#123456");
+  expect(beforeClear.border).toBe("#654321");
+  await page.evaluate(() => {
+    const host = document.querySelector("band-auth-signin-modal") as HTMLElement & { appearance?: unknown };
+    host.appearance = undefined;
+  });
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const host = document.querySelector("band-auth-signin-modal") as HTMLElement;
+        return host.style.getPropertyValue("--primary");
+      }),
+    )
+    .toBe("");
+  const afterClear = await page.evaluate(() => {
+    const host = document.querySelector("band-auth-signin-modal") as HTMLElement;
+    return { primary: host.style.getPropertyValue("--primary"), border: host.style.getPropertyValue("--border") };
+  });
+  expect(afterClear.primary).toBe("");
+  expect(afterClear.border).toBe("");
+  expect(externalRequests).toEqual([]);
+
+  // 恶意协议相对 bffBasePath：chunk 加载失败时不得指向 //evil.example，也不产生跨源请求
+  await page.unroute("https://web-modal.test/**");
+  await page.route("https://web-modal.test/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/") {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: fixtureHtml({
+          bffBasePath: "//evil.example/auth",
+          clientId: "cs_live_demo",
+          returnTo: "/dashboard",
+          locale: "zh-CN",
+        }),
+      });
+      return;
+    }
+    if (url.pathname === "/index.js") {
+      await route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: readFileSync(resolve(DIST, "index.js"), "utf8") });
+      return;
+    }
+    if (/^\/modal-bootstrap-.*\.js$/.test(url.pathname)) {
+      await route.fulfill({ status: 503, contentType: "text/plain", body: "chunk unavailable" });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("https://web-modal.test/");
+  await page.locator("#open-btn").click();
+  const errorCard = page.locator("band-auth-signin-modal").locator("[data-band-web-placeholder] [role='alertdialog']");
+  await expect(errorCard).toBeVisible();
+  await expect(errorCard.locator("[data-band-web-fallback]")).toHaveCount(0);
+  expect(externalRequests).toEqual([]);
+});
+
+test("Web Component 弹窗：390px 视口无横向溢出，Esc 关闭并解除背景隔离，destroy 清理宿主与 Shadow DOM", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mountFixture(page, {
+    bffBasePath: "/api/auth",
+    clientId: "cs_live_demo",
+    returnTo: "/dashboard",
+    locale: "zh-CN",
+    themeMode: "light",
+    initialBranding: { mode: "tenant", branding: { brandName: "Acme" } },
+    initialSession: null,
+  });
+  await page.locator("#open-btn").click();
+  const host = page.locator("band-auth-signin-modal");
+  const dialog = host.locator("[role='dialog']");
+  await expect(dialog).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const el = document.querySelector("band-auth-signin-modal") as HTMLElement;
+    const dlg = el.shadowRoot!.querySelector("[role='dialog']") as HTMLElement | null;
+    const rect = dlg?.getBoundingClientRect();
+    const main = document.querySelector("main")!;
+    return {
+      docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      dialogOverflow: rect ? Math.max(0, rect.right - window.innerWidth) + Math.max(0, -rect.left) : 0,
+      mainInert: main.hasAttribute("inert"),
+      mainAriaHidden: main.getAttribute("aria-hidden"),
+    };
+  });
+  expect(layout.docOverflow).toBeLessThanOrEqual(0);
+  expect(layout.dialogOverflow).toBeLessThanOrEqual(0);
+  expect(layout.mainInert).toBe(false);
+  expect(layout.mainAriaHidden).toBeNull();
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(host).not.toHaveAttribute("open", "");
+  const afterClose = await page.evaluate(() => {
+    const main = document.querySelector("main")!;
+    return { inert: main.hasAttribute("inert"), ariaHidden: main.getAttribute("aria-hidden") };
+  });
+  expect(afterClose).toEqual({ inert: false, ariaHidden: null });
+
+  await page.evaluate(() => {
+    (window as unknown as { __modal: { destroy(): void } }).__modal.destroy();
+  });
+  await expect(host).toHaveCount(0);
+  const shadowCleared = await page.evaluate(() => {
+    const root = document.getElementById("auth-root")!;
+    const el = root.querySelector("band-auth-signin-modal") as HTMLElement | null;
+    return { childCount: root.childElementCount, shadowGone: el === null || el.shadowRoot === null };
+  });
+  expect(shadowCleared.childCount).toBe(0);
+  expect(shadowCleared.shadowGone).toBe(true);
 });
 
 test("真实运行时：Web Component + 真实 IdP + 真实 @band-auth/server BFF 完成登录与登出", async ({ page }) => {

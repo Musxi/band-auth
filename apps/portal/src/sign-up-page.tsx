@@ -1,5 +1,4 @@
-import { AuthView } from "@band-auth/react";
-import { UserPlus } from "lucide-react";
+import { AuthView, formatMessage, useLocalization } from "@band-auth/react";
 import { AuthShell } from "@/components/auth-shell";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
@@ -10,24 +9,20 @@ import { safeNavigate } from "@/lib/safe-navigate";
  */
 export default function SignUpPage() {
   const branding = useBranding();
+  const { localization } = useLocalization();
   const searchSuffix = typeof window !== "undefined" ? window.location.search : "";
   const loginUrl = `${withPortalPrefix(PORTAL_ROUTES.login)}${searchSuffix}`;
   const verifyCallbackUrl = `${typeof window !== "undefined" ? window.location.origin : ""}${withPortalPrefix(PORTAL_ROUTES.verifyEmail)}?verified=1`;
 
-  const signUpTitle = branding.copy.signUpTitle?.trim() || `注册 ${branding.brandName} 账号`;
+  const signUpTitle =
+    branding.copy.signUpTitle?.trim() ||
+    formatMessage(localization.signUp.title, { brandName: branding.brandName });
   const signUpSubtitle =
     branding.copy.signUpSubtitle?.trim() ||
-    (branding.hidePlatformBrand
-      ? `创建 ${branding.brandName} 账号以继续访问服务`
-      : `一个 ${branding.brandName} 账号可安全访问当前用户池内的全部应用`);
+    formatMessage(localization.signUp.subtitle, { brandName: branding.brandName });
 
   return (
-    <AuthShell
-      title={signUpTitle}
-      pageTitle="注册账号"
-      subtitle={signUpSubtitle}
-      icon={<UserPlus className="size-5" aria-hidden="true" />}
-    >
+    <AuthShell title={signUpTitle} subtitle={signUpSubtitle}>
       <AuthView
         view="sign-up"
         hideHeader

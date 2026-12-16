@@ -38,6 +38,10 @@ export interface BandAuthLocalization {
   signIn: {
     title: string;
     subtitle: string;
+    redirectingTo: string;
+    accountLinkConflictNotice: string;
+    termsDisclosureButton: string;
+    termsDisclosureBody: string;
     tabsLabel: string;
     tabs: {
       email_password: string;
@@ -140,6 +144,7 @@ export interface BandAuthLocalization {
     resendingButton: string;
     resendSuccess: string;
     resendError: string;
+    resendCooldown: string;
     hasAccount: string;
     signInLink: string;
     nameRequiredError: string;
@@ -161,6 +166,8 @@ export interface BandAuthLocalization {
     callbackVerifying: string;
     callbackSuccess: string;
     callbackError: string;
+    verifyEmailReservedError: string;
+    verifyEmailResendInstruction: string;
     ssoTitle: string;
     ssoSubtitle: string;
     ssoButton: string;

@@ -205,7 +205,7 @@ export function resolveThemeTokens(input: ResolveThemeTokensInput): ResolvedThem
   const rawTheme = branding?.theme ?? null;
   const theme = rawTheme ? normalizeTenantThemeTokens(rawTheme) : null;
   const vars = input.appearance?.variables ?? {};
-  const isDark = input.isDark === true || isDarkThemeMode(branding?.darkMode);
+  const isDark = typeof input.isDark === "boolean" ? input.isDark : isDarkThemeMode(branding?.darkMode);
 
   const presetName: TenantThemePreset = theme?.preset ?? "custom";
   const presetTokens = presetName !== "custom" ? THEME_PRESETS[presetName] : null;

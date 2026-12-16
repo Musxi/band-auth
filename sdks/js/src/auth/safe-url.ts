@@ -11,6 +11,23 @@ export interface SanitizeNavigationUrlOptions {
   allowHash?: boolean;
 }
 
+/**
+ * 规范化同源 BFF 前缀（如 `/api/auth`）：
+ * - 拦截协议相对 `//evil.example`、反斜杠混淆、控制字符与完整 URL；
+ * - 相对前缀自动补前导 `/`；非法输入返回空串，由调用方放弃 BFF 访问而不是请求外站。
+ */
+export function normalizeBffBasePath(raw?: string | null): string {
+  const trimmed = (raw ?? "").trim().replace(/\/+$/u, "");
+  if (!trimmed) return "";
+  if (/[\u0000-\u001F\u007F\\]/.test(trimmed)) return "";
+  if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return "";
+  if (!trimmed.startsWith("/")) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return "";
+    return `/${trimmed}`;
+  }
+  return trimmed;
+}
+
 /** 从 URL 或 origin 字符串安全提取标准化 origin（仅接受 http:/https:）。 */
 export function extractSafeOrigin(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== "string") return null;

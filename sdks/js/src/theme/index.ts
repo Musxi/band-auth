@@ -151,14 +151,15 @@ function buildCssVariables(input: ResolveThemeTokensInput): { theme: ResolvedThe
 export function resolveThemeCssVariables(
   inputOrBranding?: ResolveThemeTokensInput | { branding?: BrandingThemeInput | null } | null,
   appearance?: { variables?: Record<string, string | undefined> } | null,
-  isDark = false,
+  isDark?: boolean,
 ): Record<string, string> {
   let input: ResolveThemeTokensInput;
+  const explicitDark = isDark === undefined ? {} : { isDark };
   const isLegacyBrandingResponse =
     Boolean(inputOrBranding && typeof inputOrBranding === "object" && "mode" in inputOrBranding && "branding" in inputOrBranding);
   if (isLegacyBrandingResponse) {
     const raw = inputOrBranding as { branding?: BrandingThemeInput | null };
-    input = { branding: raw.branding ?? null, appearance, isDark };
+    input = { branding: raw.branding ?? null, appearance, ...explicitDark };
   } else if (
     inputOrBranding &&
     typeof inputOrBranding === "object" &&
@@ -166,7 +167,7 @@ export function resolveThemeCssVariables(
   ) {
     input = inputOrBranding as ResolveThemeTokensInput;
   } else {
-    input = { branding: (inputOrBranding as BrandingThemeInput | null | undefined) ?? null, appearance, isDark };
+    input = { branding: (inputOrBranding as BrandingThemeInput | null | undefined) ?? null, appearance, ...explicitDark };
   }
   const { theme, vars } = buildCssVariables(input);
   if (!theme.hasExplicitTheme) return {};

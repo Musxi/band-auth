@@ -20,6 +20,8 @@ export interface CloudflareLocals {
 export interface AstroContextLike {
   request: Request;
   locals: CloudflareLocals;
+  /** Astro 构建期预渲染页面没有 Workers 运行时绑定 */
+  isPrerendered?: boolean;
 }
 
 function requireEnv(env: AppEnv, name: keyof AppEnv): string {

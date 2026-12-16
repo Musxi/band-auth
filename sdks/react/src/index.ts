@@ -66,6 +66,7 @@ export type {
   AuthHeaderSlotProps,
   AuthViewName,
   AuthViewProps,
+  AuthViewSuccessPayload,
   BandAuthAppearance,
   BandAuthCapabilities,
   BandAuthContextValue,

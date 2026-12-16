@@ -47,27 +47,6 @@ export interface BrandingContextValue {
   loading: TenantLoadingConfig;
 }
 
-function computeContrastForegroundForHex(hex: string): string | null {
-  const clean = hex.trim().replace(/^#/, "");
-  let r: number;
-  let g: number;
-  let b: number;
-  if (clean.length === 3 || clean.length === 4) {
-    r = Number.parseInt(clean[0]! + clean[0]!, 16);
-    g = Number.parseInt(clean[1]! + clean[1]!, 16);
-    b = Number.parseInt(clean[2]! + clean[2]!, 16);
-  } else if (clean.length === 6 || clean.length === 8) {
-    r = Number.parseInt(clean.slice(0, 2), 16);
-    g = Number.parseInt(clean.slice(2, 4), 16);
-    b = Number.parseInt(clean.slice(4, 6), 16);
-  } else {
-    return null;
-  }
-  if (![r, g, b].every(Number.isFinite)) return null;
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62 ? "#0f172a" : "#f8fafc";
-}
-
 function resolveDarkActive(
   mode: "auto" | "light" | "dark" | undefined,
   root: HTMLElement | null = typeof document !== "undefined" ? document.documentElement : null,
@@ -105,7 +84,7 @@ function setOrClearBrandingColor(
       root.style.setProperty("--primary-foreground", fg);
       root.style.setProperty("--idp-primary-foreground", fg);
     } else {
-      const fg = computeContrastForegroundForHex("#0F766E") ?? "#f8fafc";
+      const fg = isDark ? TENANT_FALLBACK_PRIMARY_FG_DARK : TENANT_FALLBACK_PRIMARY_FG_LIGHT;
       root.style.setProperty("--primary-foreground", fg);
       root.style.setProperty("--idp-primary-foreground", fg);
     }
@@ -345,25 +324,8 @@ export function useBranding(): BrandingContextValue {
 /**
  * 门户统一品牌标识渲染：自定义 Logo > 白标首字母中性徽章（严禁泄露 BandAuthMark） > 平台 BandAuthMark。
  */
-export function PortalBrandBadge({
-  size = 44,
-  icon,
-}: {
-  size?: number;
-  icon?: ReactNode;
-}) {
+export function PortalBrandBadge({ size = 44 }: { size?: number }) {
   const branding = useBranding();
-
-  if (icon) {
-    return (
-      <div
-        style={{ width: size, height: size }}
-        className="flex shrink-0 items-center justify-center rounded-[8px] border border-border bg-card text-primary"
-      >
-        {icon}
-      </div>
-    );
-  }
 
   if (branding.logoUrl) {
     return (
@@ -382,8 +344,13 @@ export function PortalBrandBadge({
       <div
         role="img"
         aria-label={branding.brandName}
-        style={{ width: size, height: size, fontSize: Math.max(14, Math.round(size * 0.44)) }}
-        className="flex shrink-0 items-center justify-center rounded-[8px] bg-primary font-semibold tracking-tight text-primary-foreground shadow-sm select-none"
+        style={{
+          width: size,
+          height: size,
+          fontSize: Math.max(14, Math.round(size * 0.44)),
+          borderRadius: "var(--idp-radius, var(--radius, 8px))",
+        }}
+        className="flex shrink-0 items-center justify-center bg-primary font-semibold tracking-tight text-primary-foreground shadow-sm select-none"
       >
         {initial}
       </div>

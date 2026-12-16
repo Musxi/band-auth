@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, transformWithEsbuild } from "vite";
 import react from "@vitejs/plugin-react";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,7 +6,25 @@ import { fileURLToPath } from "node:url";
 const currentDir = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "band-auth-minify-esm",
+      apply: "build",
+      async generateBundle(_options, bundle) {
+        for (const item of Object.values(bundle)) {
+          if (item.type !== "chunk" || !item.fileName.endsWith(".js")) continue;
+          const result = await transformWithEsbuild(item.code, item.fileName, {
+            loader: "js",
+            minify: true,
+            target: "es2022",
+            format: "esm",
+          });
+          item.code = result.code;
+        }
+      },
+    },
+  ],
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
   },

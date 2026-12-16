@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SessionPayload } from "@band-auth/js";
 import { AccountSwitcher, useBandAuth } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
-import { AlertCircle, Users } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
@@ -58,7 +58,7 @@ export default function SelectAccountPage() {
   const loginUrl = `${withPortalPrefix(PORTAL_ROUTES.login)}${window.location.search}`;
 
   return (
-    <AuthShell title="选择账号" icon={<Users className="size-5" aria-hidden="true" />}>
+    <AuthShell title="选择账号">
       <Card>
         <CardHeader className="pb-2">
           <p className="text-xs text-muted-foreground">请选择用于登录此网站的账号</p>

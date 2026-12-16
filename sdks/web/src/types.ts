@@ -91,12 +91,17 @@ export interface BandAuthModalOptions {
   /** BFF 路由前缀，默认 `/api/auth` */
   bffBasePath?: string;
   returnTo?: string;
+  /** 重置密码邮件回跳地址（透传 AuthView） */
+  redirectTo?: string;
+  /** 重置密码 / 邮箱验证回调令牌（透传 AuthView） */
+  token?: string;
+  callbackURL?: string;
   locale?: BandAuthModalLocale;
   view?: BandAuthModalView;
   /** 租户场景默认 true（白标） */
   hidePlatformBrand?: boolean;
   themeMode?: BandAuthModalThemeMode;
-  /** 默认 false */
+  /** 默认 true */
   closeOnBackdrop?: boolean;
   autoOpen?: boolean;
   initialBranding?: BandAuthModalBrandingResponseLike | null;
@@ -107,6 +112,8 @@ export interface BandAuthModalOptions {
   onOpenChange?: (open: boolean) => void;
   onSuccess?: (detail: BandAuthModalSuccessDetail) => void;
   onError?: (detail: BandAuthModalErrorDetail) => void;
+  /** 会话过期重验成功后回调（此时弹窗已关闭，页面草稿保持不变） */
+  onSessionRecovered?: () => void | Promise<void>;
 }
 
 export interface BandAuthModalController {
@@ -116,12 +123,14 @@ export interface BandAuthModalController {
     destroy(): void;
     refreshSession(): Promise<void>;
     signOut(): Promise<void>;
+    openSessionExpired(): Promise<void>;
   };
   open(): void;
   close(): void;
   destroy(): void;
   refreshSession(): Promise<void>;
   signOut(): Promise<void>;
+  openSessionExpired(): Promise<void>;
 }
 
 export interface BandAuthModalBootstrapOptions {
@@ -138,5 +147,6 @@ export interface BandAuthModalBootstrapHandle {
   updateOptions(): void;
   refreshSession(): Promise<void>;
   signOut(): Promise<void>;
+  openSessionExpired(): void;
   destroy(): void;
 }

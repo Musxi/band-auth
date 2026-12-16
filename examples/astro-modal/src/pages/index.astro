@@ -1,4 +1,5 @@
 ---
+import BaseLayout from "../layouts/BaseLayout.astro";
 import { buildInitialSession } from "@band-auth/astro";
 import { readPublicAuthEnv, requireRuntimeEnv } from "../lib/app-env";
 
@@ -14,65 +15,22 @@ if (!brandingRes.ok) {
   throw new Error(`Failed to load Band Auth branding: HTTP ${brandingRes.status}`);
 }
 const initialBranding = await brandingRes.json();
+
+const pageData = {
+  authBaseUrl,
+  clientId,
+  bffBasePath: "/api/auth",
+  initialBranding,
+  initialSession,
+};
 ---
 
-<!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Astro + Band Auth 登录弹窗示例</title>
-  </head>
-  <body>
-    <main>
-      <h1>Astro 站点（零 React 依赖）</h1>
-      <p id="auth-status">
-        {initialSession ? `已登录：${initialSession.user.email ?? initialSession.user.id}` : "未登录"}
-      </p>
-      <button type="button" id="open-login">登录 / 切换账号</button>
-      <a href="/dashboard">进入受保护页面</a>
-    </main>
-    <div id="auth-root"></div>
-    <script is:inline define:vars={{ initialBranding, initialSession, clientId, authBaseUrl }}>
-      window.__BAND_AUTH_PAGE__ = { initialBranding, initialSession, clientId, authBaseUrl };
-    </script>
-    <script>
-      import { mountBandAuthModal, type BandAuthModalController } from "@band-auth/web";
-
-      type PageData = {
-        initialBranding: unknown;
-        initialSession: unknown;
-        clientId: string;
-        authBaseUrl: string;
-      };
-      const page = (window as unknown as { __BAND_AUTH_PAGE__: PageData }).__BAND_AUTH_PAGE__;
-      let modal: BandAuthModalController | null = null;
-      function ensureModal() {
-        if (modal) return modal;
-        const root = document.getElementById("auth-root");
-        if (!root) throw new Error("Missing #auth-root");
-        modal = mountBandAuthModal(root, {
-          baseUrl: page.authBaseUrl,
-          bffBasePath: "/api/auth",
-          clientId: page.clientId,
-          returnTo: window.location.pathname,
-          locale: "zh-CN",
-          themeMode: "auto",
-          hidePlatformBrand: true,
-          initialBranding: page.initialBranding as never,
-          initialSession: page.initialSession as never,
-          onSuccess(detail) {
-            const status = document.getElementById("auth-status");
-            if (status) status.textContent = `已登录：${detail.user?.email ?? detail.user?.id ?? ""}`;
-          },
-          onError(detail) {
-            console.warn("[band-auth]", detail.code, detail.message);
-          },
-        });
-        return modal;
-      }
-
-      document.getElementById("open-login")?.addEventListener("click", () => ensureModal().open());
-    </script>
-  </body>
-</html>
+<BaseLayout title="Astro + Band Auth 登录弹窗示例" pageData={pageData}>
+  <h1>Astro 站点（零 React 依赖）</h1>
+  <p id="auth-status">
+    {initialSession ? `已登录：${initialSession.user.email ?? initialSession.user.id}` : "未登录"}
+  </p>
+  <button type="button" id="open-login" data-open-login>登录 / 切换账号</button>
+  <a href="/about">查看关于页（View Transitions 客户端导航）</a>
+  <a href="/dashboard">进入受保护页面</a>
+</BaseLayout>

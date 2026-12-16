@@ -1,6 +1,6 @@
 /** Ported from better-auth-ui (https://github.com/daveycodez/better-auth-ui) — MIT License, see THIRD_PARTY_NOTICES.md */
 
-import { useState, type FormEvent, type JSX } from "react";
+import { useEffect, useState, type FormEvent, type JSX } from "react";
 import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
 import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName } from "../class-names.js";
@@ -49,6 +49,13 @@ export function SignUpForm({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((n) => Math.max(0, n - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const slot = (slotName: Parameters<typeof resolveSlotClassName>[0], base?: string) =>
     resolveSlotClassName(slotName, base, providerClassNames, classNames);
@@ -59,10 +66,10 @@ export function SignUpForm({
       : !branding.loaded || branding.signupEnabled;
 
   const title =
-    branding.data?.branding?.copy?.signUpTitle?.trim() ||
+    branding.copy.signUpTitle?.trim() ||
     formatMessage(t.title, { brandName: branding.brandName });
   const subtitle =
-    branding.data?.branding?.copy?.signUpSubtitle?.trim() ||
+    branding.copy.signUpSubtitle?.trim() ||
     formatMessage(t.subtitle, { brandName: branding.brandName });
 
   const safeSignInHref =
@@ -159,6 +166,7 @@ export function SignUpForm({
         ...(callbackURL ? { callbackURL } : {}),
       });
       setNotice(t.resendSuccess);
+      setResendCooldown(60);
     } catch (err) {
       const errObj = err instanceof Error ? err : new Error(String(err));
       setError(errObj.message || t.resendError);
@@ -190,12 +198,17 @@ export function SignUpForm({
             <Button
               type="button"
               variant="outline"
-              disabled={busy}
+              disabled={busy || resendCooldown > 0}
               onClick={() => void handleResend()}
               className={cn(slot("outlineButton"), slot("button"))}
               style={outlineButtonStyle}
+              data-band-resend-cooldown={resendCooldown > 0 ? String(resendCooldown) : undefined}
             >
-              {busy ? t.resendingButton : t.resendButton}
+              {busy
+                ? t.resendingButton
+                : resendCooldown > 0
+                  ? formatMessage(t.resendCooldown, { seconds: resendCooldown })
+                  : t.resendButton}
             </Button>
           </div>
         ) : (

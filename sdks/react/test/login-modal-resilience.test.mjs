@@ -468,7 +468,7 @@ test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外�
     let authView = findElement(h.getOutput(), (el) => el.type === AuthView);
     assert.ok(authView, "弹窗内部渲染 AuthView");
     assert.equal(authView.props.hideLegalLinks, true);
-    assert.equal(authView.props.redirectTo, "https://auth.example.com/reset-password");
+    assert.equal(authView.props.redirectTo, undefined, "未传 redirectTo 时不得硬编码 /reset-password");
     assert.equal(authView.props.forgotPasswordUrl, undefined, "未传外链时交由 AuthView 切换内置视图");
     assert.equal(authView.props.signUpUrl, undefined);
 
@@ -484,7 +484,7 @@ test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外�
       await hv.flush();
       const forgot = findElement(hv.getOutput(), (el) => el.type === ForgotPasswordForm);
       assert.ok(forgot, "点击找回密码应切换到内置找回密码表单");
-      assert.equal(forgot.props.redirectTo, "https://auth.example.com/reset-password");
+      assert.equal(forgot.props.redirectTo, undefined, "未配置时重置回跳保持为空，由调用方或 SDK 配置决定");
       assert.equal(typeof forgot.props.onBackToSignIn, "function");
       forgot.props.onBackToSignIn();
       await hv.flush();
@@ -533,12 +533,17 @@ test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外�
 
   // 外部回调/URL 优先，危险 URL 不直接下发；合法外链保留
   let externalForgotClicks = 0;
+  const flowPayloads = [];
   const h2 = mountHookHarness(
     () =>
       SignInModal({
         open: true,
         bffBasePath: "",
         onOpenChange: () => {},
+        redirectTo: "https://auth.example.com/custom/reset",
+        onFlowSuccess: async (payload) => {
+          flowPayloads.push(payload);
+        },
         forgotPasswordUrl: "https://auth.example.com/forgot-password",
         onForgotPasswordClick: () => {
           externalForgotClicks += 1;
@@ -554,6 +559,10 @@ test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外�
     assert.ok(av2);
     assert.equal(av2.props.forgotPasswordUrl, "https://auth.example.com/forgot-password");
     assert.equal(av2.props.signUpUrl, undefined, "危险 URL 不得下发");
+    assert.equal(av2.props.redirectTo, "https://auth.example.com/custom/reset", "显式配置的重置回跳应透传");
+    const verifyPayload = { verified: true };
+    await av2.props.onSuccess(verifyPayload);
+    assert.deepEqual(flowPayloads, [verifyPayload], "非会话流程回调应转交 onFlowSuccess 且不被吞掉");
     const h2v = mountHookHarness(() => AuthView(av2.props), ctxMap);
     try {
       await h2v.flush();

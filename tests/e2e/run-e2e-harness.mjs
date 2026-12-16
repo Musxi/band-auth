@@ -67,6 +67,14 @@ const M6_OWNER_ID = "e2e_m6_owner_001";
 const M6_OWNER_EMAIL = process.env.E2E_M6_OWNER_EMAIL || "m6-owner@example.com";
 const M6_MEMBER_ID = "e2e_m6_member_001";
 const M6_MEMBER_EMAIL = process.env.E2E_M6_MEMBER_EMAIL || "m6-member@example.com";
+const MODAL_SUPER_ID = "e2e_modal_super_001";
+const MODAL_SUPER_EMAIL = "modal-super@example.com";
+const MODAL_FLOW_ID = "e2e_modal_flow_001";
+const MODAL_FLOW_EMAIL = "modal-flow@example.com";
+const MODAL_MFA_ID = "e2e_modal_mfa_001";
+const MODAL_MFA_EMAIL = "modal-mfa@example.com";
+const MODAL_PASSKEY_ID = "e2e_modal_passkey_001";
+const MODAL_PASSKEY_EMAIL = "modal-passkey@example.com";
 
 const E2E_SECRET = "e2e-workerd-high-entropy-secret-92837465!";
 const E2E_PAIRWISE_SECRET = "e2e-workerd-pairwise-hmac-secret-19283746!";
@@ -285,6 +293,10 @@ const seedUsers = [
   { id: M6_PORTAL_SUPER_ID, name: "M6 门户验收超管", email: M6_PORTAL_SUPER_EMAIL, role: "super_admin" },
   { id: M6_OWNER_ID, name: "M6 组织负责人", email: M6_OWNER_EMAIL, role: "user" },
   { id: M6_MEMBER_ID, name: "M6 组织受邀成员", email: M6_MEMBER_EMAIL, role: "user" },
+  { id: MODAL_SUPER_ID, name: "Modal 验收超管", email: MODAL_SUPER_EMAIL, role: "super_admin" },
+  { id: MODAL_FLOW_ID, name: "Modal 流程验收用户", email: MODAL_FLOW_EMAIL, role: "user" },
+  { id: MODAL_MFA_ID, name: "Modal MFA 验收用户", email: MODAL_MFA_EMAIL, role: "user" },
+  { id: MODAL_PASSKEY_ID, name: "Modal Passkey 验收用户", email: MODAL_PASSKEY_EMAIL, role: "user" },
 ];
 
 for (const u of seedUsers) {
@@ -335,6 +347,13 @@ db.prepare(
   `INSERT INTO "cidUserPool" (
      "id", "tenantId", "slug", "name", "isDefault", "signupEnabled", "subScope",
      "loginMethodsJson", "brandingJson", "capabilitiesJson", "smsGatewayJson", "createdAt", "updatedAt"
+   ) VALUES ('platform', ?, 'platform', '平台内置用户池', 0, 1, 'platform', NULL, NULL, NULL, NULL, ?, ?)`,
+).run(demoTenantId, nowIso, nowIso);
+
+db.prepare(
+  `INSERT INTO "cidUserPool" (
+     "id", "tenantId", "slug", "name", "isDefault", "signupEnabled", "subScope",
+     "loginMethodsJson", "brandingJson", "capabilitiesJson", "smsGatewayJson", "createdAt", "updatedAt"
    ) VALUES (?, ?, 'default', '默认用户池', 1, 1, 'tenant', NULL, NULL, ?, NULL, ?, ?)`,
 ).run(
   demoPoolId,
@@ -374,7 +393,7 @@ db.prepare(
   RP_CLIENT_ID,
   JSON.stringify([`127.0.0.1:${RP_PORT}`, `localhost:${RP_PORT}`]),
   `127.0.0.1:${RP_PORT}`,
-  JSON.stringify([RP_URL, RP_LOCALHOST_URL]),
+  JSON.stringify([RP_URL, RP_LOCALHOST_URL, "http://127.0.0.1:8790", "http://localhost:8790"]),
   JSON.stringify([
     "users:read",
     "users:manage",

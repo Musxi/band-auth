@@ -5,7 +5,13 @@ const auth = await import("../dist/auth/index.js");
 const theme = await import("../dist/theme/index.js");
 
 test("auth core: safe-url 拦截开放重定向与危险协议", () => {
-  const { sanitizeNavigationUrl, resolveSafeReturnTo, resolvePublicAssetUrl, extractSafeOrigin } = auth;
+  const { sanitizeNavigationUrl, resolveSafeReturnTo, resolvePublicAssetUrl, extractSafeOrigin, normalizeBffBasePath } = auth;
+  assert.equal(normalizeBffBasePath("/api/auth/"), "/api/auth");
+  assert.equal(normalizeBffBasePath("api/auth"), "/api/auth");
+  assert.equal(normalizeBffBasePath(""), "");
+  for (const bad of ["//evil.example", "/\\evil.example", "https://evil.example/api", "/api\nauth", "/api\\auth"]) {
+    assert.equal(normalizeBffBasePath(bad), "", `expected rejected bffBasePath: ${JSON.stringify(bad)}`);
+  }
   assert.equal(sanitizeNavigationUrl("javascript:alert(1)"), null);
   assert.equal(sanitizeNavigationUrl("data:text/html,hi"), null);
   assert.equal(sanitizeNavigationUrl("//evil.example/path"), null);
@@ -65,6 +71,7 @@ test("auth core: createAuthSessionState 切换状态并支持登出", async () =
     events.push({ url: String(url), method: init.method });
     if (String(url).endsWith("/session")) {
       if (mode === "anon") return new Response(null, { status: 401 });
+      if (mode === "forbidden") return new Response(JSON.stringify({ code: "forbidden", message: "forbidden" }), { status: 403 });
       if (mode === "expired") {
         return new Response(JSON.stringify({
           session: { id: "s1", userId: "u1", expiresAt: "2020-01-01T00:00:00.000Z" },
@@ -106,6 +113,13 @@ test("auth core: createAuthSessionState 切换状态并支持登出", async () =
   assert.equal(errored.status, "error");
   assert.equal(errored.error.category, "server");
 
+  mode = "forbidden";
+  const forbidden = await state.refresh();
+  assert.equal(forbidden.status, "error");
+  assert.equal(forbidden.error.status, 403);
+  assert.equal(forbidden.error.code, "http_403");
+  assert.notEqual(forbidden.status, "anonymous");
+
   mode = "auth";
   await state.refresh();
   await state.signOut();
@@ -114,6 +128,21 @@ test("auth core: createAuthSessionState 切换状态并支持登出", async () =
   assert.equal(events.at(-1).url, "/api/auth/logout");
   assert.equal(events.at(-1).method, "POST");
   state.dispose();
+
+  const maliciousCalls = [];
+  const malicious = createAuthSessionState({
+    client: { getSession: async () => null, signOut: async () => {} },
+    bffBasePath: "//evil.example",
+    fetch: async (url) => {
+      maliciousCalls.push(String(url));
+      return new Response(null, { status: 401 });
+    },
+    subscribeLifecycle: false,
+  });
+  const safeSnapshot = await malicious.refresh();
+  assert.equal(safeSnapshot.status, "anonymous");
+  assert.equal(maliciousCalls.length, 0, "protocol-relative bffBasePath must not trigger cross-origin fetch");
+  malicious.dispose();
 });
 
 test("auth core: completeSilentOidcBridge 走通 JSON start/authorize/callback 并净化 returnTo", async () => {
@@ -159,6 +188,15 @@ test("auth core: completeSilentOidcBridge 走通 JSON start/authorize/callback �
 
   const unsafe = await completeSilentOidcBridge({ client, bffBasePath: "/api/auth", returnTo: "https://evil.example", fetch: fetchImpl });
   assert.equal(unsafe.returnTo, "/dashboard");
+
+  const evilCalls = [];
+  const evilFetch = async (url) => {
+    evilCalls.push(String(url));
+    return new Response("{}", { status: 404 });
+  };
+  await assert.rejects(() => completeSilentOidcBridge({ client, bffBasePath: "//evil.example", returnTo: "/dashboard", fetch: evilFetch }));
+  assert.ok(evilCalls.length > 0);
+  assert.ok(evilCalls.every((url) => url.startsWith("/start?")), `unexpected cross-origin calls: ${evilCalls.join(", ")}`);
 });
 
 test("theme: 预设/令牌/遗留字段优先级与 CSS 变量输出", () => {
@@ -210,6 +248,25 @@ test("theme: 预设/令牌/遗留字段优先级与 CSS 变量输出", () => {
   assert.equal(resolved.colors.background, THEME_PRESETS["minimal-saas"].color.background);
   assert.equal(resolved.preset, "minimal-saas");
   assert.equal(resolved.font, THEME_PRESETS["minimal-saas"].font);
+
+  const explicitLight = resolveThemeTokens({
+    branding: { primaryColor: "#0B1120", darkMode: "dark", theme: { preset: "minimal-saas" } },
+    isDark: false,
+  });
+  assert.equal(explicitLight.isDark, false, "显式浅色必须覆盖 branding.darkMode");
+  assert.equal(explicitLight.colors.primary, "#0B1120");
+
+  const legacyImplicit = resolveThemeCssVariables({
+    mode: "tenant",
+    branding: { primaryColor: "#0B1120", darkMode: "dark", theme: { preset: "minimal-saas" } },
+  });
+  assert.notEqual(legacyImplicit["--primary"], "#0B1120", "旧签名未传 isDark 时应沿用 branding.darkMode");
+  const legacyExplicitLight = resolveThemeCssVariables(
+    { mode: "tenant", branding: { primaryColor: "#0B1120", darkMode: "dark", theme: { preset: "minimal-saas" } } },
+    null,
+    false,
+  );
+  assert.equal(legacyExplicitLight["--primary"], "#0B1120", "旧签名显式 isDark=false 必须覆盖 branding.darkMode");
 
   const tokenWins = resolveThemeTokens({
     branding: { primaryColor: "#111111", theme: { color: { primary: "#123456" } } },

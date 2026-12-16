@@ -1,7 +1,7 @@
 import type { BandAuthClient } from "../types.js";
 import { AuthFlowError, createAuthFlowErrorFromResponse, normalizeAuthError } from "./errors.js";
 import { broadcastAuthLifecycleEvent } from "./lifecycle.js";
-import { resolveSafeReturnTo } from "./safe-url.js";
+import { normalizeBffBasePath, resolveSafeReturnTo } from "./safe-url.js";
 
 export interface CompleteSilentOidcBridgeOptions {
   client: BandAuthClient;
@@ -60,8 +60,7 @@ export async function completeSilentOidcBridge(options: CompleteSilentOidcBridge
       new AuthFlowError({ message: "No fetch implementation available", code: "no_fetch", category: "network", retryable: true }),
     );
   }
-  const rawBase = (options.bffBasePath ?? "/api/auth").trim().replace(/\/+$/, "");
-  const base = !rawBase ? "" : rawBase[0] === "/" ? rawBase : `/${rawBase}`;
+  const base = normalizeBffBasePath(options.bffBasePath ?? "/api/auth");
   const loc = typeof window !== "undefined" ? window.location.pathname + window.location.search + window.location.hash : "/";
   const returnTo = resolveSafeReturnTo(options.returnTo ?? loc);
 

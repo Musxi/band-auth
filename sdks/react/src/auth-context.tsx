@@ -375,6 +375,7 @@ export function useBranding(): UseBrandingResult {
       primaryColor: b?.primaryColor ?? null,
       borderRadius: b?.borderRadius ?? null,
       hidePlatformBrand: ctx.hidePlatformBrandOverride ?? Boolean(b?.hidePlatformBrand),
+      copy: b?.copy ?? {},
       loading: b?.loading ?? undefined,
       refresh: ctx.refreshBranding,
     };

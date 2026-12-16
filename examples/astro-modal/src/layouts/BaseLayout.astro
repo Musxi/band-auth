@@ -1,0 +1,39 @@
+---
+import { ClientRouter } from "astro:transitions";
+
+interface Props {
+  title: string;
+  pageData?: Record<string, unknown> | null;
+}
+
+const { title, pageData } = Astro.props;
+const serializedPageData = JSON.stringify(pageData ?? {}).replace(/</g, "\\u003c");
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <ClientRouter />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="站点导航">
+        <a href="/">首页</a>
+        <a href="/about">关于</a>
+        <a href="/dashboard">受保护页面</a>
+      </nav>
+    </header>
+    <main>
+      <slot />
+    </main>
+    <div id="auth-root" transition:persist="band-auth-root"></div>
+    <script type="application/json" id="band-auth-page-data" set:html={serializedPageData}></script>
+    <script>
+      import { installBandAuthModal } from "../scripts/band-auth-modal";
+      installBandAuthModal();
+    </script>
+  </body>
+</html>

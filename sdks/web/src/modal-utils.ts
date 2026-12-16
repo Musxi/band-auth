@@ -12,6 +12,18 @@ export function sanitizeReturnTo(raw: string | undefined | null, fallback = "/")
   return value;
 }
 
+export function normalizeBffBasePath(raw?: string | null): string {
+  const trimmed = (raw ?? "").trim().replace(/\/+$/u, "");
+  if (!trimmed) return "";
+  if (/[\u0000-\u001F\u007F\\]/.test(trimmed)) return "";
+  if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return "";
+  if (!trimmed.startsWith("/")) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return "";
+    return `/${trimmed}`;
+  }
+  return trimmed;
+}
+
 export function buildHostedFallbackUrl(options: {
   bffBasePath?: string;
   baseUrl?: string;
@@ -20,10 +32,10 @@ export function buildHostedFallbackUrl(options: {
 }): string | null {
   const returnTo = sanitizeReturnTo(options.returnTo, "/");
   const q = `return_to=${encodeURIComponent(returnTo)}`;
-  const rawBff = (options.bffBasePath ?? "").trim().replace(/\/+$/, "");
+  const rawBff = (options.bffBasePath ?? "").trim();
   if (rawBff) {
-    const bff = rawBff.startsWith("/") ? rawBff : `/${rawBff}`;
-    return `${bff}/start?${q}`;
+    const bff = normalizeBffBasePath(rawBff);
+    return bff ? `${bff}/start?${q}` : null;
   }
   const base = (options.baseUrl ?? "").trim().replace(/\/+$/, "");
   if (base && isAbsoluteHttpUrl(base)) {
@@ -116,6 +128,37 @@ export function errorText(category: string, locale: "zh-CN" | "en-US"): string {
   return dict[category] ?? dict.unknown!;
 }
 
+const FORBIDDEN_COPY_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function expandCopy(copy: Record<string, string> | undefined): Record<string, unknown> | undefined {
+  if (!copy || typeof copy !== "object") return undefined;
+  const root: Record<string, Record<string, unknown>> = Object.create(null);
+  const flat: Record<string, string> = Object.create(null);
+  for (const [key, value] of Object.entries(copy)) {
+    if (typeof value !== "string") continue;
+    const parts = key.split(".");
+    if (parts.some((part) => !part || FORBIDDEN_COPY_SEGMENTS.has(part))) continue;
+    if (parts.length === 1) {
+      flat[parts[0]!] = value;
+      continue;
+    }
+    let cursor: Record<string, unknown> = root;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const part = parts[i]!;
+      const existing = Object.prototype.hasOwnProperty.call(cursor, part) ? cursor[part] : undefined;
+      if (!existing || typeof existing !== "object" || Array.isArray(existing)) {
+        const next = Object.create(null) as Record<string, unknown>;
+        Object.defineProperty(cursor, part, { value: next, enumerable: true, writable: true, configurable: true });
+        cursor = next;
+      } else {
+        cursor = existing as Record<string, unknown>;
+      }
+    }
+    cursor[parts[parts.length - 1]!] = value;
+  }
+  return { ...root, ...flat };
+}
+
 export function mapCustomCssToShadow(css: string): string {
-  return css.replace(/(^|[},]\s*)(:root|html|body)(?=[\s,{.:#[>+~]|$)/g, "$1.band-auth");
+  return css.replace(/(^|[{},]\s*)(:root|html|body)(?=[\s,{.:#[>+~]|$)/g, "$1.band-auth");
 }

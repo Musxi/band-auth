@@ -40,6 +40,10 @@ export interface BrandingEditorPanelProps {
 }
 
 interface BrandingFormState extends BrandingPreviewFormInput {
+  signUpTitle: string; signUpSubtitle: string;
+  forgotPasswordTitle: string; forgotPasswordSubtitle: string;
+  resetPasswordTitle: string; resetPasswordSubtitle: string;
+  verifyEmailTitle: string; verifyEmailSubtitle: string;
   faviconUrl: string;
   darkMode: TenantBrandingDarkMode;
   customCss: string;
@@ -49,6 +53,9 @@ interface BrandingFormState extends BrandingPreviewFormInput {
 const EMPTY_FORM: BrandingFormState = {
   brandName: "", logoUrl: "", darkLogoUrl: "", faviconUrl: "", primaryColor: "",
   borderRadius: "", darkMode: "auto", loginTitle: "", loginSubtitle: "", footerText: "",
+  signUpTitle: "", signUpSubtitle: "",
+  forgotPasswordTitle: "", forgotPasswordSubtitle: "", resetPasswordTitle: "", resetPasswordSubtitle: "",
+  verifyEmailTitle: "", verifyEmailSubtitle: "",
   termsUrl: "", privacyUrl: "", hidePlatformBrand: false, customCss: "", theme: {},
   loadingPreset: DEFAULT_TENANT_LOADING_CONFIG.preset, loadingMessage: "",
   loadingShowTopProgress: DEFAULT_TENANT_LOADING_CONFIG.showTopProgress,
@@ -67,6 +74,12 @@ const EXTRA_TEXT_FIELDS: Array<{ key: TextFieldKey; label: string; placeholder: 
   { key: "faviconUrl", label: "Favicon 图标 URL", placeholder: "https://cdn.example.com/favicon.ico" },
   { key: "loginTitle", label: "登录卡主标题", placeholder: "欢迎登录" },
   { key: "loginSubtitle", label: "登录卡副标题", placeholder: "使用您的账号继续访问" },
+  ...([
+    ["signUpTitle", "注册页主标题"], ["signUpSubtitle", "注册页副标题"],
+    ["forgotPasswordTitle", "找回密码主标题"], ["forgotPasswordSubtitle", "找回密码副标题"],
+    ["resetPasswordTitle", "重置密码主标题"], ["resetPasswordSubtitle", "重置密码副标题"],
+    ["verifyEmailTitle", "邮箱验证主标题"], ["verifyEmailSubtitle", "邮箱验证副标题"],
+  ] as const).map(([key, label]) => ({ key, label, placeholder: "留空使用多语言默认文案" })),
   { key: "footerText", label: "页脚辅助文案", placeholder: "© 2026 示例团队" },
   { key: "termsUrl", label: "服务条款 URL", placeholder: "https://example.com/terms" },
   { key: "privacyUrl", label: "隐私政策 URL", placeholder: "https://example.com/privacy" },
@@ -88,6 +101,10 @@ function patchToForm(
     faviconUrl: patch.faviconUrl ?? "", primaryColor: patch.primaryColor ?? "", borderRadius: patch.borderRadius ?? "",
     darkMode: patch.darkMode ?? "auto", loginTitle: patch.copy?.loginTitle ?? "",
     loginSubtitle: patch.copy?.loginSubtitle ?? "", footerText: patch.copy?.footerText ?? "",
+    signUpTitle: patch.copy?.signUpTitle ?? "", signUpSubtitle: patch.copy?.signUpSubtitle ?? "",
+    forgotPasswordTitle: patch.copy?.forgotPasswordTitle ?? "", forgotPasswordSubtitle: patch.copy?.forgotPasswordSubtitle ?? "",
+    resetPasswordTitle: patch.copy?.resetPasswordTitle ?? "", resetPasswordSubtitle: patch.copy?.resetPasswordSubtitle ?? "",
+    verifyEmailTitle: patch.copy?.verifyEmailTitle ?? "", verifyEmailSubtitle: patch.copy?.verifyEmailSubtitle ?? "",
     termsUrl: patch.legalLinks?.termsUrl ?? "", privacyUrl: patch.legalLinks?.privacyUrl ?? "",
     hidePlatformBrand: Boolean(patch.hidePlatformBrand), customCss: patch.customCss ?? "",
     theme: patch.theme ?? {},
@@ -107,7 +124,15 @@ function formToPatch(form: BrandingFormState): TenantBrandingPatch {
     darkLogoUrl: nullableTrim(form.darkLogoUrl), faviconUrl: nullableTrim(form.faviconUrl),
     primaryColor: nullableTrim(form.primaryColor), borderRadius: nullableTrim(form.borderRadius),
     darkMode: form.darkMode, hidePlatformBrand: form.hidePlatformBrand, customCss: nullableTrim(form.customCss),
-    copy: { loginTitle: undefinedTrim(form.loginTitle), loginSubtitle: undefinedTrim(form.loginSubtitle), footerText: undefinedTrim(form.footerText) },
+    copy: {
+      loginTitle: undefinedTrim(form.loginTitle),
+      loginSubtitle: undefinedTrim(form.loginSubtitle),
+      signUpTitle: undefinedTrim(form.signUpTitle), signUpSubtitle: undefinedTrim(form.signUpSubtitle),
+      forgotPasswordTitle: undefinedTrim(form.forgotPasswordTitle), forgotPasswordSubtitle: undefinedTrim(form.forgotPasswordSubtitle),
+      resetPasswordTitle: undefinedTrim(form.resetPasswordTitle), resetPasswordSubtitle: undefinedTrim(form.resetPasswordSubtitle),
+      verifyEmailTitle: undefinedTrim(form.verifyEmailTitle), verifyEmailSubtitle: undefinedTrim(form.verifyEmailSubtitle),
+      footerText: undefinedTrim(form.footerText),
+    },
     legalLinks: { termsUrl: nullableTrim(form.termsUrl), privacyUrl: nullableTrim(form.privacyUrl) },
     loading: { preset: form.loadingPreset, message: sanitizeTenantLoadingMessage(form.loadingMessage), showTopProgress: form.loadingShowTopProgress },
     theme: hasTheme ? form.theme : null,

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
 import { Button, Card, CardContent, CardFooter, Input, Label } from "@idp/ui/atoms";
-import { useBandAuth, useCapabilities } from "../auth-context.js";
+import { useBandAuth, useBranding, useCapabilities } from "../auth-context.js";
 import { cn, resolveSlotClassName, type BandAuthClassNames } from "../class-names.js";
 import {
   alertErrorStyle,
@@ -14,6 +14,12 @@ import {
 import { AuthCardHeader } from "./auth-card-brand.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
 import { focusTurnstileRegion, isTurnstileRequired } from "./turnstile-guard.js";
+
+function pickCopy(value: string | null | undefined, fallback: string): string;
+function pickCopy(value: string | null | undefined): string | undefined;
+function pickCopy(value: string | null | undefined, fallback?: string): string | undefined {
+  return (value || "").trim() || fallback;
+}
 
 export interface ForgotPasswordFormProps {
   redirectTo?: string;
@@ -36,6 +42,7 @@ export function ForgotPasswordForm({
   classNames,
 }: ForgotPasswordFormProps): JSX.Element {
   const { client, localization, classNames: providerClassNames } = useBandAuth();
+  const branding = useBranding();
   const capabilities = useCapabilities();
   const t = localization.auth;
   const captchaRequired = isTurnstileRequired(capabilities);
@@ -80,7 +87,11 @@ export function ForgotPasswordForm({
   return (
     <Card data-band-auth-forgot-password="" className={slot("card", className)} style={cardStyle}>
       {!hideHeader && (
-        <AuthCardHeader title={t.forgotPasswordTitle} description={t.forgotPasswordSubtitle} slot={slot} />
+        <AuthCardHeader
+          title={pickCopy(branding.copy.forgotPasswordTitle, t.forgotPasswordTitle)}
+          description={pickCopy(branding.copy.forgotPasswordSubtitle, t.forgotPasswordSubtitle)}
+          slot={slot}
+        />
       )}
       <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {sent ? (
@@ -165,6 +176,7 @@ export function ResetPasswordForm({
   classNames,
 }: ResetPasswordFormProps): JSX.Element {
   const { client, localization, classNames: providerClassNames } = useBandAuth();
+  const branding = useBranding();
   const t = localization.auth;
   const resolvedToken =
     explicitToken ??
@@ -212,7 +224,11 @@ export function ResetPasswordForm({
   return (
     <Card data-band-auth-reset-password="" className={slot("card", className)} style={cardStyle}>
       {!hideHeader && (
-        <AuthCardHeader title={t.resetPasswordTitle} description={t.resetPasswordSubtitle} slot={slot} />
+        <AuthCardHeader
+          title={pickCopy(branding.copy.resetPasswordTitle, t.resetPasswordTitle)}
+          description={pickCopy(branding.copy.resetPasswordSubtitle, t.resetPasswordSubtitle)}
+          slot={slot}
+        />
       )}
       <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {done ? (
@@ -305,6 +321,7 @@ export function EmailCallbackView({
   classNames,
 }: EmailCallbackViewProps): JSX.Element {
   const { client, refreshSession, localization, classNames: providerClassNames } = useBandAuth();
+  const branding = useBranding();
   const t = localization.auth;
   const resolvedToken =
     explicitToken ??
@@ -343,7 +360,13 @@ export function EmailCallbackView({
 
   return (
     <Card data-band-auth-callback="" className={slot("card", className)} style={cardStyle}>
-      {!hideHeader && <AuthCardHeader title={t.callbackTitle} slot={slot} />}
+      {!hideHeader && (
+        <AuthCardHeader
+          title={pickCopy(branding.copy.verifyEmailTitle, t.callbackTitle)}
+          description={pickCopy(branding.copy.verifyEmailSubtitle)}
+          slot={slot}
+        />
+      )}
       <CardContent className={slot("content")} style={hideHeader ? { paddingTop: "1.5rem" } : undefined}>
         {state === "verifying" && (
           <div role="status" className={slot("notice")} style={alertInfoStyle}>

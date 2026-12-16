@@ -1,0 +1,13 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="Astro 静态站点 + Band Auth 弹窗">
+  <h1>Astro 静态站点（output: "static"）</h1>
+  <p>
+    本示例仅使用 Astro 静态输出与 <code>@band-auth/web</code> Web Component 弹窗；服务端认证由业务侧同源
+    <code>/api/auth</code> 反代到 <code>@band-auth/server</code> BFF（或同域 SSR 部署）提供。
+  </p>
+  <button type="button" id="open-login" data-open-login>登录 / 切换账号</button>
+  <a href="/about/">查看关于页（View Transitions 客户端导航）</a>
+</BaseLayout>

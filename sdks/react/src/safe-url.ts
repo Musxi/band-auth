@@ -2,6 +2,7 @@
 export {
   extractSafeOrigin,
   navigateSafely,
+  normalizeBffBasePath,
   resolvePublicAssetUrl,
   resolveSafeReturnTo,
   sanitizeNavigationUrl,

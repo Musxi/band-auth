@@ -17,6 +17,9 @@ const OBSERVED_ATTRIBUTES = [
   "client-id",
   "bff-base-path",
   "return-to",
+  "redirect-to",
+  "callback-url",
+  "token",
   "locale",
   "view",
   "theme-mode",
@@ -30,15 +33,11 @@ interface BootstrapModule {
 }
 
 let bootstrapModulePromise: Promise<BootstrapModule> | null = null;
-function loadBootstrapModule(): Promise<BootstrapModule> {
-  if (!bootstrapModulePromise) {
-    bootstrapModulePromise = import("./modal-bootstrap.js").catch((error) => {
-      bootstrapModulePromise = null;
-      throw error;
-    });
-  }
-  return bootstrapModulePromise;
-}
+const loadBootstrapModule = (): Promise<BootstrapModule> =>
+  (bootstrapModulePromise ??= import("./modal-bootstrap.js").catch((error) => {
+    bootstrapModulePromise = null;
+    throw error;
+  }));
 
 const HTMLElementBase: typeof HTMLElement = (
   typeof HTMLElement !== "undefined" ? HTMLElement : class {}
@@ -47,10 +46,7 @@ const HTMLElementBase: typeof HTMLElement = (
 const LOADER_CSS = `:host{display:contents}.ba-web-root{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}.ba-web-card{background:var(--card,#fff);color:var(--foreground,#0f172a);border-radius:var(--radius-md,12px);box-shadow:0 24px 64px #0f172a3d;padding:24px;width:100%;max-width:26rem;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}.kf{width:28px;height:28px;border-radius:50%;border:3px solid #0f766e40;border-top-color:var(--primary,#0f766e);animation:kf .9s linear infinite}.ba-web-title{font-weight:600;margin:0}.ba-web-msg{font-size:.8125rem;margin:0;color:var(--muted-foreground,#64748b)}.ba-web-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.ba-web-btn{border:1px solid var(--border,#e2e7f0);background:none;color:inherit;border-radius:6px;padding:8px 14px;font-size:.8125rem;cursor:pointer;text-decoration:none}.ba-web-btn-primary{background:var(--primary,#0f766e);color:var(--primary-foreground,#fff);border-color:transparent}@keyframes kf{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.kf{animation:none}}@media(max-width:640px){.ba-web-root{align-items:flex-end;padding:0}.ba-web-card{border-radius:16px 16px 0 0;max-width:100%;padding:24px 18px max(18px,env(safe-area-inset-bottom))}}`;
 
 function parseBooleanAttribute(raw: string | null, defaultValue: boolean): boolean {
-  if (raw === null) return defaultValue;
-  const v = raw.trim().toLowerCase();
-  if (v === "false" || v === "0" || v === "off") return false;
-  return true;
+  return raw === null ? defaultValue : !["false", "0", "off"].includes(raw.trim().toLowerCase());
 }
 
 export class BandAuthSigninModalElement extends HTMLElementBase {
@@ -69,6 +65,7 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
   private destroyed = false;
   private epoch = 0;
   private showPlaceholderOnLoad = false;
+  private recoveryOnLoad = false;
 
   connectedCallback(): void {
     if (this.hasAttribute("open") && !this.openState && !this.destroyed) this.open();
@@ -135,14 +132,14 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
 
   private syncAttributeToOptions(name: string, value: string | null): void {
     const o = this.options as Record<string, unknown>;
-    const key = name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+    const key = name === "callback-url" ? "callbackURL" : name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
     if (name === "locale" || name === "theme-mode") {
       const allowed = name === "locale" ? ["zh-CN", "en-US"] : ["auto", "light", "dark"];
       o[key] = value !== null && allowed.includes(value) ? value : undefined;
       return;
     }
     if (name === "hide-platform-brand" || name === "close-on-backdrop") {
-      o[key] = parseBooleanAttribute(value, name === "hide-platform-brand");
+      o[key] = parseBooleanAttribute(value, name === "hide-platform-brand" || name === "close-on-backdrop");
       return;
     }
     o[key] = value ?? undefined;
@@ -299,6 +296,10 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
         this.openState = true;
       }
       handle.setOpen(this.openState);
+      if (this.recoveryOnLoad) {
+        this.recoveryOnLoad = false;
+        handle.openSessionExpired();
+      }
     } catch (error) {
       if (epoch !== this.epoch || this.destroyed) return;
       this.loading = false;
@@ -317,7 +318,12 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
   }
 
   open(): void {
+    this.openInternal(false);
+  }
+
+  private openInternal(recovery: boolean): void {
     if (this.destroyed) this.destroyed = false;
+    this.recoveryOnLoad = recovery;
     const wasOpen = this.openState;
     this.openState = true;
     if (!this.hasAttribute("open")) this.setAttribute("open", "");
@@ -327,6 +333,10 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
       this.hidePlaceholder();
       this.handle.updateOptions();
       this.handle.setOpen(true);
+      if (recovery) {
+        this.recoveryOnLoad = false;
+        this.handle.openSessionExpired();
+      }
       return;
     }
     this.showPlaceholderOnLoad = true;
@@ -342,6 +352,7 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
     const wasOpen = this.openState;
     this.openState = false;
     this.showPlaceholderOnLoad = false;
+    this.recoveryOnLoad = false;
     if (opts.reflect && this.hasAttribute("open")) {
       this.internalClose = true;
       try {
@@ -369,6 +380,10 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
   async signOut(): Promise<void> {
     const handle = await this.ensureBootstrap();
     await handle.signOut();
+  }
+
+  async openSessionExpired(): Promise<void> {
+    this.openInternal(true);
   }
 
   destroy(): void {

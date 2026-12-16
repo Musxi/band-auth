@@ -129,6 +129,7 @@ if (typeof args.origin === "string" && args.origin.trim()) {
 }
 
 let astroBff = null;
+let astroBffOrigin = null;
 if (typeof args["astro-bff"] === "string" && args["astro-bff"].trim()) {
   try {
     const parsedBff = new URL(args["astro-bff"].trim());
@@ -142,6 +143,7 @@ if (typeof args["astro-bff"] === "string" && args["astro-bff"].trim()) {
       process.exit(2);
     }
     astroBff = parsedBff.toString().replace(/\/+$/u, "");
+    astroBffOrigin = parsedBff.origin;
   } catch {
     console.error(`无效的 --astro-bff 地址: ${args["astro-bff"]}`);
     process.exit(2);
@@ -713,26 +715,27 @@ async function checkFaviconFallback(brandingCtx) {
 }
 
 async function checkCorsPreflight() {
-  if (!normalizedOrigin) {
+  const effectiveOrigin = normalizedOrigin ?? astroBffOrigin;
+  if (!effectiveOrigin) {
     if (!args.json) {
       console.log(
-        "· 跳过 CORS OPTIONS 预检探测（未提供 --origin；仅形态 B/C/D 弹窗/内嵌/Headless 需加 --origin https://app.example.com，形态 A 托管页直跳无需 --origin 与 CORS 配置）",
+        "· 跳过 CORS OPTIONS 预检探测（未提供 --origin / --astro-bff；仅形态 B/C/D 弹窗/内嵌/Headless 需加 --origin https://app.example.com，形态 A 托管页直跳无需 --origin 与 CORS 配置）",
       );
     }
     return;
   }
 
-  const corsRemediation = `仅形态 B/C/D（弹窗/内嵌/Headless）需要配置 allowedCorsOrigins：请前往管理控制台「应用详情 -> 基础与密钥 -> 允许跨域 Origin」加入精确 Origin：${normalizedOrigin}（不含尾部斜杠与路径）；若为形态 A（托管页直跳），无需 --origin 与 CORS 配置`;
+  const corsRemediation = `仅形态 B/C/D（弹窗/内嵌/Headless 与 Astro BFF）需要配置 allowedCorsOrigins：请前往管理控制台「应用详情 -> 基础与密钥 -> 允许跨域 Origin」加入精确 Origin：${effectiveOrigin}（不含尾部斜杠与路径）；若为形态 A（托管页直跳），无需 --origin 与 CORS 配置`;
 
-  if (normalizedOrigin === parsedIssuer.origin) {
+  if (effectiveOrigin === parsedIssuer.origin) {
     record(
-      `CORS OPTIONS 预检放行校验（Origin: ${normalizedOrigin}）`,
+      `CORS OPTIONS 预检放行校验（Origin: ${effectiveOrigin}）`,
       true,
       "与 issuer 同源，浏览器请求无需跨源 CORS 放行",
       corsRemediation,
     );
     record(
-      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${normalizedOrigin}）`,
+      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${effectiveOrigin}）`,
       true,
       "与 issuer 同源，浏览器写请求无需跨源 CORS 放行",
       corsRemediation,
@@ -745,7 +748,7 @@ async function checkCorsPreflight() {
     const response = await fetch(brandingUrl, {
       method: "OPTIONS",
       headers: {
-        origin: normalizedOrigin,
+        origin: effectiveOrigin,
         "access-control-request-method": "GET",
         "access-control-request-headers": "Content-Type, X-Idp-Client-Id",
       },
@@ -755,11 +758,11 @@ async function checkCorsPreflight() {
     const acao = response.headers.get("access-control-allow-origin");
     const acac = response.headers.get("access-control-allow-credentials");
     const statusOk = response.status === 200 || response.status === 204;
-    const originMatched = acao === normalizedOrigin && acao !== "*";
+    const originMatched = acao === effectiveOrigin && acao !== "*";
     const credsOk = String(acac || "").toLowerCase() === "true";
 
     record(
-      `CORS OPTIONS 预检放行校验（Origin: ${normalizedOrigin}）`,
+      `CORS OPTIONS 预检放行校验（Origin: ${effectiveOrigin}）`,
       statusOk && originMatched && credsOk,
       statusOk && originMatched && credsOk
         ? `HTTP ${response.status}, ACAO=${acao}, ACAC=${acac}`
@@ -768,7 +771,7 @@ async function checkCorsPreflight() {
     );
   } catch (error) {
     record(
-      `CORS OPTIONS 预检放行校验（Origin: ${normalizedOrigin}）`,
+      `CORS OPTIONS 预检放行校验（Origin: ${effectiveOrigin}）`,
       false,
       error.message,
       corsRemediation,
@@ -781,7 +784,7 @@ async function checkCorsPreflight() {
     const response = await fetch(signInUrl, {
       method: "OPTIONS",
       headers: {
-        origin: normalizedOrigin,
+        origin: effectiveOrigin,
         "access-control-request-method": "POST",
         "access-control-request-headers": "Content-Type, X-Idp-Client-Id",
       },
@@ -792,7 +795,7 @@ async function checkCorsPreflight() {
     const acac = response.headers.get("access-control-allow-credentials");
     const acam = response.headers.get("access-control-allow-methods");
     const statusOk = response.status === 200 || response.status === 204;
-    const originMatched = acao === normalizedOrigin && acao !== "*";
+    const originMatched = acao === effectiveOrigin && acao !== "*";
     const credsOk = String(acac || "").toLowerCase() === "true";
     const methodAllowed =
       !acam ||
@@ -803,7 +806,7 @@ async function checkCorsPreflight() {
         .includes("POST");
 
     record(
-      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${normalizedOrigin}）`,
+      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${effectiveOrigin}）`,
       statusOk && originMatched && credsOk && methodAllowed,
       statusOk && originMatched && credsOk && methodAllowed
         ? `HTTP ${response.status}, ACAO=${acao}, ACAC=${acac}, ACAM=${acam ?? "default"}`
@@ -812,7 +815,7 @@ async function checkCorsPreflight() {
     );
   } catch (error) {
     record(
-      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${normalizedOrigin}）`,
+      `CORS OPTIONS 跨源写预检放行校验（POST /sign-in/email, Origin: ${effectiveOrigin}）`,
       false,
       error.message,
       corsRemediation,
@@ -820,13 +823,88 @@ async function checkCorsPreflight() {
   }
 }
 
-async function checkAstroBff() {
+async function checkAstroBff(brandingCtx, loginMethodsCtx) {
   if (!astroBff) {
     warn("Astro BFF 契约探测", "未提供 --astro-bff，跳过（Astro 站点建议传入 https://<app-origin>/api/auth）");
     return;
   }
   const bffRemediation =
     "请确认 Astro 路由 src/pages/api/auth/[...bandauth].ts 使用 @band-auth/astro 的 createAstroAuthRoutes(config)；BFF 需与业务站点同源，Cookie 设置 HttpOnly + SameSite=Lax，logout 仅允许 POST";
+  const bffOrigin = astroBffOrigin;
+  const bffPath = new URL(astroBff).pathname.replace(/\/+$/u, "");
+  const expectedAppOrigin =
+    normalizedOrigin ?? (redirectUri ? (() => { try { return new URL(redirectUri).origin; } catch { return null; } })() : null);
+  record(
+    "Astro BFF 与业务站点同源对齐校验",
+    !expectedAppOrigin || expectedAppOrigin === bffOrigin,
+    expectedAppOrigin
+      ? `bffOrigin=${bffOrigin}, appOrigin=${expectedAppOrigin}`
+      : `bffOrigin=${bffOrigin}（未提供 --origin / --redirect-uri）`,
+    `请确保 --astro-bff 与业务站点同源（如 https://app.example.com/api/auth），并与 --origin / --redirect-uri 使用同一个精确 Origin；跨根域部署请改用同域反代或托管跳转，避免第三方 Cookie 与 CORS 失效`,
+  );
+  if (redirectUri) {
+    let callbackOk = false;
+    let callbackDetail = `redirectUri=${redirectUri}`;
+    try {
+      const parsedRedirect = new URL(redirectUri);
+      const expectedCallbackPath = `${bffPath}/callback`.replace(/\/+/g, "/");
+      callbackOk = parsedRedirect.origin === bffOrigin && parsedRedirect.pathname === expectedCallbackPath;
+      callbackDetail = `expected=${bffOrigin}${expectedCallbackPath}, actual=${parsedRedirect.origin}${parsedRedirect.pathname}`;
+    } catch {
+      callbackOk = false;
+    }
+    record(
+      "Astro BFF 回调地址与 OIDC redirect_uri 对齐校验",
+      callbackOk,
+      callbackDetail,
+      `请将登记的回调地址与 --redirect-uri 改为 ${bffOrigin}${bffPath}/callback（同源 /api/auth/callback），并在管理控制台「应用详情 -> 基础与密钥」同步保存`,
+    );
+  }
+  const astroBranding = brandingCtx?.branding;
+  const whiteLabelOk = Boolean(
+    astroBranding &&
+      astroBranding.hidePlatformBrand === true &&
+      String(brandingCtx?.effectiveBrandName || "").trim(),
+  );
+  record(
+    "Astro 站点白标去平台品牌校验",
+    whiteLabelOk,
+    astroBranding
+      ? `hidePlatformBrand=${String(astroBranding.hidePlatformBrand)}, brandName=${brandingCtx?.effectiveBrandName || "缺失"}`
+      : "未获取到品牌配置",
+    "请前往管理控制台「租户管理 -> 品牌白标」填写品牌名并开启隐藏平台品牌（hidePlatformBrand=true），然后刷新 /api/platform/branding 缓存",
+  );
+  const signupEnabled = brandingCtx?.body?.signupEnabled;
+  record(
+    "Astro 站点 signupEnabled 策略字段校验",
+    typeof signupEnabled === "boolean",
+    `signupEnabled=${String(signupEnabled)}`,
+    "请确认认证服务已升级到返回 signupEnabled 的版本；并在管理控制台「租户管理 -> 用户池/站点」按需开启或关闭自助注册开关",
+  );
+  const mailMethods = Array.isArray(loginMethodsCtx?.effectiveMethods)
+    ? loginMethodsCtx.effectiveMethods.filter((m) => m === "email_otp" || m === "magic_link")
+    : [];
+  const mailCapabilities = loginMethodsCtx?.capabilities || {};
+  if (mailMethods.length > 0) {
+    record(
+      "Astro 邮件通道能力校验（只读）",
+      true,
+      `已启用邮件类登录方式: ${mailMethods.join(",")}（服务端仅在 mailer 就绪时下发）`,
+      "如更换发信服务商，请在管理控制台发送测试邮件并完成一次收件闭环",
+    );
+  } else if (mailCapabilities.emailOtp === false && mailCapabilities.magicLink === false) {
+    record(
+      "Astro 邮件通道能力校验（只读）",
+      true,
+      "邮件类登录方式已在能力策略中关闭，无需发信通道",
+      "",
+    );
+  } else {
+    warn(
+      "Astro 邮件通道能力校验（只读）",
+      "未启用 email_otp / magic_link，只读探测不会触发发信；请在管理控制台确认邮件服务商已配置，并用真实邮箱完成一次找回密码或验证邮件收件闭环",
+    );
+  }
   try {
     const sessionRes = await fetch(`${astroBff}/session`, {
       method: "GET",
@@ -921,11 +999,11 @@ async function checkAstroBff() {
 async function main() {
   await checkDiscoveryAndOidc();
   const brandingCtx = await checkBranding();
-  await checkLoginMethods();
+  const loginMethodsCtx = await checkLoginMethods();
   await checkLoginHtmlBootstrap(brandingCtx);
   await checkFaviconFallback(brandingCtx);
   await checkCorsPreflight();
-  await checkAstroBff();
+  await checkAstroBff(brandingCtx, loginMethodsCtx);
 
   if (args.json) {
     console.log(

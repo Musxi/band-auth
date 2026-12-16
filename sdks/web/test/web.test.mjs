@@ -48,6 +48,51 @@ test("web: sanitizeReturnTo 仅放行站内相对路径", () => {
   );
   assert.equal(buildHostedFallbackUrl({ baseUrl: "javascript:alert(1)" }), null);
   assert.equal(buildHostedFallbackUrl({}), null);
+  for (const badBff of ["//evil.example", "/\\evil.example", "https://evil.example/api"]) {
+    assert.equal(
+      buildHostedFallbackUrl({ bffBasePath: badBff, returnTo: "/dashboard" }),
+      null,
+      `必须拒绝危险 bffBasePath: ${badBff}`,
+    );
+  }
+});
+
+test("web: customCss 映射支持嵌套 at-rule 与选择器列表，expandCopy 防原型污染", async () => {
+  const { mapCustomCssToShadow, expandCopy, normalizeBffBasePath, buildHostedFallbackUrl } = await import(
+    "../src/modal-utils.ts"
+  );
+  const source = [
+    ":root{--a:1}",
+    "html, body{margin:0}",
+    "@media (max-width:600px){:root{--b:2} body .x{color:red}}",
+    "@supports (display:grid){html[data-x]{display:grid}}",
+    "body.dark{color:white}",
+  ].join("\n");
+  const mapped = mapCustomCssToShadow(source);
+  assert.match(mapped, /\.band-auth\{--a:1\}/);
+  assert.match(mapped, /\.band-auth, \.band-auth\{margin:0\}/);
+  assert.match(mapped, /@media \(max-width:600px\)\{\.band-auth\{--b:2\} \.band-auth \.x\{color:red\}\}/);
+  assert.match(mapped, /@supports \(display:grid\)\{\.band-auth\[data-x\]\{display:grid\}\}/);
+  assert.match(mapped, /\.band-auth\.dark\{color:white\}/);
+  assert.doesNotMatch(mapped, /(^|[{}]\s*)(:root|html|body)(?=[\s,{.:#[>+~]|$])/m);
+
+  const polluted = JSON.parse(
+    '{"__proto__.polluted":"yes","constructor.prototype.polluted2":"yes","prototype.polluted3":"yes","login.title":"欢迎","login.subtitle":"安全登录","flatKey":"v"}',
+  );
+  const expanded = expandCopy(polluted);
+  assert.equal({}.polluted, undefined);
+  assert.equal({}.polluted2, undefined);
+  assert.equal(Object.prototype.polluted3, undefined);
+  assert.equal(expanded.login.title, "欢迎");
+  assert.equal(expanded.login.subtitle, "安全登录");
+  assert.equal(expanded.flatKey, "v");
+
+  assert.equal(normalizeBffBasePath("/api/auth/"), "/api/auth");
+  assert.equal(normalizeBffBasePath("api/auth"), "/api/auth");
+  for (const bad of ["//evil.example", "/\\evil", "https://evil.example/x", "/a\nb"]) {
+    assert.equal(normalizeBffBasePath(bad), "", `must reject ${JSON.stringify(bad)}`);
+  }
+  assert.equal(buildHostedFallbackUrl({ bffBasePath: "/api/auth/", returnTo: "/x" }), "/api/auth/start?return_to=%2Fx");
 });
 
 test("web: loader 体积预算且不静态/动态导入 React", () => {

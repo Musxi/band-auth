@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import baseStyles from "@band-auth/react/styles.css?inline";
 import {
   BandAuthProvider,
+  SessionExpiredModal,
   SignInModal,
   createBandAuthClient,
   useBandAuth,
@@ -15,6 +16,8 @@ import { createAuthSessionState } from "@band-auth/js/auth";
 import { resolveThemeCssVariables } from "@band-auth/js/theme";
 import {
   errorText,
+  expandCopy,
+  normalizeBffBasePath,
   normalizeErrorDetail,
   sanitizeReturnTo,
   sanitizeSessionPayload,
@@ -26,29 +29,6 @@ import type {
   BandAuthModalOptions,
   BandAuthModalView,
 } from "./types.js";
-
-function expandCopy(copy: Record<string, string> | undefined): BandAuthProviderProps["localization"] {
-  if (!copy) return undefined;
-  const root: Record<string, Record<string, string>> = {};
-  const flat: Record<string, string> = {};
-  for (const [key, value] of Object.entries(copy)) {
-    if (typeof value !== "string") continue;
-    const parts = key.split(".");
-    if (parts.length === 1) {
-      flat[key] = value;
-      continue;
-    }
-    let cursor: Record<string, unknown> = root;
-    for (let i = 0; i < parts.length - 1; i += 1) {
-      const part = parts[i]!;
-      const next = cursor[part];
-      if (!next || typeof next !== "object") cursor[part] = {};
-      cursor = cursor[part] as Record<string, unknown>;
-    }
-    cursor[parts[parts.length - 1]!] = value;
-  }
-  return { ...root, ...flat } as unknown as BandAuthProviderProps["localization"];
-}
 
 function useResolvedDark(options: BandAuthModalOptions, host: HTMLElement, brandingDarkMode?: string | null): boolean {
   const explicit = options.themeMode;
@@ -69,6 +49,7 @@ function ThemeSync(props: {
 }) {
   const auth = useBandAuth();
   const branding = useBranding();
+  const appliedKeysRef = useRef<Set<string>>(new Set());
   const options = props.getOptions();
   const brandConfig = branding.data?.branding;
   const isDark = useResolvedDark(options, props.host, brandConfig?.darkMode);
@@ -78,13 +59,21 @@ function ThemeSync(props: {
     isDark,
   });
 
-  useEffect(() => {
+  const applyCssVariables = (nextVars: Record<string, string>, nextDark: boolean) => {
     const host = props.host;
-    const style = host.style;
-    for (const [key, value] of Object.entries(cssVariables)) {
-      style.setProperty(key, value);
+    const nextKeys = new Set(Object.keys(nextVars));
+    for (const key of appliedKeysRef.current) {
+      if (!nextKeys.has(key)) host.style.removeProperty(key);
     }
-    host.setAttribute("data-ba-theme", isDark ? "dark" : "light");
+    for (const [key, value] of Object.entries(nextVars)) {
+      host.style.setProperty(key, value);
+    }
+    appliedKeysRef.current = nextKeys;
+    host.setAttribute("data-ba-theme", nextDark ? "dark" : "light");
+  };
+
+  useEffect(() => {
+    applyCssVariables(cssVariables, isDark);
     props.applyCustomCss(brandConfig?.customCss ?? null);
   }, [cssVariables, isDark, brandConfig?.customCss, props]);
 
@@ -93,14 +82,14 @@ function ThemeSync(props: {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => {
-      const next = useResolvedDark(props.getOptions(), props.host, brandConfig?.darkMode);
+      const currentOptions = props.getOptions();
+      const next = useResolvedDark(currentOptions, props.host, brandConfig?.darkMode);
       const nextVars = resolveThemeCssVariables({
         branding: brandConfig as never,
-        appearance: props.getOptions().appearance as never,
+        appearance: currentOptions.appearance as never,
         isDark: next,
       });
-      for (const [key, value] of Object.entries(nextVars)) props.host.style.setProperty(key, value);
-      props.host.setAttribute("data-ba-theme", next ? "dark" : "light");
+      applyCssVariables(nextVars, next);
     };
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
@@ -121,7 +110,7 @@ interface ModalBridgeProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: (detail: import("./types.js").BandAuthModalSuccessDetail) => void;
   onError: (detail: import("./types.js").BandAuthModalErrorDetail) => void;
-  stateRef: { open: boolean; tick: number };
+  stateRef: { open: boolean; sessionExpired: boolean; tick: number };
   apiRef: { refreshSession?: () => Promise<unknown>; signOut?: () => Promise<void> };
   subscribe: (listener: () => void) => () => void;
 }
@@ -149,7 +138,7 @@ function ModalContent(props: Omit<ModalBridgeProps, "subscribe">) {
   }, [props.stateRef.open]);
 
   const fallbackContext = () => ({
-    bffBasePath: options.bffBasePath ?? "/api/auth",
+    bffBasePath: normalizeBffBasePath(options.bffBasePath) || "/api/auth",
     baseUrl: options.baseUrl,
     clientId: options.clientId,
     returnTo: sanitizeReturnTo(options.returnTo, "/"),
@@ -181,7 +170,7 @@ function ModalContent(props: Omit<ModalBridgeProps, "subscribe">) {
     });
   };
 
-  const bffBasePath = options.bffBasePath ?? "/api/auth";
+  const bffBasePath = normalizeBffBasePath(options.bffBasePath) || "/api/auth";
   const effectiveView = viewOverride ?? options.view;
   const hasUser = Boolean(auth.user);
   const locale = options.locale === "en-US" ? "en-US" : "zh-CN";
@@ -286,15 +275,20 @@ function ModalContent(props: Omit<ModalBridgeProps, "subscribe">) {
       </div>
     ) : undefined;
 
+  const backdropClosable = options.closeOnBackdrop !== false;
   const modalProps = {
-    open: props.stateRef.open,
+    open: props.stateRef.open && !props.stateRef.sessionExpired,
     onOpenChange: (next: boolean) => props.onOpenChange(next),
     view: effectiveView,
+    onViewChange: (next: BandAuthModalView) => setViewOverride(next),
     bffBasePath,
     returnTo: options.returnTo,
+    redirectTo: options.redirectTo,
+    token: options.token,
+    callbackURL: options.callbackURL,
     portalContainer: props.portalContainer,
     closeOnSuccess: false,
-    closeOnBackdrop: options.closeOnBackdrop === true,
+    closeOnBackdrop: backdropClosable,
     banner,
     onSuccess: handleSuccess,
     onError: handleError,
@@ -304,7 +298,20 @@ function ModalContent(props: Omit<ModalBridgeProps, "subscribe">) {
     <>
       <ThemeSync host={props.host} getOptions={props.getOptions} applyCustomCss={props.applyCustomCss} />
       <div data-band-web-modal-scope="">
-        <SignInModal {...modalProps} />
+        <SessionExpiredModal
+          open={props.stateRef.sessionExpired}
+          onOpenChange={(next: boolean) => {
+            if (!next) props.onOpenChange(false);
+          }}
+          bffBasePath={bffBasePath}
+          returnTo={options.returnTo}
+          portalContainer={props.portalContainer}
+          closeOnBackdrop={backdropClosable}
+          showRecoveryNotice={false}
+          onRecovered={() => options.onSessionRecovered?.()}
+          onError={(err: Error) => props.onError(normalizeErrorDetail(err, fallbackContext()))}
+        />
+        {!props.stateRef.sessionExpired && <SignInModal {...modalProps} />}
       </div>
     </>
   );
@@ -312,7 +319,7 @@ function ModalContent(props: Omit<ModalBridgeProps, "subscribe">) {
 
 function createModalClient(baseUrl: string, clientId: string | undefined, bffBasePath: string) {
   const base = createBandAuthClient({ baseUrl, ...(clientId ? { clientId } : {}) });
-  const bff = bffBasePath.trim().replace(/\/+$/, "");
+  const bff = normalizeBffBasePath(bffBasePath);
   if (!bff) return base;
   const sessionState = createAuthSessionState({
     client: { getSession: () => base.getSession(), signOut: () => base.signOut() },
@@ -343,8 +350,8 @@ function ModalBridge(props: ModalBridgeProps) {
 
   useEffect(() => props.subscribe(() => setTick((v) => v + 1)), [props]);
 
-  const bffBasePath = options.bffBasePath ?? "/api/auth";
-  const baseUrl = options.baseUrl?.trim() || `${bffBasePath.replace(/\/+$/, "") || "/api/auth"}/band`;
+  const bffBasePath = normalizeBffBasePath(options.bffBasePath) || "/api/auth";
+  const baseUrl = options.baseUrl?.trim() || `${bffBasePath}/band`;
   const client = useMemo(
     () => createModalClient(baseUrl, options.clientId, bffBasePath),
     [baseUrl, options.clientId, bffBasePath],
@@ -381,7 +388,7 @@ function ModalBridge(props: ModalBridgeProps) {
 }
 
 export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions): BandAuthModalBootstrapHandle {
-  const stateRef = { open: false, tick: 0 };
+  const stateRef = { open: false, sessionExpired: false, tick: 0 };
   const apiRef: { refreshSession?: () => Promise<unknown>; signOut?: () => Promise<void> } = {};
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
@@ -445,8 +452,10 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
   return {
     setOpen(open: boolean) {
       if (destroyed) return;
-      if (stateRef.open === open) return;
+      const nextExpired = open ? stateRef.sessionExpired : false;
+      if (stateRef.open === open && stateRef.sessionExpired === nextExpired) return;
       stateRef.open = open;
+      stateRef.sessionExpired = nextExpired;
       notify();
     },
     updateOptions() {
@@ -464,6 +473,13 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
       if (destroyed) return;
       await apiRef.signOut?.();
     },
+    openSessionExpired() {
+      if (destroyed) return;
+      if (stateRef.open && stateRef.sessionExpired) return;
+      stateRef.open = true;
+      stateRef.sessionExpired = true;
+      notify();
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -474,6 +490,7 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
         customStyle.remove();
         portalContainer.remove();
         stateRef.open = false;
+        stateRef.sessionExpired = false;
         apiRef.refreshSession = undefined;
         apiRef.signOut = undefined;
         listeners.clear();

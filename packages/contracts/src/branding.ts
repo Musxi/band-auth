@@ -13,6 +13,12 @@ export interface TenantBrandingCopy {
   loginSubtitle?: string;
   signUpTitle?: string;
   signUpSubtitle?: string;
+  forgotPasswordTitle?: string;
+  forgotPasswordSubtitle?: string;
+  resetPasswordTitle?: string;
+  resetPasswordSubtitle?: string;
+  verifyEmailTitle?: string;
+  verifyEmailSubtitle?: string;
   footerText?: string;
   [key: string]: string | undefined;
 }

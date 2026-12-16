@@ -11,11 +11,17 @@ import { X } from "lucide-react";
 import { useBandAuth, useBranding } from "../auth-context.js";
 import { cn, type BandAuthClassNames } from "../class-names.js";
 import { useAuthLifecycleChannel, type AuthLifecycleEvent } from "../lifecycle-channel.js";
-import { extractSafeOrigin, sanitizeNavigationUrl } from "../safe-url.js";
+import { sanitizeNavigationUrl, normalizeBffBasePath } from "../safe-url.js";
 import { resolveThemeCssVariables } from "../styles.js";
 import { resolveBaThemeAttribute, resolveEffectiveDarkTheme } from "../theme-mode.js";
 import type { SessionUser } from "@band-auth/js";
-import type { AppShellSkeletonProps, AuthHeaderSlotProps, AuthViewProps, SignInSuccessPayload } from "../types.js";
+import type {
+  AppShellSkeletonProps,
+  AuthHeaderSlotProps,
+  AuthViewProps,
+  AuthViewSuccessPayload,
+  SignInSuccessPayload,
+} from "../types.js";
 import { completeSilentOidcBridge, type CompleteSilentOidcBridgeResult } from "./oidc-bridge.js";
 import { AuthView } from "./auth-view.js";
 import { acquireBackgroundIsolation } from "./background-isolation.js";
@@ -49,6 +55,10 @@ export interface SignInModalProps {
   returnTo?: string;
   oauthQuery?: string;
   callbackURL?: string;
+  /** 重置密码回跳地址（不传时回退 SDK 配置；不再硬编码 /reset-password） */
+  redirectTo?: string;
+  /** 重置密码或邮箱验证回调 token（透传 AuthView） */
+  token?: string;
   forgotPasswordUrl?: string;
   onForgotPasswordClick?: () => void;
   signUpUrl?: string;
@@ -62,8 +72,11 @@ export interface SignInModalProps {
   motion?: SignInModalMotion;
   /** 受控起始/当前认证视图（透传 AuthView） */
   view?: AuthViewProps["view"];
+  onViewChange?: AuthViewProps["onViewChange"];
   onLifecycleLogin?: (event: AuthLifecycleEvent) => void | Promise<void>;
   onSuccess?: (payload: SignInModalSuccessPayload) => void | Promise<void>;
+  /** 注册、找回密码、验证邮箱等非登录会话流程完成回调 */
+  onFlowSuccess?: (payload: AuthViewSuccessPayload) => void | Promise<void>;
   onError?: (error: Error) => void;
   className?: string;
   classNames?: BandAuthClassNames;
@@ -108,7 +121,9 @@ async function fetchBffSessionState(
 /** 原地站内登录弹窗：支持焦点陷阱、Escape 关闭、引用计数锁滚、Portal 作用域同步与无 iframe 换票桥 */
 export function SignInModal({
   open, motion = "fade-scale", onOpenChange, bffBasePath = "/api/auth", oauthPopup, returnTo, loadingFallback, banner,
-  portalContainer, closeOnSuccess = true, closeOnBackdrop = true, onLifecycleLogin, onSuccess, className, classNames, ...formProps
+  portalContainer, closeOnSuccess = true, closeOnBackdrop = true,
+  redirectTo, onLifecycleLogin, onSuccess, onFlowSuccess,
+  className, classNames, ...formProps
 }: SignInModalProps): JSX.Element | null {
   const auth = useBandAuth();
   const branding = useBranding();
@@ -127,8 +142,7 @@ export function SignInModal({
     exitFallbackMs,
   });
 
-  const rawBff = bffBasePath?.trim().replace(/\/+$/, "") || "";
-  const trimmedBff = !rawBff ? "" : rawBff.startsWith("/") ? rawBff : `/${rawBff}`;
+  const trimmedBff = normalizeBffBasePath(bffBasePath);
 
   const openRef = useRef(open);
   openRef.current = open;
@@ -285,13 +299,16 @@ export function SignInModal({
   const legalView = resolveLegalLinksView(br?.legalLinks);
   const effectiveOAuthPopup = oauthPopup ?? Boolean(trimmedBff);
   const hasCssVariables = Object.keys(cssVariables).length > 0;
-  const origin = extractSafeOrigin(auth.client.baseUrl);
-  const resetPasswordUrl = origin ? `${origin}/reset-password` : undefined;
   const safeUrlOptions = { allowedOrigins: [auth.client.baseUrl] };
+  const safeRedirectTo = sanitizeNavigationUrl(redirectTo, safeUrlOptions) ?? undefined;
   const safeForgot = sanitizeNavigationUrl(formProps.forgotPasswordUrl, safeUrlOptions);
   const safeSignUp = sanitizeNavigationUrl(formProps.signUpUrl, safeUrlOptions);
 
-  async function handleFormSuccess(payload: SignInSuccessPayload) {
+  async function handleFormSuccess(payload: AuthViewSuccessPayload) {
+    if (!("session" in payload)) {
+      await onFlowSuccess?.(payload);
+      return;
+    }
     setBridgeError("");
     if (!trimmedBff) {
       await onSuccess?.(payload);
@@ -390,13 +407,13 @@ export function SignInModal({
               {bridgeError && <div role="alert" className="ba-modal-err">{bridgeError}</div>}
               <AuthView
                 {...formProps}
-                redirectTo={resetPasswordUrl}
+                redirectTo={safeRedirectTo}
                 oauthPopup={effectiveOAuthPopup}
                 bffBasePath={trimmedBff}
                 forgotPasswordUrl={safeForgot ?? undefined}
                 signUpUrl={safeSignUp ?? undefined}
                 hideLegalLinks
-                onSuccess={(payload) => ("session" in payload ? handleFormSuccess(payload) : undefined)}
+                onSuccess={handleFormSuccess}
                 classNames={classNames}
               />
               {legalView && <LegalLinksNotice legalView={legalView} t={t} variant="modal" />}

@@ -1,0 +1,14 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="关于 · Astro 静态站点 + Band Auth">
+  <h1>关于页</h1>
+  <p>
+    页面通过 <code>&lt;ClientRouter /&gt;</code> 进行客户端导航；<code>astro:before-swap</code> 会销毁旧弹窗实例，
+    <code>astro:page-load</code> 重新读取当前页配置并挂载，保证弹窗可重复打开/关闭且事件不重复。
+  </p>
+  <p>构建时通过 PUBLIC_AUTH_BASE_URL、PUBLIC_OIDC_CLIENT_ID、PUBLIC_BFF_BASE_PATH 注入公开认证配置，切勿放入任何密钥。</p>
+  <button type="button" id="open-login" data-open-login>打开登录弹窗</button>
+  <a href="/">返回首页</a>
+</BaseLayout>

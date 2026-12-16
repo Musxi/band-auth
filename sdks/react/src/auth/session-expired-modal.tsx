@@ -3,6 +3,7 @@ import { CheckCircle2, X } from "lucide-react";
 import { useBandAuth } from "../auth-context.js";
 import type { BandAuthClassNames } from "../class-names.js";
 import { useAuthLifecycleChannel, type AuthLifecycleEvent } from "../lifecycle-channel.js";
+import { normalizeBffBasePath } from "../safe-url.js";
 import { SignInModal, type SignInModalSuccessPayload } from "./sign-in-modal.js";
 
 /** 从同源 BFF `/session` 提取当前站点 pairwise `sub`（与 OIDC 坐标系严格对齐） */
@@ -10,8 +11,7 @@ export async function fetchBffSessionSubject(
   bffBasePath: string,
   fetchImpl: typeof fetch | undefined = typeof globalThis.fetch === "function" ? globalThis.fetch : undefined,
 ): Promise<string | null> {
-  const rawBase = bffBasePath?.trim().replace(/\/+$/, "") || "";
-  const normalized = !rawBase ? "" : rawBase.startsWith("/") ? rawBase : `/${rawBase}`;
+  const normalized = normalizeBffBasePath(bffBasePath);
   if (!normalized || typeof fetchImpl !== "function") return null;
   try {
     const res = await fetchImpl(`${normalized}/session`, {
@@ -47,6 +47,8 @@ export interface SessionExpiredModalProps {
   retryIdempotentQuery?: () => Promise<void> | void;
   onRecovered?: () => void | Promise<void>;
   onError?: (error: Error) => void;
+  portalContainer?: Element | DocumentFragment | null;
+  closeOnBackdrop?: boolean;
   loadingFallback?: ReactNode;
   showRecoveryNotice?: boolean;
   recoveryNoticeDurationMs?: number;
@@ -121,8 +123,7 @@ export function SessionExpiredModal({
   const prevSubjectRef = useRef<string | null>(null);
   const recoveringRef = useRef(false);
 
-  const rawBff = bffBasePath?.trim().replace(/\/+$/, "") || "";
-  const trimmedBff = !rawBff ? "" : rawBff.startsWith("/") ? rawBff : `/${rawBff}`;
+  const trimmedBff = normalizeBffBasePath(bffBasePath);
 
   if (!trimmedBff) {
     if (!open && !accountChangedNotice && user?.id) {

@@ -1,6 +1,7 @@
 import type { BandAuthClient, SessionPayload, SessionRecord, SessionUser } from "../types.js";
 import { normalizeAuthError, type NormalizedAuthError } from "./errors.js";
 import { broadcastAuthLifecycleEvent, subscribeAuthLifecycle } from "./lifecycle.js";
+import { normalizeBffBasePath } from "./safe-url.js";
 
 export type AuthSessionStatus = "loading" | "authenticated" | "anonymous" | "expired" | "error";
 
@@ -29,12 +30,6 @@ export interface AuthSessionState {
   dispose(): void;
 }
 
-function normalizeBffBase(raw?: string): string {
-  const trimmed = (raw ?? "").trim().replace(/\/+$/, "");
-  if (!trimmed) return "";
-  return trimmed[0] === "/" ? trimmed : `/${trimmed}`;
-}
-
 function isExpired(record: SessionRecord | null | undefined, now: number): boolean {
   if (!record?.expiresAt) return false;
   const ts = Date.parse(record.expiresAt);
@@ -44,7 +39,7 @@ function isExpired(record: SessionRecord | null | undefined, now: number): boole
 /** 创建会话状态控制器：统一客户端 SDK / BFF `/session`、登出与跨标签生命周期同步，无框架依赖。 */
 export function createAuthSessionState(options: AuthSessionStateOptions): AuthSessionState {
   const fetchImpl = options.fetch ?? (typeof fetch === "function" ? fetch : undefined);
-  const bffBase = normalizeBffBase(options.bffBasePath);
+  const bffBase = normalizeBffBasePath(options.bffBasePath);
   const now = options.now ?? (() => Date.now());
   const listeners = new Set<(snapshot: AuthSessionSnapshot) => void>();
 
@@ -77,7 +72,7 @@ export function createAuthSessionState(options: AuthSessionStateOptions): AuthSe
       credentials: "include",
       headers: { Accept: "application/json" },
     });
-    if (res.status === 401 || res.status === 403) return null;
+    if (res.status === 401) return null;
     if (!res.ok) {
       throw Object.assign(new Error(`session request failed (${res.status})`), { status: res.status, code: `http_${res.status}` });
     }

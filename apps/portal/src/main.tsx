@@ -2,7 +2,6 @@ import React, { Suspense, lazy, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import {
   BandAuthProvider,
-  type BandAuthLocalizationOverrides,
   type BandAuthProviderProps,
 } from "@band-auth/react";
 import "@band-auth/react/styles.css";
@@ -28,13 +27,6 @@ const AcceptInvitationPage = lazy(() => import("./accept-invitation-page"));
 const WorkspaceInvitationPage = lazy(() => import("./workspace-invitation-page"));
 const DevicePage = lazy(() => import("./device-page"));
 const ErrorPage = lazy(() => import("./error-page"));
-
-const PORTAL_LOCALIZATION: BandAuthLocalizationOverrides = {
-  signUp: {
-    submitButton: "注册并发送验证邮件",
-    resendButton: "重发验证邮件",
-  },
-};
 
 interface PortalBootstrapPayload {
   branding?: BandAuthProviderProps["initialBranding"] | null;
@@ -96,7 +88,6 @@ function PortalProviderRoot({ children }: { children: ReactNode }) {
       clientId={clientId}
       initialBranding={INITIAL_BOOTSTRAP?.branding ?? undefined}
       initialLoginMethods={INITIAL_BOOTSTRAP?.loginMethods ?? undefined}
-      localization={PORTAL_LOCALIZATION}
       navigate={(url) => {
         safeNavigate(url);
       }}

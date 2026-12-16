@@ -32,9 +32,9 @@
   - [`sdks/react/`](sdks/react/README.md)（`@band-auth/react` & `@band-auth/react/admin`：C 端与 B 端完整组件库 + `.band-auth` 样式隔离）
   - [`sdks/server/`](sdks/server/README.md)（`@band-auth/server`：OIDC 5 路由、D1/内存会话存储、M2M、Widget Token、Webhook/短信验签）
   - [`sdks/astro/`](sdks/astro/README.md)（`@band-auth/astro`）、[`sdks/hono/`](sdks/hono/README.md)（`@band-auth/hono`）、[`sdks/pages/`](sdks/pages/README.md)（`@band-auth/pages`）、[`sdks/next/`](sdks/next/README.md)（`@band-auth/next`）
-- **7 个配套示例工程（[`examples/`](examples/)）**：
+- **8 个配套示例工程（[`examples/`](examples/)）**：
   - `hosted-oidc`（标准 OIDC 托管页）、`react-embedded`（同页嵌入 C 端 `session` + B 端 `widget`）、`custom-headless-ui`（完全自建登录页 + `@band-auth/hono` `authProxy()`）
-  - `astro-ssr`、`hono-worker`、`pages-functions`（D1 会话存储）、`next-app`
+  - `astro-ssr`、`astro-modal`（Astro 5 + `@band-auth/astro` + `@band-auth/web` 零 React 按需弹窗）、`hono-worker`、`pages-functions`（D1 会话存储）、`next-app`
 - 接入自检：`node scripts/tenant-selfcheck.mjs --issuer <issuer>`
 
 ## 本地开发、门禁与发版校验

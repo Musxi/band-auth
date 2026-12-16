@@ -25,6 +25,10 @@ export const enUS: BandAuthLocalization = {
   signIn: {
     title: "Sign in to {brandName}",
     subtitle: "Verify your identity to continue",
+    redirectingTo: "Redirecting to: {siteName}",
+    accountLinkConflictNotice: "An account already exists for this email. To protect your account, automatic merging was declined. Sign in with your original method first, then link the account from the account center.",
+    termsDisclosureButton: "Service & privacy notice",
+    termsDisclosureBody: "{brandName} provides account authentication only and shares the minimum identity and necessary user information with authorized sites. It does not store or share third-party site business data.",
     tabsLabel: "Sign-in methods",
     tabs: {
       email_password: "Email",
@@ -127,6 +131,7 @@ export const enUS: BandAuthLocalization = {
     resendingButton: "Sending…",
     resendSuccess: "Verification email resent.",
     resendError: "Failed to resend verification email",
+    resendCooldown: "Resend in {seconds}s",
     hasAccount: "Already have an account?",
     signInLink: "Sign in",
     nameRequiredError: "Please enter a display name",
@@ -148,6 +153,8 @@ export const enUS: BandAuthLocalization = {
     callbackVerifying: "Verifying your email token…",
     callbackSuccess: "Email verified! You may continue using your account.",
     callbackError: "Email verification failed. The token may be invalid or expired.",
+    verifyEmailReservedError: "Synthetic placeholder emails cannot receive verification messages",
+    verifyEmailResendInstruction: "Open the verification link sent to your inbox; if you did not receive it, resend it below.",
     ssoTitle: "Enterprise SSO",
     ssoSubtitle: "Enter your work email to locate your organization identity provider",
     ssoButton: "Discover SSO",

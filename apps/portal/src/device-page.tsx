@@ -1,5 +1,4 @@
 import { DeviceApproval } from "@band-auth/react";
-import { Laptop } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
@@ -15,7 +14,6 @@ export default function DevicePage() {
     <AuthShell
       title="设备授权确认"
       pageTitle="设备授权"
-      icon={<Laptop className="size-5" aria-hidden="true" />}
       footer={
         <a href={homeUrl} className="underline-offset-4 hover:text-foreground hover:underline">
           返回账号首页

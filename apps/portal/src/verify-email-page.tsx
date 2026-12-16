@@ -1,8 +1,9 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { AuthView, useBandAuth } from "@band-auth/react";
+import { AuthView, useBandAuth, useLocalization } from "@band-auth/react";
 import { Button, Card, CardContent, CardHeader, Input, Label } from "@idp/ui";
 import { AlertCircle, CheckCircle2, Mail } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
+import { useBranding } from "@/lib/branding";
 import { isReservedSyntheticEmail, translateAuthErrorCode } from "@/lib/auth-api";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
@@ -12,6 +13,10 @@ import { safeNavigate } from "@/lib/safe-navigate";
  */
 export default function VerifyEmailPage() {
   const { client } = useBandAuth();
+  const branding = useBranding();
+  const { localization } = useLocalization();
+  const pageTitle = branding.copy.verifyEmailTitle?.trim() || localization.auth.callbackTitle;
+  const pageSubtitle = branding.copy.verifyEmailSubtitle?.trim() || null;
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const token = params.get("token")?.trim() ?? "";
   const urlError = params.get("error");
@@ -29,11 +34,11 @@ export default function VerifyEmailPage() {
     if (resending) return;
     const clean = resendEmail.trim();
     if (!clean) {
-      setResendError("请输入需要重新发送验证邮件的邮箱地址");
+      setResendError(localization.signIn.invalidEmailError);
       return;
     }
     if (isReservedSyntheticEmail(clean)) {
-      setResendError("合成占位邮箱不可接收验证邮件");
+      setResendError(localization.auth.verifyEmailReservedError);
       return;
     }
     setResending(true);
@@ -41,9 +46,9 @@ export default function VerifyEmailPage() {
     setResendSuccess("");
     try {
       await client.resendVerificationEmail({ email: clean });
-      setResendSuccess("若该邮箱已注册且尚未验证，我们已重新发送验证邮件，请查收。");
+      setResendSuccess(localization.signUp.resendSuccess);
     } catch (err) {
-      setResendError(err instanceof Error ? err.message : "发送验证邮件失败");
+      setResendError(err instanceof Error ? err.message : localization.signUp.resendError);
     } finally {
       setResending(false);
     }
@@ -51,7 +56,7 @@ export default function VerifyEmailPage() {
 
   if (token && !urlError && !verifiedFlag) {
     return (
-      <AuthShell title="邮箱验证">
+      <AuthShell title={pageTitle} subtitle={pageSubtitle}>
         <div className="space-y-3">
           <AuthView
             view="callback"
@@ -62,7 +67,7 @@ export default function VerifyEmailPage() {
             }}
           />
           <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(loginUrl)}>
-            前往登录
+            {localization.signIn.backToSignIn}
           </Button>
         </div>
       </AuthShell>
@@ -70,18 +75,22 @@ export default function VerifyEmailPage() {
   }
 
   return (
-    <AuthShell title="邮箱验证">
+    <AuthShell title={pageTitle} subtitle={pageSubtitle}>
       <Card>
         <CardHeader className="pb-2">
           <div className="text-sm font-medium">
-            {verifiedFlag ? "邮箱验证完成" : urlError ? "验证未能完成" : "查收或重发验证邮件"}
+            {verifiedFlag
+              ? localization.auth.callbackSuccess
+              : urlError
+                ? localization.auth.callbackError
+                : localization.signUp.resendButton}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           {verifiedFlag && (
             <div className="flex items-start gap-2.5 rounded-[6px] border border-[var(--status-success)]/30 bg-[var(--status-success-soft)] px-3 py-3 text-xs leading-relaxed text-[var(--status-success)]">
               <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>你的邮箱已成功验证，现在可以正常登录授权。</span>
+              <span>{localization.auth.callbackSuccess}</span>
             </div>
           )}
 
@@ -92,25 +101,25 @@ export default function VerifyEmailPage() {
               className="flex items-start gap-2 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)] px-3 py-2.5 text-xs text-[var(--status-danger)]"
             >
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{translateAuthErrorCode(urlError, "邮箱验证失败或链接已失效")}</span>
+              <span>{translateAuthErrorCode(urlError, localization.auth.callbackError)}</span>
             </div>
           )}
 
           {!verifiedFlag && !urlError && (
             <div className="flex items-start gap-2.5 rounded-md border border-border bg-[var(--surface-header)] px-3 py-3 text-xs leading-relaxed text-muted-foreground">
               <Mail className="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden="true" />
-              <span>请从你邮箱收到的验证邮件链接打开此页面；如未收到可在下方重新发送。</span>
+              <span>{localization.auth.verifyEmailResendInstruction}</span>
             </div>
           )}
 
           {!verifiedFlag && (
             <form className="space-y-3 border-t border-border pt-3" onSubmit={handleResendSubmit}>
               <div className="space-y-1.5">
-                <Label htmlFor="resend-verify-email">重发验证邮件</Label>
+                <Label htmlFor="resend-verify-email">{localization.signUp.resendButton}</Label>
                 <Input
                   id="resend-verify-email"
                   type="email"
-                  placeholder="you@example.com"
+                  placeholder={localization.signUp.emailPlaceholder}
                   required
                   value={resendEmail}
                   disabled={resending}
@@ -139,13 +148,13 @@ export default function VerifyEmailPage() {
               )}
 
               <Button type="submit" variant="outline" className="min-h-11 w-full sm:min-h-9" disabled={resending}>
-                {resending ? "发送中…" : "重发验证邮件"}
+                {resending ? localization.signUp.resendingButton : localization.signUp.resendButton}
               </Button>
             </form>
           )}
 
           <Button className="min-h-11 w-full sm:min-h-9" onClick={() => safeNavigate(loginUrl)}>
-            前往登录
+            {localization.signIn.backToSignIn}
           </Button>
         </CardContent>
       </Card>

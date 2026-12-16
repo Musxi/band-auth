@@ -601,7 +601,52 @@ test("背景 inert/aria-hidden 隔离引用计数与幂等恢复原值", () => {
   assert.equal(app.getAttribute("aria-hidden"), "false", "应恢复原 aria-hidden 值");
   assert.equal(app.getAttribute("inert"), null, "原先无 inert 时应移除属性");
   assert.equal(other.getAttribute("aria-hidden"), "true", "应恢复原有 aria-hidden=true");
-  assert.equal(other.getAttribute("inert"), "true", "应恢复原有 inert 值");
+  assert.equal(other.getAttribute("inert"), "true", "应恢复原有 inert=true");
+});
+
+test("背景 inert/aria-hidden 隔离兼容 Shadow DOM：不得隔离弹窗所在宿主及其祖先", () => {
+  const makeElement = (name, attrs = {}) => {
+    const map = new Map(Object.entries(attrs));
+    return {
+      name,
+      children: [],
+      contains(target) {
+        return this === target || this.children.some((child) => child.contains?.(target));
+      },
+      getAttribute(key) {
+        return map.has(key) ? map.get(key) : null;
+      },
+      setAttribute(key, value) {
+        map.set(key, String(value));
+      },
+      removeAttribute(key) {
+        map.delete(key);
+      },
+    };
+  };
+  const app = makeElement("app");
+  const host = makeElement("band-auth-signin-modal");
+  host.getRootNode = () => ({});
+  const wrapper = makeElement("wrapper");
+  wrapper.children.push(host);
+  wrapper.getRootNode = () => ({});
+  const body = { children: [app, wrapper, host] };
+  const dialog = makeElement("dialog-in-shadow");
+  const shadowRoot = {};
+  dialog.getRootNode = () => shadowRoot;
+  shadowRoot.host = host;
+  const doc = { body };
+
+  const release = acquireBackgroundIsolation(dialog, doc);
+  assert.equal(app.getAttribute("aria-hidden"), "true", "弹窗宿主之外的真背景节点仍应隔离");
+  assert.equal(app.getAttribute("inert"), "");
+  assert.equal(host.getAttribute("aria-hidden"), null, "Shadow DOM 宿主自身不得被隔离");
+  assert.equal(host.getAttribute("inert"), null);
+  assert.equal(wrapper.getAttribute("aria-hidden"), null, "包含 Shadow DOM 宿主的祖先不得被隔离");
+  assert.equal(wrapper.getAttribute("inert"), null);
+  release();
+  assert.equal(app.getAttribute("aria-hidden"), null, "释放后应恢复背景节点");
+  assert.equal(app.getAttribute("inert"), null);
 });
 
 test("SignInModal 先解除背景 inert/aria-hidden 再恢复焦点，保证关闭后宿主焦点可恢复", () => {
@@ -1218,6 +1263,62 @@ test("SignUpForm / ForgotPasswordForm 人机校验前置拦截与 Turnstile acti
     assert.ok(resetRequests.length > 0, "取得 token 后找回密码请求应发起");
   } finally {
     h2.unmount();
+  }
+});
+
+test("SignUpForm 验证邮件重发成功后进入 60 秒冷却并禁用重发按钮", async () => {
+  const requests = [];
+  const client = createBandAuthClient({
+    baseUrl: "https://auth.example.com",
+    clientId: "cid_test",
+    fetch: async (url) => {
+      requests.push(String(url));
+      return jsonResponse({ success: true });
+    },
+  });
+  const ctx = createBandAuthContextStub({
+    client,
+    loginMethods: { ...loginMethodsFixture, turnstile: { enabled: false } },
+  });
+  const h = mountHookHarness(
+    () => SignUpForm({ signInUrl: "/signin", onSuccess: async () => {} }),
+    new Map([[BandAuthContextObj, ctx]]),
+  );
+  try {
+    await h.flush();
+    const inputs = findAllElements(
+      h.getOutput(),
+      (el) => typeof el.props?.onChange === "function" && (el.props?.type === "text" || el.props?.type === "email" || el.props?.type === "password"),
+    );
+    inputs.find((el) => el.props.type === "text").props.onChange({ target: { value: "Alice" } });
+    inputs.find((el) => el.props.type === "email").props.onChange({ target: { value: "alice@example.com" } });
+    const passwords = inputs.filter((el) => el.props.type === "password");
+    passwords[0].props.onChange({ target: { value: "Passw0rd!" } });
+    passwords[1].props.onChange({ target: { value: "Passw0rd!" } });
+    const form = findElement(h.getOutput(), (el) => el.type === "form");
+    await form.props.onSubmit({ preventDefault() {} });
+    await h.flush();
+    assert.ok(requests.some((url) => url.includes("sign-up")), "注册请求应成功");
+
+    const resendButton = () =>
+      findElement(
+        h.getOutput(),
+        (el) => typeof el.props?.onClick === "function" && el.props?.children === zhCN.signUp.resendButton,
+      );
+    const resend = resendButton();
+    assert.ok(resend, "注册成功后应展示重发按钮");
+    await resend.props.onClick();
+    await h.flush();
+    assert.equal(requests.filter((url) => url.includes("send-verification-email")).length, 1);
+    const cooling = findElement(
+      h.getOutput(),
+      (el) => typeof el.props?.onClick === "function" && typeof el.props?.children === "string" && el.props.children.includes("秒后可重新发送"),
+    );
+    assert.ok(cooling, "重发成功后按钮应显示冷却倒计时");
+    assert.equal(cooling.props.disabled, true, "冷却期间重发按钮应禁用");
+    assert.match(cooling.props.children, /60 秒后可重新发送/);
+  } finally {
+    h.unmount();
   }
 });
 

@@ -12,8 +12,8 @@
 | :--- | :--- | :--- |
 | `@band-auth/oidc-client` | 底层 OIDC PKCE、ID Token（EdDSA/RS256/ES256）验签与 `logout_token` 校验 | 需要完全手写路由逻辑的极简环境 |
 | `@band-auth/server` | OIDC 5 路由处理器（含 `?format=json` 无刷新换票与 BFF 滑动续期）、D1/内存会话存储、`hasSessionCookie`、M2M 客户端、Widget Token 签发、Webhook 与短信网关验签 | 所有服务端或框架自定义集成 |
-| `@band-auth/astro` | Astro `onRequest` 中间件（透传滑动续期 `Set-Cookie` 与受保护路由直跳）、`[...bandauth]` API Route 与安全初始会话构造 `buildInitialSession` | Astro SSR 应用（示例：`examples/astro-ssr`、`examples/astro-modal`） |
-| `@band-auth/web` | 框架无关 Web Component 登录弹窗 `<band-auth-signin-modal>` 与 `mountBandAuthModal`（Shadow DOM、按需加载、SSR 导入安全） | 非 React 站点（Astro / 静态页 / 任意宿主，示例：`examples/astro-modal`） |
+| `@band-auth/astro` | Astro `onRequest` 中间件（透传滑动续期 `Set-Cookie` 与受保护路由直跳）、`[...bandauth]` API Route 与安全初始会话构造 `buildInitialSession` | Astro SSR / Hybrid 应用（示例：`examples/astro-ssr`、`examples/astro-modal`） |
+| `@band-auth/web` | 框架无关 Web Component 登录弹窗 `<band-auth-signin-modal>` 与 `mountBandAuthModal`（Shadow DOM、按需加载、SSR 导入安全、View Transitions 生命周期示例） | 非 React 站点（Astro SSR/Hybrid/Static / 任意宿主，示例：`examples/astro-modal`、`examples/astro-modal-static`） |
 | `@band-auth/hono` | Hono 会话中间件、路由挂载与同域反向代理 `authProxy()` | Hono / Cloudflare Workers（示例：`examples/hono-worker`） |
 | `@band-auth/pages` | Cloudflare Pages Functions 中间件，自动绑定 `env.DB` 构建 `d1SessionStore` | Cloudflare Pages（示例：`examples/pages-functions`） |
 | `@band-auth/next` | Next.js Edge Middleware、App Router Handler 与同域反代 `createNextAuthProxy` | Next.js App Router（示例：`examples/next-app`） |
@@ -207,6 +207,9 @@ await mgmt.banUser({ sub: users[0].sub, reason: "policy_violation" });
 - `src/pages/api/auth/[...bandauth].ts`：`export const { GET, POST, ALL } = createAstroAuthRoutes(bandAuthConfig);`
 - 完整示例：[`examples/astro-ssr/`](../examples/astro-ssr/README.md)
 - 无 React 弹窗 + Cloudflare D1 完整接入：[`examples/astro-modal/`](../examples/astro-modal/README.md)（`@band-auth/astro` + `@band-auth/web`，JSON 换票桥 `?format=json`，同源 `HttpOnly` 会话 Cookie）
+- 纯静态最小示例：[`examples/astro-modal-static/`](../examples/astro-modal-static/README.md)（`output: "static"` + 同源 `/api/auth` 反代 + `<ClientRouter />` View Transitions 真实浏览器验收脚本）
+- 渲染模式边界：服务端模块与 `@band-auth/web` 导入不访问 `window`；Hybrid 预渲染页需在中间件按 `context.isPrerendered` 跳过运行时 D1/密钥读取，并通过 `PUBLIC_*` 注入公开配置；纯静态站点不含服务端路由，必须将同源 `/api/auth` 反代到 BFF 或与 BFF 同域部署；使用 `<ClientRouter />` 时需在 `astro:before-swap` 销毁弹窗、`astro:page-load` 重新挂载并做事件委托/路径去重。
+- 接入自检：`npx band-auth-selfcheck --issuer https://auth.example.com --origin https://app.example.com --redirect-uri https://app.example.com/api/auth/callback --astro-bff https://app.example.com/api/auth` 会校验 BFF 同源对齐、回调对齐、白标 `hidePlatformBrand`、`signupEnabled`、同源 `/api/auth` 契约（`session` / `start?format=json` / `logout` 仅 POST），并根据 `--origin` 或 `--astro-bff` 推导 CORS 预检；邮件能力只做只读探测，未启用时仅输出 warning，不触发发信，收件闭环需在管理控制台或真实运行态另行验收。
 
 ### 3.2 Hono / Workers（`@band-auth/hono`）
 

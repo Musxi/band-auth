@@ -1,0 +1,35 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+// 混合渲染示例：该页在构建期静态预渲染，其余页面与 API 路由保持 SSR。
+export const prerender = true;
+
+const authBaseUrl = (import.meta.env.PUBLIC_AUTH_BASE_URL ?? "").trim().replace(/\/+$/u, "");
+const clientId = (import.meta.env.PUBLIC_OIDC_CLIENT_ID ?? "").trim();
+const bffBasePath = (import.meta.env.PUBLIC_BFF_BASE_PATH ?? "/api/auth").trim() || "/api/auth";
+
+const pageData = {
+  authBaseUrl,
+  clientId,
+  bffBasePath,
+  initialBranding: null,
+  initialSession: null,
+};
+---
+
+<BaseLayout title="关于 · Astro + Band Auth" pageData={pageData}>
+  <h1>关于页（构建期静态预渲染）</h1>
+  <p>
+    此页面使用 <code>export const prerender = true</code> 在构建期生成静态 HTML；通过
+    <code>&lt;ClientRouter /&gt;</code> 从首页客户端导航到本页后，登录弹窗会由
+    <code>astro:before-swap</code> / <code>astro:page-load</code> 重新挂载，可继续重复打开与关闭。
+  </p>
+  <p>
+    静态页面无法读取 Cloudflare 运行时绑定，因此使用构建期公开环境变量
+    <code>PUBLIC_AUTH_BASE_URL</code> 与 <code>PUBLIC_OIDC_CLIENT_ID</code> 注入公开认证配置；
+    受保护页面与 BFF 仍由 SSR 处理。
+  </p>
+  <p id="auth-status">未登录</p>
+  <button type="button" id="open-login" data-open-login>打开登录弹窗</button>
+  <a href="/">返回首页</a>
+</BaseLayout>

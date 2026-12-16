@@ -13,7 +13,24 @@
 
 ---
 
-## 快速开始
+## 两种标准接入方式（二选一）
+
+租户应用统一支持以下两套接入方式，二者共享同一套租户/用户池/应用品牌配置、登录策略与安全能力，无需自行补写页面：
+
+| 方案 | 适用场景 | 接入内容 | 覆盖的认证流程 |
+| :--- | :--- | :--- | :--- |
+| **方案一：SDK 完整内置流程（推荐 React 应用）** | 希望登录/注册/找回等页面与业务 UI 一体化，或使用原地弹窗 | `@band-auth/react` 的 `<AuthView />` / `<SignInModal />`（也可单独挂载各表单） | 登录（多登录方式、SSO、Passkey、2FA、Turnstile）、注册、邮箱/手机 OTP、免密链接、找回密码、重置密码、邮箱验证回调、会话过期重验 |
+| **方案二：认证托管页（租户应用直接跳转）** | 管理后台、SaaS 控制台或不想维护任何登录页代码的应用 | 应用端只需由 `@band-auth/server` 发起/接收 OIDC 流程；认证页面由 Band Auth 门户托管 | 登录、注册、找回密码、重置密码、邮箱验证、授权确认、设备码授权等完整托管页 |
+
+- **方案一**的完整流程由 SDK 内置，不需要只为“注册/找回密码”引入第三方页面；配置项（品牌、文案、加载态、入口链接）由租户后台统一下发，详见下文“品牌与文案配置”。
+- **方案二**的托管页路径与接入步骤见 [租户接入完整指南 · 方案二](../../docs/TENANT-INTEGRATION-GUIDE.md)。应用可通过应用配置中的 `loginUiMode: "hosted"` 使用默认托管页，或在平台允许时配置 `customLoginUrl` 指向自有页面。
+- 不论采用哪种方案，ID Token 验签、令牌交换与业务会话签发都必须由服务端 BFF 完成（`@band-auth/server` 及框架适配器），`client_secret` 严禁进入浏览器。
+
+---
+
+## 快速开始（方案一：SDK 完整内置流程）
+
+以下两种容器都属于方案一：`<SignInModal />` 适合公开内容站的原地弹窗；`<AuthView />` / 路由页面适合需要独立注册、找回密码、重置密码、邮箱验证页面的应用。所有流程共享 `BandAuthProvider` 的租户品牌配置与本地化。
 
 ### 场景 1：公开内容站原地弹窗登录（`<SignInModal />` + `<AuthHeaderSlot />`）
 
@@ -44,7 +61,12 @@ export function App() {
         motion="fade-scale"
         onOpenChange={setModalOpen}
         bffBasePath="/api/auth"
+        redirectTo={`${window.location.origin}/reset-password`}
         onSuccess={() => setModalOpen(false)}
+        onFlowSuccess={(payload) => {
+          // 注册、找回密码、邮箱验证等非登录会话流程完成后的业务回调
+          console.log("认证流程完成", payload);
+        }}
       />
       <SessionExpiredModal bffBasePath="/api/auth" />
     </BandAuthProvider>
@@ -68,7 +90,7 @@ function HeaderBar({ onOpenLogin }: { onOpenLogin: () => void }) {
 }
 ```
 
-### 场景 2：页面内嵌登录与账户中心（`<SignIn />` + `<AppShellSkeleton />`）
+### 场景 2：完整认证路由（注册 / 登录 / 找回 / 重置 / 验证邮箱）与账户中心
 
 ```tsx
 import "@band-auth/react/styles.css";
@@ -105,6 +127,48 @@ function PortalBody() {
 }
 ```
 
+如果应用需要独立的认证路由（例如 `/sign-up`、`/forgot-password`、`/reset-password`、`/verify-email`），直接复用 `<AuthView />` 并传入对应 `view` 与路由参数即可，无需自行实现表单逻辑：
+
+```tsx
+import { AuthView } from "@band-auth/react";
+
+// 注册页：/sign-up
+export function SignUpRoute() {
+  return (
+    <AuthView
+      view="sign-up"
+      callbackURL={`${window.location.origin}/verify-email?verified=1`}
+      signUpUrl="/sign-in"
+      onSuccess={(payload) => {
+        if ("email" in payload) console.log("注册完成，等待邮箱验证", payload.email);
+      }}
+    />
+  );
+}
+
+// 找回密码页：/forgot-password
+export function ForgotPasswordRoute() {
+  return (
+    <AuthView
+      view="forgot-password"
+      redirectTo={`${window.location.origin}/reset-password`}
+    />
+  );
+}
+
+// 重置密码页：/reset-password?token=...
+export function ResetPasswordRoute({ token }: { token: string }) {
+  return <AuthView view="reset-password" token={token} />;
+}
+
+// 邮箱验证回调页：/verify-email?token=...
+export function VerifyEmailRoute({ token }: { token: string }) {
+  return <AuthView view="callback" token={token} />;
+}
+```
+
+`<AuthView />` 支持的 `view` 还包括 `magic-link`、`email-otp`、`phone`、`two-factor`、`recover`，可通过 `onViewChange` 同步路由或配合 `view` 受控切换。若仅需单个表单，也可直接使用导出的 `<SignUp />`、`<ForgotPasswordForm />`、`<ResetPasswordForm />`、`<EmailCallbackView />`。
+
 ---
 
 ## 核心组件与特性详解
@@ -138,6 +202,9 @@ function PortalBody() {
 | `onOpenChange` | `(open: boolean) => void` | 关闭/切换状态回调（支持 `Escape` 与遮罩关闭） |
 | `bffBasePath` | `string` | 业务 BFF 认证路由前缀（默认 `"/api/auth"`）；配置后登录成功自动执行 `completeSilentOidcBridge` 换取本站 `HttpOnly` 会话 |
 | `returnTo` | `string` | 传给 BFF `/start?format=json` 的相对路径（默认当前 `pathname + search`） |
+| `redirectTo` | `string` | 找回密码邮件中的重置页回跳地址；不传时保持为空，由调用方显式配置或使用 SDK 默认值（不再硬编码 `/reset-password`） |
+| `view` / `onViewChange` | `AuthViewName` / `(next) => void` | 受控认证视图与切换回调，弹窗内可直接切到注册、找回密码、重置密码、邮箱验证等完整内置流程 |
+| `onFlowSuccess` | `(payload) => void \| Promise<void>` | 注册、找回密码、重置密码、邮箱验证等非登录会话流程完成回调（登录会话仍走 `onSuccess` 与 BFF 换票桥） |
 | `loadingFallback` | `ReactNode` | 策略拉取超过 `150ms` 时的自定义加载占位（默认遵循租户 `branding.loading.preset`，弹窗态默认 `ring`） |
 | `motion` | `"fade-scale" \| "slide-up" \| "spring-scale" \| "fade" \| "auto" \| "none"` | 弹窗进出场动效预设，默认 `"fade-scale"`；`"auto"` 在 `<=640px` 自动使用 `"slide-up"` |
 | `onSuccess` | `(result) => void \| Promise<void>` | IdP 登录及 BFF JSON 换票桥接完成后的回调（自动广播 `AUTH_LOGIN`） |
@@ -201,8 +268,28 @@ function PortalBody() {
 | **签名与校验** | 含服务端 HMAC `sig=` 签名 | `authorizeUrl` 无 `sig=`，需携带会话 Cookie 直连 |
 | **调用方式** | `client.continueOAuthAuthorization(oauthQuery)` | 浏览器 `GET authorizeUrl`（`credentials: "include"` + `Accept: application/json`） |
 
-### 7. 其他导出组件与 Hooks
+### 7. 品牌与文案配置（前后端与托管页统一变量，禁止硬编码）
+
+租户端所有视觉与文案均由 `branding`（来自 `/api/platform/branding`）或 `BandAuthProvider` 的 `appearance` / `localization` 驱动，不要在前端写死图标、主色、标题或协议文案：
+
+| 配置项 | 类型/键 | 作用 |
+| :--- | :--- | :--- |
+| `brandName` | `string` | 品牌名、页面 `<title>` 与默认文案插值变量 |
+| `logoUrl` / `darkLogoUrl` / `faviconUrl` | `string` | 亮/暗色 Logo 与 Favicon；未配置时使用首字母几何徽章，不泄露平台品牌 |
+| `primaryColor` / `borderRadius` / `darkMode` | `string` / `"auto" \| "light" \| "dark"` | 主色、圆角、明暗主题；SDK 与托管页共用同一解析器 |
+| `legalLinks` | `{ termsUrl?, privacyUrl? }` | 服务条款与隐私政策链接 |
+| `loading` | `{ preset, message?, showTopProgress }` | 渐进加载预设与自定义等待文案（≤40 字符） |
+| `copy.loginTitle` / `copy.loginSubtitle` | `string` | 登录页标题与副标题 |
+| `copy.signUpTitle` / `copy.signUpSubtitle` | `string` | 注册页标题与副标题 |
+| `copy.forgotPasswordTitle` / `copy.forgotPasswordSubtitle` | `string` | 找回密码页标题与副标题 |
+| `copy.resetPasswordTitle` / `copy.resetPasswordSubtitle` | `string` | 重置密码页标题与副标题 |
+| `copy.verifyEmailTitle` / `copy.verifyEmailSubtitle` | `string` | 邮箱验证页标题与副标题 |
+| `copy.footerText` | `string` | 页脚自定义文案 |
+
+`useBranding()` 返回 `branding`、`copy`、`legalLinks`、`loading`、`logoUrl`、`brandName`、`hidePlatformBrand` 等字段；`useLocalization()` 返回当前语言词典，可用 `BandAuthProvider` 的 `localization` 进行局部覆盖。未配置 `copy` 时，SDK 表单与托管页统一回退到当前语言的默认文案；配置 `copy` 后，SDK 表单与托管页读取同一字段，保证两端一致。
+
+### 8. 其他导出组件与 Hooks
 
 - **Hooks**：`useBandAuth()`（别名 `useIdpAuth()`）、`useSession()`、`useBranding()`、`useCapabilities()`、`useLocalization()`
-- **C 端组件**：`<SignUp />`、`<AuthView />`、`<UserButton />`、`<UserProfile />`、`<AccountView />`、`<AccountSwitcher />`、`<SignedIn />`、`<SignedOut />`、`<RedirectToSignIn />`
+- **C 端组件**：`<SignIn />` / `<SignInForm />`、`<SignUp />` / `<SignUpForm />`、`<ForgotPasswordForm />`、`<ResetPasswordForm />`、`<EmailCallbackView />`、`<AuthView />`、`<UserButton />`、`<UserProfile />`、`<AccountView />`、`<AccountSwitcher />`、`<SignedIn />`、`<SignedOut />`、`<RedirectToSignIn />`
 - **B 端管理微件（`@band-auth/react/admin`）**：`<BandAuthAdminConsole />`、`<UsersManagement />` 等（详见 [ADMIN-WIDGETS.md](../../docs/ADMIN-WIDGETS.md)）

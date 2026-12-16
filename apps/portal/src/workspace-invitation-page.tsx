@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSession } from "@band-auth/react";
-import { AlertCircle, Building2, CheckCircle2, LoaderCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, LoaderCircle } from "lucide-react";
 import { Button, Card, CardContent, CardHeader } from "@idp/ui";
 import { AuthShell } from "@/components/auth-shell";
 import { getAuthBaseUrl } from "@/lib/auth-api";
@@ -110,7 +110,6 @@ export default function WorkspaceInvitationPage() {
     <AuthShell
       title={workspace ? "已加入工作空间" : "工作空间管理员邀请"}
       pageTitle="工作空间邀请"
-      icon={<Building2 className="size-5" aria-hidden="true" />}
       footer={
         <button
           type="button"

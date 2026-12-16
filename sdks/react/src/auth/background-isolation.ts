@@ -10,8 +10,22 @@ function restoreAttribute(el: Element, name: string, value: string | null): void
 /**
  * 隔离弹窗之外的背景节点，多个弹窗共享引用计数并在最后一个弹窗卸载时恢复原值。
  */
+function outermostHost(node: Element): Element {
+  let current = node;
+  for (;;) {
+    const getRootNode = (current as Element & { getRootNode?: () => Node }).getRootNode;
+    if (typeof getRootNode !== "function") return current;
+    const root = getRootNode.call(current) as Node & { host?: Element };
+    if (!root || !root.host) return current;
+    current = root.host;
+  }
+}
+
 export function acquireBackgroundIsolation(dialogRoot: Element, doc: Document = document): () => void {
-  const targets = Array.from(doc.body?.children ?? []).filter((el) => el !== dialogRoot && !el.contains(dialogRoot));
+  const isolationRoot = outermostHost(dialogRoot);
+  const targets = Array.from(doc.body?.children ?? []).filter(
+    (el) => el !== isolationRoot && !el.contains(isolationRoot),
+  );
   for (const el of targets) {
     const record = records.get(el);
     if (record) {

@@ -395,3 +395,83 @@ test("P1-2 多组织跨设备会话隔离：传入 preferredSessionId 时严禁�
   assert.equal(device1Claims.org_role, "admin");
   assert.deepEqual(device1Claims.org_ids, ["org_a", "org_b"]);
 });
+
+test("Passkey 跨源 origin 仅允许 rpID 同域受信任 origin", () => {
+  const db = createMockDb();
+  const baseEnv = {
+    DB: db,
+    BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+    BETTER_AUTH_URL: "https://auth.example.com",
+    PASSKEY_RP_ID: "localhost",
+    ENVIRONMENT: "dev",
+  };
+  const platformPool = {
+    mode: "platform",
+    tenantId: "platform",
+    tenantSlug: "platform",
+    poolId: "platform",
+    poolSlug: "platform",
+    issuer: "https://auth.example.com",
+    baseURL: "https://auth.example.com",
+    basePath: "/",
+    hostname: "auth.example.com",
+    signupEnabled: true,
+    subScope: "pool",
+    capabilities: { passkey: true },
+    passkeyEnabled: true,
+  };
+  const opts = buildAuthOptions(baseEnv, {
+    capabilities: { passkey: true },
+    poolContext: platformPool,
+    allowedCorsOrigins: [
+      "https://app.localhost",
+      "https://auth.localhost:8443",
+      "http://localhost:8788",
+      "http://127.0.0.1:8788",
+      "https://evil.example.org",
+    ],
+  });
+  const passkeyPlugin = opts.plugins?.find((plugin) => plugin.id === "passkey");
+  assert.ok(passkeyPlugin);
+  assert.equal(passkeyPlugin.options.rpID, "localhost");
+  assert.deepEqual(passkeyPlugin.options.origin, [
+    "https://app.localhost",
+    "https://auth.localhost:8443",
+    "http://localhost:8788",
+  ]);
+
+  const tenantOpts = buildAuthOptions(
+    {
+      ...baseEnv,
+      BETTER_AUTH_URL: "https://login.tenant.example.com",
+      PASSKEY_RP_ID: "evil.example.org",
+    },
+    {
+      capabilities: { passkey: true },
+      poolContext: {
+        ...platformPool,
+        mode: "tenant",
+        tenantId: "ten_1",
+        tenantSlug: "tenant",
+        poolId: "pool_1",
+        poolSlug: "tenant",
+        issuer: "https://login.tenant.example.com",
+        baseURL: "https://login.tenant.example.com",
+        hostname: "login.tenant.example.com",
+      },
+      allowedCorsOrigins: [
+        "https://login.tenant.example.com",
+        "https://sub.login.tenant.example.com",
+        "https://evil.example.org",
+        "https://app.tenant.example.com",
+      ],
+    },
+  );
+  const tenantPasskey = tenantOpts.plugins?.find((plugin) => plugin.id === "passkey");
+  assert.ok(tenantPasskey);
+  assert.equal(tenantPasskey.options.rpID, "login.tenant.example.com");
+  assert.deepEqual(tenantPasskey.options.origin, [
+    "https://login.tenant.example.com",
+    "https://sub.login.tenant.example.com",
+  ]);
+});

@@ -356,12 +356,12 @@ export function SignInForm({
     );
   }
 
-  const copy = branding.data?.branding?.copy;
+  const copy = branding.copy;
   const legalView = !hideLegalLinks
     ? resolveLegalLinksView(branding.data?.branding?.legalLinks)
     : null;
-  const title = copy?.loginTitle?.trim() || formatMessage(t.title, { brandName: branding.brandName });
-  const subtitle = copy?.loginSubtitle?.trim() || t.subtitle;
+  const title = copy.loginTitle?.trim() || formatMessage(t.title, { brandName: branding.brandName });
+  const subtitle = copy.loginSubtitle?.trim() || t.subtitle;
   const hasSecondaryMethods =
     capabilities.passkey || capabilities.socialProviders || capabilities.wechatQr || capabilities.anonymous || capabilities.sso || (summary.hasMagicLink && activeMode !== "magic_link");
   const navHref = (u: string | undefined, cb: (() => void) | undefined) =>

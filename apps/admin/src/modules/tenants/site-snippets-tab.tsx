@@ -11,7 +11,7 @@ export interface SiteSnippetsTabProps {
   customHostname?: string | null;
 }
 
-type SnippetKind = "hosted" | "modal" | "embedded" | "headless";
+type SnippetKind = "hosted" | "modal" | "embedded" | "headless" | "astro";
 
 interface SnippetEntry {
   tabLabel: string;
@@ -350,6 +350,73 @@ app.all(
   }),
 );`,
       },
+      astro: {
+        tabLabel: "⑤ Astro 无 React",
+        badge: "Astro 5 推荐",
+        title: "形态 ⑤：Astro 5 零 React 宿主 + @band-auth/web 按需弹窗",
+        desc: "适合 Astro SSR 站点：服务端用 @band-auth/astro 挂载 OIDC/BFF 路由并注入安全初始会话，浏览器端只加载 @band-auth/web 的 Web Component，React 运行时仅在首次打开弹窗时按需拉取。",
+        tip: `无需给宿主安装 React；请在「基础与密钥」的允许跨域 Origin 中添加 ${appOrigin}（跨根域部署请用同域反代或托管跳转），并在 Astro 配置中保持 @band-auth/web 为 SSR external。`,
+        installCmd: [
+          "# 1. 安装 Astro 适配器、服务端 BFF 与 Web Component（宿主无需 React）",
+          "pnpm add astro @astrojs/cloudflare @band-auth/astro @band-auth/server @band-auth/web",
+          "# 若使用 Cloudflare D1 持久化会话：",
+          "npx wrangler d1 execute <DB_NAME> --file=node_modules/@band-auth/server/sql/session-store.sql",
+        ].join("\n"),
+        envTemplate: [
+          "# 2. 服务端与前端 .env（COOKIE_SECRET 可用 openssl rand -base64 32 生成）",
+          `APP_ORIGIN=${appOrigin}`,
+          `AUTH_BASE_URL=${issuer}`,
+          `OIDC_ISSUER=${issuer}`,
+          `OIDC_CLIENT_ID=${site.clientId}`,
+          "OIDC_CLIENT_SECRET=<请在创建或轮换密钥时保存>",
+          "COOKIE_SECRET=<openssl rand -base64 32>",
+          "",
+          "# 3. Astro BFF 契约自检（session / start?format=json / logout / 同源与白标）",
+          `npx band-auth-selfcheck --issuer "${issuer}" --astro-bff "${appOrigin}/api/auth"`,
+        ].join("\n"),
+        code: `// 1. 服务端：src/lib/auth.ts（@band-auth/server + 过期/滑动续期由加密 HttpOnly Cookie 管理）
+import { createBandAuthHandlers } from "@band-auth/server";
+
+export const auth = createBandAuthHandlers({
+  issuer: "${issuer}",
+  clientId: "${site.clientId}",
+  clientSecret: process.env.OIDC_CLIENT_SECRET!,
+  redirectUri: "${appOrigin}/api/auth/callback",
+  postLogoutRedirectUri: "${appOrigin}/",
+  cookieSecret: process.env.COOKIE_SECRET!, // >= 32 字符随机密钥
+  basePath: "/api/auth",
+  appendLoggedOutParam: true,
+  slidingSession: { enabled: true },
+});
+
+// 2. API Route：src/pages/api/auth/[...bandauth].ts（JSON 换票桥使用 ?format=json）
+import { createAstroAuthRoutes } from "@band-auth/astro";
+export const { GET, POST, ALL } = createAstroAuthRoutes(auth);
+
+// 3. Middleware：src/middleware.ts（校验 Cookie、写入 locals.authSession、保护路由 302 直达）
+import { createAstroAuthMiddleware } from "@band-auth/astro";
+export const onRequest = createAstroAuthMiddleware(auth, {
+  protectedPaths: ["/dashboard"],
+});
+
+// 4. Astro 页面：SSR 注入品牌与安全初始会话（不含 token/verifier）
+import { buildInitialSession } from "@band-auth/astro";
+const initialSession = buildInitialSession(Astro.locals.authSession);
+const branding = await fetch(\`\${import.meta.env.AUTH_BASE_URL}/api/platform/branding?client_id=${encodeURIComponent(site.clientId)}\`).then((r) => r.json());
+// 页面内输出 <div id="auth-root"></div> 并注入 window.__BAND_AUTH_PAGE__ = { initialSession, branding }
+
+// 5. 浏览器脚本（零 React 宿主，弹窗 chunk 首次打开时按需加载）
+import { mountBandAuthModal } from "@band-auth/web";
+const modal = mountBandAuthModal("#auth-root", {
+  baseUrl: "${issuer}",
+  bffBasePath: "/api/auth",
+  clientId: "${site.clientId}",
+  returnTo: window.location.pathname,
+  initialBranding: window.__BAND_AUTH_PAGE__?.branding,
+  initialSession: window.__BAND_AUTH_PAGE__?.initialSession,
+});
+document.getElementById("open-login")?.addEventListener("click", () => modal.open());`,
+      },
     }),
     [appOrigin, issuer, redirectUri, site.clientId],
   );
@@ -419,7 +486,7 @@ app.all(
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          {(["hosted", "modal", "embedded", "headless"] as const).map((key) => {
+          {(["hosted", "modal", "embedded", "headless", "astro"] as const).map((key) => {
             const entry = snippets[key];
             return (
               <Button

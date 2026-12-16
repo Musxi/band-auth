@@ -1,5 +1,4 @@
 import { AcceptInvitation } from "@band-auth/react";
-import { Building2 } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
@@ -16,7 +15,6 @@ export default function AcceptInvitationPage() {
     <AuthShell
       title="组织邀请确认"
       pageTitle="接受组织邀请"
-      icon={<Building2 className="size-5" aria-hidden="true" />}
       footer={
         <a href={homeUrl} className="underline-offset-4 hover:text-foreground hover:underline">
           返回账号首页

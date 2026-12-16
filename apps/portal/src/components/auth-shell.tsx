@@ -1,12 +1,10 @@
 import { useEffect, type ReactNode } from "react";
-import { ShieldCheck } from "lucide-react";
 import { PortalBrandBadge, useBranding } from "@/lib/branding";
 
 interface AuthShellProps {
   title: string;
   pageTitle?: string;
   subtitle?: string | null;
-  icon?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }
@@ -18,17 +16,11 @@ export function AuthShell({
   title,
   pageTitle,
   subtitle,
-  icon,
   footer,
   children,
 }: AuthShellProps) {
   const branding = useBranding();
   const effectiveSubtitle = subtitle === undefined ? branding.subtitleHost : subtitle;
-  const badgeIcon =
-    icon ??
-    (branding.hidePlatformBrand && !branding.logoUrl ? (
-      <ShieldCheck className="size-5" aria-hidden="true" />
-    ) : undefined);
 
   useEffect(() => {
     const docBrand = branding.brandName;
@@ -39,7 +31,7 @@ export function AuthShell({
     <main className="flex min-h-svh items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-[420px] min-w-0 space-y-6">
         <div className="flex flex-col items-center gap-3 text-center">
-          <PortalBrandBadge size={44} icon={badgeIcon} />
+          <PortalBrandBadge size={44} />
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
             {effectiveSubtitle && (

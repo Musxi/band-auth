@@ -166,6 +166,7 @@ export interface UseBrandingResult {
   primaryColor: string | null;
   borderRadius: string | null;
   hidePlatformBrand: boolean;
+  copy: NonNullable<BrandingResponse["branding"]["copy"]>;
   loading?: TenantLoadingConfig;
   refresh: () => Promise<BrandingResponse | null>;
 }
@@ -244,6 +245,8 @@ export interface SignUpProps {
   classNames?: BandAuthClassNames;
 }
 
+export type AuthViewSuccessPayload = SignInSuccessPayload | SignUpSuccessPayload | { verified?: boolean };
+
 export type AuthViewName =
   | "sign-in"
   | "sign-up"
@@ -278,7 +281,7 @@ export interface AuthViewProps {
   hideLegalLinks?: boolean;
   oauthPopup?: boolean;
   bffBasePath?: string;
-  onSuccess?: (payload: SignInSuccessPayload | SignUpSuccessPayload | { verified?: boolean }) => void | Promise<void>;
+  onSuccess?: (payload: AuthViewSuccessPayload) => void | Promise<void>;
   onError?: (error: Error) => void;
   className?: string;
   classNames?: BandAuthClassNames;

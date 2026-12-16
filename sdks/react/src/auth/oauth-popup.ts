@@ -1,15 +1,9 @@
 import { broadcastAuthLifecycleEvent } from "../lifecycle-channel.js";
-import { sanitizeNavigationUrl } from "../safe-url.js";
+import { normalizeBffBasePath, sanitizeNavigationUrl } from "../safe-url.js";
 
 export const OAUTH_POPUP_QUERY_PARAM = "ba_popup";
 export const OAUTH_POPUP_WINDOW_NAME = "band-auth-oauth";
 export const OAUTH_POPUP_FEATURES = "popup=yes,width=520,height=680";
-
-function normalizeBffBasePath(raw?: string): string {
-  const trimmed = raw?.trim().replace(/\/+$/u, "") ?? "";
-  if (!trimmed) return "";
-  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-}
 
 /**
  * 构造弹窗保草稿模式下的 OAuth/SSO 回调地址：

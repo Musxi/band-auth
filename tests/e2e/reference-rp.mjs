@@ -214,27 +214,68 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
     res.end(`<!doctype html>
 <html lang="zh-CN">
-  <head><meta charset="utf-8" /><title>Real Web Modal E2E</title></head>
-  <body style="margin:0;font-family:sans-serif;background:#e2e8f0">
+  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>Real Web Modal E2E</title>
+  <style>body{margin:0;font-family:sans-serif;background:#e2e8f0}main{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}textarea{width:min(360px,100%);min-height:72px}</style></head>
+  <body>
     <main>
       <button id="open-btn" type="button">打开登录弹窗</button>
+      <button id="open-btn-2" type="button" hidden>打开第二个弹窗</button>
+      <textarea id="draft" aria-label="草稿"></textarea>
       <div id="auth-root"></div>
+      <div id="auth-root-2"></div>
     </main>
     <script type="module">
       import { mountBandAuthModal } from "/web-modal/index.js";
-      const modal = mountBandAuthModal("#auth-root", {
-        baseUrl: ${JSON.stringify(IDP_URL)},
-        bffBasePath: "/api/auth",
-        clientId: ${JSON.stringify(CLIENT_ID)},
-        returnTo: "/web-modal",
-        locale: "zh-CN",
-        themeMode: "light",
-        hidePlatformBrand: true,
-        onSuccess(detail) { window.__modalSuccess = detail; document.body.dataset.modalSuccess = "1"; },
-        onError(detail) { window.__modalError = detail; },
-      });
+      const qp = new URLSearchParams(location.search);
+      const baseOptions = {
+        baseUrl: qp.get("baseUrl") || ${JSON.stringify(IDP_URL)},
+        bffBasePath: qp.has("bffBasePath") ? qp.get("bffBasePath") : "/api/auth",
+        clientId: qp.get("clientId") ?? ${JSON.stringify(CLIENT_ID)},
+        returnTo: qp.get("returnTo") || "/web-modal",
+        locale: qp.get("locale") || "zh-CN",
+        themeMode: qp.get("themeMode") || "light",
+        ...(qp.has("hidePlatformBrand") ? { hidePlatformBrand: qp.get("hidePlatformBrand") !== "0" } : {}),
+        ...(qp.has("closeOnBackdrop") ? { closeOnBackdrop: qp.get("closeOnBackdrop") !== "0" } : {}),
+        ...(qp.get("view") ? { view: qp.get("view") } : {}),
+        ...(qp.get("redirectTo") ? { redirectTo: qp.get("redirectTo") } : {}),
+        ...(qp.get("token") ? { token: qp.get("token") } : {}),
+        ...(qp.get("callbackURL") ? { callbackURL: qp.get("callbackURL") } : {}),
+      };
+      window.__modalEvents = [];
+      window.__modalOpenChanges = [];
+      window.__sessionRecoveredCount = 0;
+      function buildOptions(rootKey) {
+        return {
+          ...baseOptions,
+          onOpenChange(open) { window.__modalOpenChanges.push({ root: rootKey, open }); },
+          onSuccess(detail) {
+            window.__modalSuccess = detail;
+            window.__modalEvents.push({ type: "success", root: rootKey });
+            document.body.dataset.modalSuccess = "1";
+          },
+          onError(detail) {
+            window.__modalError = detail;
+            window.__modalEvents.push({ type: "error", root: rootKey, message: String(detail?.message || "") });
+          },
+          onSessionRecovered() {
+            window.__sessionRecoveredCount += 1;
+            window.__modalEvents.push({ type: "session-recovered", root: rootKey });
+          },
+        };
+      }
+      const modal = mountBandAuthModal("#auth-root", buildOptions("primary"));
       window.__modal = modal;
+      window.__modals = { primary: modal };
+      window.__openSessionExpired = () => modal.openSessionExpired();
       document.getElementById("open-btn").addEventListener("click", () => modal.open());
+      if (qp.get("multi") === "1") {
+        const second = mountBandAuthModal("#auth-root-2", buildOptions("secondary"));
+        window.__modals.secondary = second;
+        const btn2 = document.getElementById("open-btn-2");
+        btn2.hidden = false;
+        btn2.addEventListener("click", () => second.open());
+      }
+      if (qp.get("autoOpen") === "1") modal.open();
     </script>
   </body>
 </html>`);

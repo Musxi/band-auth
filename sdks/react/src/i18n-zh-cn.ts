@@ -25,6 +25,10 @@ export const zhCN: BandAuthLocalization = {
   signIn: {
     title: "登录 {brandName}",
     subtitle: "请验证身份以继续访问应用",
+    redirectingTo: "正在前往：{siteName}",
+    accountLinkConflictNotice: "检测到该邮箱已注册账号，为保护账号安全平台已拒绝自动合并。请先使用原登录方式登录后，再前往账号中心关联绑定。",
+    termsDisclosureButton: "服务说明与隐私原则",
+    termsDisclosureBody: "{brandName} 仅提供账号认证服务，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。",
     tabsLabel: "登录方式",
     tabs: {
       email_password: "邮箱密码",
@@ -127,6 +131,7 @@ export const zhCN: BandAuthLocalization = {
     resendingButton: "发送中…",
     resendSuccess: "验证邮件已重新发送，请查收邮箱。",
     resendError: "发送验证邮件失败",
+    resendCooldown: "{seconds} 秒后可重新发送",
     hasAccount: "已有账号？",
     signInLink: "立即登录",
     nameRequiredError: "请输入显示名称",
@@ -148,6 +153,8 @@ export const zhCN: BandAuthLocalization = {
     callbackVerifying: "正在验证您的邮箱令牌…",
     callbackSuccess: "邮箱验证成功！您现在可以继续使用账号。",
     callbackError: "邮箱验证失败，令牌可能已过期或失效。",
+    verifyEmailReservedError: "合成占位邮箱不可接收验证邮件",
+    verifyEmailResendInstruction: "请从你邮箱收到的验证邮件链接打开此页面；如未收到可在下方重新发送。",
     ssoTitle: "企业单点登录（SSO）",
     ssoSubtitle: "输入工作邮箱自动匹配所属企业身份提供方",
     ssoButton: "检测企业 SSO",

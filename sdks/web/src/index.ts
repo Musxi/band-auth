@@ -43,6 +43,7 @@ export function mountBandAuthModal(
     },
     refreshSession: () => element.refreshSession(),
     signOut: () => element.signOut(),
+    openSessionExpired: () => element.openSessionExpired(),
   };
   if (options.autoOpen) controller.open();
   return controller;

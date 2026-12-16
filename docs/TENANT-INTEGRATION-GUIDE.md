@@ -10,31 +10,49 @@
 
 ---
 
-## 一、第一步：30 秒选对你的登录形态（决策树与白话对比）
+## 一、第一步：选择两种标准接入方案之一
 
-不同业务站点的用户心智与安全边界截然不同。**先用 30 秒选定唯一标准形态，切勿自己发明“中转点击页”或混搭状态。**
+Band Auth 为租户应用提供**两套标准接入方案**，品牌、登录策略、安全能力（Passkey / Turnstile / 2FA / 多标签页同步）完全一致，差别只在页面由谁渲染：
+
+| 维度 | 方案一 · SDK 完整内置流程（`@band-auth/react`） | 方案二 · 认证托管页（Hosted Pages） |
+| :--- | :--- | :--- |
+| **页面归属** | 页面/弹窗渲染在租户应用内，SDK 内置完整表单与状态机 | 页面由 Band Auth 门户托管，租户应用跳转/302 到托管页 |
+| **覆盖流程** | 登录、注册、找回密码、重置密码、邮箱验证回调、邮箱/手机 OTP、免密链接、SSO、Passkey、2FA、Turnstile、会话过期重验 | 登录、注册、找回密码、重置密码、邮箱验证、授权确认、设备码授权、选择账号、账号自助中心 |
+| **推荐容器** | 站内嵌入 `<AuthView />`（独立路由或页面内嵌），或原地弹窗 `<SignInModal />` | 服务端使用 `@band-auth/server` 发起/接收 OIDC，认证页直接落到租户白标托管页 |
+| **前端开发量** | 约 15–30 行组件与路由接线；无需自行实现任何认证表单 | **0 行登录页代码**，仅需服务端 BFF 路由与受保护路由跳转 |
+| **跨域要求** | 浏览器跨域请求认证域时需在应用登记精确 `allowedCorsOrigins`；同域 `/api/auth` 反代或同源 BFF 不需要 | 服务端跳转与回调，无需浏览器跨域配置 |
+| **品牌与文案** | 读取租户 `branding`、`copy`、`appearance`、`localization`，与托管页使用同一套配置 | 读取租户 `branding`、`copy`、`legalLinks`、`loading`（边缘注入首包） |
+| **适合场景** | React 应用希望登录/注册/找回等与业务 UI 一体，或公开内容站使用原地弹窗 | 管理后台、SaaS 工作台、快速上线或不想维护任何登录页代码的应用 |
 
 ```mermaid
 flowchart TD
-  Start["你的网站是什么形态？"] --> Q1{"是否允许游客先看正文/行情，\n点击登录才认证？"}
-  Q1 -- "是（公开内容 / 资讯 / 工具站）" --> Modal["推荐：形态 C · 站内弹窗 <SignInModal />\n原地弹窗 + 无 iframe JSON OIDC 换票\n不跳转域名、不丢滚动位置"]
-  Q1 -- "否（打开即要求登录的后台 / SaaS）" --> Q2{"是否必须把登录表单\n融进自己的页面布局？"}
-  Q2 -- "不需要（最快上线、零前端维护）" --> Hosted["推荐：形态 A · 白标托管页直跳\n边缘 0ms 首包白标注入 + 服务端 302 直跳\n零跨仓前端 SDK 耦合"]
-  Q2 -- "需要融进 React 页面" --> Q3{"是否接受标准组件库样式\n（支持主色/圆角/暗色变量定制）？"}
-  Q3 -- "接受" --> Embedded["推荐：形态 B · 站内嵌入 <SignIn />\n@band-auth/react 组件嵌入 + JSON 换票桥"]
-  Q3 -- "必须 100% 自绘 UI 与动效" --> Headless["形态 D · Headless 自建 UI\n@band-auth/js + 自定义登录页"]
+  Start["你要接入的租户应用是什么形态？"] --> Q{"需要登录/注册/找回等页面\n渲染在自己的应用内吗？"}
+  Q -- "否（最快上线、零前端认证页面维护）" --> Hosted["方案二 · 认证托管页\n服务端 302 跳转白标托管页 + BFF 会话"]
+  Q -- "是（React 应用）" --> Q2{"希望页面如何呈现？"}
+  Q2 -- "独立路由或页内嵌" --> Embedded["方案一 · SDK 内嵌完整流程\n@band-auth/react <AuthView /> + 各认证路由"]
+  Q2 -- "当前页面原地弹窗" --> Modal["方案一 · SDK 弹窗完整流程\n@band-auth/react <SignInModal />"]
 ```
 
-### 四种标准形态白话对比表
+> **说明**：`@band-auth/web`（无 React 的 Web Component 弹窗）与 `@band-auth/js`（完全自绘 Headless）作为扩展能力仍然保留，适用于无法使用 React 或要求 100% 自绘 UI 的特殊场景；常规租户应用优先在以上两套标准方案中选择。
 
-| 维度 | 形态 A · 白标托管页直跳（`hosted`） | 形态 C · 站内弹窗 `<SignInModal />` | 形态 B · 站内嵌入 `<SignIn />`（`embedded`） | 形态 D · Headless 自建 UI（`custom`） |
-| :--- | :--- | :--- | :--- | :--- |
-| **最适合什么站** | **管理后台、SaaS 工作台、内部系统**（如 `console.example.com`） | **公开资讯、社区、内容/工具站**（如 `news.example.com`） | **深度一体化 React 门户/会员中心**（如 `app.example.com`） | **对 UI / 动效 100% 定制的复杂前端** |
-| **用户看到的体验** | 未登录直接 `302` 落到你的白标登录页，**没有多余中转页**；登完原路径回跳 | 浏览正文零阻塞；点登录原地浮出弹窗，登完**地址栏不变、滚动条和草稿不动** | 地址栏留在业务站内，登录卡直接嵌在你的页面骨架中 | 完全由你的前端控制每一像素 |
-| **域名与 CORS 门槛** | **最低（无需 CORS）**：仅服务端 `302` 跳转，**无需**配置 `allowedCorsOrigins`；支持自定义域 `auth.example.com` 或兜底路径 `/t/{tenant}` | **同根域**（`news.example.com` + `auth.example.com`）并登记 `allowedCorsOrigins`；跨根域需配同源反代 | 同左（同根域 + `allowedCorsOrigins`，或同域 `/api/auth/*` 反代） | 同左（需额外配置 `customLoginUrl`） |
-| **会话承载方式** | 业务 BFF `HttpOnly` Cookie（`@band-auth/server`） | 弹窗内通过 **无 iframe JSON OIDC 换票桥** 签发业务 BFF `HttpOnly` Cookie | 同左（支持 JSON OIDC 换票桥或静默授权回调） | 业务自调 `continueOAuthAuthorization` 衔接 OIDC 回调 |
-| **前端开发量** | **0 行登录页代码**（最快 5 分钟上线） | 约 15 行（挂 `<BandAuthProvider>` + `<SignInModal />` + `<AuthHeaderSlot />`） | 约 20 行（嵌 `<SignIn />` / `<AccountView />`） | 较高（需自维护单账号校验、OTP、2FA、Turnstile、无障碍） |
-| **维护成本** | **极低**：新登录方式、Passkey、Turnstile、暗色对比度平台自动演进 | **低**：随 `@band-auth/react` 升级自动获益 | **低**：同左 | **高**：需自行跟进协议与安全加固 |
+### 方案二托管页清单与切换方式
+
+- 使用自定义认证域名（如 `https://auth.example.com`）时，托管页默认路径如下（兜底路径 `/t/{tenant}` 下增加相同前缀）：
+
+| 托管页 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| 登录 | `/login` | 支持密码/验证码/OTP/免密/SSO/Passkey/2FA/匿名试用等策略 |
+| 注册 | `/sign-up` | 跟随用户池 `signupEnabled`，注册后进入邮箱验证流程 |
+| 找回密码 | `/forgot-password` | 发送重置邮件，回跳 `/reset-password?token=...` |
+| 重置密码 | `/reset-password` | 校验 `token` 并设置新密码 |
+| 邮箱验证 | `/verify-email` | 校验回调 `token`，支持重发验证邮件 |
+| 授权确认 | `/consent` | OAuth 2.0 / OIDC 授权同意 |
+| 设备授权 | `/device` | RFC 8628 设备码确认 |
+| 选择账号 | `/select-account` | `prompt=select_account` 多账号切换 |
+| 账号自助中心 | `/account` | 资料、安全、会话、授权站点与注销 |
+
+- 应用配置中的 `loginUiMode`（`hosted` / `embedded` / `custom`）、`customLoginUrl`、`customAccountUrl` 决定应用使用的登录界面；默认 `hosted` 即使用上述托管页。托管页与 SDK 共用同一套 `branding`、`copy`、`loading` 与 `legalLinks` 配置，不需要在应用侧写死任何颜色、图标、标题或链接。
+- 托管页模式无需在前端安装登录组件；按下方「方案二」配置服务端 BFF 路由即可。
 
 ---
 
@@ -70,7 +88,7 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 
 | 接入入口 | 示例地址（即业务侧 `OIDC_ISSUER`） | 适用范围与能力边界 |
 | :--- | :--- | :--- |
-| **自定义域名（正式生产推荐）** | `https://auth.example.com` | **终端用户对平台零感知**；支持全部 4 种登录形态、Passkey、站内弹窗 `<SignInModal />` 与同根域自动 SSO |
+| **自定义域名（正式生产推荐）** | `https://auth.example.com` | **终端用户对平台零感知**；支持全部 两种标准接入方案、Passkey、站内弹窗 `<SignInModal />` 与同根域自动 SSO |
 | **平台兜底路径（快速试用/零 DNS）** | `https://auth.example.com/t/{tenant}`（或指定池 `/t/{tenant}/{pool}`） | 零 DNS 配置即开即用；**仅限形态 A 托管页**，默认关闭 Passkey（避免共享域混淆凭证） |
 
 **自定义域名绑定 3 步走（控制台「域名管理」）：**
@@ -102,6 +120,8 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 | `borderRadius` | 组件全局圆角（默认 `8px`，遵循 `--idp-radius` / `--radius`） | 如金融终端站可设为 `2px` 保持锐利边框 |
 | `darkMode` | `"auto"`（跟随系统/宿主 `.dark`）/ `"light"` / `"dark"` | 内容站推荐 `"auto"` |
 | `legalLinks` | `{ termsUrl, privacyUrl }`，自动渲染并内收于登录卡片底部 | 面向公众站点务必补全协议链接 |
+| `copy` | 标题/副标题/页脚文案变量：`loginTitle`、`loginSubtitle`、`signUpTitle`、`signUpSubtitle`、`forgotPasswordTitle`、`forgotPasswordSubtitle`、`resetPasswordTitle`、`resetPasswordSubtitle`、`verifyEmailTitle`、`verifyEmailSubtitle`、`footerText` | 不填则按当前语言回退默认文案；填写后 SDK 与托管页同步读取，禁止硬编码 |
+| `theme` | 统一主题令牌：`preset`、`color`、`radius`、`font`、`density`、`shadow` | 与 `@band-auth/js/theme`、SDK 表单、弹窗、门户共用同一解析器 |
 | `loading.preset` | `"bar"`（默认品牌滑轨）\| `"skeleton"`（同构表单骨架）\| `"ring"`（弹窗微环） | 后台选 `bar` 或 `skeleton`，弹窗站选 `ring` |
 | `loading.message` | 自定义等待提示（纯文本 `≤ 40` 字符，缺省自动用自然中文） | 用自然人话，如 `正在加载登录选项…` |
 | `loading.showTopProgress` | 是否显示顶部 `2.5px` 品牌主色进度条（默认 `true`） | 托管页/后台建议开启 |
@@ -109,7 +129,7 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 ### 第 4 步：创建应用并配置策略与跨域白名单
 1. 在「新建应用」填写 `redirect_uri`（生产必须 `https://`，同应用所有回调必须共享同一主机名）、`post_logout_redirect_uri` 与 `backchannel_logout_uri`。其中 `post_logout_redirect_uri` 必须与已登记的 `postLogoutRedirectUris` 中某一项逐字符完全一致，例如根路径 `/` 与 `/console` 是两个独立回调，不能互相覆盖；
 2. 确认登录方式策略：平台默认启用 `email_password`，按需开启 `username_password`、`email_otp`、`phone_otp`、社交登录或 Passkey（`magic_link` 默认关闭，即使开启也会自动收敛至底部次要区，不会干扰主 Tab）；
-3. **跨域白名单（`allowedCorsOrigins`，仅形态 B / C / D 浏览器跨域必需）**：**形态 A（服务端 `302` 托管页直跳）无需配置 CORS / `allowedCorsOrigins`**；仅当接入**形态 B / C / D**（存在浏览器跨域请求认证域）时，才需在应用详情把业务前端的精确 Origin（如 `https://news.example.com` 或 `https://app.example.com`，**不含尾部斜杠与路径**）加入 `allowedCorsOrigins`。白名单按用户池聚合：同一用户池下所有 active 站点登记的 Origin 会共同生效，只登记确需浏览器跨域调用的来源；
+3. **跨域白名单（`allowedCorsOrigins`，仅方案一 SDK 浏览器跨域需要）**：**方案二（服务端 `302` 托管页直跳）无需配置 CORS / `allowedCorsOrigins`**；仅当接入**方案一 SDK（存在浏览器跨域请求认证域）**时，才需在应用详情把业务前端的精确 Origin（如 `https://news.example.com` 或 `https://app.example.com`，**不含尾部斜杠与路径**）加入 `allowedCorsOrigins`。白名单按用户池聚合：同一用户池下所有 active 站点登记的 Origin 会共同生效，只登记确需浏览器跨域调用的来源；
 4. 保存后立刻将一次性展示的 `client_id` 与 `client_secret` 存入服务端环境变量（`client_secret` 仅存哈希，严禁写入前端产物）。
 
 > **小提示**：应用详情抽屉的「**快速接入**」标签页已按下方 4 种形态自动填好你的真实 `issuer`、`clientId` 与 `redirectUri`，并生成对应的安装命令、`.env` 与 `npx band-auth-selfcheck` 自检指令，可直接一键复制。
@@ -120,24 +140,23 @@ Band Auth 采用四层多租户隔离架构（[ADR-004](./adr/ADR-004-user-pools
 
 在复制业务代码前，先按你选定的形态备齐以下五件套：
 
-### 1. 4 形态精确包安装表
+### 1. 两种标准方案依赖安装表
 
-| 登录形态 | 前端安装依赖 | 服务端安装依赖 | 说明 |
+| 接入方案 | 前端安装依赖 | 服务端安装依赖 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **形态 A · 白标托管页直跳（`hosted`）** | **无需安装** | `@band-auth/server` + 框架适配器（`@band-auth/hono` / `@band-auth/next` / `@band-auth/astro` / `@band-auth/pages`） | 0 行前端认证代码，服务端 `302` 直跳托管白标页 |
-| **形态 C · 站内弹窗 `<SignInModal />`** | `@band-auth/react` | `@band-auth/server` + 对应框架适配器 | `@band-auth/react` 自动依赖 `@band-auth/js`，含无刷新换票桥 |
-| **形态 B · 站内嵌入 `<SignIn />`** | `@band-auth/react` | `@band-auth/server` + 对应框架适配器 | 跨根域部署时需使用适配器提供的同源反代 |
-| **形态 D · Headless 自建 UI** | `@band-auth/js` | 跨根域反代用 `@band-auth/hono` / `@band-auth/next`（需 BFF 会话再加 `@band-auth/server`） | 完全自绘表单，配合 `oauth_query` 或同源反代 |
-| **形态 E · 无 React 弹窗 Web Component** | `@band-auth/web` | `@band-auth/server` + 对应框架适配器（如 `@band-auth/astro`） | `<band-auth-signin-modal>` 或 `mountBandAuthModal`，Shadow DOM 隔离、按需加载，宿主无需 React；示例见 `examples/astro-modal` |
+| **方案一 · SDK 完整内置流程（`@band-auth/react`）** | `@band-auth/react` | `@band-auth/server` + 框架适配器（`@band-auth/hono` / `@band-auth/next` / `@band-auth/astro` / `@band-auth/pages`） | 内嵌 `<AuthView />` 或弹窗 `<SignInModal />`，内置登录/注册/找回/重置/验证邮箱等完整流程 |
+| **方案二 · 认证托管页（`hosted`）** | **无需安装** | `@band-auth/server` + 框架适配器 | 0 行前端认证代码，服务端 `302` 直跳租户白标托管页 |
+| 扩展 · 无 React 弹窗 Web Component | `@band-auth/web` | `@band-auth/server` + 对应框架适配器（如 `@band-auth/astro`） | `<band-auth-signin-modal>` 或 `mountBandAuthModal`，Shadow DOM 隔离、按需加载，示例见 `examples/astro-modal`（SSR + Cloudflare D1 + Hybrid）与 `examples/astro-modal-static`（纯静态 + 同源 BFF 反代 + View Transitions）。`@band-auth/web` 导入不访问 `window`，SSR/构建期安全；纯静态站点需同源 `/api/auth` 反代，Astro `<ClientRouter />` 导航后需按生命周期销毁/重挂弹窗 |
+| 扩展 · Headless 自建 UI | `@band-auth/js` | 跨根域反代用 `@band-auth/hono` / `@band-auth/next`（需 BFF 会话再加 `@band-auth/server`） | 完全自绘表单，配合 `oauth_query` 或同源反代 |
 
 ```bash
-# 形态 A（以 Hono / Workers 为例）：
+# 方案二（以 Hono / Workers 为例）：
 pnpm add @band-auth/server @band-auth/hono hono
 
-# 形态 B / C（React 前端 + 服务端 BFF）：
+# 方案一（React 前端 + 服务端 BFF）：
 pnpm add @band-auth/react @band-auth/server @band-auth/hono hono
 
-# 形态 D（Headless 自建 UI）：
+# 扩展 · Headless 自建 UI：
 pnpm add @band-auth/js @band-auth/hono hono
 ```
 
@@ -195,11 +214,25 @@ npx band-auth-selfcheck \
 
 ---
 
-## 四、4 种标准形态：10 分钟复制即用代码
+## 四、两种标准接入方案：10 分钟复制即用代码
 
-> 无论采用哪种前端形态，**令牌交换、ID Token 验签与业务会话签发必须由你的服务端 BFF 完成**，严禁把 `client_secret` 暴露到浏览器。
+> 无论采用哪种方案，**令牌交换、ID Token 验签与业务会话签发必须由你的服务端 BFF 完成**，严禁把 `client_secret` 暴露到浏览器。
 
-### 形态 A · 白标托管页直跳（管理后台 / SaaS 控制台默认推荐）
+### 方案二 · 认证托管页：服务端挂载 BFF + 302 直跳托管页
+
+托管页覆盖登录、注册、找回密码、重置密码、邮箱验证、授权确认、设备授权等全部认证页面，应用侧无需安装 React 或维护任何登录页代码。下面是服务端接入代码（即原「形态 A」托管页直跳）。托管页的品牌与文案统一在租户后台配置 `branding` / `copy` / `loading` / `legalLinks`，配置字段见上文第 3 步与下表。
+
+#### 托管页模式（`hosted`）直跳配置
+
+```ts
+// 应用配置示例：使用平台白标托管页（默认），或由平台按需配置 customLoginUrl
+// loginUiMode: "hosted" | "custom"
+// customLoginUrl: "https://app.example.com/custom-login"（仅在 custom 模式启用）
+```
+
+### 方案二 · 服务端 BFF 路由与 302 直跳（托管页直跳示例）
+
+
 
 **适用**：`console.example.com` 这类打开即需登录的后台。**零登录页开发、零中间跳转卡、边缘 0ms 首包白标直出**。
 
@@ -261,7 +294,22 @@ app.use("/dashboard/*", async (c, next) => {
 
 ---
 
-### 形态 C · 站内弹窗 `<SignInModal />`（公开内容 / 资讯 / 工具站推荐）
+### 方案一 · SDK 完整内置流程：内嵌 `<AuthView />` 或原地弹窗 `<SignInModal />`
+
+`@band-auth/react` 内置完整的注册、登录、找回密码、重置密码、邮箱验证回调、OTP、SSO、Passkey、2FA 与 Turnstile 表单。可按路由分别挂载 `<AuthView view="sign-up | forgot-password | reset-password | callback" />`，也可用 `<SignInModal />` 在当前页完成同一套流程；所有标题/副标题读取租户 `branding.copy`，未配置时回退到 `useLocalization()` 的当前语言默认文案，禁止在应用侧硬编码。
+
+| SDK 流程 | 组件 / 入口 | 配置字段 |
+| :--- | :--- | :--- |
+| 登录（多方式/SSO/Passkey/2FA/Turnstile） | `<AuthView view="sign-in" />` / `<SignInModal />` | `branding.copy.loginTitle/loginSubtitle`、`loginMethods`、`turnstile` |
+| 注册 | `<AuthView view="sign-up" />` / `<SignUp />` | `branding.copy.signUpTitle/signUpSubtitle`、`signupEnabled` |
+| 找回密码 | `<AuthView view="forgot-password" />` / `<ForgotPasswordForm />` | `branding.copy.forgotPasswordTitle/forgotPasswordSubtitle`、`redirectTo` |
+| 重置密码 | `<AuthView view="reset-password" token={token} />` / `<ResetPasswordForm />` | `branding.copy.resetPasswordTitle/resetPasswordSubtitle` |
+| 邮箱验证回调 | `<AuthView view="callback" token={token} />` / `<EmailCallbackView />` | `branding.copy.verifyEmailTitle/verifyEmailSubtitle` |
+| 弹窗完整流程 | `<SignInModal redirectTo={...} onViewChange={...} onFlowSuccess={...} />` | 通过 `view` / `onViewChange` 切换；非登录会话完成走 `onFlowSuccess` |
+
+路由接线示例见 [`sdks/react/README.md`](../sdks/react/README.md)。以下原有嵌入/弹窗代码分别对应方案一的两种容器：
+
+### 方案一 · 形态 C · 站内弹窗 `<SignInModal />`（公开内容 / 资讯 / 工具站）
 
 **适用**：`news.example.com` 这类游客可自由浏览文章/行情、点击登录或发表评论时原地弹出登录框的站点。
 
@@ -379,7 +427,7 @@ function HeaderAndModals({
 
 ---
 
-### 形态 B · 站内嵌入 `<SignIn />`（深度融合页面的 React 应用）
+### 方案一 · 形态 B · 站内嵌入 `<SignIn />`（深度融合页面的 React 应用）
 
 **适用**：`app.example.com` 希望把登录卡、注册、账户中心、多租户组织或 B 端管理微件无缝融进自身布局。
 
@@ -442,7 +490,7 @@ function Portal() {
 
 ---
 
-### 形态 D · Headless 完全自建 UI（`@band-auth/js`）
+### 扩展能力 · Headless 完全自建 UI（`@band-auth/js`）
 
 **适用**：对视觉动效与交互流有 100% 定制要求的前端团队。
 
@@ -527,13 +575,14 @@ npx band-auth-selfcheck \
   --json
 ```
 
-自检脚本自动核验 **18 项只读指标**；终端遇到 `✗` 失败项会自动紧跟输出 `  ↳ 修复指引: ...`（精确到管理控制台菜单路径或服务端环境变量），`--json` 模式会在 `results` 每项附带 `remediation` 字段：
+自检脚本自动核验 **18 项只读指标**（传入 `--astro-bff` 时追加 Astro BFF 同源对齐、回调对齐、白标 `hidePlatformBrand`、`signupEnabled`、`/session`、`/start?format=json`、`/logout` 仅 POST 与 CORS 预检推导等只读项）；终端遇到 `✗` 失败项会自动紧跟输出 `  ↳ 修复指引: ...`（精确到管理控制台菜单路径或服务端环境变量），`--json` 模式会在 `results` 每项附带 `remediation` 字段：
 - OIDC Discovery、授权/换票/JWKS/End-Session 端点、PKCE `S256`、未开放 `refresh_token` 与 `public client`、签名公钥可用性；
 - `GET /api/platform/branding`：`hidePlatformBrand === true`、品牌名与 `loading.preset` 合法性；
 - `GET /api/platform/login-methods`：策略非空、`otpExpiresInSec` 动态下发及 `magic_link` 次要区提醒；
 - `GET /login` 首包 HTML：`<title>` 已去平台化、`<link rel="icon">` 非绿锁、含合法 `#__BAND_AUTH_BOOTSTRAP__` JSON 数据块；
 - 租户域 `GET /favicon.ico`：防回落平台默认绿锁；
-- 传入 `--origin` 时的 `OPTIONS` CORS 预检（**仅形态 B / C / D 需要**，形态 A 无需配置 CORS）：校验精确回显 `Access-Control-Allow-Origin` 与 `Access-Control-Allow-Credentials: true`。
+- 传入 `--origin` 或 `--astro-bff` 时的 `OPTIONS` CORS 预检（**仅形态 B / C / D 与 Astro BFF 需要**，形态 A 无需配置 CORS）：同时探测只读 `GET /platform/branding` 与写端点 `POST /sign-in/email` 预检，校验精确回显 `Access-Control-Allow-Origin`、`Access-Control-Allow-Credentials: true` 与 POST 方法放行；仅传 `--astro-bff` 时自动以其 Origin 作为探测来源。
+- Astro 邮件通道能力为**只读探测**：未启用 `email_otp` / `magic_link` 时只输出 warning，`band-auth-selfcheck` 不会触发发信；真实发信与收件（验证码/找回密码/邮箱验证）需在管理控制台发送测试邮件，或用真实运行态 E2E harness 校验 mock-mail 收件闭环。
 
 ### 第 2 步：上线前 10 项人工核对
 

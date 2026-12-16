@@ -497,7 +497,7 @@ function verifyDocsAndExamples() {
 function verifySiteSnippetsEnv() {
   const source = readFileSync(join(repoRoot, "apps/admin/src/modules/tenants/site-snippets-tab.tsx"), "utf8");
   const envErrors = [];
-  const modes = ["hosted", "modal", "embedded", "headless"];
+  const modes = ["hosted", "modal", "embedded", "headless", "astro"];
   let envRefCount = 0;
 
   for (const kind of modes) {

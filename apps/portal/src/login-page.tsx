@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AuthView, useBandAuth, useSession } from "@band-auth/react";
+import { AuthView, formatMessage, useBandAuth, useSession } from "@band-auth/react";
 import { AlertCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { PortalBrandLoader } from "@/components/portal-brand-loader";
@@ -74,7 +74,7 @@ export default function LoginPage() {
   if (shouldAutoRedirectAuthenticated) {
     return (
       <main className="min-h-svh bg-background">
-        <PortalBrandLoader label="正在跳转" />
+        <PortalBrandLoader label={auth.localization.common.loading} />
       </main>
     );
   }
@@ -106,7 +106,7 @@ export default function LoginPage() {
           className="mx-auto flex min-h-svh w-full max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
         >
           <p className="text-sm leading-relaxed text-muted-foreground">
-            登录配置加载失败，请重试。
+            {auth.localization.signIn.defaultError}
           </p>
           <button
             type="button"
@@ -121,7 +121,7 @@ export default function LoginPage() {
   }
   const linkConflictMessage =
     errParam === "account_not_linked"
-      ? "检测到该邮箱已注册账号，为保护账号安全平台已拒绝自动合并。请先使用原登录方式登录后，再前往账号中心关联绑定。"
+      ? auth.localization.signIn.accountLinkConflictNotice
       : "";
 
   const searchSuffix = typeof window !== "undefined" ? window.location.search : "";
@@ -133,17 +133,21 @@ export default function LoginPage() {
     (branding.hidePlatformBrand
       ? branding.brandName
       : loginMethods?.appName || branding.brandName);
-  const resolvedTitle = branding.copy.loginTitle?.trim() || `登录 ${brandName}`;
-  const resolvedSubtitle = loginMethods?.siteName
-    ? `正在前往：${loginMethods.siteName}`
-    : branding.copy.loginSubtitle?.trim() || undefined;
+  const resolvedTitle =
+    branding.copy.loginTitle?.trim() ||
+    formatMessage(auth.localization.signIn.title, { brandName });
+  const resolvedSubtitle =
+    branding.copy.loginSubtitle?.trim() ||
+    (loginMethods?.siteName
+      ? formatMessage(auth.localization.signIn.redirectingTo, { siteName: loginMethods.siteName })
+      : formatMessage(auth.localization.signIn.subtitle, { brandName }));
   const termsUrl = branding.legalLinks.termsUrl;
   const privacyUrl = branding.legalLinks.privacyUrl;
 
   return (
     <AuthShell
       title={resolvedTitle}
-      pageTitle="登录"
+      pageTitle={resolvedTitle}
       subtitle={resolvedSubtitle}
       footer={
         <div className="space-y-2">
@@ -151,7 +155,7 @@ export default function LoginPage() {
             <p className="text-xs text-muted-foreground">{branding.copy.footerText}</p>
           )}
           <p>
-            继续登录即代表你知晓并同意{" "}
+            {auth.localization.signIn.termsConsentPrefix}{" "}
             {termsUrl || privacyUrl ? (
               <>
                 {termsUrl && (
@@ -161,7 +165,7 @@ export default function LoginPage() {
                     rel="noopener noreferrer"
                     className="inline-flex min-h-6 items-center underline underline-offset-4 hover:text-foreground"
                   >
-                    服务条款
+                    {auth.localization.signIn.termsOfService}
                   </a>
                 )}
                 {termsUrl && privacyUrl && " · "}
@@ -172,7 +176,7 @@ export default function LoginPage() {
                     rel="noopener noreferrer"
                     className="inline-flex min-h-6 items-center underline underline-offset-4 hover:text-foreground"
                   >
-                    隐私政策
+                    {auth.localization.signIn.privacyPolicy}
                   </a>
                 )}
               </>
@@ -183,13 +187,13 @@ export default function LoginPage() {
                 onClick={() => setShowTerms((v) => !v)}
                 className="inline-flex min-h-6 items-center underline underline-offset-4 hover:text-foreground"
               >
-                服务说明与隐私原则
+                {auth.localization.signIn.termsDisclosureButton}
               </button>
             )}
           </p>
           {showTerms && !termsUrl && !privacyUrl && (
             <div className="rounded-[8px] border border-border bg-card p-3 text-left text-xs leading-relaxed text-muted-foreground">
-              {brandName} 仅提供账号认证服务，向已授权站点提供最小身份标识与必要用户信息，不存储或共享第三方站点业务数据。
+              {formatMessage(auth.localization.signIn.termsDisclosureBody, { brandName })}
             </div>
           )}
         </div>

@@ -373,11 +373,20 @@ export function buildAuthOptions(
         : poolContext.hostname;
     const rpName =
       (poolContext.mode === "platform" ? env.PASSKEY_RP_NAME?.trim() : "") || appName;
+    const passkeyOrigins = Array.from(new Set([poolOrigin, ...effectiveTrustedOrigins])).filter((origin) => {
+      try {
+        const host = new URL(origin).hostname.toLowerCase();
+        const domain = rpId.toLowerCase();
+        return host === domain || host.endsWith(`.${domain}`);
+      } catch {
+        return false;
+      }
+    });
     plugins.push(
       passkey({
         rpID: rpId,
         rpName,
-        origin: poolOrigin,
+        origin: passkeyOrigins.length > 0 ? passkeyOrigins : poolOrigin,
       }),
     );
   }
