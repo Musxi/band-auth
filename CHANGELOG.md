@@ -5,6 +5,19 @@
 
 > 2026-12-10 之前的章节是根据 Git 提交记录回填的概要，细节以提交信息为准。
 
+## [1.0.0 (20261217v1)] - 2026-12-17
+
+### Changed
+- 补充 Astro + React island 嵌入账户中心示例与同源代理/宿主同步文档
+- 支持宿主通过 brandingOverride、localization.providers/errors 配置驱动 @band-auth/react 主题、文案与第三方服务商名称遮蔽
+- 统一跨端主题契约为 ThemeSpec v1（新增 warning 语义色、colorDark、layout 与 mode，圆角按面板/控件/徽章派生），并在 `spec/theme/v1/` 冻结 JSON Schema、契约向量与映射规范。
+
+  - 上线动作：无（D1 无需迁移）；历史租户品牌配置读取时自动忽略已下线字段，下一次保存按新契约校验。
+  - 下游影响：`branding.theme` 写入严格拒绝 `preset: "custom"`、`fontFamily` / `fontFamilyMono` / `cssVars` / `customCss` 及非 `#RRGGBB` 颜色；嵌入面板使用 `@band-auth/js/theme` 同一份 `spec/theme/v1/vectors.json` 对齐 CSS 变量与圆角派生；`@band-auth/js/theme` gzip 预算随归一化逻辑调整为 9 KB。
+
+### Fixed
+- CI 工作流固定运行器为 ubuntu-24.04，避免 ubuntu-latest 升级到 26.04 导致 Playwright 1.52 无法安装 Chromium 使 E2E 门禁失败
+
 ## [1.0.0 (20261216v2)] - 2026-12-16
 
 ### Added
