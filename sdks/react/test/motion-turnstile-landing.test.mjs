@@ -769,6 +769,7 @@ test("auth-context 请求序号：过期成功/失败不覆盖最新数据，sig
 
     // 登录方式请求：旧成功不得覆盖新结果
     const staleLogin = ctx.refreshLoginMethods();
+    client.invalidateLoginMethods();
     const freshLogin = ctx.refreshLoginMethods();
     assert.equal(deferredLogin.length, 2);
     const newMethods = { ...loginMethodsFixture, effectiveMethods: ["email_password", "email_otp"] };

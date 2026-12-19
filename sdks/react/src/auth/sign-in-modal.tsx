@@ -39,6 +39,7 @@ import {
   usePrefersReducedMotion,
   type SignInModalMotion,
 } from "./use-modal-presence.js";
+import { hostedLoginHref } from "@band-auth/js/auth";
 import { usePolicyResourcesRetry } from "./use-policy-resources-retry.js";
 
 export { resolveLegalLinksView, type LegalLinksView };
@@ -164,6 +165,7 @@ export function SignInModal({
   const refreshSessionRef = useRef(auth.refreshSession);
   refreshSessionRef.current = auth.refreshSession;
 
+  const policyFailed = auth.loginMethodsLoaded && !auth.loginMethods;
   const policyLoading = present && (!auth.loginMethodsLoaded || !auth.brandingLoaded);
   const { retrying, restartKey, retry: retryResources } = usePolicyResourcesRetry(auth);
   const loaderPhase = useProgressiveLoaderState({ loading: policyLoading, restartKey });
@@ -377,15 +379,16 @@ export function SignInModal({
 
           {banner && <div className="ba-modal-banner">{banner}</div>}
 
-          {policyLoading ? (
-            retrying || loaderPhase === "timeout" ? (
+          {policyLoading || policyFailed ? (
+            policyFailed || retrying || loaderPhase === "timeout" ? (
               <div className="ba-modal-pad">
                 <AuthTimeoutRecoveryCard
-                  message={auth.localization.common.loadingOptionsTimeoutMessage}
+                  message={policyFailed ? auth.localization.common.loginOptionsFailed : auth.localization.common.loadingOptionsTimeoutMessage}
                   retryLabel={retrying ? auth.localization.common.loadingRetrying : auth.localization.common.loadingRetry}
                   directLoginLabel={auth.localization.common.loadingDirectLogin}
                   retrying={retrying}
                   onRetry={retryResources}
+                  directLoginHref={hostedLoginHref(auth.client.baseUrl, auth.clientId)}
                 />
               </div>
             ) : loaderPhase === "hidden" ? (

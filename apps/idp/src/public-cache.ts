@@ -24,7 +24,7 @@ const PUBLIC_CACHE_RULES: Record<string, Omit<PublicCachePolicy, "canonicalPath"
   },
   "/jwks": { maxAge: 60, sMaxAge: 300, swr: 600, varyByClientId: false },
   "/platform/branding": { maxAge: 30, sMaxAge: 60, swr: 300, varyByClientId: true },
-  "/platform/login-methods": { maxAge: 30, sMaxAge: 60, swr: 300, varyByClientId: true },
+  "/platform/login-methods": { maxAge: 0, sMaxAge: 20, swr: 0, varyByClientId: true },
   "/platform/openapi/tenant.json": { maxAge: 300, sMaxAge: 300, swr: 600, varyByClientId: false },
 };
 

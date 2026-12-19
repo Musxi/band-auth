@@ -89,7 +89,7 @@ export default function LoginPage() {
     (Boolean(error) && !branding.data) || !loginMethods;
   const retryPortalResources = () => {
     if (!branding.loaded || (Boolean(error) && !branding.data)) void refreshBranding();
-    if (!resolvedLoginMethodsLoaded || (Boolean(error) && !loginMethods)) {
+    if (!resolvedLoginMethodsLoaded || !loginMethods) {
       void refreshLoginMethods();
     }
   };
@@ -110,7 +110,7 @@ export default function LoginPage() {
           className="mx-auto flex min-h-svh w-full max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
         >
           <p className="text-sm leading-relaxed text-muted-foreground">
-            {auth.localization.signIn.defaultError}
+            {auth.localization.common.loginOptionsFailed}
           </p>
           <button
             type="button"

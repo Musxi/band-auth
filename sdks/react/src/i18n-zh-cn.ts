@@ -17,6 +17,7 @@ export const zhCN: BandAuthLocalization = {
     retry: "重试",
     unknownError: "操作失败，请稍后重试",
     loadingTimeoutMessage: "登录状态确认耗时较长，请重试或直接前往登录。",
+    loginOptionsFailed: "登录配置加载失败，请重试。",
     loadingOptionsTimeoutMessage: "登录配置加载耗时较长，请重试。",
     loadingRetry: "重新检测",
     loadingRetrying: "重试中…",

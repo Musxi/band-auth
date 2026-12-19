@@ -40,6 +40,7 @@ import { SignInTwoFactorStep } from "./sign-in-two-factor-step.js";
 import { SsoDiscovery } from "./sso-discovery.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
 import { focusTurnstileRegion, isTurnstileRequired } from "./turnstile-guard.js";
+import { hostedLoginHref } from "@band-auth/js/auth";
 import { usePolicyResourcesRetry } from "./use-policy-resources-retry.js";
 import { usePasskeyAutofill } from "./use-passkey-autofill.js";
 
@@ -129,6 +130,7 @@ export function SignInForm({
   const t = localization.signIn;
   const baseId = useId();
   const otpInputRef = useRef<HTMLInputElement | null>(null);
+  const policyFailed = auth.loginMethodsLoaded && !auth.loginMethods;
   const policyLoading = !auth.brandingLoaded || !auth.loginMethodsLoaded;
   const { retrying, restartKey, retry: retryResources } = usePolicyResourcesRetry(auth);
   const loaderPhase = useProgressiveLoaderState({ loading: policyLoading, restartKey });
@@ -298,15 +300,16 @@ export function SignInForm({
     onError: handleFailure,
   });
 
-  if (policyLoading) {
-    if (retrying || loaderPhase === "timeout") {
+  if (policyLoading || policyFailed) {
+    if (policyFailed || retrying || loaderPhase === "timeout") {
       return (
         <AuthTimeoutRecoveryCard
-          message={localization.common.loadingOptionsTimeoutMessage}
+          message={policyFailed ? localization.common.loginOptionsFailed : localization.common.loadingOptionsTimeoutMessage}
           retryLabel={retrying ? localization.common.loadingRetrying : localization.common.loadingRetry}
           directLoginLabel={localization.common.loadingDirectLogin}
           retrying={retrying}
           onRetry={retryResources}
+          directLoginHref={hostedLoginHref(auth.client.baseUrl, auth.clientId)}
           className={slot("card", className)}
         />
       );
@@ -395,7 +398,7 @@ export function SignInForm({
             </div>
           )}
 
-          <form onSubmit={handlePrimarySubmit} className="ba-form-grid">
+          {(summary.primaryModes.length > 0 || summary.hasMagicLink) && <form onSubmit={handlePrimarySubmit} className="ba-form-grid">
             <div className="ba-field-group">
               <div className="ba-field-head">
                 {lbl(`${baseId}-account`, fieldDesc.label)}
@@ -453,21 +456,10 @@ export function SignInForm({
               onExpire={() => setCaptchaToken("")}
               resetSignal={resetSignal}
             />
-            {(error || auth.error) && (
+            {error && (
               <div role="alert" className={cn("ba-alert-row", slot("error"))} style={alertErrorStyle}>
                 <AlertCircle aria-hidden="true" className="ba-alert-icon" />
-                <span>{error || localization.common.unknownError}</span>
-                {!error && (
-                  <button
-                    type="button"
-                    onClick={retryResources}
-                    disabled={retrying}
-                    aria-busy={retrying ? true : undefined}
-                    className="ba-muted-link ba-link-reset"
-                  >
-                    {retrying ? localization.common.loadingRetrying : localization.common.retry}
-                  </button>
-                )}
+                <span>{error}</span>
               </div>
             )}
             {notice && (
@@ -482,7 +474,7 @@ export function SignInForm({
                 ? (activeMode === "otp" ? t.verifying : activeMode === "password" ? t.signingIn : t.sending)
                 : (activeMode === "otp" ? t.verifyAndSignInButton : activeMode === "magic_link" ? t.magicLinkButton : t.signInButton)}
             </Button>
-          </form>
+          </form>}
         </div>
 
         {hasSecondaryMethods && (

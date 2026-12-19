@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   createBandAuthClient,
+  isValidLoginPolicy,
   type BandAuthClient,
   type BrandingConfig,
   type BrandingResponse,
@@ -189,12 +190,13 @@ export function BandAuthProvider({
   const [branding, setBranding] = useState<BrandingResponse | null>(initialBranding ?? null);
   const [brandingLoaded, setBrandingLoaded] = useState<boolean>(initialBranding !== undefined);
 
-  const [loginMethods, setLoginMethods] = useState<PublicLoginMethodsResponse | null>(
-    initialLoginMethods ?? null,
-  );
-  const [loginMethodsLoaded, setLoginMethodsLoaded] = useState<boolean>(
-    initialLoginMethods !== undefined,
-  );
+  const policyScope = useMemo(() => ({ client, effectiveClientId, initialLoginMethods }),
+    [client, effectiveClientId, initialLoginMethods]);
+  const seed = isValidLoginPolicy(initialLoginMethods, effectiveClientId) ? initialLoginMethods : null;
+  const [policy, setPolicy] = useState({ scope: policyScope, data: seed });
+  const loginMethods = policy.scope === policyScope ? policy.data : seed;
+  const [policyLoaded, setLoginMethodsLoaded] = useState(Boolean(seed) || initialLoginMethods === null);
+  const loginMethodsLoaded = policy.scope === policyScope ? policyLoaded : Boolean(seed);
   const [lastLoginMethod, setLastLoginMethod] = useState<string | null>(null);
   const [brandingError, setBrandingError] = useState<Error | null>(null);
   const [loginMethodsError, setLoginMethodsError] = useState<Error | null>(null);
@@ -249,20 +251,37 @@ export function BandAuthProvider({
     [client, effectiveClientId, initialBranding],
   );
   const refreshLoginMethods = useCallback(
-    () => loadResource(() => client.getLoginMethods(effectiveClientId), setLoginMethods, setLoginMethodsLoaded, setLoginMethodsError, loginMethodsSeqRef),
-    [client, effectiveClientId],
+    () => {
+      setPolicy({ scope: policyScope, data: null });
+      return loadResource(async () => {
+        const data = await client.getLoginMethods(effectiveClientId);
+        if (!isValidLoginPolicy(data, effectiveClientId)) throw new Error("INVALID_LOGIN_METHODS");
+        return data;
+      }, (data) => setPolicy({ scope: policyScope, data }), setLoginMethodsLoaded,
+      setLoginMethodsError, loginMethodsSeqRef);
+    },
+    [client, effectiveClientId, policyScope],
   );
+
+  const resetPolicy = useCallback(() => {
+    loginMethodsSeqRef.current += 1;
+    client.invalidateLoginMethods?.();
+    setPolicy({ scope: policyScope, data: null });
+    setLoginMethodsLoaded(false);
+    if (autoLoad) void refreshLoginMethods();
+  }, [client, policyScope, autoLoad, refreshLoginMethods]);
 
   const signOut = useCallback(async () => {
     const prevSub = session?.user?.id;
     await client.signOut();
+    resetPolicy();
     sessionSeqRef.current += 1;
     setSession(null);
     setSessionLoaded(true);
     setSessionError(null);
     broadcastAuthLifecycleEvent({ type: "AUTH_LOGOUT", sub: prevSub });
     void syncLastLoginMethod();
-  }, [client, session?.user?.id, syncLastLoginMethod]);
+  }, [client, session?.user?.id, syncLastLoginMethod, resetPolicy]);
 
   useEffect(() => {
     completeOAuthPopupIfPresent();
@@ -270,6 +289,8 @@ export function BandAuthProvider({
 
   useAuthLifecycleChannel({
     onLogout: () => {
+      sessionSeqRef.current += 1;
+      resetPolicy();
       setSession(null);
       setSessionLoaded(true);
     },
@@ -284,10 +305,18 @@ export function BandAuthProvider({
   useEffect(() => {
     if (!autoLoad) return;
     if (initialBranding === undefined) void refreshBranding();
-    if (initialLoginMethods === undefined) void refreshLoginMethods();
+
     if (initialSession === undefined) void refreshSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLoad, client, effectiveClientId, initialBranding, initialLoginMethods, initialSession]);
+  }, [autoLoad, client, effectiveClientId, initialBranding, initialSession]);
+
+  useEffect(() => {
+    setPolicy({ scope: policyScope, data: seed });
+    setLoginMethodsError(null);
+    setLoginMethodsLoaded(Boolean(seed) || initialLoginMethods === null);
+    if (autoLoad && !seed) void refreshLoginMethods();
+    return () => { loginMethodsSeqRef.current += 1; };
+  }, [policyScope, seed, initialLoginMethods, autoLoad, refreshLoginMethods]);
 
   useEffect(() => {
     void syncLastLoginMethod();
@@ -511,7 +540,7 @@ export function useCapabilities(): UseCapabilitiesResult {
     const result: UseCapabilitiesResult = {
       loaded: ctx.loginMethodsLoaded,
       effectiveMethods,
-      emailPassword: effectiveMethods.length === 0 || has("email_password"),
+      emailPassword: has("email_password"),
       username: has("username_password"),
       phoneNumber: capOn("phoneNumber") && has("phone_otp"),
       emailOtp: has("email_otp"),

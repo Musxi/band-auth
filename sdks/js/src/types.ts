@@ -107,6 +107,7 @@ export interface SocialProviderStatusItem {
 }
 
 export interface PublicLoginMethodsResponse {
+  clientMatched?: boolean;
   clientId: string | null;
   siteName: string | null;
   appName: string;
@@ -449,6 +450,8 @@ export interface IdpClient {
 
   // Experience API
   getBranding(clientId?: string): Promise<BrandingResponse>;
+  /** Drop pending and recently loaded public login policies for this issuer. */
+  invalidateLoginMethods?(): void;
   getLoginMethods(clientId?: string): Promise<PublicLoginMethodsResponse>;
   signInWithEmail(input: SignInWithEmailInput): Promise<AuthSessionResult>;
   signInWithUsername(input: SignInWithUsernameInput): Promise<AuthSessionResult>;

@@ -339,6 +339,7 @@ function bandAuthCssIsolationPlugin(): Plugin {
             minifyWhitespace: true,
             minifySyntax: true,
             minifyIdentifiers: false,
+            charset: "utf8",
             legalComments: "inline",
           });
           let code = transformed.code;

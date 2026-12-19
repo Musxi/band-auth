@@ -27,6 +27,13 @@ export function createBandAuthClient(options: BandAuthClientOptions): BandAuthCl
     request: transport.request.bind(transport),
     ...experience,
     ...account,
+    async signOut() {
+      try {
+        return await account.signOut();
+      } finally {
+        experience.invalidateLoginMethods?.();
+      }
+    },
     organization,
     apiKey,
     device,
@@ -39,6 +46,8 @@ export const createIdpClient = createBandAuthClient;
 
 /** 通用别名：`createAuthClient` */
 export const createAuthClient = createBandAuthClient;
+
+export { isValidLoginPolicy } from "./experience.js";
 
 export {
   BandAuthError,

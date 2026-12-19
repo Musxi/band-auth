@@ -94,6 +94,7 @@ export function createHttpTransport(options: IdpClientOptions): HttpTransport {
       method: method.toUpperCase(),
       headers,
       cache: "no-store",
+      ...(reqOptions.signal ? { signal: reqOptions.signal } : {}),
       ...(defaultCredentials !== undefined ? { credentials: defaultCredentials } : {}),
       ...(bodyStr !== undefined ? { body: bodyStr } : {}),
     };

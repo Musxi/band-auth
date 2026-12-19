@@ -50,7 +50,7 @@ test("createIdpClient 与 createAuthClient 正确处理前缀路径并默认携�
       return { body: { mode: "path_fallback", tenantSlug: "acme", signupEnabled: true, branding: { hidePlatformBrand: true } } };
     }
     if (req.url.includes("/platform/login-methods")) {
-      return { body: { clientId: "cid_1", effectiveMethods: ["email_password", "passkey"], socialProviders: [] } };
+      return { body: { clientId: "cid_override", turnstile: { enabled: false, siteKey: null }, effectiveMethods: ["email_password", "passkey"], socialProviders: [] } };
     }
     return { body: {} };
   });
@@ -70,7 +70,7 @@ test("createIdpClient 与 createAuthClient 正确处理前缀路径并默认携�
   assert.equal(calls[0].method, "GET");
 
   const methods = await client.getLoginMethods("cid_override");
-  assert.equal(methods.clientId, "cid_1");
+  assert.equal(methods.clientId, "cid_override");
   assert.equal(calls[1].url, "https://auth.example.test/t/acme/platform/login-methods?client_id=cid_override");
 });
 
@@ -307,4 +307,56 @@ test("getSession 在 401 时安全返回 null", async () => {
   const { fetchImpl } = createMockFetch(() => ({ status: 401, body: { error: "unauthorized" } }));
   const client = createIdpClient({ baseUrl: "https://auth.example.test", fetch: fetchImpl });
   assert.equal(await client.getSession(), null);
+});
+
+test("公开登录配置按实例与站点隔离，合并并发，登出和策略切换后失效", async () => {
+  let calls = 0;
+  let guarded = false;
+  const fetch = async (url) => {
+    if (url.endsWith("/sign-out")) return Response.json({ success: true });
+    calls++;
+    return Response.json({
+      clientId: new URL(url).searchParams.get("client_id"),
+      socialProviders: [],
+      effectiveMethods: [guarded ? "email_otp" : "email_password"],
+      turnstile: { enabled: guarded, siteKey: guarded ? "test" : null },
+    });
+  };
+  const make = (tenant) => createAuthClient({ baseUrl: "https://auth.example.test/t/" + tenant, fetch });
+  const a = make("a");
+  const b = make("b");
+  const [first] = await Promise.all(Array.from({ length: 20 }, () => a.getLoginMethods("app")));
+  first.effectiveMethods.length = 0;
+  assert.deepEqual((await a.getLoginMethods("app")).effectiveMethods, ["email_password"]);
+  assert.equal(calls, 1);
+  await b.getLoginMethods("app");
+  await a.getLoginMethods("other");
+  assert.equal(calls, 3);
+  guarded = true;
+  a.invalidateLoginMethods();
+  assert.equal((await a.getLoginMethods("other")).turnstile.enabled, true);
+  await a.signOut();
+  await a.getLoginMethods("other");
+  assert.equal(calls, 5);
+});
+
+test("无效登录策略不复用，超时后只重试一次且拒绝迟到结果", async () => {
+  let calls = 0;
+  let finish;
+  const policy = { clientId: "app", socialProviders: [], effectiveMethods: ["email_otp"], turnstile: { enabled: false } };
+  const client = createAuthClient({ baseUrl: "https://auth.example.test", clientId: "app", fetch: async () => {
+    calls++;
+    if (calls === 1) return Response.json({ ...policy, effectiveMethods: [] });
+    if (calls === 2) return Response.json({ ...policy, clientMatched: false });
+    if (calls === 3) return Response.json({ ...policy, turnstile: { enabled: true } });
+    if (calls === 4) return new Promise(resolve => { finish = resolve; });
+    return Response.json(policy);
+  } });
+  for (let i = 0; i < 3; i++) await assert.rejects(client.getLoginMethods(), /INVALID_LOGIN_METHODS/);
+  await assert.rejects(client.getLoginMethods(), /LOGIN_METHODS_TIMEOUT/);
+  await Promise.all([client.getLoginMethods(), client.getLoginMethods()]);
+  finish(Response.json({ ...policy, effectiveMethods: ["email_password"] }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(await client.getLoginMethods(), policy);
+  assert.equal(calls, 5);
 });

@@ -12,6 +12,7 @@ export type BandAuthTransport =
   | { kind: "widget"; baseUrl: string; getToken: () => Promise<string> };
 
 export interface HttpRequestOptions {
+  signal?: AbortSignal;
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
   headers?: Record<string, string>;

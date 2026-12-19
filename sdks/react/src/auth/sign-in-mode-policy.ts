@@ -43,9 +43,8 @@ export interface SignInCapabilitiesSummary {
 }
 
 export function summarizeSignInCapabilities(effectiveMethods: readonly LoginMethod[]): SignInCapabilitiesSummary {
-  let [hasEmailPassword, hasUsernamePassword, hasEmailOtp, hasPhoneOtp, hasMagicLink] =
+  const [hasEmailPassword, hasUsernamePassword, hasEmailOtp, hasPhoneOtp, hasMagicLink] =
     (["email_password", "username_password", "email_otp", "phone_otp", "magic_link"] as const).map((k) => effectiveMethods.includes(k));
-  if (!hasEmailPassword && !hasUsernamePassword && !hasEmailOtp && !hasPhoneOtp && !hasMagicLink) hasEmailPassword = true;
   const hasPasswordMode = hasEmailPassword || hasUsernamePassword;
   const hasOtpMode = hasEmailOtp || hasPhoneOtp;
   const primaryModes: PrimarySignInMode[] = [];

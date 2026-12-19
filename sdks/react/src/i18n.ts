@@ -30,6 +30,7 @@ export interface BandAuthLocalization {
     retry: string;
     unknownError: string;
     loadingTimeoutMessage: string;
+    loginOptionsFailed: string;
     loadingOptionsTimeoutMessage: string;
     loadingRetry: string;
     loadingRetrying: string;

@@ -43,3 +43,10 @@ export type {
   AuthSessionStateOptions,
   AuthSessionStatus,
 } from "./session-state.js";
+
+/** Keep the tenant path, dropping only the optional API route suffix. */
+export function hostedLoginHref(baseUrl: string, clientId?: string): string | undefined {
+  if (!/^(https?:\/\/|\/(?!\/))/.test(baseUrl)) return undefined;
+  const issuer = baseUrl.replace(/\/api(?:\/auth)?\/?$/, "").replace(/\/$/, "");
+  return issuer + "/login" + (clientId ? "?client_id=" + encodeURIComponent(clientId) : "");
+}

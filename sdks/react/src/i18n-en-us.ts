@@ -17,6 +17,7 @@ export const enUS: BandAuthLocalization = {
     retry: "Retry",
     unknownError: "Operation failed, please try again later",
     loadingTimeoutMessage: "Taking longer than expected to verify your session. Please retry or continue to sign in.",
+    loginOptionsFailed: "Could not load sign-in options. Please retry.",
     loadingOptionsTimeoutMessage: "Taking longer than expected to load sign-in options. Please retry.",
     loadingRetry: "Retry check",
     loadingRetrying: "Retrying…",

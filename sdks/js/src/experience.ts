@@ -41,6 +41,7 @@ function normalizeOAuthQueryInput(
 export type ExperienceApi = Pick<
   IdpClient,
   | "getBranding"
+  | "invalidateLoginMethods"
   | "getLoginMethods"
   | "signInWithEmail"
   | "signInWithUsername"
@@ -67,6 +68,9 @@ export function createExperienceApi(
   transport: HttpTransport,
   credentialsContainer?: PasskeyCredentialsAdapter,
 ): ExperienceApi {
+  // Each instance is bound to one transport (issuer including tenant path).
+  const pending = new Map<string, { promise: Promise<PublicLoginMethodsResponse>; cancel: () => void }>();
+  let recent: { key: string; expires: number; data: PublicLoginMethodsResponse } | undefined;
   const phoneApi = createPhoneApi(transport);
 
   const resolveClientId = (override?: string): string | undefined => {
@@ -97,11 +101,42 @@ export function createExperienceApi(
       });
     },
 
+    invalidateLoginMethods() {
+      recent = undefined;
+      for (const entry of pending.values()) entry.cancel();
+      pending.clear();
+    },
+
     getLoginMethods(clientId?: string) {
-      const cid = resolveClientId(clientId);
-      return transport.request<PublicLoginMethodsResponse>("GET", "/platform/login-methods", {
-        query: cid ? { client_id: cid } : undefined,
+      const key = resolveClientId(clientId) ?? "";
+      if (recent?.key === key && recent.expires > Date.now()) {
+        return Promise.resolve(structuredClone(recent.data));
+      }
+      const existing = pending.get(key);
+      if (existing) return existing.promise;
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      const deadline = new Promise<never>((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
       });
+      const timer = setTimeout(() => controller.abort(new Error("LOGIN_METHODS_TIMEOUT")), 5000);
+      const request = transport.request<PublicLoginMethodsResponse>("GET", "/platform/login-methods", {
+        query: key ? { client_id: key } : undefined,
+        signal: controller.signal,
+      });
+      const promise = Promise.race([request, deadline]).then((data) => {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        if (!isValidLoginPolicy(data, key)) throw new Error("INVALID_LOGIN_METHODS");
+        if (transport.kind === "session") {
+          recent = { key, expires: Date.now() + 5000, data: structuredClone(data) };
+        }
+        return data;
+      }).finally(() => {
+        clearTimeout(timer);
+        if (pending.get(key)?.promise === promise) pending.delete(key);
+      });
+      pending.set(key, { promise, cancel });
+      return promise;
     },
 
     signInWithEmail(input: SignInWithEmailInput) {
@@ -279,4 +314,20 @@ export function createExperienceApi(
       });
     },
   };
+}
+
+export function isValidLoginPolicy(
+  data: PublicLoginMethodsResponse | null | undefined,
+  clientId?: string,
+): data is PublicLoginMethodsResponse {
+  return !!data && data.clientMatched !== false &&
+    (!clientId || data.clientId === clientId) &&
+    Array.isArray(data.effectiveMethods) && data.effectiveMethods.length > 0 &&
+    data.effectiveMethods.every((method) => typeof method === "string" && method.trim()) &&
+    Array.isArray(data.socialProviders) &&
+    data.socialProviders.every((provider) =>
+      typeof provider?.enabled === "boolean" &&
+      (!provider.enabled || (provider.configured && typeof provider.id === "string" && !!provider.id.trim()))) &&
+    typeof data.turnstile?.enabled === "boolean" &&
+    (!data.turnstile.enabled || (typeof data.turnstile.siteKey === "string" && !!data.turnstile.siteKey.trim()));
 }

@@ -103,9 +103,9 @@ describe("Cloudflare Free 公开边缘缓存与 Cron 分频优化", () => {
       { path: `/jwks`, maxAge: "max-age=60", sMaxAge: "s-maxage=300" },
       { path: `/t/${slug}/platform/branding`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
       { path: `/t/${slug}/api/platform/branding`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
-      { path: `/api/platform/login-methods`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
-      { path: `/t/${slug}/platform/login-methods`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
-      { path: `/t/${slug}/api/platform/login-methods`, maxAge: "max-age=30", sMaxAge: "s-maxage=60" },
+      { path: `/api/platform/login-methods`, maxAge: "max-age=0", sMaxAge: "s-maxage=20" },
+      { path: `/t/${slug}/platform/login-methods`, maxAge: "max-age=0", sMaxAge: "s-maxage=20" },
+      { path: `/t/${slug}/api/platform/login-methods`, maxAge: "max-age=0", sMaxAge: "s-maxage=20" },
       { path: `/t/${slug}/platform/openapi/tenant.json`, maxAge: "max-age=300", sMaxAge: "s-maxage=300" },
     ];
 

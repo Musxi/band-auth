@@ -326,6 +326,29 @@ test("useBranding: 相对品牌资源按页面 origin 解析，SSR 保留相对�
   }
 });
 
+test("有效初始配置在会话自动加载时不重复请求", async () => {
+  let calls = 0;
+  const client = createBandAuthClient({
+    baseUrl: "https://auth.example.com",
+    clientId: "cid_test",
+    fetch: async (url) => {
+      if (String(url).includes("/platform/login-methods")) calls++;
+      return jsonResponse(null);
+    },
+  });
+  const h = mountHookHarness(() => BandAuthProvider({
+    client, autoLoad: true, initialBranding: initialBrandingFixture,
+    initialLoginMethods: loginMethodsFixture, children: null,
+  }), new Map());
+  try {
+    await h.flush();
+    assert.equal(h.getOutput().props.value.loginMethods, loginMethodsFixture);
+    assert.equal(calls, 0);
+  } finally {
+    h.unmount();
+  }
+});
+
 test("BandAuthProvider: 资源加载失败显式暴露错误并可重试加载；refreshBranding 保留 initialBranding 兜底资源", async () => {
   let brandingMode = "fail";
   let loginMode = "fail";
@@ -608,29 +631,13 @@ test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外�
   );
   try {
     await h3.flush();
-    const av3 = findElement(h3.getOutput(), (el) => el.type === AuthView);
-    assert.ok(av3, "资源失败时仍渲染 AuthView");
-    const h4 = mountHookHarness(
-      () => SignInForm(AuthView(av3.props).props),
-      new Map([[BandAuthContextObj, errorCtx]]),
-    );
-    try {
-      await h4.flush();
-      const errorBox = findElement(h4.getOutput(), (el) => el.props?.role === "alert");
-      assert.ok(errorBox, "资源不可用时必须展示可见错误提示");
-      assert.ok(
-        findElement(errorBox, (el) => el.props?.children === sdk.zhCN.common.unknownError),
-        "应展示错误文案",
-      );
-      const retryBtn = findElement(errorBox, (el) => el.type === "button");
-      assert.ok(retryBtn, "错误提示内必须提供重试入口");
-      assert.equal(retryBtn.props.children, sdk.zhCN.common.retry);
-      retryBtn.props.onClick();
-      assert.equal(refreshBrandingCalls, 1);
-      assert.equal(refreshLoginMethodsCalls, 1);
-    } finally {
-      h4.unmount();
-    }
+    assert.equal(findElement(h3.getOutput(), (el) => el.type === AuthView), null);
+    const recovery = findElement(h3.getOutput(), (el) => el.props?.message === sdk.zhCN.common.loginOptionsFailed);
+    assert.ok(recovery, "策略不可用时应显示配置错误并阻止默认表单");
+    recovery.props.onRetry();
+    recovery.props.onRetry();
+    assert.equal(refreshBrandingCalls, 1);
+    assert.equal(refreshLoginMethodsCalls, 1);
   } finally {
     h3.unmount();
   }

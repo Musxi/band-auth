@@ -507,7 +507,22 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
           const url = ctx.request ? new URL(ctx.request.url) : null;
           const clientId = url?.searchParams.get("client_id")?.trim() || null;
 
-          const platformPolicy = await loadPlatformPolicyDetails(adapter);
+          const [platformPolicy, site] = await Promise.all([
+            loadPlatformPolicyDetails(adapter),
+            clientId ? adapter.findOne<{
+              id: string;
+              tenantId: string;
+              poolId?: string | null;
+              displayName: string;
+              deletedAt?: Date | string | null;
+              loginUiMode?: string | null;
+              customLoginUrl?: string | null;
+              customAccountUrl?: string | null;
+            }>({
+              model: "cidTenantSite",
+              where: [{ field: "clientId", value: clientId }],
+            }) : null,
+          ]);
           const configuredSet = new Set(options.configuredSocialProviders ?? []);
 
           let siteName: string | null = null;
@@ -520,19 +535,6 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
           let resolvedPoolId: string = options.poolContext?.poolId ?? PLATFORM_POOL_ID;
 
           if (clientId) {
-            const site = await adapter.findOne<{
-              id: string;
-              tenantId: string;
-              poolId?: string | null;
-              displayName: string;
-              deletedAt?: Date | string | null;
-              loginUiMode?: string | null;
-              customLoginUrl?: string | null;
-              customAccountUrl?: string | null;
-            }>({
-              model: "cidTenantSite",
-              where: [{ field: "clientId", value: clientId }],
-            });
             const isAllowedPoolSite =
               Boolean(site) &&
               !site!.deletedAt &&
@@ -663,6 +665,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
           const payload: PublicLoginMethodsResponse = {
             clientId,
             siteName,
+            ...(clientId && !matchedSiteId ? { clientMatched: false } : {}),
             appName: normalizeAppName(options.appName),
             effectiveMethods: filteredEffective,
             capabilities,
