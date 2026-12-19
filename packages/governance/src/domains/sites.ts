@@ -1,10 +1,10 @@
-import { requireCommonMethod } from "./login-policy-guard.ts";
+import { parseSitePolicyOverrides, requireCommonMethod } from "./login-policy-guard.ts";
 import { createAuthEndpoint } from "@better-auth/core/api";
-import { AppError, normalizeSubScope, type LoginMethod, type SilentSso, type SubScope } from "@idp/contracts";
+import { AppError } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
 import { generateHighEntropySecret, generateRandomId, sha256Base64Url } from "../crypto.ts";
 import {
-  assertValidLoginMethods, isSilentSso, isSubScope, normalizeLoginMethods,
+  isSubScope,
   parseLoginMethodsJson, resolveEffectivePolicy, validateOptionalHttpsUrl, validateRedirectUris,
 } from "../policy.ts";
 import { canAccessSite, canAccessTenant, getClientIp, safeParseJsonArray, toIsoString, type GovernancePluginOptions } from "../security.ts";
@@ -178,28 +178,8 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
             where: [{ field: "tenantId", value: tenantId }],
           });
 
-          let siteLoginMethods: LoginMethod[] | null = null;
-          if (body.loginMethods !== undefined && body.loginMethods !== null) {
-            const parsed = normalizeLoginMethods(body.loginMethods);
-            assertValidLoginMethods(parsed, platformPolicy.loginMethods);
-            siteLoginMethods = parsed;
-          }
-
-          let siteSilentSso: SilentSso | null = null;
-          if (body.silentSso !== undefined && body.silentSso !== null && body.silentSso !== "") {
-            if (!isSilentSso(body.silentSso)) {
-              throw new AppError("invalid_request", "silentSso 仅允许 off / on / ask");
-            }
-            siteSilentSso = body.silentSso;
-          }
-
-          let siteSubScope: SubScope | null = null;
-          if (body.subScope !== undefined && body.subScope !== null && body.subScope !== "") {
-            if (!isSubScope(body.subScope)) {
-              throw new AppError("invalid_request", "subScope 仅允许 pool / app（兼容 tenant / site）");
-            }
-            siteSubScope = normalizeSubScope(body.subScope);
-          }
+          const { siteLoginMethods, siteSilentSso, siteSubScope } =
+            parseSitePolicyOverrides(body, platformPolicy.loginMethods);
 
           if (siteLoginMethods?.includes("phone_otp") && body.newPool) {
             await assertPhoneOtpChannelReady(adapter, options, null);
