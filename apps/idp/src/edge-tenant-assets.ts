@@ -203,13 +203,9 @@ export async function resolveEdgePortalBootstrap(
 ): Promise<EdgePortalBootstrapPayload> {
   const getAuth = createLazyAuthFactory(context);
 
-  let [branding, loginMethods] = await Promise.all([
-    fetchCachedPublicJson<BrandingResponseDto>({
-      canonicalPath: "/platform/branding",
-      clientId: context.clientId,
-      context,
-      getAuth,
-    }),
+  // Branding can fall back to the pool. Never substitute a different login scope.
+  const [branding, loginMethods] = await Promise.all([
+    resolveCachedBranding(context, getAuth),
     fetchCachedPublicJson<PublicLoginMethodsResponse>({
       canonicalPath: "/platform/login-methods",
       clientId: context.clientId,
@@ -217,31 +213,6 @@ export async function resolveEdgePortalBootstrap(
       getAuth,
     }),
   ]);
-
-  // client_id 不存在或跨池时并行回退至当前池级配置，防止页面丢失白标或崩溃
-  if (context.clientId && (!branding || !loginMethods)) {
-    const [fallbackBranding, fallbackLoginMethods] = await Promise.all([
-      branding
-        ? Promise.resolve(branding)
-        : fetchCachedPublicJson<BrandingResponseDto>({
-            canonicalPath: "/platform/branding",
-            clientId: null,
-            context,
-            getAuth,
-          }),
-      loginMethods
-        ? Promise.resolve(loginMethods)
-        : fetchCachedPublicJson<PublicLoginMethodsResponse>({
-            canonicalPath: "/platform/login-methods",
-            clientId: null,
-            context,
-            getAuth,
-          }),
-    ]);
-    branding = fallbackBranding;
-    loginMethods = fallbackLoginMethods;
-  }
-
   return { branding, loginMethods };
 }
 

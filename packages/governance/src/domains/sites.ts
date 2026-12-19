@@ -1,3 +1,4 @@
+import { requireCommonMethod } from "./login-policy-guard.ts";
 import { createAuthEndpoint } from "@better-auth/core/api";
 import { AppError, normalizeSubScope, type LoginMethod, type SilentSso, type SubScope } from "@idp/contracts";
 import { writeAuditLog } from "../audit.ts";
@@ -213,6 +214,12 @@ export function buildSiteEndpoints(options: GovernancePluginOptions = {}) {
                 ? tenantPolicyRow.subScope
                 : undefined) ?? platformPolicy.subScope,
           });
+          requireCommonMethod(
+            platformPolicy.loginMethods,
+            parseLoginMethodsJson(tenantPolicyRow?.loginMethodsJson),
+            parseLoginMethodsJson(targetPool.loginMethodsJson),
+            siteLoginMethods ?? undefined,
+          );
           if (siteLoginMethods?.includes("phone_otp")) {
             await assertPhoneOtpChannelReady(adapter, options, targetPool);
           }

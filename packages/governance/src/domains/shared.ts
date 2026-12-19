@@ -16,7 +16,7 @@ type SubScope,
 import { writeAuditLog } from "../audit.ts";
 import { derivePairwiseSub,resolveSectorIdentifier } from "../crypto.ts";
 import {
-ALL_LOGIN_METHODS,
+
 DEFAULT_PLATFORM_POLICY,
 isSilentSso,
 isSubScope,
@@ -331,11 +331,8 @@ export async function loadPlatformPolicy(adapter: GenericAdapter): Promise<Platf
     where: [{ field: "policyKey", value: "default" }],
   });
   if (!row) return { ...DEFAULT_PLATFORM_POLICY };
-  const methods = safeParseJsonArray(row.loginMethodsJson).filter((m): m is LoginMethod =>
-    (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-  );
   return {
-    loginMethods: methods.length > 0 ? methods : DEFAULT_PLATFORM_POLICY.loginMethods,
+    loginMethods: parseLoginMethodsJson(row.loginMethodsJson) ?? [],
     requireRealEmail: Boolean(row.requireRealEmail),
     sessionTtl: typeof row.sessionTtl === "number" && row.sessionTtl > 0 ? row.sessionTtl : 900,
     silentSso: isSilentSso(row.silentSso) ? row.silentSso : "off",
@@ -345,13 +342,8 @@ export async function loadPlatformPolicy(adapter: GenericAdapter): Promise<Platf
 
 export function mapTenantPolicyRow(row: TenantPolicyRow | null) {
   if (!row) return null;
-  const methods = row.loginMethodsJson
-    ? (safeParseJsonArray(row.loginMethodsJson).filter((m): m is LoginMethod =>
-        (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-      ) as LoginMethod[])
-    : undefined;
   return {
-    loginMethods: methods && methods.length > 0 ? methods : undefined,
+    loginMethods: parseLoginMethodsJson(row.loginMethodsJson),
     requireRealEmail:
       row.requireRealEmail === null || row.requireRealEmail === undefined
         ? undefined
@@ -365,13 +357,8 @@ export function mapTenantPolicyRow(row: TenantPolicyRow | null) {
 
 export function mapSitePolicyRow(row: SitePolicyRow | null) {
   if (!row) return null;
-  const methods = row.loginMethodsJson
-    ? (safeParseJsonArray(row.loginMethodsJson).filter((m): m is LoginMethod =>
-        (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-      ) as LoginMethod[])
-    : undefined;
   return {
-    loginMethods: methods && methods.length > 0 ? methods : undefined,
+    loginMethods: parseLoginMethodsJson(row.loginMethodsJson),
     requireRealEmail:
       row.requireRealEmail === null || row.requireRealEmail === undefined
         ? undefined

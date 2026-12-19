@@ -1,3 +1,4 @@
+import { checkLoginDescendants, requireCommonMethod } from "./login-policy-guard.ts";
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
 AppError,
@@ -213,6 +214,7 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
           }
           if (body.loginMethods !== undefined) {
             await assertPlatformLoginMethodsReady(loginMethods, options, adapter);
+            await checkLoginDescendants(adapter, loginMethods);
           }
 
           const requireRealEmail =
@@ -448,6 +450,11 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
             }
             loginMethodsJson = JSON.stringify(methods);
           }
+          if (body.loginMethods !== undefined) {
+            await checkLoginDescendants(adapter, platformPolicy.loginMethods, {
+              tenantId, methods: parseLoginMethodsJson(loginMethodsJson),
+            });
+          }
 
           const requireRealEmail =
             typeof body.requireRealEmail === "boolean"
@@ -665,6 +672,14 @@ export function buildPolicyEndpoints(options: GovernancePluginOptions = {}) {
               );
             }
             loginMethodsJson = JSON.stringify(methods);
+          }
+          if (body.loginMethods !== undefined) {
+            requireCommonMethod(
+              bundle.platformPolicy.loginMethods,
+              parseLoginMethodsJson(bundle.tenantPolicyRow?.loginMethodsJson),
+              parseLoginMethodsJson(bundle.pool?.loginMethodsJson),
+              parseLoginMethodsJson(loginMethodsJson),
+            );
           }
 
           let requireRealEmail: boolean | null =

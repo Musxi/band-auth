@@ -141,14 +141,13 @@ export function resolveEffectivePoolCapabilities(params: {
 }
 
 export function parseLoginMethodsJson(raw?: string | null): LoginMethod[] | undefined {
-  if (!raw?.trim()) return undefined;
+  // Only an absent override inherits. Invalid stored values must not widen access.
+  if (raw == null) return undefined;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return undefined;
-    const methods = parsed.filter((m): m is LoginMethod => isLoginMethod(m));
-    return methods.length > 0 ? methods : undefined;
+    return Array.isArray(parsed) ? parsed.filter(isLoginMethod) : [];
   } catch {
-    return undefined;
+    return [];
   }
 }
 
@@ -210,13 +209,10 @@ export function resolveEffectivePolicy(params: {
     layerMethods: readonly LoginMethod[] | null | undefined,
     source?: PolicySource,
   ) => {
-    if (!layerMethods || layerMethods.length === 0) return;
-    const intersected = layerMethods.filter((m) => allowedSet.has(m));
-    if (intersected.length > 0) {
-      loginMethods = intersected;
-      allowedSet = new Set(intersected);
-      if (source) loginMethodsSource = source;
-    }
+    if (layerMethods == null) return;
+    loginMethods = layerMethods.filter((m) => allowedSet.has(m));
+    allowedSet = new Set(loginMethods);
+    if (source) loginMethodsSource = source;
   };
 
   tightenLoginMethods(tenant?.loginMethods, "tenant");

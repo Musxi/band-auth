@@ -28,7 +28,7 @@ import { resolveSafeSiteUiInfo } from "./domains/site-ui-config.ts";
 import { listPoolSsoDomains } from "./domains/sso-discovery.ts";
 import { isSyntheticEmailAddress, sha256Base64Url } from "./crypto.ts";
 import {
-  ALL_LOGIN_METHODS,
+
   DEFAULT_PLATFORM_POLICY,
   isSilentSso,
   isSubScope,
@@ -38,7 +38,6 @@ import {
 } from "./policy.ts";
 import {
   getClientIp,
-  safeParseJsonArray,
   safeParseJsonObject,
   toEpochMs,
   toIsoString,
@@ -203,11 +202,8 @@ export async function loadPlatformPolicyDetails(
       anonymousEnabled: false,
     };
   }
-  const methods = safeParseJsonArray(row.loginMethodsJson).filter((m): m is LoginMethod =>
-    (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-  );
   return {
-    loginMethods: methods.length > 0 ? methods : DEFAULT_PLATFORM_POLICY.loginMethods,
+    loginMethods: parseLoginMethodsJson(row.loginMethodsJson) ?? [],
     requireRealEmail: Boolean(row.requireRealEmail),
     sessionTtl: typeof row.sessionTtl === "number" && row.sessionTtl > 0 ? row.sessionTtl : 900,
     silentSso: isSilentSso(row.silentSso) ? row.silentSso : "off",
@@ -262,13 +258,6 @@ export async function isMethodAllowedByRuntimeConfig(
 
   // 2. 计算有效策略（平台 ∩ 租户 ∩ 用户池 ∩ 站点）
   let effectiveMethods: readonly LoginMethod[] = platformPolicy.loginMethods;
-  const parseMethods = (raw?: string | null) => {
-    if (!raw) return undefined;
-    const arr = safeParseJsonArray(raw).filter((m): m is LoginMethod =>
-      (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-    );
-    return arr.length > 0 ? arr : undefined;
-  };
   let targetTenantId: string | null =
     options.poolContext && options.poolContext.tenantId !== "platform"
       ? options.poolContext.tenantId
@@ -280,17 +269,16 @@ export async function isMethodAllowedByRuntimeConfig(
   let siteIdForPolicy: string | null = null;
 
   if (clientId) {
-    const site = await adapter.findOne<{ id: string; tenantId: string; poolId?: string | null }>({
+    const site = await adapter.findOne<{ id: string; tenantId: string; poolId?: string | null; status: string; deletedAt?: Date | null }>({
       model: "cidTenantSite",
       where: [{ field: "clientId", value: clientId }],
     });
-    if (site) {
-      siteIdForPolicy = site.id;
-      targetTenantId = site.tenantId;
-      if (site.poolId && site.poolId !== PLATFORM_POOL_ID) {
-        targetPoolId = site.poolId;
-      }
+    if (!site || site.status !== "active" || site.deletedAt) {
+      return { ok: false, reason: "login_method_disabled", message: "登录应用不可用" };
     }
+    siteIdForPolicy = site.id;
+    targetTenantId = site.tenantId;
+    if (site.poolId && site.poolId !== PLATFORM_POOL_ID) targetPoolId = site.poolId;
   }
 
   if (targetTenantId || targetPoolId || siteIdForPolicy) {
@@ -333,7 +321,7 @@ export async function isMethodAllowedByRuntimeConfig(
       platform: platformPolicy,
       tenant: tenantRow
         ? {
-            loginMethods: parseMethods(tenantRow.loginMethodsJson),
+            loginMethods: parseLoginMethodsJson(tenantRow.loginMethodsJson),
             requireRealEmail:
               tenantRow.requireRealEmail == null ? undefined : Boolean(tenantRow.requireRealEmail),
             sessionTtl: typeof tenantRow.sessionTtl === "number" ? tenantRow.sessionTtl : undefined,
@@ -345,7 +333,7 @@ export async function isMethodAllowedByRuntimeConfig(
       pool: poolRow ? { loginMethods: parseLoginMethodsJson(poolRow.loginMethodsJson) } : null,
       site: siteRow
         ? {
-            loginMethods: parseMethods(siteRow.loginMethodsJson),
+            loginMethods: parseLoginMethodsJson(siteRow.loginMethodsJson),
             requireRealEmail:
               siteRow.requireRealEmail == null ? undefined : Boolean(siteRow.requireRealEmail),
             sessionTtl: typeof siteRow.sessionTtl === "number" ? siteRow.sessionTtl : undefined,
@@ -514,6 +502,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
               tenantId: string;
               poolId?: string | null;
               displayName: string;
+              status: string;
               deletedAt?: Date | string | null;
               loginUiMode?: string | null;
               customLoginUrl?: string | null;
@@ -536,11 +525,11 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
 
           if (clientId) {
             const isAllowedPoolSite =
-              Boolean(site) &&
-              !site!.deletedAt &&
+              site?.status === "active" &&
+              !site.deletedAt &&
               (!options.poolContext ||
-                (options.poolContext.mode === "platform" && !site!.poolId) ||
-                (site!.poolId || PLATFORM_POOL_ID) === options.poolContext.poolId);
+                (options.poolContext.mode === "platform" && !site.poolId) ||
+                (site.poolId || PLATFORM_POOL_ID) === options.poolContext.poolId);
             if (site && isAllowedPoolSite) {
               siteName = site.displayName;
               siteUi = resolveSafeSiteUiInfo(site, (options.environment ?? "prod") === "dev");
@@ -584,18 +573,11 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             listPoolSsoDomains(adapter, options, resolvedTenantId, resolvedPoolId),
           ]);
 
-          const parseM = (raw?: string | null) => {
-            if (!raw) return undefined;
-            const arr = safeParseJsonArray(raw).filter((m): m is LoginMethod =>
-              (ALL_LOGIN_METHODS as readonly string[]).includes(m),
-            );
-            return arr.length > 0 ? arr : undefined;
-          };
           const resolved = resolveEffectivePolicy({
             platform: platformPolicy,
             tenant: tenantRow
               ? {
-                  loginMethods: parseM(tenantRow.loginMethodsJson),
+                  loginMethods: parseLoginMethodsJson(tenantRow.loginMethodsJson),
                   requireRealEmail:
                     tenantRow.requireRealEmail == null
                       ? undefined
@@ -609,7 +591,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             pool: poolRow ? { loginMethods: parseLoginMethodsJson(poolRow.loginMethodsJson) } : null,
             site: siteRow
               ? {
-                  loginMethods: parseM(siteRow.loginMethodsJson),
+                  loginMethods: parseLoginMethodsJson(siteRow.loginMethodsJson),
                   requireRealEmail:
                     siteRow.requireRealEmail == null
                       ? undefined
@@ -645,7 +627,8 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             return false;
           };
 
-          const filteredEffective = effectiveMethods.filter(isCapabilityReady);
+          const unmatched = Boolean(clientId && !matchedSiteId);
+          const filteredEffective = unmatched ? [] : effectiveMethods.filter(isCapabilityReady);
 
           const socialProviders: SocialProviderStatusItem[] = SOCIAL_PROVIDERS.map((p) => {
             const configured = configuredSet.has(p.id);
@@ -670,7 +653,7 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             effectiveMethods: filteredEffective,
             capabilities,
             anonymousEnabled:
-              Boolean(platformPolicy.anonymousEnabled) && capabilities.anonymous !== false,
+              !unmatched && Boolean(platformPolicy.anonymousEnabled) && capabilities.anonymous !== false,
             oneTapEnabled:
               capabilities.oneTap !== false &&
               configuredSet.has("google") &&
@@ -699,13 +682,13 @@ export function buildPublicLoginAndPolicyEndpoints(options: GovernancePluginOpti
             ...(siteUi ? { ui: siteUi } : {}),
           };
 
-          const uncacheableInvalidClient = Boolean(clientId && !matchedSiteId);
+          const uncacheable = unmatched || filteredEffective.length === 0;
           return new Response(JSON.stringify(payload), {
             status: 200,
             headers: {
               "Content-Type": "application/json; charset=utf-8",
               ...NO_STORE_HEADERS,
-              ...(uncacheableInvalidClient ? { "X-Idp-Cacheable": "0" } : {}),
+              ...(uncacheable ? { "X-Idp-Cacheable": "0" } : {}),
             },
           });
         } catch {

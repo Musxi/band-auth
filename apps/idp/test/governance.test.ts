@@ -681,6 +681,24 @@ describe("P2 Platform Governance API (/platform/*), RBAC, 2FA Step-Up, Audit & 4
     expect(p2.effectivePolicy.sources.subScope).toBe("tenant");
     expect(p2.effectivePolicy.loginMethods).toEqual(["email_password"]);
 
+    const updateMethods = (path: string, loginMethods: string[] | null) =>
+      workerFetch(policyEnv, path, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ loginMethods }),
+      }, superAdmin.jar);
+    const tenantPath = `/platform/tenants/${tenant.id}/policy`;
+    const sitePath = `/platform/sites/${site.id}/policy`;
+    // Reject a parent change that would leave this site without a common method.
+    expect((await updateMethods(tenantPath, ["username_password"])).status).toBe(400);
+    expect((await updateMethods(tenantPath, ["email_password"])).status).toBe(200);
+    expect((await updateMethods(sitePath, ["username_password"])).status).toBe(400);
+    const inherited = await updateMethods(sitePath, null);
+    expect(inherited.status).toBe(200);
+    expect(await inherited.json()).toMatchObject({
+      effectivePolicy: { loginMethods: ["email_password"], sources: { loginMethods: "tenant" } },
+    });
+
     // TC-P2-10: 禁止关闭最后一个登录方式（400）
     const emptyMethodsRes = await workerFetch(
       env,

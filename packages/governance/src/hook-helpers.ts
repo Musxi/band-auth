@@ -18,6 +18,8 @@ export const PUBLIC_SSO_DISCOVER_PATH_RE = /^\/platform\/sso\/discover\/?$/;
 export const UPGRADE_OIDC_SYNC_PATH_RE = /^\/platform\/upgrades\/[^/]+\/sync\/?$/;
 
 export interface ResolvedSiteInfo {
+  status: string;
+  deletedAt?: Date | string | null;
   id: string;
   tenantId: string;
   poolId?: string | null;
@@ -69,7 +71,9 @@ export async function resolveSiteForRequest(
     model: "cidTenantSite",
     where: [{ field: "clientId", value: clientId }],
   });
-  if (!site) return null;
+  if (!site || site.status !== "active" || site.deletedAt) {
+    throw APIError.fromStatus("FORBIDDEN", { code: "CLIENT_UNAVAILABLE", message: "登录应用不可用" });
+  }
 
   const poolContext = options?.poolContext;
   if (poolContext && (poolContext.mode !== "platform" || Boolean(site.poolId))) {

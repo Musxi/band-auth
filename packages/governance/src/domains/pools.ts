@@ -1,3 +1,5 @@
+import { parseLoginMethodsJson } from "../policy.ts";
+import { checkLoginDescendants, requireCommonMethod } from "./login-policy-guard.ts";
 /**
  * 租户用户池治理领域（ADR-004）：
  * - 租户下用户池 CRUD（新建池默认 signupEnabled: false）；
@@ -398,6 +400,10 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
             if (parsed.includes("phone_otp")) {
               await assertPhoneOtpChannelReady(adapter, options, null);
             }
+            const tenantPolicy = await adapter.findOne<{ loginMethodsJson?: string | null }>({
+              model: "cidTenantPolicy", where: [{ field: "tenantId", value: tenantId }],
+            });
+            requireCommonMethod(platformPolicy.loginMethods, parseLoginMethodsJson(tenantPolicy?.loginMethodsJson), parsed);
             loginMethods = parsed;
           }
 
@@ -556,6 +562,11 @@ export function buildPoolEndpoints(options: GovernancePluginOptions = {}) {
               await assertPhoneOtpChannelReady(adapter, options, pool);
             }
             nextLoginMethodsJson = JSON.stringify(parsed);
+          }
+          if (body.loginMethods !== undefined) {
+            await checkLoginDescendants(adapter, (await loadPlatformPolicy(adapter)).loginMethods, {
+              tenantId: pool.tenantId, poolId: pool.id, methods: parseLoginMethodsJson(nextLoginMethodsJson),
+            });
           }
 
           let nextCapabilitiesJson = pool.capabilitiesJson ?? null;
