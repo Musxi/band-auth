@@ -20,7 +20,6 @@ export default function LoginPage() {
   const {
     loginMethods,
     loginMethodsLoaded,
-    error,
     refreshBranding,
     refreshLoginMethods,
   } = auth;
@@ -85,10 +84,10 @@ export default function LoginPage() {
 
   const resolvedLoginMethodsLoaded = loginMethodsLoaded ?? Boolean(loginMethods);
   const servicesPending = !branding.loaded || !resolvedLoginMethodsLoaded;
-  const servicesUnavailable =
-    (Boolean(error) && !branding.data) || !loginMethods;
+  // Branding is optional. Without it no signup or custom landing is advertised.
+  const servicesUnavailable = !loginMethods;
   const retryPortalResources = () => {
-    if (!branding.loaded || (Boolean(error) && !branding.data)) void refreshBranding();
+    if (!branding.data) void refreshBranding();
     if (!resolvedLoginMethodsLoaded || !loginMethods) {
       void refreshLoginMethods();
     }

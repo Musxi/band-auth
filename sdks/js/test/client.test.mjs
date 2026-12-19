@@ -103,16 +103,16 @@ test("统一解析标准错误结构 { code, error, message, errorDescription } 
 
 test("Experience API 全量方法请求路径与载荷正确", async () => {
   const { fetchImpl, calls } = createMockFetch((req) => {
-    if (req.url.endsWith("/sign-in/email")) {
+    if (req.url.endsWith("/sign-in/email?client_id=cid_app")) {
       return { body: { twoFactorRedirect: true } };
     }
-    if (req.url.endsWith("/sign-in/social")) {
+    if (req.url.endsWith("/sign-in/social?client_id=cid_app")) {
       return { body: { url: "https://github.com/login/oauth/authorize?client_id=gh", redirect: true } };
     }
     if (req.url.endsWith("/oauth2/continue")) {
       return { body: { url: "https://app.example.test/cb?code=abc&state=st", redirect: true } };
     }
-    if (req.url.endsWith("/passkey/generate-authenticate-options")) {
+    if (req.url.endsWith("/passkey/generate-authenticate-options?client_id=cid_app")) {
       return {
         body: {
           challenge: Buffer.from("challenge-bytes").toString("base64url"),
@@ -186,18 +186,18 @@ test("Experience API 全量方法请求路径与载荷正确", async () => {
   assert.equal(cont.url, "https://app.example.test/cb?code=abc&state=st");
 
   const byPath = new Map(calls.map((c) => [new URL(c.url).pathname + new URL(c.url).search, c]));
-  assert.ok(byPath.has("/sign-in/username"));
+  assert.ok(byPath.has("/sign-in/username?client_id=cid_app"));
   assert.equal(byPath.get("/sign-up/email?client_id=cid_app").body.clientId, "cid_app");
-  assert.equal(byPath.get("/email-otp/send-verification-otp").body.type, "sign-in");
-  assert.ok(byPath.has("/sign-in/email-otp"));
+  assert.equal(byPath.get("/email-otp/send-verification-otp?client_id=cid_app").body.type, "sign-in");
+  assert.ok(byPath.has("/sign-in/email-otp?client_id=cid_app"));
   assert.ok(byPath.has("/email-otp/verify-email"));
-  assert.ok(byPath.has("/sign-in/magic-link"));
+  assert.ok(byPath.has("/sign-in/magic-link?client_id=cid_app"));
   assert.ok(byPath.has("/request-password-reset"));
   assert.ok(byPath.has("/reset-password"));
   assert.equal(byPath.get("/verify-email?token=tok_verify").method, "GET");
   assert.ok(byPath.has("/two-factor/verify-totp"));
   assert.ok(byPath.has("/two-factor/verify-backup-code"));
-  assert.ok(byPath.has("/passkey/verify-authentication"));
+  assert.ok(byPath.has("/passkey/verify-authentication?client_id=cid_app"));
   assert.deepEqual(byPath.get("/oauth2/continue").body, {
     selected: true,
     oauth_query: "client_id=cid_app&state=st",
@@ -359,4 +359,56 @@ test("无效登录策略不复用，超时后只重试一次且拒绝迟到结�
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(await client.getLoginMethods(), policy);
   assert.equal(calls, 5);
+});
+
+test("manual refresh coalesces, discards cached data on failure and invalidates after login", async () => {
+  const base = { clientId: "demo", effectiveMethods: ["email_password"], socialProviders: [], turnstile: { enabled: false } };
+  let calls = 0;
+  const client = createAuthClient({ baseUrl: "https://auth.example.test", clientId: "demo", fetch: async (url) => {
+    if (String(url).includes("/sign-in/")) {
+      assert.equal(new URL(url).searchParams.get("client_id"), "demo");
+      return Response.json({ success: true });
+    }
+    if (String(url).includes("/multi-session/set-active")) return Response.json({ success: true });
+    calls++;
+    return Response.json(calls === 2 ? { ...base, effectiveMethods: ["unknown"] } : base);
+  } });
+  await client.getLoginMethods();
+  const attempts = Array.from({ length: 20 }, () => client.getLoginMethods("demo", { force: true }));
+  for (const task of attempts) await assert.rejects(task, /INVALID_LOGIN_METHODS/);
+  assert.equal(calls, 2);
+  await client.getLoginMethods();
+  assert.equal(calls, 3);
+  await client.signInWithEmail({ email: "user@example.test", password: "fixture-only" });
+  await client.getLoginMethods();
+  assert.equal(calls, 4);
+  await client.setActiveSession("fixture");
+  await client.getLoginMethods();
+  assert.equal(calls, 5);
+});
+
+test("unscoped requests reject a site response", async () => {
+  const client = createAuthClient({ baseUrl: "https://auth.example.test", fetch: async () =>
+    Response.json({ clientId: "app", effectiveMethods: ["email_password"], socialProviders: [], turnstile: { enabled: false } }) });
+  await assert.rejects(client.getLoginMethods(), /INVALID_LOGIN_METHODS/);
+});
+
+test("brand requests have a deadline even when fetch ignores cancellation", async () => {
+  let signal;
+  const client = createAuthClient({ baseUrl: "https://auth.example.test", fetch: (_, init) => {
+    signal = init.signal;
+    return new Promise(() => {});
+  } });
+  await assert.rejects(client.getBranding(), /BRANDING_TIMEOUT/);
+  assert.equal(signal.aborted, true);
+});
+
+test("provider declarations must match an enabled method and verification keys must agree", async () => {
+  const { isValidLoginPolicy } = await import(distEntry);
+  const provider = { id: "github", methodKey: "social_github", configured: true, enabled: true };
+  const policy = { effectiveMethods: ["social_github"], socialProviders: [provider], turnstile: { enabled: true }, turnstileSiteKey: "fixture" };
+  assert.equal(isValidLoginPolicy(policy), true);
+  assert.equal(isValidLoginPolicy({ ...policy, effectiveMethods: ["email_password"] }), false);
+  assert.equal(isValidLoginPolicy({ ...policy, socialProviders: [{ ...provider, id: "google" }] }), false);
+  assert.equal(isValidLoginPolicy({ ...policy, turnstile: { enabled: true, siteKey: "other" } }), false);
 });

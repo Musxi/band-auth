@@ -55,6 +55,7 @@ export function AccountSwitcher({
       await refreshSession();
       broadcastAuthLifecycleEvent({
         type: "AUTH_ACCOUNT_SWITCHED",
+        reason: "session_refreshed",
         sub: next?.user?.id ?? item.user?.id,
       });
       await onAccountSwitch?.(next);

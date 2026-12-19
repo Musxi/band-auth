@@ -1,3 +1,4 @@
+import { LOGIN_METHODS } from "./types.js";
 import { IdpError } from "./errors.js";
 import { performPasskeyAuthentication } from "./passkey.js";
 import { createPhoneApi } from "./phone.js";
@@ -96,9 +97,9 @@ export function createExperienceApi(
   return {
     getBranding(clientId?: string) {
       const cid = resolveClientId(clientId);
-      return transport.request<BrandingResponse>("GET", "/platform/branding", {
-        query: cid ? { client_id: cid } : undefined,
-      });
+      return withPolicyDeadline((signal) => transport.request<BrandingResponse>("GET", "/platform/branding", {
+        query: cid ? { client_id: cid } : undefined, signal,
+      }), "BRANDING_TIMEOUT");
     },
 
     invalidateLoginMethods() {
@@ -107,8 +108,9 @@ export function createExperienceApi(
       pending.clear();
     },
 
-    getLoginMethods(clientId?: string) {
+    getLoginMethods(clientId?: string, options?: { force?: boolean }) {
       const key = resolveClientId(clientId) ?? "";
+      if (options?.force && recent?.key === key) recent = undefined;
       if (recent?.key === key && recent.expires > Date.now()) {
         return Promise.resolve(structuredClone(recent.data));
       }
@@ -116,23 +118,17 @@ export function createExperienceApi(
       if (existing) return existing.promise;
       const controller = new AbortController();
       const cancel = () => controller.abort();
-      const deadline = new Promise<never>((_, reject) => {
-        controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
-      });
-      const timer = setTimeout(() => controller.abort(new Error("LOGIN_METHODS_TIMEOUT")), 5000);
-      const request = transport.request<PublicLoginMethodsResponse>("GET", "/platform/login-methods", {
-        query: key ? { client_id: key } : undefined,
-        signal: controller.signal,
-      });
-      const promise = Promise.race([request, deadline]).then((data) => {
+      const promise = withPolicyDeadline((signal) =>
+        transport.request<PublicLoginMethodsResponse>("GET", "/platform/login-methods", {
+          query: key ? { client_id: key } : undefined, signal,
+        }), "LOGIN_METHODS_TIMEOUT", controller).then((data) => {
         if (controller.signal.aborted) throw controller.signal.reason;
-        if (!isValidLoginPolicy(data, key)) throw new Error("INVALID_LOGIN_METHODS");
+        if (!isValidLoginPolicy(data, key) || (!key && data.clientId)) throw new Error("INVALID_LOGIN_METHODS");
         if (transport.kind === "session") {
           recent = { key, expires: Date.now() + 5000, data: structuredClone(data) };
         }
         return data;
       }).finally(() => {
-        clearTimeout(timer);
         if (pending.get(key)?.promise === promise) pending.delete(key);
       });
       pending.set(key, { promise, cancel });
@@ -316,18 +312,41 @@ export function createExperienceApi(
   };
 }
 
+export async function withPolicyDeadline<T>(
+  read: (signal: AbortSignal) => Promise<T>,
+  error: string,
+  controller = new AbortController(),
+): Promise<T> {
+  const { signal } = controller;
+  const deadline = new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  const timer = setTimeout(() => controller.abort(new Error(error)), 5000);
+  try {
+    return await Promise.race([read(signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function isValidLoginPolicy(
   data: PublicLoginMethodsResponse | null | undefined,
   clientId?: string,
 ): data is PublicLoginMethodsResponse {
-  return !!data && data.clientMatched !== false &&
-    (!clientId || data.clientId === clientId) &&
-    Array.isArray(data.effectiveMethods) && data.effectiveMethods.length > 0 &&
-    data.effectiveMethods.every((method) => typeof method === "string" && method.trim()) &&
-    Array.isArray(data.socialProviders) &&
-    data.socialProviders.every((provider) =>
-      typeof provider?.enabled === "boolean" &&
-      (!provider.enabled || (provider.configured && typeof provider.id === "string" && !!provider.id.trim()))) &&
-    typeof data.turnstile?.enabled === "boolean" &&
-    (!data.turnstile.enabled || (typeof data.turnstile.siteKey === "string" && !!data.turnstile.siteKey.trim()));
+  if (!data || data.clientMatched === false || (clientId && data.clientId !== clientId)) return false;
+  const { effectiveMethods: methods, socialProviders: providers, turnstile } = data;
+  if (!Array.isArray(methods) || !Array.isArray(providers) ||
+      !methods.every((m) => typeof m === "string" && m.trim()) ||
+      typeof turnstile?.enabled !== "boolean") return false;
+  const key = turnstile.siteKey ?? data.turnstileSiteKey;
+  if (turnstile.enabled && (typeof key !== "string" || !key.trim() ||
+      (data.turnstileSiteKey != null && key !== data.turnstileSiteKey))) return false;
+  if (!providers.every((p) => typeof p?.enabled === "boolean" &&
+      (!p.enabled || (p.configured === true && !!p.id && Object.hasOwn(LOGIN_METHODS, p.methodKey) &&
+        LOGIN_METHODS[p.methodKey] === p.id && methods.includes(p.methodKey))))) return false;
+  return methods.some((m) => {
+    if (!Object.hasOwn(LOGIN_METHODS, m)) return false;
+    if (m === "wechat_qr") return data.wechat?.configured === true && data.wechat.enabled === true;
+    return !LOGIN_METHODS[m] || providers.some((p) => p.enabled && p.methodKey === m);
+  });
 }

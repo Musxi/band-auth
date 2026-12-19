@@ -119,7 +119,10 @@ export function subscribeAuthLifecycle(options: SubscribeAuthLifecycleOptions): 
   try {
     if (typeof BroadcastChannel !== "undefined") {
       ch = new BroadcastChannel(AUTH_LIFECYCLE_CHANNEL_NAME);
-      ch.onmessage = (m) => dispatch(m.data);
+      // The current tab already delivered its events through localListeners.
+      ch.onmessage = (m) => {
+        if (m.data?.tabId !== getAuthLifecycleTabId()) dispatch(m.data);
+      };
     }
   } catch {
     ch = null;

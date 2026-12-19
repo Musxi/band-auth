@@ -9,10 +9,12 @@ import {
   type CSSProperties,
 } from "react";
 import {
+  applyBrandingOverride,
+  mergeBrandingWithFallback,
   createBandAuthClient,
   isValidLoginPolicy,
+  withPolicyDeadline,
   type BandAuthClient,
-  type BrandingConfig,
   type BrandingResponse,
   type LoginMethod,
   type PublicLoginMethodsResponse,
@@ -21,9 +23,9 @@ import {
 import { completeOAuthPopupIfPresent } from "./auth/oauth-popup.js";
 import { cn } from "./class-names.js";
 import { resolveLocalization } from "./i18n.js";
-import { broadcastAuthLifecycleEvent, useAuthLifecycleChannel } from "./lifecycle-channel.js";
+import { broadcastAuthLifecycleEvent, getAuthLifecycleTabId, useAuthLifecycleChannel, type AuthLifecycleEvent } from "./lifecycle-channel.js";
 import { resolvePublicAssetUrl } from "./safe-url.js";
-import { normalizeThemeSpecTokens, resolveThemeCssVariables } from "./styles.js";
+import { resolveThemeCssVariables } from "./styles.js";
 import { resolveBaThemeAttribute, resolveEffectiveDarkTheme } from "./theme-mode.js";
 import type {
   BandAuthContextValue,
@@ -35,107 +37,6 @@ import type {
 } from "./types.js";
 
 const BandAuthContext = createContext<BandAuthContextValue | null>(null);
-
-function mergeBrandingWithFallback(
-  server: BrandingResponse | null,
-  fallback: BrandingResponse | null,
-): BrandingResponse | null {
-  if (!server || !fallback) return server ?? fallback;
-  const base = fallback.branding as unknown as Record<string, unknown>;
-  const branding: Record<string, unknown> = { ...base, ...(server.branding as unknown as Record<string, unknown>) };
-  for (const key in branding) {
-    const value = branding[key];
-    if (value == null || value === "" || (typeof value === "object" && !Object.values(value).some(Boolean))) {
-      branding[key] = base[key];
-    }
-  }
-  return { ...server, branding: branding as unknown as BrandingResponse["branding"] };
-}
-
-function mergeObjectField<T extends Record<string, unknown>>(
-  base: T | null | undefined,
-  override: Partial<T> | null | undefined,
-): T | null | undefined {
-  if (override === undefined) return base;
-  if (override === null) return null;
-  if (!base) return override as T;
-  const merged: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(override)) {
-    if (value !== undefined) merged[key] = value;
-  }
-  return merged as T;
-}
-
-function mergeThemeSpecTokens(
-  base: BrandingConfig["theme"] | null | undefined,
-  override: Partial<NonNullable<BrandingConfig["theme"]>>,
-): NonNullable<BrandingConfig["theme"]> {
-  const merged: Record<string, unknown> = { ...(base ?? {}), ...override };
-  for (const key of ["color", "colorDark", "layout"] as const) {
-    const baseGroup = base?.[key] as Record<string, unknown> | null | undefined;
-    const overrideGroup = override[key] as Record<string, unknown> | null | undefined;
-    if (baseGroup || overrideGroup) {
-      merged[key] = {
-        ...(baseGroup ?? {}),
-        ...Object.fromEntries(
-          Object.entries(overrideGroup ?? {}).filter(([, value]) => value !== undefined && value !== null),
-        ),
-      };
-    }
-  }
-  return merged as NonNullable<BrandingConfig["theme"]>;
-}
-
-function applyBrandingFields(
-  source: BrandingConfig,
-  override: Partial<BrandingConfig>,
-): BrandingConfig {
-  const next: BrandingConfig = { ...source };
-  for (const [key, value] of Object.entries(override)) {
-    if (value === undefined) continue;
-    if (key === "theme") {
-      if (value === null) {
-        next.theme = null;
-        continue;
-      }
-      const normalized = normalizeThemeSpecTokens(value);
-      if (!normalized) continue;
-      next.theme = mergeThemeSpecTokens(source.theme, normalized);
-      continue;
-    }
-    if (key === "copy" || key === "legalLinks" || key === "loading") {
-      (next as unknown as Record<string, unknown>)[key] = mergeObjectField(
-        source[key as keyof BrandingConfig] as Record<string, unknown> | null | undefined,
-        value as Record<string, unknown> | null | undefined,
-      );
-    } else {
-      (next as unknown as Record<string, unknown>)[key] = value;
-    }
-  }
-  return next;
-}
-
-function applyBrandingOverride(
-  base: BrandingResponse | null,
-  override?: Partial<BrandingConfig> | null,
-): BrandingResponse | null {
-  if (!override || Object.keys(override).length === 0) return base;
-  if (!base) {
-    const next = applyBrandingFields({ hidePlatformBrand: false }, override);
-    return {
-      mode: "platform",
-      tenantId: "",
-      tenantSlug: "",
-      poolId: "",
-      poolSlug: "",
-      signupEnabled: false,
-      loginUiMode: "hosted",
-      client: null,
-      branding: next,
-    };
-  }
-  return { ...base, branding: applyBrandingFields(base.branding, override) };
-}
 
 /**
  * 嵌入式身份认证上下文 Provider：
@@ -192,7 +93,12 @@ export function BandAuthProvider({
 
   const policyScope = useMemo(() => ({ client, effectiveClientId, initialLoginMethods }),
     [client, effectiveClientId, initialLoginMethods]);
-  const seed = isValidLoginPolicy(initialLoginMethods, effectiveClientId) ? initialLoginMethods : null;
+  const expiredSeeds = useRef(new WeakSet<PublicLoginMethodsResponse>());
+  const seed = useMemo(() => isValidLoginPolicy(initialLoginMethods, effectiveClientId) &&
+    !expiredSeeds.current.has(initialLoginMethods) ? initialLoginMethods : null, [policyScope]);
+  useEffect(() => {
+    if (seed) expiredSeeds.current.add(seed);
+  }, [seed]);
   const [policy, setPolicy] = useState({ scope: policyScope, data: seed });
   const loginMethods = policy.scope === policyScope ? policy.data : seed;
   const [policyLoaded, setLoginMethodsLoaded] = useState(Boolean(seed) || initialLoginMethods === null);
@@ -247,14 +153,16 @@ export function BandAuthProvider({
     [client, syncLastLoginMethod],
   );
   const refreshBranding = useCallback(
-    () => loadResource(() => client.getBranding(effectiveClientId), (next) => setBranding(mergeBrandingWithFallback(next, initialBranding ?? null)), setBrandingLoaded, setBrandingError, brandingSeqRef),
+    () => loadResource(() => withPolicyDeadline(() => client.getBranding(effectiveClientId), "BRANDING_TIMEOUT"), (next) => setBranding(mergeBrandingWithFallback(next, initialBranding ?? null)), setBrandingLoaded, setBrandingError, brandingSeqRef),
     [client, effectiveClientId, initialBranding],
   );
-  const refreshLoginMethods = useCallback(
-    () => {
+  const readLoginMethods = useCallback(
+    (force: boolean) => {
       setPolicy({ scope: policyScope, data: null });
       return loadResource(async () => {
-        const data = await client.getLoginMethods(effectiveClientId);
+        const data = await withPolicyDeadline(
+          () => client.getLoginMethods(effectiveClientId, { force }), "LOGIN_METHODS_TIMEOUT",
+        );
         if (!isValidLoginPolicy(data, effectiveClientId)) throw new Error("INVALID_LOGIN_METHODS");
         return data;
       }, (data) => setPolicy({ scope: policyScope, data }), setLoginMethodsLoaded,
@@ -263,60 +171,68 @@ export function BandAuthProvider({
     [client, effectiveClientId, policyScope],
   );
 
+  const refreshLoginMethods = useCallback(() => readLoginMethods(true), [readLoginMethods]);
   const resetPolicy = useCallback(() => {
+    if (initialLoginMethods) expiredSeeds.current.add(initialLoginMethods);
+    setLastLoginMethod(null);
     loginMethodsSeqRef.current += 1;
     client.invalidateLoginMethods?.();
     setPolicy({ scope: policyScope, data: null });
     setLoginMethodsLoaded(false);
     if (autoLoad) void refreshLoginMethods();
-  }, [client, policyScope, autoLoad, refreshLoginMethods]);
+  }, [client, policyScope, initialLoginMethods, autoLoad, refreshLoginMethods]);
 
   const signOut = useCallback(async () => {
     const prevSub = session?.user?.id;
     await client.signOut();
-    resetPolicy();
-    sessionSeqRef.current += 1;
-    setSession(null);
-    setSessionLoaded(true);
-    setSessionError(null);
     broadcastAuthLifecycleEvent({ type: "AUTH_LOGOUT", sub: prevSub });
-    void syncLastLoginMethod();
-  }, [client, session?.user?.id, syncLastLoginMethod, resetPolicy]);
+  }, [client, session?.user?.id]);
 
   useEffect(() => {
     completeOAuthPopupIfPresent();
   }, []);
 
+  const identityChanged = (event: AuthLifecycleEvent) => {
+    resetPolicy();
+    if (event.tabId === getAuthLifecycleTabId() && event.reason === "session_refreshed") return;
+    setSession(null);
+    void refreshSession();
+  };
   useAuthLifecycleChannel({
+    includeSelf: true,
     onLogout: () => {
       sessionSeqRef.current += 1;
       resetPolicy();
       setSession(null);
+      setSessionError(null);
       setSessionLoaded(true);
     },
-    onLogin: () => {
-      void refreshSession();
-    },
-    onAccountSwitched: () => {
-      void refreshSession();
-    },
+    onLogin: identityChanged,
+    onAccountSwitched: identityChanged,
   });
 
   useEffect(() => {
-    if (!autoLoad) return;
-    if (initialBranding === undefined) void refreshBranding();
+    setBranding(initialBranding ?? null);
+    setBrandingLoaded(initialBranding !== undefined);
+    setBrandingError(null);
+    if (autoLoad && initialBranding === undefined) void refreshBranding();
 
-    if (initialSession === undefined) void refreshSession();
+    return () => { brandingSeqRef.current += 1; };
+  }, [autoLoad, refreshBranding, initialBranding]);
+
+  useEffect(() => {
+    if (autoLoad && initialSession === undefined) void refreshSession();
+    return () => { sessionSeqRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLoad, client, effectiveClientId, initialBranding, initialSession]);
+  }, [autoLoad, client, effectiveClientId, initialSession]);
 
   useEffect(() => {
     setPolicy({ scope: policyScope, data: seed });
     setLoginMethodsError(null);
     setLoginMethodsLoaded(Boolean(seed) || initialLoginMethods === null);
-    if (autoLoad && !seed) void refreshLoginMethods();
+    if (autoLoad && !seed) void readLoginMethods(false);
     return () => { loginMethodsSeqRef.current += 1; };
-  }, [policyScope, seed, initialLoginMethods, autoLoad, refreshLoginMethods]);
+  }, [policyScope, seed, initialLoginMethods, autoLoad, readLoginMethods]);
 
   useEffect(() => {
     void syncLastLoginMethod();

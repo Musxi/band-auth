@@ -54,7 +54,7 @@ function isWidgetTokenExpired(payload: unknown): boolean {
  * - `widget` 模式：通过 `getToken()` 注入 `Authorization: Bearer <token>`，不强依 Cookie，
  *   并在遇到 `401` 且错误码为 `widget_token_expired` 时自动再调用一次 `getToken()` 重试 1 次。
  */
-export function createHttpTransport(options: IdpClientOptions): HttpTransport {
+export function createHttpTransport(options: IdpClientOptions, invalidate?: () => void): HttpTransport {
   const transport = resolveTransport(options);
   const baseUrl = normalizeBaseUrl(transport.baseUrl);
   const clientId =
@@ -113,7 +113,13 @@ export function createHttpTransport(options: IdpClientOptions): HttpTransport {
       path: string,
       reqOptions: HttpRequestOptions = {},
     ): Promise<T> {
-      const targetUrl = buildEndpointUrl(baseUrl, path, reqOptions.query);
+      const login = path.startsWith("/sign-in/") || path === "/phone-number/verify" ||
+        path === "/passkey/verify-authentication" || path === "/one-tap/callback";
+      const scoped = login || path === "/email-otp/send-verification-otp" ||
+        path === "/phone-number/send-otp" || path === "/passkey/generate-authenticate-options";
+      const query = scoped && clientId && transport.kind === "session"
+        ? { ...reqOptions.query, client_id: clientId } : reqOptions.query;
+      const targetUrl = buildEndpointUrl(baseUrl, path, query);
 
       let token =
         transport.kind === "widget" ? (await transport.getToken())?.trim() || undefined : undefined;
@@ -133,9 +139,13 @@ export function createHttpTransport(options: IdpClientOptions): HttpTransport {
       }
 
       if (!response.ok) {
-        throw parseIdpError(response.status, parsed);
+        const error = parseIdpError(response.status, parsed);
+        if (scoped && (error.code === "LOGIN_METHOD_DISABLED" || error.code === "CLIENT_UNAVAILABLE")) invalidate?.();
+        throw error;
       }
 
+      if (login || path === "/multi-session/set-active" || path === "/sign-out" ||
+          path === "/two-factor/verify-totp" || path === "/two-factor/verify-backup-code") invalidate?.();
       return parsed as T;
     },
   };

@@ -323,21 +323,23 @@ test("暗色激活分段 Tab 层次提亮 CSS 与 ProviderButtons 品牌 SVG 图
     capabilities: { wechatQr: true },
     loginMethods: {
       ...baseMethods,
+      effectiveMethods: ["wechat_qr", "social_microsoft", "social_discord", "social_twitter",
+        "social_facebook", "social_twitch", "social_paypal", "social_vercel", "social_google"],
       wechat: { configured: true, enabled: true, fallbackEnabled: false },
       socialProviders: [
         { id: "microsoft", label: "Microsoft", methodKey: "social_microsoft", configured: true, enabled: true },
         { id: "discord", label: "Discord", methodKey: "social_discord", configured: true, enabled: true },
-        { id: "x", label: "X", methodKey: "social_twitter", configured: true, enabled: true },
+        { id: "twitter", label: "X", methodKey: "social_twitter", configured: true, enabled: true },
         { id: "facebook", label: "Facebook", methodKey: "social_facebook", configured: true, enabled: true },
         { id: "twitch", label: "Twitch", methodKey: "social_twitch", configured: true, enabled: true },
         { id: "paypal", label: "PayPal", methodKey: "social_paypal", configured: true, enabled: true },
         { id: "vercel", label: "Vercel", methodKey: "social_vercel", configured: true, enabled: true },
-        { id: "custom_oidc", label: "Enterprise", methodKey: "social_custom", configured: true, enabled: true },
+        { id: "google", label: "Google", methodKey: "social_google", configured: true, enabled: true },
       ],
     },
   });
   assert.ok(allIconsHtml.includes('data-cols="2"'), "9 个按钮（无角标）应启用双列网格且末尾奇数项满宽");
-  for (const iconKey of ["wechat", "microsoft", "discord", "twitter", "facebook", "twitch", "paypal", "vercel", "generic"]) {
+  for (const iconKey of ["wechat", "microsoft", "discord", "twitter", "facebook", "twitch", "paypal", "vercel", "google"]) {
     assert.ok(
       allIconsHtml.includes(`data-provider-icon="${iconKey}"`),
       `应渲染 ${iconKey} 对应的轻量内联 SVG 图标`,
@@ -368,4 +370,17 @@ test("SignInModal 打开时优先聚焦主输入框而非关闭按钮，且屏�
   );
   assert.match(closeFocusMatch[1], /\boutline:\s*(?:none|0)\b/);
   assert.match(closeFocusMatch[1], /\bbox-shadow:\s*none\b/);
+});
+
+test("Provider icon fallback and legacy X alias are presentation only", () => {
+  const ts = pkgRequire("typescript");
+  const source = readFileSync(join(pkgRoot, "src/auth/provider-icons.tsx"), "utf8");
+  const output = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const icons = {};
+  new Function("exports", "require", output.outputText)(icons, pkgRequire);
+  for (const [id, key] of [["custom_oidc", "generic"], ["x", "twitter"]]) {
+    assert.equal(icons.renderProviderIcon(id).props["data-provider-icon"], key);
+  }
 });

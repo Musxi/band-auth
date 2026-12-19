@@ -41,6 +41,7 @@ import { SsoDiscovery } from "./sso-discovery.js";
 import { TurnstileSlot } from "./turnstile-slot.js";
 import { focusTurnstileRegion, isTurnstileRequired } from "./turnstile-guard.js";
 import { hostedLoginHref } from "@band-auth/js/auth";
+import { broadcastAuthLifecycleEvent } from "../lifecycle-channel.js";
 import { usePolicyResourcesRetry } from "./use-policy-resources-retry.js";
 import { usePasskeyAutofill } from "./use-passkey-autofill.js";
 
@@ -204,11 +205,14 @@ export function SignInForm({
       redirectUrl = continued.url ?? continued.uri;
     }
     const session = await refreshSession();
+    broadcastAuthLifecycleEvent({ type: "AUTH_LOGIN", reason: "session_refreshed" });
     if (onSuccess) await onSuccess({ result, session, redirectUrl });
     else if (redirectUrl && typeof location !== "undefined") navigateSafely(redirectUrl, undefined, { allowExternalHttp: true });
   }
 
   function handleFailure(err: unknown) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "LOGIN_METHOD_DISABLED" || code === "CLIENT_UNAVAILABLE") void auth.refreshLoginMethods();
     const errorObj = err instanceof Error ? err : new Error(String(err));
     setError(resolveLocalizedError(err, auth.localization, t.defaultError));
     resetChallenge();

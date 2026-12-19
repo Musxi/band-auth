@@ -406,7 +406,7 @@ test("i18n 词典支持 en-US 切换与 localization 深度覆盖，classNames �
         locale: "en-US",
         localization: { signIn: { signInButton: "Custom Sign In" } },
         initialBranding: { ...sampleBranding, branding: { ...sampleBranding.branding, copy: {} } },
-        initialLoginMethods: { ...sampleMethods, effectiveMethods: ["email_password"] },
+        initialLoginMethods: { ...sampleMethods, socialProviders: [], effectiveMethods: ["email_password"] },
         initialSession: null,
       },
       React.createElement(SignIn, { signUpUrl: "/signup" }),
@@ -468,6 +468,7 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
         initialBranding: sampleBranding,
         initialLoginMethods: {
           ...sampleMethods,
+          socialProviders: [],
           effectiveMethods: ["email_password", "username_password", "email_otp", "magic_link"],
         },
         initialSession: null,
@@ -488,7 +489,7 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
         client,
         autoLoad: false,
         initialBranding: sampleBranding,
-        initialLoginMethods: { ...sampleMethods, effectiveMethods: ["email_otp", "passkey"] },
+        initialLoginMethods: { ...sampleMethods, socialProviders: [], effectiveMethods: ["email_otp", "passkey"] },
         initialSession: null,
       },
       React.createElement(SignIn),
@@ -505,7 +506,7 @@ test("detectIdentifierKind / resolveMethodsForIdentifier 与双模式 SignIn / O
   const dualOtpHtml = renderToStaticMarkup(
     React.createElement(BandAuthProvider, {
       client, autoLoad: false, initialBranding: sampleBranding, initialSession: null,
-      initialLoginMethods: { ...sampleMethods, effectiveMethods: ["email_otp", "phone_otp"] },
+      initialLoginMethods: { ...sampleMethods, socialProviders: [], effectiveMethods: ["email_otp", "phone_otp"] },
     }, React.createElement(SignIn)),
   );
   assert.ok(dualOtpHtml.includes('placeholder="name@example.com 或手机号"'));

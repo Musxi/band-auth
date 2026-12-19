@@ -11,23 +11,25 @@ import type { SsoApi } from "./sso.js";
 import type { BandAuthTransport, HttpRequestOptions } from "./transport.js";
 import type { BrandingThemeInput } from "./theme/tokens.js";
 
-export type LoginMethod =
-  | "email_password"
-  | "username_password"
-  | "phone_otp"
-  | "wechat_qr"
-  | "email_otp"
-  | "magic_link"
-  | "passkey"
-  | "social_google"
-  | "social_github"
-  | "social_microsoft"
-  | "social_discord"
-  | "social_facebook"
-  | "social_twitch"
-  | "social_twitter"
-  | "social_paypal"
-  | "social_vercel";
+export const LOGIN_METHODS = {
+  email_password: "",
+  username_password: "",
+  phone_otp: "",
+  wechat_qr: "",
+  email_otp: "",
+  magic_link: "",
+  passkey: "",
+  social_google: "google",
+  social_github: "github",
+  social_microsoft: "microsoft",
+  social_discord: "discord",
+  social_facebook: "facebook",
+  social_twitch: "twitch",
+  social_twitter: "twitter",
+  social_paypal: "paypal",
+  social_vercel: "vercel",
+} as const;
+export type LoginMethod = keyof typeof LOGIN_METHODS;
 
 export type PoolMode = "platform" | "custom_domain" | "path_fallback";
 export type LoginUiMode = "hosted" | "embedded" | "custom";
@@ -452,7 +454,7 @@ export interface IdpClient {
   getBranding(clientId?: string): Promise<BrandingResponse>;
   /** Drop pending and recently loaded public login policies for this issuer. */
   invalidateLoginMethods?(): void;
-  getLoginMethods(clientId?: string): Promise<PublicLoginMethodsResponse>;
+  getLoginMethods(clientId?: string, options?: { force?: boolean }): Promise<PublicLoginMethodsResponse>;
   signInWithEmail(input: SignInWithEmailInput): Promise<AuthSessionResult>;
   signInWithUsername(input: SignInWithUsernameInput): Promise<AuthSessionResult>;
   signUpWithEmail(input: SignUpWithEmailInput): Promise<AuthSessionResult>;

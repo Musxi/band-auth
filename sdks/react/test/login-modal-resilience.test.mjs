@@ -634,8 +634,7 @@ test("SignInModal: 委托 AuthView 提供内置注册/找回密码入口、外�
     assert.equal(findElement(h3.getOutput(), (el) => el.type === AuthView), null);
     const recovery = findElement(h3.getOutput(), (el) => el.props?.message === sdk.zhCN.common.loginOptionsFailed);
     assert.ok(recovery, "策略不可用时应显示配置错误并阻止默认表单");
-    recovery.props.onRetry();
-    recovery.props.onRetry();
+    for (let click = 0; click < 10; click++) recovery.props.onRetry();
     assert.equal(refreshBrandingCalls, 1);
     assert.equal(refreshLoginMethodsCalls, 1);
   } finally {
@@ -945,5 +944,114 @@ test("TurnstileSlot: 脚本加载超时展示超时错误与重试入口", async
     else globalThis.document = prevDocument;
     globalThis.setTimeout = origSetTimeout;
     globalThis.clearTimeout = origClearTimeout;
+  }
+});
+
+test("login, switch and logout discard stale policy and initial data", async () => {
+  const next = { ...loginMethodsFixture, effectiveMethods: ["email_otp"] };
+  const reads = [];
+  let invalidations = 0;
+  const client = {
+    clientId: "cid_test",
+    getLoginMethods: () => new Promise((resolve) => reads.push(resolve)),
+    getSession: async () => null,
+    signOut: async () => ({}),
+    invalidateLoginMethods: () => { invalidations++; },
+  };
+  let seed = loginMethodsFixture;
+  const h = mountHookHarness(() => BandAuthProvider({
+    client, initialLoginMethods: seed, initialSession: null, initialBranding: initialBrandingFixture, children: null,
+  }));
+  const context = () => h.getOutput().props.value;
+  try {
+    await h.flush();
+    assert.equal(reads.length, 0);
+    sdk.broadcastAuthLifecycleEvent({ type: "AUTH_LOGIN" });
+    sdk.broadcastAuthLifecycleEvent({ type: "AUTH_ACCOUNT_SWITCHED" });
+    assert.equal(invalidations, 2);
+    assert.equal(reads.length, 2);
+    reads[1](next);
+    await new Promise((resolve) => setImmediate(resolve));
+    reads[0](loginMethodsFixture);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(context().loginMethods, next);
+    await context().signOut();
+    assert.equal(invalidations, 3);
+    assert.equal(context().loginMethods, null);
+    reads[2](next);
+    await new Promise((resolve) => setImmediate(resolve));
+    seed = undefined;
+    await h.rerender();
+    seed = loginMethodsFixture;
+    await h.rerender();
+    assert.equal(context().loginMethods, null);
+    for (const finish of reads.slice(3)) finish(next);
+  } finally {
+    h.unmount();
+  }
+});
+
+test("a seed consumed on one issuer is not reused after a client change", async () => {
+  let client = { clientId: "cid_test", baseUrl: "https://auth.example.test/t/a" };
+  const h = mountHookHarness(() => BandAuthProvider({
+    client, initialLoginMethods: loginMethodsFixture, initialSession: null,
+    initialBranding: initialBrandingFixture, autoLoad: false, children: null,
+  }));
+  try {
+    await h.flush();
+    assert.equal(h.getOutput().props.value.loginMethods, loginMethodsFixture);
+    client = { ...client, baseUrl: "https://auth.example.test/t/b" };
+    await h.rerender();
+    assert.equal(h.getOutput().props.value.loginMethods, null);
+  } finally {
+    h.unmount();
+  }
+});
+
+test("custom client timeouts release the form twice and ignore late results", async () => {
+  const timers = new Set();
+  const schedule = globalThis.setTimeout;
+  const cancel = globalThis.clearTimeout;
+  const late = [];
+  const client = {
+    clientId: "cid_test",
+    getLoginMethods: () => new Promise((resolve) => late.push(resolve)),
+    getBranding: () => new Promise(() => {}),
+  };
+  let h;
+  try {
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (ms !== 5000) return schedule(fn, ms, ...args);
+      timers.add(fn);
+      return fn;
+    };
+    globalThis.clearTimeout = (id) => { if (!timers.delete(id)) cancel(id); };
+    h = mountHookHarness(() => BandAuthProvider({ client, initialSession: null, children: null }));
+    const context = () => h.getOutput().props.value;
+    await h.flush();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal(timers.size, 2);
+      for (const expire of [...timers]) expire();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(context().loginMethodsLoaded, true);
+      assert.equal(context().brandingLoaded, true);
+      assert.equal(context().loginMethods, null);
+      if (attempt === 0) {
+        void context().refreshBranding();
+        void context().refreshLoginMethods();
+      }
+    }
+    const success = context().refreshLoginMethods();
+    late[2](loginMethodsFixture);
+    await success;
+    for (const resolve of late.slice(0, 2)) resolve({ ...loginMethodsFixture, effectiveMethods: ["email_otp"] });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(context().loginMethods, loginMethodsFixture);
+    assert.equal(context().branding, null);
+    assert.equal(timers.size, 0);
+  } finally {
+    h?.unmount();
+    globalThis.setTimeout = schedule;
+    globalThis.clearTimeout = cancel;
   }
 });

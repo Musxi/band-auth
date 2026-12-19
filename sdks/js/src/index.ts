@@ -12,7 +12,7 @@ import type { BandAuthClient, BandAuthClientOptions } from "./types.js";
  * 支持三态传输模式：`session`（默认 Cookie 会话）、`console`（控制台会话）与 `widget`（Bearer Token + 401 自动续期重试）。
  */
 export function createBandAuthClient(options: BandAuthClientOptions): BandAuthClient {
-  const transport = createHttpTransport(options);
+  const transport = createHttpTransport(options, () => experience.invalidateLoginMethods?.());
   const experience = createExperienceApi(transport, options.credentialsContainer);
   const account = createAccountApi(transport, options.credentialsContainer, options.cookiePrefix);
   const organization = createOrganizationApi(transport);
@@ -47,7 +47,8 @@ export const createIdpClient = createBandAuthClient;
 /** 通用别名：`createAuthClient` */
 export const createAuthClient = createBandAuthClient;
 
-export { isValidLoginPolicy } from "./experience.js";
+export { applyBrandingOverride, mergeBrandingWithFallback } from "./theme/branding.js";
+export { isValidLoginPolicy, withPolicyDeadline } from "./experience.js";
 
 export {
   BandAuthError,
