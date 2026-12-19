@@ -48,7 +48,12 @@ async function mountFixture(page: import("@playwright/test").Page, options: Reco
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ clientId: "cs_live_demo", effectiveMethods: ["email_password"], socialProviders: [] }),
+        body: JSON.stringify({
+          clientId: "cs_live_demo",
+          effectiveMethods: ["email_password"],
+          socialProviders: [],
+          turnstile: { enabled: false, siteKey: null },
+        }),
       });
       return;
     }
