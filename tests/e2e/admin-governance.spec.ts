@@ -1,6 +1,6 @@
 import { closeSiteAndReload } from "./tenant-navigation";
 import { createHmac } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const IDP_URL = `http://localhost:${process.env.E2E_IDP_PORT || 8787}`;
 const P2_SUPER_EMAIL = process.env.E2E_P2_SUPER_EMAIL || "p2-super@example.com";
@@ -70,7 +70,7 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "登录" }).click();
 }
 
-test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收（TC-P2-25 ~ TC-P2-27）", () => {
+test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收（TC-P2-25 ~ TC-P2-26）", () => {
   let boundTotpSecret = "";
   let createdSiteSecret = "";
 
@@ -334,10 +334,37 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     await assertNoHorizontalOverflow(page, "P2 tenant_admin 桌面端");
     expect(errors).toEqual([]);
   });
+});
 
+async function createAuditSite(request: APIRequestContext) {
+  const headers = { Origin: IDP_URL };
+  const login = await request.post(`${IDP_URL}/sign-in/email`, {
+    headers,
+    data: { email: process.env.E2E_USER_EMAIL || "admin@example.com", password: PASSWORD },
+  });
+  expect(login.status()).toBe(200);
+  const slug = `audit-${Date.now()}`;
+  const created = await request.post(`${IDP_URL}/platform/sites`, {
+    headers,
+    data: {
+      tenantId: "ten_e2e_demo_001",
+      poolId: "pool_e2e_demo_default",
+      displayName: slug,
+      redirectUris: [`https://${slug}.example.test/callback`],
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { site } = await created.json();
+  expect(site.id).toEqual(expect.any(String));
+  expect(site.id).not.toBe("");
+  return { id: site.id as string, displayName: slug };
+}
+
+test.describe("P2 独立审计验收", () => {
   test("TC-P2-27: Auditor 只读视角（隐藏写按钮 + 只读横幅 + 审计游标分页）与移动端 375x812 零横向溢出", async ({
-    page,
+    page, request,
   }) => {
+    const site = await createAuditSite(request);
     const errors = trackPageErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -366,11 +393,15 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
 
     // 5. 切到审计日志：查看真实审计记录并打开脱敏快照弹窗（AuditLogViewer）
     await desktopNav.getByRole("button", { name: "审计日志" }).click();
-    await expect(page.getByText("site.create").first()).toBeVisible();
-    await page.getByRole("button", { name: "查看快照" }).first().click();
+    const row = page.locator('div:has(> button:has-text("查看快照"))').filter({ hasText: site.id });
+    await expect(row.getByText("site.create", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: "查看快照" }).click();
     const auditDialog = page.getByRole("dialog");
     await expect(auditDialog).toBeVisible();
     await expect(auditDialog.locator("pre")).toContainText("action");
+    await expect(auditDialog.locator("pre")).toContainText("site.create");
+    await expect(auditDialog.locator("pre")).toContainText(site.id);
+    await expect(auditDialog.locator("pre")).toContainText(site.displayName);
     await auditDialog.getByRole("button", { name: "关闭弹窗" }).click();
     await expect(auditDialog).toHaveCount(0);
 

@@ -792,29 +792,29 @@ test("TC-MAILER-ssot-configured: isMailerConfigured 5 通道探测与边缘缓�
     { ...baseEnv, MAIL_PROVIDER: "brevo", MAIL_API_KEY: "xkeysib-ready" },
     caps,
   );
-  assert.match(fpBrevoReady, /^t0m1s0g0\|/);
+  assert.equal(fpBrevoReady, "v2:t:0m1s0g0|emailOtp:1,magicLink:1");
 
   const fpBrevoMissingKey = computePublicEnvFingerprint(
     { ...baseEnv, MAIL_PROVIDER: "brevo", RESEND_API_KEY: "re_wrong_channel", MAIL_API_URL: "https://api.brevo.com/v3/smtp/email" },
     caps,
   );
-  assert.match(fpBrevoMissingKey, /^t0m0s0g0\|/);
+  assert.equal(fpBrevoMissingKey, "v2:t:0m0s0g0|emailOtp:1,magicLink:1");
 
   const fpMailjetHalf = computePublicEnvFingerprint(
     { ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_KEY: "mj_only_one" },
     caps,
   );
-  assert.match(fpMailjetHalf, /^t0m0s0g0\|/);
+  assert.equal(fpMailjetHalf, "v2:t:0m0s0g0|emailOtp:1,magicLink:1");
 
   const fpMailjetFull = computePublicEnvFingerprint(
     { ...baseEnv, MAIL_PROVIDER: "mailjet", MAIL_API_KEY: "mj_k", MAIL_API_SECRET: "mj_s" },
     caps,
   );
-  assert.match(fpMailjetFull, /^t0m1s0g0\|/);
+  assert.equal(fpMailjetFull, "v2:t:0m1s0g0|emailOtp:1,magicLink:1");
 
   const fpInvalidProvider = computePublicEnvFingerprint(
     { ...baseEnv, MAIL_PROVIDER: "invalid_provider", MAIL_API_KEY: "k", MAIL_API_URL: "https://relay.example.org/mail" },
     caps,
   );
-  assert.match(fpInvalidProvider, /^t0m0s0g0\|/);
+  assert.equal(fpInvalidProvider, "v2:t:0m0s0g0|emailOtp:1,magicLink:1");
 });
