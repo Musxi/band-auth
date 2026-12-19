@@ -62,6 +62,7 @@ export interface EdgeBootstrapContext {
   strippedPrefix: string;
   clientId: string | null;
   envFingerprint: string;
+  signal?: AbortSignal;
   ctx?: ExecutionContext;
   onCacheWrite?: (cacheKeyReq: Request) => void;
 }
@@ -101,8 +102,10 @@ async function fetchCachedPublicJson<T>(params: {
   if (clientId) {
     canonicalUrl.searchParams.set("client_id", clientId);
   }
+  if (context.signal?.aborted) return null;
   const canonicalReq = new Request(canonicalUrl.toString(), {
     method: "GET",
+    signal: context.signal,
     headers: { Accept: "application/json" },
   });
 
@@ -135,6 +138,7 @@ async function fetchCachedPublicJson<T>(params: {
   }
 
   try {
+    if (context.signal?.aborted) return null;
     const auth = getAuth();
     const rawRes = await auth.handler(canonicalReq);
     if (rawRes.status !== 200) {
@@ -150,7 +154,7 @@ async function fetchCachedPublicJson<T>(params: {
     const bodyText = await rawRes.text();
     const parsed = JSON.parse(bodyText) as T;
 
-    if (useEdgeCache && cacheKeyReq && policy) {
+    if (!context.signal?.aborted && useEdgeCache && cacheKeyReq && policy) {
       const writableBase = new Response(bodyText, {
         status: rawRes.status,
         statusText: rawRes.statusText,
@@ -201,19 +205,31 @@ async function resolveCachedBranding(
 export async function resolveEdgePortalBootstrap(
   context: EdgeBootstrapContext,
 ): Promise<EdgePortalBootstrapPayload> {
-  const getAuth = createLazyAuthFactory(context);
-
-  // Branding can fall back to the pool. Never substitute a different login scope.
-  const [branding, loginMethods] = await Promise.all([
-    resolveCachedBranding(context, getAuth),
-    fetchCachedPublicJson<PublicLoginMethodsResponse>({
-      canonicalPath: "/platform/login-methods",
-      clientId: context.clientId,
-      context,
-      getAuth,
-    }),
-  ]);
-  return { branding, loginMethods };
+  const controller = new AbortController();
+  const scoped = { ...context, signal: controller.signal };
+  const getAuth = createLazyAuthFactory(scoped);
+  // Share one deadline across both reads, including any branding fallback.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(null);
+      controller.abort();
+    }, 5000);
+  });
+  try {
+    const [branding, loginMethods] = await Promise.all([
+      Promise.race([resolveCachedBranding(scoped, getAuth), timeout]),
+      Promise.race([fetchCachedPublicJson<PublicLoginMethodsResponse>({
+        canonicalPath: "/platform/login-methods",
+        clientId: context.clientId,
+        context: scoped,
+        getAuth,
+      }), timeout]),
+    ]);
+    return { branding, loginMethods };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function buildTenantManifestResponse(params: {

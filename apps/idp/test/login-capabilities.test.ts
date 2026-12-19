@@ -108,6 +108,20 @@ describe("P4 全量登录能力与三层策略强制（workerd + D1）", () => {
     }
   });
 
+  it("incomplete verification configuration fails closed on policy and protected login", async () => {
+    for (const override of [{ TURNSTILE_SITE_KEY: "fixture" }, { TURNSTILE_SECRET_KEY: "fixture" }]) {
+      const env = p4Env({ ...override, PLATFORM_CAPABILITIES: JSON.stringify({ captcha: true }) });
+      const config = await workerFetch(env, "/platform/login-methods", { method: "GET" });
+      expect(config.status).toBe(503);
+      expect(config.headers.get("cache-control") ?? "").not.toContain("public");
+      const login = await workerFetch(env, "/sign-in/email", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "fixture@example.test", password: "fixture-only" }),
+      });
+      expect(login.status).toBe(503);
+    }
+  });
+
   it("TC-P4-01/02/03: 已配置+开放社交登录成功、未配置 403 且隐藏、租户关闭直调 403 + 审计", async () => {
     const env = p4Env({
       OAUTH_GITHUB_CLIENT_ID: "gh-client-001",

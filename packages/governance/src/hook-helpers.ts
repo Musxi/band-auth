@@ -51,6 +51,7 @@ export async function resolveSiteForRequest(
   req: Request | undefined,
   body?: Record<string, unknown> | null,
   options?: GovernancePluginOptions,
+  requireSite = false,
 ): Promise<ResolvedSiteInfo | null> {
   const url = req ? new URL(req.url) : null;
   const oauthParams = parseOAuthQueryParams(body?.oauth_query);
@@ -71,6 +72,8 @@ export async function resolveSiteForRequest(
     model: "cidTenantSite",
     where: [{ field: "clientId", value: clientId }],
   });
+  // Non-login OAuth clients may be registered without a managed site.
+  if (!site && !requireSite) return null;
   if (!site || site.status !== "active" || site.deletedAt) {
     throw APIError.fromStatus("FORBIDDEN", { code: "CLIENT_UNAVAILABLE", message: "登录应用不可用" });
   }

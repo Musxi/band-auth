@@ -340,10 +340,10 @@ export function buildGovernanceBeforeHooks(
             const adapter = ctx.context.adapter as unknown as GenericAdapter;
             const headers = ctx.headers ?? ctx.request?.headers;
             const ipAddress = getClientIp(headers);
-            const site = await resolveSiteForRequest(adapter, ctx.request, body, options);
+            const descriptor = resolveRequestedLoginDescriptor(ctx.path, body);
+            const site = await resolveSiteForRequest(adapter, ctx.request, body, options, Boolean(descriptor));
 
             // A. 三层登录策略与凭据就绪强制（关闭或未配置凭据直调 403 + 审计）
-            const descriptor = resolveRequestedLoginDescriptor(ctx.path, body);
             if (descriptor) {
               const allowed = await isMethodAllowedByRuntimeConfig(
                 descriptor,

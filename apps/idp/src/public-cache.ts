@@ -70,11 +70,11 @@ export function computePublicEnvFingerprint(
     .sort()
     .map((k) => `${k}:${capRecord[k] ? 1 : 0}`)
     .join(",");
-  const hasTurnstile = Boolean(env.TURNSTILE_SITE_KEY?.trim());
+  const publicSiteKey = env.TURNSTILE_SITE_KEY?.trim() ?? "";
   const hasMailer = isMailerConfigured(env);
   const hasSms = Boolean(env.SMS_SENDER || env.SMS_API_URL?.trim());
   const hasGoogle = Boolean(env.OAUTH_GOOGLE_CLIENT_ID?.trim() || env.GOOGLE_CLIENT_ID?.trim());
-  const flags = `t${hasTurnstile ? 1 : 0}m${hasMailer ? 1 : 0}s${hasSms ? 1 : 0}g${hasGoogle ? 1 : 0}`;
+  const flags = `v2:t${publicSiteKey}:${env.TURNSTILE_SECRET_KEY?.trim() ? 1 : 0}m${hasMailer ? 1 : 0}s${hasSms ? 1 : 0}g${hasGoogle ? 1 : 0}`;
   return `${flags}|${capFlags}`;
 }
 

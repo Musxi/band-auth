@@ -4,6 +4,8 @@
  * 支持同源内嵌托管与独立子域前后端分离部署（可配置 UI 路由 + 跨子域签名 Cookie + 白名单 Origin）。
  */
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "@better-auth/core/api";
+import { APIError } from "@better-auth/core/error";
 import {
   admin,
   anonymous,
@@ -397,7 +399,30 @@ export function buildAuthOptions(
 
   if (capabilities.captcha) {
     const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim() || "";
-    if (turnstileSecret || config?.capabilities === ALL_CAPABILITIES_ENABLED) {
+    const endpoints = [
+      "/sign-up/email",
+      "/sign-in/email",
+      "/sign-in/username",
+      "/request-password-reset",
+      "/email-otp/send-verification-otp",
+      "/phone-number/send-otp",
+      "/sign-in/magic-link",
+    ];
+    if (config?.capabilities !== ALL_CAPABILITIES_ENABLED &&
+        (!turnstileSecret || !env.TURNSTILE_SITE_KEY?.trim())) {
+      // Preserve unrelated endpoints and the administrator recovery path.
+      plugins.push({
+        id: "captcha-configuration-guard",
+        hooks: { before: [{
+          matcher: (ctx) => ctx.path === "/platform/login-methods" || endpoints.includes(ctx.path ?? ""),
+          handler: createAuthMiddleware(async () => {
+            throw APIError.fromStatus("SERVICE_UNAVAILABLE", {
+              code: "CAPTCHA_CONFIGURATION_UNAVAILABLE", message: "人机验证配置不可用",
+            });
+          }),
+        }] },
+      });
+    } else {
       plugins.push(
         captcha({
           provider: "cloudflare-turnstile",
@@ -405,15 +430,7 @@ export function buildAuthOptions(
           ...(env.ENVIRONMENT === "dev" && env.TURNSTILE_VERIFY_URL?.trim()
             ? { siteVerifyURLOverride: env.TURNSTILE_VERIFY_URL.trim() }
             : {}),
-          endpoints: [
-            "/sign-up/email",
-            "/sign-in/email",
-            "/sign-in/username",
-            "/request-password-reset",
-            "/email-otp/send-verification-otp",
-            "/phone-number/send-otp",
-            "/sign-in/magic-link",
-          ],
+          endpoints,
         }),
       );
     }
