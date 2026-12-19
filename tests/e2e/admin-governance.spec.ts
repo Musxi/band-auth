@@ -1,3 +1,4 @@
+import { closeSiteAndReload } from "./tenant-navigation";
 import { createHmac } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -194,10 +195,8 @@ test.describe.serial("P2 平台治理后台真实 API 端到端浏览器验收�
     expect(rotatedVal.startsWith("cs_")).toBe(true);
     expect(rotatedVal).not.toBe(createdSiteSecret);
 
-    await page.getByRole("button", { name: "关闭" }).last().click();
-
     // 刷新页面确认策略持久化
-    await page.reload();
+    await closeSiteAndReload(page);
     await expect(page.getByText("星辰学习门户").first()).toBeVisible();
 
     // 8. 打开「审计日志」检查脱敏记录与检索（绝不含明文 clientSecret）

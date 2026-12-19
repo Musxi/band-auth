@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Palette, RotateCcw, Save } from "lucide-react";
 import { Badge, Button, Input, Label, PanelHeader, Switch } from "@idp/ui";
 import {
@@ -164,8 +164,11 @@ export function BrandingEditorPanel({
   const [hasStoredOverride, setHasStoredOverride] = useState(false);
   const [previewDark, setPreviewDark] = useState(false);
   const [logoLoadError, setLogoLoadError] = useState(false);
-  // 初始 true：首次品牌加载回填完成前保持表单禁用，避免加载重置覆盖用户抢先输入的内容
-  const [loading, setLoading] = useState(true);
+  const activeTargetId = targetType === "pool" ? selectedPoolId : selectedSiteId;
+  const targetKey = JSON.stringify([tenant.id, targetType, activeTargetId]);
+  const [loadedKey, setLoadedKey] = useState("");
+  const poolsRef = useRef(pools);
+  useEffect(() => { poolsRef.current = pools; }, [pools]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -186,51 +189,53 @@ export function BrandingEditorPanel({
     );
   }, [sites]);
 
-  const loadTargetBranding = useCallback(async () => {
-    setError("");
-    const targetId = targetType === "pool" ? selectedPoolId : selectedSiteId;
-    if (!targetId) {
-      setForm({ ...EMPTY_FORM });
-      setPoolBaseBranding(null);
-      setHasStoredOverride(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      if (targetType === "pool") {
-        const res = await adminApi.getPoolBranding(targetId);
-        setForm(patchToForm(res.branding));
-        setPoolBaseBranding(null);
-        setHasStoredOverride(Boolean(res.branding));
-      } else {
-        const detail = await adminApi.getSiteDetail(targetId);
-        const sitePatch = detail.sitePolicy?.branding ?? null;
-        const poolBase = pools.find((p) => p.id === detail.site.poolId)?.branding ?? null;
-        setPoolBaseBranding(poolBase);
-        setForm(patchToForm(sitePatch, poolBase?.loading));
-        setHasStoredOverride(Boolean(sitePatch));
-      }
-    } catch (err) {
-      if (targetType === "pool") {
-        const fallback = pools.find((p) => p.id === targetId)?.branding ?? null;
-        setForm(patchToForm(fallback));
-        setHasStoredOverride(Boolean(fallback));
-      }
-      setError(err instanceof Error ? err.message : "加载品牌配置失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [pools, selectedPoolId, selectedSiteId, targetType]);
-
+  // Only a target change can replace the draft. List refreshes merely update fallback data.
   useEffect(() => {
-    void loadTargetBranding();
-  }, [loadTargetBranding]);
+    let current = true;
+    setLoadedKey("");
+    setError("");
+    setNotice("");
+    setForm({ ...EMPTY_FORM });
+    setPoolBaseBranding(null);
+    setHasStoredOverride(false);
+    if (!activeTargetId) return;
+
+    async function load() {
+      try {
+        if (targetType === "pool") {
+          const res = await adminApi.getPoolBranding(activeTargetId);
+          if (!current) return;
+          setForm(patchToForm(res.branding));
+          setHasStoredOverride(Boolean(res.branding));
+        } else {
+          const detail = await adminApi.getSiteDetail(activeTargetId);
+          if (!current) return;
+          const sitePatch = detail.sitePolicy?.branding ?? null;
+          const poolBase = poolsRef.current.find((p) => p.id === detail.site.poolId)?.branding ?? null;
+          setPoolBaseBranding(poolBase);
+          setForm(patchToForm(sitePatch, poolBase?.loading));
+          setHasStoredOverride(Boolean(sitePatch));
+        }
+      } catch (err) {
+        if (!current) return;
+        if (targetType === "pool") {
+          const fallback = poolsRef.current.find((p) => p.id === activeTargetId)?.branding ?? null;
+          setForm(patchToForm(fallback));
+          setHasStoredOverride(Boolean(fallback));
+        }
+        setError(err instanceof Error ? err.message : "加载品牌配置失败");
+      } finally {
+        if (current) setLoadedKey(targetKey);
+      }
+    }
+    void load();
+    return () => { current = false; };
+  }, [activeTargetId, targetType, targetKey]);
 
   useEffect(() => {
     setLogoLoadError(false);
   }, [form.logoUrl, form.darkLogoUrl, previewDark, form.darkMode]);
 
-  const activeTargetId = targetType === "pool" ? selectedPoolId : selectedSiteId;
   const effectiveDarkPreview = form.darkMode === "dark" ? true : form.darkMode === "light" ? false : previewDark;
   const previewConfig = useMemo(
     () => buildBrandingPreviewConfig(form, targetType === "site" ? poolBaseBranding : null, effectiveDarkPreview),
@@ -301,7 +306,7 @@ export function BrandingEditorPanel({
     }
   }
 
-  const formDisabled = !canWrite || loading || !activeTargetId;
+  const formDisabled = !canWrite || loadedKey !== targetKey || !activeTargetId;
   const loadingMsgLength = Array.from(form.loadingMessage).length;
   const activePresetLabel = LOADING_PRESET_OPTIONS.find((item) => item.value === form.loadingPreset)?.label;
 
@@ -331,6 +336,7 @@ export function BrandingEditorPanel({
               id="branding-target-type"
               className={SELECT_CLS}
               value={targetType}
+              disabled={saving}
               onChange={(e) => setTargetType(e.target.value as "pool" | "site")}
             >
               <option value="pool">用户池默认品牌</option>
@@ -344,7 +350,7 @@ export function BrandingEditorPanel({
               className={SELECT_CLS}
               value={activeTargetId}
               onChange={(e) => (targetType === "pool" ? setSelectedPoolId(e.target.value) : setSelectedSiteId(e.target.value))}
-              disabled={targetType === "pool" ? pools.length === 0 : sites.length === 0}
+              disabled={saving || (targetType === "pool" ? pools.length === 0 : sites.length === 0)}
             >
               {(targetType === "pool" ? pools : sites).length === 0 ? (
                 <option value="">{targetType === "pool" ? "暂无可用用户池" : "当前租户暂无站点"}</option>

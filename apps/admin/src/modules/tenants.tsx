@@ -450,6 +450,7 @@ export function TenantsModule({
 
       {selectedTenant && (
         <TenantExtensionTabs
+          key={selectedTenant.id}
           tenant={selectedTenant}
           sites={sites.filter((s) => s.tenantId === selectedTenant.id)}
           capabilities={capabilities} canManageTenant={canManageSelectedTenant}

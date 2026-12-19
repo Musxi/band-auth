@@ -1,3 +1,4 @@
+import { closeSiteAndReload } from "./tenant-navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 const IDP_URL = `http://localhost:${process.env.E2E_IDP_PORT || 8787}`;
@@ -228,6 +229,19 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     expect(errors).toEqual([]);
   });
 
+  test("普通站点详情关闭后刷新仍可进入接入向导", async ({ page }) => {
+    await page.goto(IDP_URL + "/admin/tenants");
+    await page.waitForURL((url) => url.pathname === "/login");
+    await signInThroughLoginPage(page);
+    await page.getByRole("button", { name: "查看详情" }).first().click();
+    await expect(page.getByText("当前生效策略与继承来源")).toBeVisible();
+    await closeSiteAndReload(page);
+    await expect(page.getByRole("button", { name: "查看详情" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "6 步接入向导" }).click();
+    await expect(page.getByText("6 步站点接入向导")).toBeVisible();
+    await page.keyboard.press("Escape");
+  });
+
   test("TC-P1-23: 品牌白标编辑器 ThemeSpec v1（语义色/布局/深色色板）可视化编辑、保存与持久化", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -262,6 +276,7 @@ test.describe("P1 浏览器自动化验收（workerd + Static Assets + Reference
     const darkPrimary = page.getByLabel("深色主色");
     await expect(darkPrimary).toBeVisible();
     await darkPrimary.fill("#38BDF8");
+    await expect(warningColor).toHaveValue("#B45309");
     await assertNoHorizontalOverflow(page, "品牌编辑器 ThemeSpec v1 桌面端");
 
     // 保存（品牌写入无需 step-up TOTP）；成功提示同时出现在全局 status 吐司与面板内通知，取其一即可
