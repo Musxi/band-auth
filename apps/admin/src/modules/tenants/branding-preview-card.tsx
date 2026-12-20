@@ -1,3 +1,4 @@
+import { resolveLoginPresentation } from "@band-auth/js";
 import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import {
@@ -15,6 +16,7 @@ import { BrandingPreviewStage } from "./branding-preview-stage";
 export type BrandingPreviewMode = "form" | "modal" | "loading" | "timeout" | "error";
 
 export interface BrandingPreviewFormInput {
+  logoType?: TenantBrandingPatch["logoType"];
   brandName: string;
   logoUrl: string;
   darkLogoUrl: string;
@@ -32,6 +34,8 @@ export interface BrandingPreviewFormInput {
 }
 
 export interface BrandingPreviewConfig {
+  destination?: string | null;
+  brandLine?: string | null;
   brandName: string;
   logoUrl: string;
   primaryColor: string;
@@ -54,6 +58,7 @@ export function buildBrandingPreviewConfig(
   form: BrandingPreviewFormInput,
   base: TenantBrandingPatch | null,
   effectiveDarkPreview: boolean,
+  siteName?: string, logoError = false, original?: TenantBrandingPatch | null,
 ): BrandingPreviewConfig {
   const pick = (cur: string, inherited?: string | null) => cur.trim() || inherited?.trim() || "";
   const logo = effectiveDarkPreview
@@ -62,14 +67,22 @@ export function buildBrandingPreviewConfig(
   const fallbackPrimary = effectiveDarkPreview
     ? TENANT_FALLBACK_PRIMARY_DARK
     : TENANT_FALLBACK_PRIMARY_LIGHT;
+  const brandName = pick(form.brandName, base?.brandName) || siteName || "应用登录";
+  const localized = { ...base?.localizedCopy?.["zh-CN"], ...original?.localizedCopy?.["zh-CN"] };
+  const view = resolveLoginPresentation({
+    ...base, ...original,
+    locale: "zh-CN", brand: brandName, target: siteName,
+    relation: !siteName ? "none" : siteName === brandName ? "same" : "cross",
+    logoVisible: Boolean(logo && !logoError), logoType: form.logoType ?? base?.logoType,
+    loginTitle: localized.loginTitle ?? pick(form.loginTitle, base?.copy?.loginTitle),
+    loginSubtitle: localized.loginSubtitle ?? pick(form.loginSubtitle, base?.copy?.loginSubtitle),
+  });
   return {
-    brandName: pick(form.brandName, base?.brandName) || "应用登录",
+    brandName, destination: view.destination, brandLine: view.brandLine,
     logoUrl: logo,
     primaryColor: pick(form.primaryColor, base?.primaryColor) || fallbackPrimary,
     borderRadius: resolveSafePreviewRadius(pick(form.borderRadius, base?.borderRadius) || "8px"),
-    loginTitle: pick(form.loginTitle, base?.copy?.loginTitle) || "欢迎登录",
-    loginSubtitle:
-      pick(form.loginSubtitle, base?.copy?.loginSubtitle) || "使用您的账号安全访问当前应用",
+    loginTitle: view.title, loginSubtitle: view.subtitle ?? "",
     footerText: pick(form.footerText, base?.copy?.footerText),
     termsUrl: pick(form.termsUrl, base?.legalLinks?.termsUrl),
     privacyUrl: pick(form.privacyUrl, base?.legalLinks?.privacyUrl),

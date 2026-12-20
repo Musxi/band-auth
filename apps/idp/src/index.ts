@@ -331,6 +331,7 @@ export default {
         });
         response = await injectBrandingIntoPortalHtml(response, {
           pathname: effectiveUrl.pathname,
+          query: effectiveUrl.searchParams,
           branding: bootstrap.branding,
           loginMethods: bootstrap.loginMethods,
           allowHttpLocalhost: env.ENVIRONMENT === "dev",

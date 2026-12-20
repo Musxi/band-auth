@@ -1,3 +1,4 @@
+import { loginLocale, requestedLoginLocale } from "@band-auth/js";
 import React, { Suspense, lazy, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import {
@@ -79,11 +80,15 @@ function readBootstrapPayload(): PortalBootstrapPayload | null {
 }
 
 const INITIAL_BOOTSTRAP = readBootstrapPayload();
+const locale = loginLocale(requestedLoginLocale(new URLSearchParams(location.search)),
+  INITIAL_BOOTSTRAP?.branding?.branding.defaultLocale, navigator.languages);
+document.documentElement.lang = locale;
 
 function PortalProviderRoot({ children }: { children: ReactNode }) {
   const clientId = getClientIdFromQuery();
   return (
     <BandAuthProvider
+      locale={locale}
       baseUrl={getAuthBaseUrl()}
       clientId={clientId}
       initialBranding={INITIAL_BOOTSTRAP?.branding ?? undefined}

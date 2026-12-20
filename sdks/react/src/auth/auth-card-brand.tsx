@@ -1,3 +1,4 @@
+import { loginHeader } from "@band-auth/js";
 import { useEffect, useRef, useState, type JSX } from "react";
 import { CardDescription, CardHeader, CardTitle } from "@idp/ui/atoms";
 import { useBandAuth, useBranding } from "../auth-context.js";
@@ -16,6 +17,7 @@ export function extractCardBrandInitial(brandName?: string | null): string {
 }
 
 export interface AuthCardHeaderProps {
+  login?: boolean;
   title: string;
   description?: string | null;
   slot: (name: BandAuthClassNameSlot, base?: string) => string | undefined;
@@ -29,7 +31,7 @@ export interface AuthCardHeaderProps {
  * - 无可用 Logo 时按零配置保底规范渲染 44px 圆角首字母几何徽章（绝不回退 Band Auth 平台绿）。
  */
 export function AuthCardHeader({
-  title,
+  login, title,
   description,
   slot,
   showBrand = true,
@@ -64,22 +66,17 @@ export function AuthCardHeader({
       );
     };
     update();
-    const observer =
-      typeof document !== "undefined" && typeof MutationObserver !== "undefined"
-        ? new MutationObserver(update)
-        : null;
-    if (observer && typeof document !== "undefined") {
-      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    }
-    return () => {
-      observer?.disconnect();
-    };
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
   }, [darkMode, appearanceClass, rootSlotClass]);
 
-  const candidates = isDark
-    ? [safeDarkLogo, safeLightLogo].filter((url): url is string => Boolean(url))
-    : [safeLightLogo].filter((url): url is string => Boolean(url));
-  const activeLogo = candidates.find((url) => !failedUrls.includes(url)) ?? null;
+  const activeLogo = [isDark && safeDarkLogo, safeLightLogo]
+    .find((url): url is string => Boolean(url && !failedUrls.includes(url)));
+  const [loadedLogo, setLoadedLogo] = useState("");
+  const view = login ? loginHeader(auth, branding.brandName, Boolean(showBrand && activeLogo === loadedLogo)) : null;
+
   const initial = extractCardBrandInitial(branding.brandName);
 
   return (
@@ -89,10 +86,11 @@ export function AuthCardHeader({
           {activeLogo ? (
             <img
               src={activeLogo}
-              alt={branding.brandName}
+              alt={view?.logoAlt ?? branding.brandName}
+              onLoad={() => setLoadedLogo(activeLogo)}
               className="ba-card-logo"
               onError={() => {
-                setFailedUrls((prev) => (prev.includes(activeLogo) ? prev : [...prev, activeLogo]));
+                setFailedUrls(prev => [...prev, activeLogo]);
               }}
             />
           ) : (
@@ -107,12 +105,13 @@ export function AuthCardHeader({
           )}
         </div>
       )}
-      <CardTitle className={cn("ba-card-title", slot("title"))}>{title}</CardTitle>
-      {description ? (
-        <CardDescription className={cn("ba-card-desc", slot("description"))}>
-          {description}
+      {view?.brandLine && <span>{view.brandLine}</span>}
+      <CardTitle className={cn("ba-card-title", slot("title"))}>{view?.title ?? title}</CardTitle>
+      {[view ? view.subtitle : description, view?.destination].map((text, index) => text ? (
+        <CardDescription key={index} className={cn("ba-card-desc", slot("description"))}>
+          {text}
         </CardDescription>
-      ) : null}
+      ) : null)}
     </CardHeader>
   );
 }

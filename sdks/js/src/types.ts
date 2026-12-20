@@ -58,6 +58,11 @@ export interface BrandingLegalLinks {
 }
 
 export interface BrandingConfig extends BrandingThemeInput {
+  logoType?: "auto" | "wordmark" | "icon";
+  loginTitleMode?: "auto" | "branded";
+  loginSubtitleMode?: "auto" | "hidden";
+  defaultLocale?: "zh-CN" | "en-US";
+  localizedCopy?: Partial<Record<"zh-CN" | "en-US", { loginTitle?: string; loginSubtitle?: string }>>;
   brandName?: string | null;
   logoUrl?: string | null;
   darkLogoUrl?: string | null;

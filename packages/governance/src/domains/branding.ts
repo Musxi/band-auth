@@ -113,6 +113,31 @@ export function sanitizeBrandingPatch(
   const brandName = sanitizeOptionalTextField(obj.brandName, "brandName", 80);
   if (brandName !== undefined) patch.brandName = brandName;
 
+  function enumValue<T extends string>(key: string, choices: readonly T[]) {
+    const value = obj[key];
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || !choices.includes(value as T)) {
+      throw new AppError("invalid_request", key + " 取值不合法");
+    }
+    return value as T;
+  }
+  if (obj.logoType !== undefined) patch.logoType = enumValue("logoType", ["auto", "wordmark", "icon"]);
+  if (obj.loginTitleMode !== undefined) patch.loginTitleMode = enumValue("loginTitleMode", ["auto", "branded"]);
+  if (obj.loginSubtitleMode !== undefined) patch.loginSubtitleMode = enumValue("loginSubtitleMode", ["auto", "hidden"]);
+  if (obj.defaultLocale !== undefined) patch.defaultLocale = enumValue("defaultLocale", ["zh-CN", "en-US"]);
+  if (obj.localizedCopy !== undefined) {
+    if (!obj.localizedCopy || typeof obj.localizedCopy !== "object" || Array.isArray(obj.localizedCopy))
+      throw new AppError("invalid_request", "localizedCopy 必须为对象");
+    patch.localizedCopy = {};
+    for (const [locale, raw] of Object.entries(obj.localizedCopy)) {
+      if (locale !== "zh-CN" && locale !== "en-US")
+        throw new AppError("invalid_request", "不支持的语言");
+      const copy = sanitizeBrandingCopy(raw);
+      if (!copy || Object.keys(copy).some(key => !["loginTitle", "loginSubtitle"].includes(key)))
+        throw new AppError("invalid_request", "登录文案字段无效");
+      patch.localizedCopy[locale] = copy;
+    }
+  }
   if (obj.logoUrl !== undefined) {
     patch.logoUrl = validateOptionalHttpsUrl(obj.logoUrl, {
       allowHttpLocalhost,
@@ -247,6 +272,14 @@ function mergeTwoBrandingLayers(
     ...(mergedLegal !== undefined ? { legalLinks: mergedLegal } : {}),
     ...(mergedLoading !== undefined ? { loading: mergedLoading } : {}),
   };
+  if (over.localizedCopy) {
+    merged.localizedCopy = { ...base.localizedCopy };
+    for (const key of ["zh-CN", "en-US"] as const) {
+      if (over.localizedCopy[key]) {
+        merged.localizedCopy[key] = { ...base.localizedCopy?.[key], ...over.localizedCopy[key] };
+      }
+    }
+  }
   if (mergedTheme === undefined) delete merged.theme;
   else merged.theme = mergedTheme;
   return merged;
@@ -313,6 +346,11 @@ export async function resolveEffectiveBranding(params: {
       : (site?.logoUrl ?? poolContext?.logoUrl ?? null);
 
   return {
+    logoType: merged.logoType,
+    loginTitleMode: merged.loginTitleMode,
+    loginSubtitleMode: merged.loginSubtitleMode,
+    defaultLocale: merged.defaultLocale,
+    localizedCopy: merged.localizedCopy,
     brandName: effectiveBrandName,
     logoUrl: effectiveLogoUrl,
     darkLogoUrl: merged.darkLogoUrl ?? null,
@@ -402,12 +440,26 @@ export function buildBrandingEndpoints(options: GovernancePluginOptions = {}) {
             pool = pRow;
           }
 
+          // Direct visits may borrow presentation only, never an OAuth client or its redirects.
+          let displaySite = site;
+          if (!clientId && poolContext.mode === "custom_domain" && poolContext.uniqueBrandSiteId) {
+            const candidate = await adapter.findOne<SiteRow>({
+              model: "cidTenantSite", where: [{ field: "id", value: poolContext.uniqueBrandSiteId }],
+            });
+            if (candidate && candidate.status === "active" && !candidate.deletedAt && candidate.tenantId === poolContext.tenantId
+                && candidate.poolId === poolContext.poolId) {
+              displaySite = candidate;
+              sitePolicy = await adapter.findOne<SitePolicyRow>({
+                model: "cidSitePolicy", where: [{ field: "siteId", value: candidate.id }],
+              });
+            }
+          }
           const branding = await resolveEffectiveBranding({
             adapter,
             options: { ...options, poolContext },
             tenant,
             pool,
-            site,
+            site: displaySite,
             sitePolicy,
             fallbackAppName: options.appName,
           });

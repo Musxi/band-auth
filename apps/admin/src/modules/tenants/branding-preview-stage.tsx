@@ -111,9 +111,10 @@ export function BrandingPreviewStage({
                 borderRadius={borderRadius}
               />
             </div>
-            <div className="text-xs font-medium opacity-70">{config.brandName}</div>
+            {config.brandLine && <div>{config.brandLine}</div>}
             <h4 className="mt-1 text-base font-semibold">{config.loginTitle}</h4>
-            <p className="mt-1 text-xs opacity-65">{config.loginSubtitle}</p>
+            {config.loginSubtitle && <p className="mt-1 text-xs opacity-65">{config.loginSubtitle}</p>}
+            {config.destination && <p className="mt-1 text-xs">{config.destination}</p>}
           </div>
           <div className="space-y-2.5">
             <div className="border px-3 py-2 text-xs" style={subtleStyle}>
@@ -179,7 +180,8 @@ export function BrandingPreviewStage({
             </div>
             <div className="mb-3 text-center">
               <h4 className="text-base font-semibold">{config.loginTitle}</h4>
-              <p className="mt-1 text-xs opacity-65">{config.loginSubtitle}</p>
+              {config.loginSubtitle && <p className="mt-1 text-xs opacity-65">{config.loginSubtitle}</p>}
+            {config.destination && <p className="mt-1 text-xs">{config.destination}</p>}
             </div>
             <div className="space-y-2.5">
               <div className="border px-3 py-2 text-xs" style={subtleStyle}>

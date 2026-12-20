@@ -121,6 +121,11 @@ export const TENANT_FALLBACK_PRIMARY_FG_DARK = "#0F172A";
 
 /** 白标品牌配置结构（租户模板 / 用户池 / 应用覆盖共用） */
 export interface TenantBrandingConfig {
+  logoType?: "auto" | "wordmark" | "icon";
+  loginTitleMode?: "auto" | "branded";
+  loginSubtitleMode?: "auto" | "hidden";
+  defaultLocale?: "zh-CN" | "en-US";
+  localizedCopy?: Partial<Record<"zh-CN" | "en-US", { loginTitle?: string; loginSubtitle?: string }>>;
   brandName?: string | null;
   logoUrl?: string | null;
   darkLogoUrl?: string | null;

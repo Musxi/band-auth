@@ -1,0 +1,391 @@
+{
+  "draft": false,
+  "version": "1.0",
+  "scope": "已解析语言、文案和可信目标关系后的展示输入。仅作预期示例，非线上响应格式。brandLine 指需要额外展示的独立品牌行。",
+  "vectors": [
+    {
+      "id": "V01",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": null,
+        "destination": null,
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V02",
+      "input": {
+        "locale": "en-US",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "Sign in to Acme",
+        "subtitle": null,
+        "destination": null,
+        "hostedDocumentTitle": "Sign in · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V03",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "wordmark",
+        "logoVisible": true,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录",
+        "subtitle": null,
+        "destination": null,
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": "Acme"
+      }
+    },
+    {
+      "id": "V04",
+      "input": {
+        "locale": "en-US",
+        "brand": "Acme",
+        "logoType": "wordmark",
+        "logoVisible": true,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "Sign in",
+        "subtitle": null,
+        "destination": null,
+        "hostedDocumentTitle": "Sign in · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": "Acme"
+      }
+    },
+    {
+      "id": "V05",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "wordmark",
+        "logoVisible": false,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": null,
+        "destination": null,
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V06",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "auto",
+        "logoVisible": true,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": null,
+        "destination": null,
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V07",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "none",
+        "target": null,
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": "请验证身份以继续访问应用",
+        "destination": null,
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V08",
+      "input": {
+        "locale": "en-US",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "none",
+        "target": null,
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "Sign in to Acme",
+        "subtitle": "Verify your identity to continue",
+        "destination": null,
+        "hostedDocumentTitle": "Sign in · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V09",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "cross",
+        "target": "Atlas",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": null,
+        "destination": "登录后继续前往 Atlas",
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V10",
+      "input": {
+        "locale": "en-US",
+        "brand": "Acme",
+        "logoType": "wordmark",
+        "logoVisible": true,
+        "relation": "cross",
+        "target": "Atlas",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "hidden",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "Sign in",
+        "subtitle": null,
+        "destination": "Continue to Atlas after signing in",
+        "hostedDocumentTitle": "Sign in · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": "Acme"
+      }
+    },
+    {
+      "id": "V11",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "cross",
+        "target": "Atlas",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": "使用工作账号",
+        "loginSubtitle": "请联系管理员开通"
+      },
+      "expected": {
+        "title": "使用工作账号",
+        "subtitle": "请联系管理员开通",
+        "destination": "登录后继续前往 Atlas",
+        "hostedDocumentTitle": "使用工作账号",
+        "modalDocumentTitleChanged": false,
+        "brandLine": "Acme",
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V12",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "cross",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": null,
+        "destination": "登录后继续前往 Acme",
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V13",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "wordmark",
+        "logoVisible": true,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "branded",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": null,
+        "destination": null,
+        "hostedDocumentTitle": "登录 · Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V14",
+      "input": {
+        "locale": "zh-CN",
+        "brand": null,
+        "logoType": "icon",
+        "logoVisible": false,
+        "relation": "none",
+        "target": null,
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": null,
+        "loginSubtitle": null
+      },
+      "expected": {
+        "title": "登录",
+        "subtitle": "请验证身份以继续访问应用",
+        "destination": null,
+        "hostedDocumentTitle": "登录",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V15",
+      "input": {
+        "locale": "en-US",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": false,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": "Welcome back",
+        "loginSubtitle": "Use your work account"
+      },
+      "expected": {
+        "title": "Welcome back",
+        "subtitle": "Use your work account",
+        "destination": null,
+        "hostedDocumentTitle": "Welcome back",
+        "modalDocumentTitleChanged": false,
+        "brandLine": "Acme",
+        "logoAlt": ""
+      }
+    },
+    {
+      "id": "V16",
+      "input": {
+        "locale": "zh-CN",
+        "brand": "Acme",
+        "logoType": "icon",
+        "logoVisible": true,
+        "relation": "same",
+        "target": "Acme",
+        "loginTitleMode": "auto",
+        "loginSubtitleMode": "auto",
+        "loginTitle": "登录 Acme",
+        "loginSubtitle": "正在前往：Acme"
+      },
+      "expected": {
+        "title": "登录 Acme",
+        "subtitle": "正在前往：Acme",
+        "destination": null,
+        "hostedDocumentTitle": "登录 Acme",
+        "modalDocumentTitleChanged": false,
+        "brandLine": null,
+        "logoAlt": ""
+      }
+    }
+  ]
+}

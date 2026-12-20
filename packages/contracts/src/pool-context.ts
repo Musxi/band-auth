@@ -43,6 +43,7 @@ export interface PoolContext {
   passkeyEnabled: boolean;
   signupEnabled: boolean;
   subScope: CanonicalSubScope;
+  uniqueBrandSiteId?: string;
   brandName?: string;
   logoUrl?: string | null;
   /** 当前池生效能力开关（平台上限 ∧ 用户池裁剪） */

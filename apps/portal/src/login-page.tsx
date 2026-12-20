@@ -1,3 +1,4 @@
+import { loginHeader } from "@band-auth/js";
 import { useEffect, useMemo, useState } from "react";
 import { AuthView, formatMessage, useBandAuth, useSession } from "@band-auth/react";
 import { AlertCircle } from "lucide-react";
@@ -24,6 +25,7 @@ export default function LoginPage() {
     refreshLoginMethods,
   } = auth;
   const { loaded, isAuthenticated } = useSession();
+  const [loadedLogo, setLoadedLogo] = useState("");
   const [showTerms, setShowTerms] = useState(false);
 
   const searchParams = useMemo(
@@ -136,22 +138,16 @@ export default function LoginPage() {
     (branding.hidePlatformBrand
       ? branding.brandName
       : loginMethods?.appName || branding.brandName);
-  const resolvedTitle =
-    branding.copy.loginTitle?.trim() ||
-    formatMessage(auth.localization.signIn.title, { brandName });
-  const resolvedSubtitle =
-    branding.copy.loginSubtitle?.trim() ||
-    (loginMethods?.siteName
-      ? formatMessage(auth.localization.signIn.redirectingTo, { siteName: loginMethods.siteName })
-      : formatMessage(auth.localization.signIn.subtitle, { brandName }));
+  const presentation = loginHeader(auth, brandName, Boolean(loadedLogo && loadedLogo === branding.logoUrl));
   const termsUrl = branding.legalLinks.termsUrl;
   const privacyUrl = branding.legalLinks.privacyUrl;
 
   return (
     <AuthShell
-      title={resolvedTitle}
-      pageTitle={resolvedTitle}
-      subtitle={resolvedSubtitle}
+      title={presentation.title}
+      presentation={presentation}
+      onLogo={setLoadedLogo}
+      subtitle={presentation.subtitle}
       footer={
         <div className="space-y-2">
           {branding.copy.footerText && (

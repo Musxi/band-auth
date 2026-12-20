@@ -363,12 +363,10 @@ export function SignInForm({
     );
   }
 
-  const copy = branding.copy;
+
   const legalView = !hideLegalLinks
     ? resolveLegalLinksView(branding.data?.branding?.legalLinks)
     : null;
-  const title = copy.loginTitle?.trim() || formatMessage(t.title, { brandName: branding.brandName });
-  const subtitle = copy.loginSubtitle?.trim() || t.subtitle;
   const hasSecondaryMethods =
     capabilities.passkey || capabilities.socialProviders || capabilities.wechatQr || capabilities.anonymous || capabilities.sso || (summary.hasMagicLink && activeMode !== "magic_link");
   const navHref = (u: string | undefined, cb: (() => void) | undefined) =>
@@ -387,7 +385,7 @@ export function SignInForm({
   return (
     <Card data-idp-signin="" className={slot("card", className)} style={cardStyle}>
       <OneTap callbackURL={callbackURL} onSuccess={finalizeLogin} onError={handleFailure} />
-      {!hideHeader && <AuthCardHeader title={title} description={subtitle} slot={slot} />}
+      {!hideHeader && <AuthCardHeader login title={t.signInButton} slot={slot} />}
 
       <CardContent className={cn(hideHeader && "ba-no-head", slot("content"))}>
         <div data-signin-step="single" className="ba-form-grid">
@@ -422,7 +420,7 @@ export function SignInForm({
                   if (otpSent) { setOtpSent(false); setNotice(""); }
                   if (error) setError("");
                 }}
-                className={slot("input")}
+                className={cn("ba-identifier", slot("input"))}
                 style={inputStyle}
               />
               {identifierDecision.kind === "cross_tab_hint" && (
@@ -438,7 +436,7 @@ export function SignInForm({
                   {lbl(`${baseId}-pw`, t.passwordLabel)}
                   {summary.hasEmailPassword && navLink(safeForgotPasswordHref, t.forgotPassword, onForgotPasswordClick, "ba-muted-link")}
                 </div>
-                <div className="ba-rel">
+                <div className="ba-pw-field">
                   <Input id={`${baseId}-pw`} type={showPassword ? "text" : "password"} required autoComplete="current-password" placeholder={t.passwordPlaceholder} value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} className={cn("ba-pw-input", slot("input"))} style={inputStyle} />
                   <button type="button" aria-label={showPassword ? t.hidePassword : t.showPassword} onClick={() => setShowPassword((prev) => !prev)} className="ba-pw-toggle">
                     {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}

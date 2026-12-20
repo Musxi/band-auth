@@ -320,14 +320,17 @@ export function useBranding(): BrandingContextValue {
 /**
  * 门户统一品牌标识渲染：自定义 Logo > 白标首字母中性徽章（严禁泄露 BandAuthMark） > 平台 BandAuthMark。
  */
-export function PortalBrandBadge({ size = 44 }: { size?: number }) {
+export function PortalBrandBadge({ size = 44, onLogo, alt }: { size?: number; onLogo?: (url: string) => void; alt?: string }) {
   const branding = useBranding();
 
-  if (branding.logoUrl) {
+  const [failed, setFailed] = useState("");
+  if (branding.logoUrl && failed !== branding.logoUrl) {
     return (
       <img
         src={branding.logoUrl}
-        alt={branding.brandName}
+        alt={alt ?? branding.brandName}
+        onLoad={() => onLogo?.(branding.logoUrl!)}
+        onError={() => { setFailed(branding.logoUrl!); onLogo?.(""); }}
         style={{ maxHeight: size }}
         className="max-w-[200px] shrink-0 object-contain"
       />

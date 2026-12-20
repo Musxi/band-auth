@@ -772,3 +772,20 @@ if (report.primaryForeground === "fallback") {
 - 不再提供自定义字体栈、`cssVars` 与「高级自定义 CSS」入口；`customCss` 已在服务端写入路径下线并返回 `invalid_request`。
 
 站点级 `theme` 覆盖逐键继承所属用户池（`color` / `colorDark` / `layout` 按 key 合并，而非整体替换）。
+
+## 登录品牌展示与升级验收
+
+在站点级品牌面板指定 Logo 类型。只有亮暗两份素材都含完整产品名时选择字标（`logoType: "wordmark"`）。图标用 `icon`。旧配置和 `auto` 保留带品牌标题。字标加载成功后自动精简为“登录”，图片失败则恢复品牌名。不要靠固定中文标题去重。
+
+同应用、站点名与生效品牌名一致时省略自动目标行。不同品牌保留目标，不能通过隐藏普通说明移除。旧版 `copy.loginTitle`、`copy.loginSubtitle` 继续生效。品牌接口可配置以下可选字段。
+
+| 字段 | 作用 |
+|---|---|
+| loginTitleMode | auto 按素材决定，branded 始终显示品牌标题 |
+| loginSubtitleMode | hidden 隐藏自动说明，auto 使用默认规则 |
+| defaultLocale | zh-CN 或 en-US，托管页优先匹配授权请求 ui_locales 的受支持项，再看站点默认和浏览器偏好 |
+| localizedCopy | 以 zh-CN 和 en-US 分组，每组可独立设置 loginTitle、loginSubtitle，缺项回落到通用 copy |
+
+嵌入端显式传 locale。预传 initialBranding 时确保使用本站最新快照，切换应用时更新快照并重新挂载。配套升级 JS、React、Web 和样式，核对实际构建号和文件摘要。单独升级托管服务不会修改已打包的弹窗。
+
+依次核对管理台、托管入口和实际弹窗，记录语言、主题、站点、是否带应用、Logo 加载结果、标题、说明与目标。弹窗保持原页签。以[展示样例](../spec/login-presentation/v1/vectors.json)作对照。每次改动后在明暗与中英文下测试 320、390、1440 像素，核对自动填充、密码可见性、注册、找回、回跳及退出。真实扩展与模拟图标分别记录。

@@ -6,6 +6,7 @@
  * 2. 计算三级兜底 Favicon（自定义图标 -> 平台图标 -> 租户首字母 SVG）与首包标题
  * 3. 通过 HTMLRewriter 注入 <title>、Favicon、根 CSS 变量与纯 JSON #__BAND_AUTH_BOOTSTRAP__（零内联 JS）
  */
+import { loginLocale, requestedLoginLocale, loginCopy, resolveLoginPresentation } from "@band-auth/js";
 import {
   DEFAULT_APP_NAME,
   TENANT_FALLBACK_PRIMARY_FG_LIGHT,
@@ -312,6 +313,7 @@ export async function injectBrandingIntoPortalHtml(
   htmlResponse: Response,
   params: {
     pathname: string;
+    query?: URLSearchParams;
     branding: BrandingResponseDto | null;
     loginMethods: PublicLoginMethodsResponse | null;
     allowHttpLocalhost?: boolean;
@@ -322,7 +324,13 @@ export async function injectBrandingIntoPortalHtml(
   const cfg = branding?.branding ?? null;
   const isForcedDark = cfg?.darkMode === "dark";
 
-  const pageTitle = resolveEdgePageTitle(pathname, branding);
+  const locale = loginLocale(params.query && requestedLoginLocale(params.query), cfg?.defaultLocale);
+  const pageTitle = cfg && ["/", "/login", "/login/"].includes(pathname)
+    ? resolveLoginPresentation({
+        ...loginCopy(cfg, locale), locale, brand: cfg.brandName || branding?.client?.displayName,
+        logoVisible: false, relation: "none",
+      }).hostedDocumentTitle
+    : resolveEdgePageTitle(pathname, branding);
   const favicon = resolveEdgeFavicon(branding, allowHttpLocalhost);
 
   const cssVars = buildBrandingCssVars(branding);
@@ -372,6 +380,7 @@ export async function injectBrandingIntoPortalHtml(
   const rewriter = new HTMLRewriter()
     .on("html", {
       element(el) {
+        el.setAttribute("lang", locale);
         if (setPlatformBrand) {
           el.setAttribute("data-brand", "auth");
         } else {

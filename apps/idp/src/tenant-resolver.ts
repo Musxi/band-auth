@@ -47,6 +47,8 @@ interface DomainRow {
   brandingJson: string | null;
   capabilitiesJson?: string | null;
   siteDisplayName?: string | null;
+  uniqueBrandSiteId?: string | null;
+  tenantName?: string;
 }
 
 interface TenantRow {
@@ -307,6 +309,7 @@ async function resolveCustomDomainRoute(
         ? `SELECT
              d."tenantId" AS tenantId,
              t."slug" AS tenantSlug,
+             t."name" AS tenantName,
              d."poolId" AS poolId,
              p."slug" AS poolSlug,
              p."name" AS poolName,
@@ -314,7 +317,12 @@ async function resolveCustomDomainRoute(
              p."subScope" AS subScope,
              p."brandingJson" AS brandingJson,
              p."capabilitiesJson" AS capabilitiesJson,
-             (SELECT s."displayName" FROM "cidTenantSite" s WHERE s."authDomainId" = d."id" AND s."deletedAt" IS NULL LIMIT 1) AS siteDisplayName
+             (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(s."id") END FROM "cidTenantSite" s
+                WHERE s."authDomainId" = d."id" AND s."tenantId" = d."tenantId"
+                  AND s."poolId" = d."poolId" AND s."status" = 'active' AND s."deletedAt" IS NULL) AS uniqueBrandSiteId,
+             (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(s."displayName") END FROM "cidTenantSite" s
+                WHERE s."authDomainId" = d."id" AND s."tenantId" = d."tenantId"
+                  AND s."poolId" = d."poolId" AND s."status" = 'active' AND s."deletedAt" IS NULL) AS siteDisplayName
            FROM "cidTenantDomain" d
            INNER JOIN "cidTenant" t ON t."id" = d."tenantId"
            INNER JOIN "cidUserPool" p ON p."id" = d."poolId"
@@ -323,6 +331,7 @@ async function resolveCustomDomainRoute(
         : `SELECT
              d."tenantId" AS tenantId,
              t."slug" AS tenantSlug,
+             t."name" AS tenantName,
              d."poolId" AS poolId,
              p."slug" AS poolSlug,
              p."name" AS poolName,
@@ -330,7 +339,12 @@ async function resolveCustomDomainRoute(
              p."subScope" AS subScope,
              p."brandingJson" AS brandingJson,
              p."capabilitiesJson" AS capabilitiesJson,
-             (SELECT s."displayName" FROM "cidTenantSite" s WHERE s."authDomainId" = d."id" AND s."deletedAt" IS NULL LIMIT 1) AS siteDisplayName
+             (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(s."id") END FROM "cidTenantSite" s
+                WHERE s."authDomainId" = d."id" AND s."tenantId" = d."tenantId"
+                  AND s."poolId" = d."poolId" AND s."status" = 'active' AND s."deletedAt" IS NULL) AS uniqueBrandSiteId,
+             (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(s."displayName") END FROM "cidTenantSite" s
+                WHERE s."authDomainId" = d."id" AND s."tenantId" = d."tenantId"
+                  AND s."poolId" = d."poolId" AND s."status" = 'active' AND s."deletedAt" IS NULL) AS siteDisplayName
            FROM "cidTenantDomain" d
            INNER JOIN "cidTenant" t ON t."id" = d."tenantId"
            INNER JOIN "cidUserPool" p ON p."id" = d."poolId"
@@ -348,7 +362,7 @@ async function resolveCustomDomainRoute(
   }
 
   const origin = `${url.protocol}//${rawHost}`;
-  const branding = parseBrandingJson(row.brandingJson, row.siteDisplayName || row.poolName);
+  const branding = parseBrandingJson(row.brandingJson, row.siteDisplayName || row.tenantName || "账号");
   const rawPoolCapabilities = parsePoolCapabilitiesJson(row.capabilitiesJson);
   const effectiveCapabilities = resolveEffectiveCapabilities(
     resolveCapabilities(env),
@@ -356,6 +370,7 @@ async function resolveCustomDomainRoute(
   );
   const poolContext: PoolContext = {
     mode: "custom_domain",
+    uniqueBrandSiteId: row.uniqueBrandSiteId ?? undefined,
     tenantId: row.tenantId,
     tenantSlug: row.tenantSlug,
     poolId: row.poolId,
