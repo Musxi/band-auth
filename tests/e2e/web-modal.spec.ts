@@ -424,7 +424,7 @@ test("真实运行时：Web Component + 真实 IdP + 真实 @band-auth/server BF
     if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
   });
 
-  await page.goto("http://localhost:8788/web-modal");
+  await page.goto(`http://localhost:${process.env.E2E_RP_PORT || 8788}/web-modal`);
   await page.locator("#open-btn").click();
   const host = page.locator("band-auth-signin-modal");
   const dialog = host.locator("[role='dialog']");
