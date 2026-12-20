@@ -5,6 +5,7 @@
 // - 默认（无参数）      先执行 pnpm build 与 check-sdk.mjs，再重建 dist-sdk/、打包 9 个 .tgz 并核验 tarball 内容
 // - --publish           按依赖拓扑顺序执行 pnpm publish --access public --no-git-checks
 // - --tag <distTag>     可选发布 dist-tag（如 next / beta）
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -114,7 +115,8 @@ function collectExportTargets(value, out = []) {
   return out;
 }
 
-function verifyTarballContents(tgzPath, pkgName) {
+function verifyTarballContents(tgzPath, pkg) {
+  const pkgName = pkg.name;
   const tarOutput = execFileSync("tar", ["-tzf", tgzPath], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
@@ -141,6 +143,12 @@ function verifyTarballContents(tgzPath, pkgName) {
     throw new Error(`${pkgName} tarball 内 package.json 残留 "workspace:" 引用`);
   }
   const packedPkg = JSON.parse(packedPkgRaw);
+  for (const key of ["name", "version", "buildVersion"]) {
+    if (packedPkg[key] !== pkg[key]) throw new Error(`${pkgName}: packed ${key} mismatch`);
+  }
+  if (pkgName === "@band-auth/react" && packedPkg.dependencies?.["@band-auth/js"] !== pkg.version) {
+    throw new Error("React SDK must pin the matching JS SDK version");
+  }
   for (const sec of [
     "dependencies",
     "devDependencies",
@@ -254,6 +262,7 @@ function main() {
     process.argv.slice(2),
   );
   const baselineVersion = readBaselineVersion();
+  const { buildVersion } = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
   if (version && version !== baselineVersion) {
     console.error(
       `[release-sdk] 错误：传入的 --version ${version} 与全仓统一基线版本 (${baselineVersion}) 不一致。严禁单独改写 sdks/*/package.json 破坏 19 个工作区版本号一致性，请改用: node scripts/bump-version.mjs --set ${version}`,
@@ -265,6 +274,9 @@ function main() {
   validateMetadata(packages);
 
   for (const item of packages) {
+    if (!buildVersion || item.pkg.buildVersion !== buildVersion) {
+      throw new Error(`${item.pkg.name}: buildVersion mismatch`);
+    }
     if (item.pkg.version !== baselineVersion) {
       console.error(
         `[release-sdk] 错误：${item.pkg.name} 当前版本 (${item.pkg.version}) 与全仓基线 (${baselineVersion}) 不一致，请先运行: node scripts/bump-version.mjs --check`,
@@ -302,6 +314,8 @@ function main() {
   rmSync(distSdkDir, { recursive: true, force: true });
   mkdirSync(distSdkDir, { recursive: true });
 
+  const gitSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+  const manifest = { gitSha, version: baselineVersion, buildVersion, packages: {} };
   for (const { pkgDir, pkg } of packages) {
     console.log(`[release-sdk] 打包 ${pkg.name}@${pkg.version}...`);
     runPnpm(["pack", "--pack-destination", distSdkDir], pkgDir);
@@ -309,10 +323,17 @@ function main() {
     if (!existsSync(tgzPath)) {
       throw new Error(`打包后未找到期望文件: ${tgzPath}`);
     }
-    verifyTarballContents(tgzPath, pkg.name);
+    verifyTarballContents(tgzPath, pkg);
+    const bytes = readFileSync(tgzPath);
+    manifest.packages[pkg.name] = {
+      filename: expectedTarballName(pkg.name, pkg.version),
+      size: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
     console.log(`[release-sdk] tarball 内容核验通过: ${expectedTarballName(pkg.name, pkg.version)}`);
   }
 
+  writeFileSync(join(distSdkDir, "sdk-manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   const changelogPath = join(distSdkDir, "CHANGELOG.md");
   writeFileSync(changelogPath, buildChangelog(packages, version), "utf8");
   console.log(

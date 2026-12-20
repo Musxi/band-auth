@@ -241,11 +241,21 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
     this.placeholderEl.textContent = "";
   }
 
+  private pendingLogout?: Promise<void>;
+
   private async ensureBootstrap(): Promise<BandAuthModalBootstrapHandle> {
+    if (this.destroyed) throw new Error("BandAuth modal element was destroyed");
     if (this.handle) return this.handle;
     const shadow = this.ensureShadow();
     const container = this.containerEl!;
-    const mod = await loadBootstrapModule();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const mod = await Promise.race([
+      loadBootstrapModule(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Modal module loading timed out")), 5000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (this.handle) return this.handle;
     if (this.destroyed) throw new Error("BandAuth modal element was destroyed");
     const handle = mod.mountBandAuthModalRuntime({
       host: this,
@@ -378,8 +388,10 @@ export class BandAuthSigninModalElement extends HTMLElementBase {
   }
 
   async signOut(): Promise<void> {
-    const handle = await this.ensureBootstrap();
-    await handle.signOut();
+    this.pendingLogout ??= this.ensureBootstrap()
+      .then((handle) => handle.signOut())
+      .finally(() => { this.pendingLogout = undefined; });
+    return this.pendingLogout;
   }
 
   async openSessionExpired(): Promise<void> {

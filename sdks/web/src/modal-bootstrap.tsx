@@ -107,7 +107,7 @@ interface ModalBridgeProps {
   onSuccess: (detail: import("./types.js").BandAuthModalSuccessDetail) => void;
   onError: (detail: import("./types.js").BandAuthModalErrorDetail) => void;
   stateRef: { open: boolean; sessionExpired: boolean; tick: number };
-  apiRef: { refreshSession?: () => Promise<unknown>; signOut?: () => Promise<void> };
+  apiRef: { ready: () => void; refreshSession?: () => Promise<unknown>; signOut?: () => Promise<void> };
   subscribe: (listener: () => void) => () => void;
 }
 
@@ -123,6 +123,7 @@ function ModalContent(props: Omit<ModalBridgeProps, "subscribe">) {
     props.apiRef.signOut = async () => {
       await auth.signOut();
     };
+    props.apiRef.ready();
     return () => {
       props.apiRef.refreshSession = undefined;
       props.apiRef.signOut = undefined;
@@ -384,7 +385,26 @@ function ModalBridge(props: ModalBridgeProps) {
 
 export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions): BandAuthModalBootstrapHandle {
   const stateRef = { open: false, sessionExpired: false, tick: 0 };
-  const apiRef: { refreshSession?: () => Promise<unknown>; signOut?: () => Promise<void> } = {};
+  // Rendering a React root does not synchronously register the session methods.
+  let signalReady!: () => void;
+  const ready = new Promise<void>((resolve) => { signalReady = resolve; });
+  const apiRef: ModalBridgeProps["apiRef"] = { ready: signalReady };
+  async function invoke(method: "refreshSession" | "signOut") {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        ready,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Session controller initialization timed out")), 5000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+    const action = apiRef[method];
+    if (destroyed || !action) throw new Error("Session controller unavailable");
+    await action();
+  }
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
@@ -445,12 +465,10 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
       notify();
     },
     async refreshSession() {
-      if (destroyed) return;
-      await apiRef.refreshSession?.();
+      await invoke("refreshSession");
     },
     async signOut() {
-      if (destroyed) return;
-      await apiRef.signOut?.();
+      await invoke("signOut");
     },
     openSessionExpired() {
       if (destroyed) return;
@@ -462,6 +480,7 @@ export function mountBandAuthModalRuntime(options: BandAuthModalBootstrapOptions
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      signalReady();
       try {
         root.unmount();
       } finally {

@@ -3,7 +3,7 @@
   "bumpScript": "scripts/bump-version.mjs",
   "changelogPath": "CHANGELOG.md",
   "verify": ["corepack pnpm@10.15.0 run verify"],
-  "afterVerify": ["node scripts/release-sdk.mjs --skip-build"],
+  "afterCommit": ["corepack pnpm@10.15.0 run test:idp", "node scripts/release-sdk.mjs --skip-build"],
   "prePushRemotes": ["gitee"],
   "mirrors": []
 }

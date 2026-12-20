@@ -479,3 +479,32 @@ test("真实运行时：Web Component + 真实 IdP + 真实 @band-auth/server BF
   expect(afterLogout.authenticated).toBe(false);
   expect(errors).toEqual([]);
 });
+
+test("Web SDK 刷新后未打开弹窗也能退出，重复调用合并，失败可重试", async ({ page }) => {
+  const rp = `http://localhost:${process.env.E2E_RP_PORT || 8788}`;
+  await page.goto(rp + "/web-modal");
+  await page.locator("#open-btn").click();
+  const dialog = page.locator("band-auth-signin-modal").getByRole("dialog");
+  await dialog.getByLabel("邮箱").fill(process.env.E2E_USER_EMAIL || "admin@example.com");
+  await dialog.locator('input[type="password"]').first().fill(process.env.E2E_USER_PASSWORD || "AdminPass#2026!");
+  await dialog.getByRole("button", { name: "登录", exact: true }).click();
+  const status = page.locator("#session-status");
+  await expect(status).toHaveText("已登录");
+  await page.reload();
+  await expect(status).toHaveText("已登录");
+  let requests = 0;
+  await page.route(rp + "/api/auth/logout", route => {
+    requests++;
+    return requests === 1 ? route.abort("failed") : route.continue();
+  });
+  await page.locator("#logout-btn").click();
+  await expect(status).toHaveText("退出失败，请重试");
+  expect(requests).toBe(1);
+  await page.evaluate(async () => {
+    const { __modal } = window as unknown as { __modal: { signOut(): Promise<void> } };
+    await Promise.all([__modal.signOut(), __modal.signOut()]);
+  });
+  expect(requests).toBe(2);
+  await page.reload();
+  await expect(status).toHaveText("未登录");
+});

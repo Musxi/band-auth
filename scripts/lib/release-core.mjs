@@ -412,7 +412,7 @@ function runShell(root, command, env = {}) {
 }
 
 /**
- * config: { root, versionFile, bumpScript, verify:[], afterVerify:[], changelogPath, publicChangelog, mirrors:[], remote, branch }
+ * config: { root, versionFile, bumpScript, verify:[], afterVerify:[], afterCommit:[], changelogPath, publicChangelog, mirrors:[], remote, branch }
  * log: 输出函数（测试时可替换）
  */
 export async function runRelease(config, argv, log = console.log) {
@@ -480,6 +480,13 @@ export async function runRelease(config, argv, log = console.log) {
       if (r.status !== 0) throw new Error(`git add 更新日志失败：${r.stderr}`);
       r = gitEnv(["commit", "-m", `release: v${meta.version} (${meta.build})`]);
       if (r.status !== 0) throw new Error(`git commit 失败：${r.stderr || r.stdout}`);
+      if (!args.skipVerify && config.afterCommit?.length) {
+        const releaseSha = git(root, ["rev-parse", "HEAD"]).stdout;
+        for (const cmd of config.afterCommit) runShell(root, cmd, { ARCH_REQUIRE_PRIVATE_TERMS: "1" });
+        if (git(root, ["rev-parse", "HEAD"]).stdout !== releaseSha || git(root, ["status", "--porcelain"]).stdout) {
+          throw new Error("发版校验后提交或工作树发生变化");
+        }
+      }
       r = gitEnv(["tag", "-a", meta.gitTag, "-m", `Release ${meta.display}`]);
       if (r.status !== 0) throw new Error(`git tag 失败：${r.stderr}`);
     } catch (err) {

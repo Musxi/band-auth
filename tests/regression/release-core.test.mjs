@@ -276,6 +276,12 @@ test("release 集成：中途校验失败时回滚到发版前，碎片和版本
     sh(w.mac, "git add -A && git commit -q -m a && git push -q origin main");
     const before = sh(w.mac, "git rev-parse HEAD");
     await assert.rejects(() => runRelease(cfg(w.mac, { verify: ["exit 7"] }), ["--date", "20261210"], silent), /已回滚/);
+    await assert.rejects(
+      () => runRelease(cfg(w.mac, { afterCommit: ["exit 8"] }), ["--date", "20261210"], silent),
+      /退出码 8/,
+    );
+    assert.equal(sh(w.mac, "git tag -l v1.0.0-20261210v1"), "");
+    assert.equal(sh(w.mac, "git rev-parse origin/main"), before);
     assert.equal(sh(w.mac, "git rev-parse HEAD"), before);
     assert.equal(sh(w.mac, "git status --porcelain"), "");
     assert.equal(collectFragments(w.mac).length, 1);

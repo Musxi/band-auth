@@ -219,6 +219,8 @@ const server = createServer(async (req, res) => {
   <body>
     <main>
       <button id="open-btn" type="button">打开登录弹窗</button>
+      <button id="logout-btn" type="button">退出登录</button>
+      <output id="session-status"></output>
       <button id="open-btn-2" type="button" hidden>打开第二个弹窗</button>
       <textarea id="draft" aria-label="草稿"></textarea>
       <div id="auth-root"></div>
@@ -249,6 +251,7 @@ const server = createServer(async (req, res) => {
           ...baseOptions,
           onOpenChange(open) { window.__modalOpenChanges.push({ root: rootKey, open }); },
           onSuccess(detail) {
+            void showSession();
             window.__modalSuccess = detail;
             window.__modalEvents.push({ type: "success", root: rootKey });
             document.body.dataset.modalSuccess = "1";
@@ -264,6 +267,21 @@ const server = createServer(async (req, res) => {
         };
       }
       const modal = mountBandAuthModal("#auth-root", buildOptions("primary"));
+      const status = document.getElementById("session-status");
+      async function showSession() {
+        const response = await fetch("/api/auth/session", { cache: "no-store" });
+        if (!response.ok) throw new Error("Session check failed");
+        status.textContent = (await response.json()).authenticated ? "已登录" : "未登录";
+      }
+      document.getElementById("logout-btn").onclick = async () => {
+        try {
+          await modal.signOut();
+          await showSession();
+        } catch {
+          status.textContent = "退出失败，请重试";
+        }
+      };
+      void showSession();
       window.__modal = modal;
       window.__modals = { primary: modal };
       window.__openSessionExpired = () => modal.openSessionExpired();
