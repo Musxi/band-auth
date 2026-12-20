@@ -1,7 +1,7 @@
 {
   "name": "@idp/ui",
   "version": "1.0.0",
-  "buildVersion": "20261217v1",
+  "buildVersion": "20261220v1",
   "private": true,
   "type": "module",
   "sideEffects": [
