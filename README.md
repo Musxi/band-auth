@@ -1,6 +1,33 @@
-# Band Auth (`@idp/*` / `@band-auth/*`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/logos/auth/horizontal-dark.svg">
+    <img src="./docs/brand/logos/auth/horizontal-light.svg" alt="Band Auth" width="240">
+  </picture>
+</p>
 
-部署在 Cloudflare Workers + D1 上的多租户身份平台：**平台 → 租户 → 用户池 → 应用**四层隔离架构（Better Auth `1.7.29`，零 fork 核心）。
+# Band Auth
+
+官网和控制台可以共用一次登录，另一个品牌的会员则独立注册。Band Auth 让你在同一个后台管理这些站点，决定哪些应用共享账号、哪些需要隔离。
+
+[产品介绍](https://api.band/auth/) · [与 Auth0、Amazon Cognito、Keycloak 对比](https://api.band/auth/#compare) · [接入指南](./docs/TENANT-INTEGRATION-GUIDE.md) · [MIT 许可](./LICENSE)
+
+## 如何安排账号和登录页
+
+| 使用场景 | 接入方式 |
+| --- | --- |
+| 官网登录后进入控制台 | 把两个应用放进同一用户池，共用认证域，通过 OIDC 复用登录会话。 |
+| 同时运营多个独立品牌 | 为每个品牌建立独立用户池，隔离账号和会话。 |
+| 账号共用，登录页各有风格 | 在应用层覆盖默认品牌，选择托管登录页、React 组件或自建表单。 |
+
+Band Auth 运行在 Cloudflare Workers 和 D1 上，按平台、租户、用户池、应用四层组织。自托管时，由你管理部署、数据和登录渠道配置。
+
+## 开源许可与致谢
+
+Band Auth 采用 [MIT 许可证](./LICENSE)。感谢 [Better Auth](https://github.com/better-auth/better-auth) 的作者 Bereket Engida 和所有贡献者。我们直接使用 Better Auth 1.7.29 的认证核心，在此基础上实现多租户、用户池隔离和应用级品牌配置。也感谢 [better-auth-ui](https://github.com/daveycodez/better-auth-ui) 的维护者和贡献者，Band Auth 的部分 SDK 组件和交互实现移植自该项目。
+
+[Better Auth 原始版权与许可声明](./THIRD_PARTY_NOTICES.md)
+
+## 开始使用
 
 **第一次接入或了解本项目？**
 - 租户接入全流程（推荐优先阅读）：[`docs/TENANT-INTEGRATION-GUIDE.md`](docs/TENANT-INTEGRATION-GUIDE.md)（用户池选型、自定义域名/兜底地址、品牌定制、三档登录界面代码对接与排错）
