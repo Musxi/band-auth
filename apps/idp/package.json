@@ -9,7 +9,7 @@
     "dev": "node ../../scripts/render-wrangler.mjs && wrangler dev -c wrangler.deploy.jsonc",
     "deploy": "node ../../scripts/render-wrangler.mjs && wrangler deploy -c wrangler.deploy.jsonc",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "corepack pnpm@10.15.0 --filter @band-auth/js run build && tsc --noEmit"
   },
   "dependencies": {
     "@band-auth/js": "workspace:*",
