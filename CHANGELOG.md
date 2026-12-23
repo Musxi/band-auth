@@ -5,6 +5,11 @@
 
 > 2026-12-10 之前的章节是根据 Git 提交记录回填的概要，细节以提交信息为准。
 
+## [1.0.0 (20261223v1)] - 2026-12-23
+
+### Fixed
+- Preserve hosted social sign-in continuation through the provider redirect.
+
 ## [1.0.0 (20261221v1)] - 2026-12-21
 
 ### Fixed
