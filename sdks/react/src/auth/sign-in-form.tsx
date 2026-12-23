@@ -121,7 +121,7 @@ export function renderAuthLoadingPreset({
 
 /** 标准单账号框一屏直达登录表单：仅展示「密码登录 | 验证码登录」两项切换，共享唯一账号状态与跨 Tab 纠偏引导。 */
 export function SignInForm({
-  onSuccess, onError, oauthQuery, callbackURL, oauthPopup = false, bffBasePath, forgotPasswordUrl, onForgotPasswordClick,
+  onSuccess, onError, oauthQuery, socialQuery, callbackURL, oauthPopup = false, bffBasePath, forgotPasswordUrl, onForgotPasswordClick,
   signUpUrl, onSignUpClick, initialTab, initialTwoFactorMode = null, hideHeader = false, hideLegalLinks = false, className, classNames,
 }: SignInFormProps): JSX.Element {
   const auth = useBandAuth();
@@ -485,7 +485,7 @@ export function SignInForm({
               {localization.common.or?.trim() ? <span>{localization.common.or.trim()}</span> : null}
             </div>
             <PasskeyButton disabled={busy} onSuccess={finalizeLogin} onError={handleFailure} classNames={classNames} />
-            <ProviderButtons callbackURL={callbackURL} oauthPopup={oauthPopup} bffBasePath={bffBasePath} disabled={busy} onError={handleFailure} classNames={classNames} />
+            <ProviderButtons callbackURL={callbackURL} oauthQuery={socialQuery} oauthPopup={oauthPopup} bffBasePath={bffBasePath} disabled={busy} onError={handleFailure} classNames={classNames} />
             <AnonymousSignInButton disabled={busy} onSuccess={finalizeLogin} onError={handleFailure} classNames={classNames} />
             <SsoDiscovery defaultEmail={identifier.includes("@") ? identifier.trim() : ""} callbackURL={callbackURL} oauthPopup={oauthPopup} bffBasePath={bffBasePath} onError={handleFailure} classNames={classNames} />
             {summary.hasMagicLink && activeMode !== "magic_link" && (

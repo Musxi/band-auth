@@ -6,6 +6,7 @@ import { AuthShell } from "@/components/auth-shell";
 import { PortalBrandLoader } from "@/components/portal-brand-loader";
 import { resolveAuthenticatedLandingUrlFromBranding } from "@/lib/admin-access";
 import { resolvePostLoginUrl } from "@/lib/auth-api";
+import { readSocialOAuthQuery } from "@/lib/social-oauth-query";
 import { useBranding } from "@/lib/branding";
 import { PORTAL_ROUTES, withPortalPrefix } from "@/lib/routes";
 import { safeNavigate } from "@/lib/safe-navigate";
@@ -213,6 +214,7 @@ export default function LoginPage() {
         hideHeader
         hideLegalLinks
         oauthQuery={oauthQuery}
+        socialQuery={readSocialOAuthQuery(searchParams)}
         callbackURL={resolvePostLoginUrl()}
         signUpUrl={signUpUrl}
         forgotPasswordUrl={forgotPasswordUrl}

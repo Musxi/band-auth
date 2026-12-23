@@ -381,6 +381,8 @@ export interface VerifyEmailInput {
 export interface SocialSignInInput {
   provider: string;
   callbackURL: string;
+  /** Original provider-signed continuation; verified by the server, never edited by the client. */
+  oauthQuery?: string;
   errorCallbackURL?: string;
   scopes?: string[];
   disableRedirect?: boolean;

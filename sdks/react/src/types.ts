@@ -213,6 +213,8 @@ export interface SignInProps {
   onError?: (error: Error) => void;
   /** 透传 OAuth2 授权查询串（完成后自动调用 POST /oauth2/continue） */
   oauthQuery?: string;
+  /** Hosted social provider continuation, forwarded unchanged for server verification. */
+  socialQuery?: string;
   /** 覆盖社交登录或 Magic Link 回跳地址 */
   callbackURL?: string;
   /** 忘记密码跳转地址或点击回调 */
@@ -274,6 +276,8 @@ export interface AuthViewProps {
   /** 重置密码或邮箱验证回调 token */
   token?: string;
   oauthQuery?: string;
+  /** Hosted social provider continuation, forwarded unchanged for server verification. */
+  socialQuery?: string;
   callbackURL?: string;
   redirectTo?: string;
   signInUrl?: string;

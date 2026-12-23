@@ -87,6 +87,7 @@ export function createExperienceApi(
         body: {
           provider: input.provider.trim(),
           callbackURL: input.callbackURL,
+          ...(input.oauthQuery ? { oauth_query: input.oauthQuery } : {}),
           ...(input.errorCallbackURL ? { errorCallbackURL: input.errorCallbackURL } : {}),
           ...(input.scopes?.length ? { scopes: input.scopes } : {}),
           ...(input.disableRedirect !== undefined ? { disableRedirect: input.disableRedirect } : {}),

@@ -20,6 +20,7 @@ export function AuthView({
   onViewChange,
   token,
   oauthQuery,
+  socialQuery,
   callbackURL,
   redirectTo,
   signInUrl,
@@ -129,6 +130,7 @@ export function AuthView({
       initialTab={initialTab}
       initialTwoFactorMode={initialTwoFactorMode}
       oauthQuery={oauthQuery}
+      socialQuery={socialQuery}
       callbackURL={callbackURL}
       oauthPopup={oauthPopup}
       bffBasePath={bffBasePath}

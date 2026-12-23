@@ -17,6 +17,7 @@ import { renderProviderIcon } from "./provider-icons.js";
 
 export interface ProviderButtonsProps {
   callbackURL?: string;
+  oauthQuery?: string;
   oauthPopup?: boolean;
   bffBasePath?: string;
   disabled?: boolean;
@@ -26,17 +27,12 @@ export interface ProviderButtonsProps {
   classNames?: BandAuthClassNames;
 }
 
-function resolveDefaultCallbackUrl(explicit?: string): string {
-  if (explicit) return explicit;
-  if (typeof window !== "undefined") return window.location.href;
-  return "/";
-}
-
 /**
  * 第三方社交登录与微信扫码登录按钮集合，支持展示“上次使用”角标。
  */
 export function ProviderButtons({
   callbackURL,
+  oauthQuery,
   oauthPopup = false,
   bffBasePath,
   disabled,
@@ -103,10 +99,11 @@ export function ProviderButtons({
     try {
       const targetCallback = oauthPopup
         ? buildPopupOAuthCallbackUrl({ callbackURL, bffBasePath })
-        : resolveDefaultCallbackUrl(callbackURL);
+        : callbackURL || (typeof window !== "undefined" ? window.location.href : "/");
       const url = await client.getSocialSignInUrl({
         provider: providerId,
         callbackURL: targetCallback,
+        oauthQuery: oauthPopup ? undefined : oauthQuery,
       });
       if (oauthPopup && popup) {
         stopMonitorRef.current?.();
